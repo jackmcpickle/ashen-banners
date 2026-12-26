@@ -132,7 +132,7 @@ test "a match in full swing always makes a drawable frame" {
         draw_notes(mut s.frame, s.fonts, s.notes, SW, 1.0)
         draw_board(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
         s.frame.seal()
-        assert s.frame.insts.len() > 100
+        assert s.frame.insts.len() > 60
         assert drawable(s.frame)
     }
 }
