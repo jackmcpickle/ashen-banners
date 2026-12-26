@@ -1,0 +1,69 @@
+/// Sculpted models, as `tools/sculpt` writes them to assets/*.abm. All numbers are little-endian:
+///
+///   "ABM1", the number of levels, then the box that holds the model: 6 f32
+///   for each level: vertices, triangle corners; then, one column after another,
+///     places 3 u16 across the box, normals 3 i8, colours 4 u8, surfaces 4 u8, bones 4 u8, weights 4 u8,
+///     and corners, each as the zigzag varint of its step from the one before.
+namespace scene
+
+pub struct Level { verts: Vec<Point>, idx: Vec<u32> }
+
+/// Levels of detail, finest first.
+pub struct Asset { levels: Vec<Level> }
+
+priv fn next(d: [u8], mut at: u64) -> u8 fails { std.Malformed } {
+    if at >= d.len() { fail std.Malformed { at } }
+    at += 1
+    d[at - 1]
+}
+priv fn next_u32(d: [u8], mut at: u64) -> u32 fails { std.Malformed } {
+    let x: u32 = 0
+    for k in 0..4u32 { x |= next(d, mut at)?.to_u32() << (k * 8) }
+    x
+}
+priv fn next_f32(d: [u8], mut at: u64) -> f32 fails { std.Malformed } { std.f32.from_bits(next_u32(d, mut at)?) }
+priv fn next_four(d: [u8], mut at: u64) -> [u8; 4] fails { std.Malformed } { [next(d, mut at)?, next(d, mut at)?, next(d, mut at)?, next(d, mut at)?] }
+
+pub fn Asset.parse(data: [u8]) -> Asset fails { std.Malformed } {
+    let at: u64 = 0
+    if next_u32(data, mut at)? != 0x314d4241 { fail std.Malformed { at: 0 } }
+    let count = next_u32(data, mut at)?
+    let low = v3(next_f32(data, mut at)?, next_f32(data, mut at)?, next_f32(data, mut at)?)
+    let size = v3(next_f32(data, mut at)?, next_f32(data, mut at)?, next_f32(data, mut at)?).sub(low).mul(1.0 / 65535.0)
+    let levels: Vec<Level> = []
+    for _ in 0..count {
+        let (nv, ni) = (next_u32(data, mut at)?.to_u64(), next_u32(data, mut at)?.to_u64())
+        // A vertex takes 25 bytes and a corner at least one.
+        if nv * 25 + ni > data.len() - at { fail std.Malformed { at } }
+        let blank = Point { x: 0.0, y: 0.0, z: 0.0, normal: [0; 4], color: [0; 4], surface: [0; 4], bones: [0; 4], weights: [0; 4] }
+        let verts = Vec.filled<Point>(nv, blank)
+        for v in mut verts {
+            let q = [0.0f32, 0.0, 0.0]
+            for k in 0..3u64 { q[k] = (next(data, mut at)?.to_u32() | next(data, mut at)?.to_u32() << 8).to_f32() }
+            v.x = low.x + q[0] * size.x
+            v.y = low.y + q[1] * size.y
+            v.z = low.z + q[2] * size.z
+        }
+        for v in mut verts { for k in 0..3u64 { v.normal[k] = next(data, mut at)?.to_i8() } }
+        for v in mut verts { v.color = next_four(data, mut at)? }
+        for v in mut verts { v.surface = next_four(data, mut at)? }
+        for v in mut verts { v.bones = next_four(data, mut at)? }
+        for v in mut verts { v.weights = next_four(data, mut at)? }
+        let idx: Vec<u32> = Vec.with_capacity<u32>(ni)
+        let last: i64 = 0
+        for _ in 0..ni {
+            let (z, shift) = (0u64, 0u64)
+            while true {
+                let b = next(data, mut at)?.to_u64()
+                z |= (b & 127) << shift
+                shift += 7
+                if b < 128 || shift > 35 { break }
+            }
+            last += if z % 2 == 0 { (z / 2).to_i64() } else { -((z / 2).to_i64()) - 1 }
+            if last < 0 || last >= nv.to_i64() { fail std.Malformed { at } }
+            idx.push(last.to_u32())
+        }
+        levels.push(Level { verts: move verts, idx: move idx })
+    }
+    Asset { levels: move levels }
+}
