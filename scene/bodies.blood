@@ -4,9 +4,9 @@
 namespace scene
 
 /// The parts every champion has. Mesh `M_HERO + id * PARTS + part`.
-pub const CHEST: u64 = 0
+pub const PART_CHEST: u64 = 0
 pub const HIPS: u64 = 1
-pub const HEAD: u64 = 2
+pub const PART_HEAD: u64 = 2
 /// Upper arm with its pauldron. Outward is +z; the left one is turned round, so front matches back.
 pub const UPPER: u64 = 3
 pub const FORE: u64 = 4
@@ -192,7 +192,7 @@ priv fn warden(mut m: Mesh, part: u64) {
     let sea = v3(0.040, 0.215, 0.310)
     let foam = v3(0.60, 0.68, 0.70)
     match part {
-        CHEST => {
+        PART_CHEST => {
             trunk(mut m, 1.06, 1.04, navy, CLOTH, FLESH)
             lames(mut m, o, ring_at(0.475, 0.158, 0.215, 0.004), ring_at(0.04, 0.128, 0.152, 0.004), 5, -1.25, 1.25, sea, foam)
             lames(mut m, o, ring_at(0.475, 0.150, 0.215, -0.004), ring_at(0.04, 0.128, 0.152, 0.0), 5, sim.PI - 1.2, sim.PI + 1.2, sea, foam)
@@ -211,7 +211,7 @@ priv fn warden(mut m: Mesh, part: u64) {
             seat(mut m, 1.05, 1.05, navy)
             belt(mut m, 1.05, 1.05, v3(0.085, 0.045, 0.028), BRASS)
         }
-        HEAD => {
+        PART_HEAD => {
             face(mut m, FLESH, INK, 1.05)
             m.own(INK, CLOTH)
             m.loft(o, [ring_at(0.058, 0.024, 0.030, 0.082), ring_at(0.020, 0.024, 0.026, 0.080), ring_at(-0.045, 0.004, 0.006, 0.076)], 8)
@@ -274,7 +274,7 @@ priv fn swallow(mut m: Mesh, part: u64) {
     let night = v3(0.030, 0.022, 0.042)
     let pink = v3(0.70, 0.26, 0.34)
     match part {
-        CHEST => {
+        PART_CHEST => {
             trunk(mut m, 0.88, 0.90, night, CLOTH, FLESH.mul(1.12))
             // A fitted jacket, crossed left over right and open at the throat.
             m.own(rose, CLOTH)
@@ -293,7 +293,7 @@ priv fn swallow(mut m: Mesh, part: u64) {
             seat(mut m, 0.94, 0.95, night)
             belt(mut m, 0.92, 0.92, night, BRASS)
         }
-        HEAD => {
+        PART_HEAD => {
             face(mut m, FLESH.mul(1.12), INK, 0.88)
             m.own(v3(0.50, 0.07, 0.07), SKIN)
             m.block(o.move_by(0.098, 0.079, 0.0), 0.007, 0.017, -0.004, 0.005, 1.0, 0.7)
@@ -359,7 +359,7 @@ priv fn ox(mut m: Mesh, part: u64) {
     let fur = v3(0.150, 0.085, 0.045)
     let plate = v3(0.130, 0.120, 0.120)
     match part {
-        CHEST => {
+        PART_CHEST => {
             trunk(mut m, 1.42, 1.42, hide, CLOTH, FLESH.mul(0.85))
             // Barrel cuirass with a boss on the belly.
             m.own(plate, METAL)
@@ -391,7 +391,7 @@ priv fn ox(mut m: Mesh, part: u64) {
             m.tint(1.0, CLOTH)
             m.loft(o, [ring(0.055, 0.176, 0.220), ring(0.075, 0.206, 0.250), ring(0.115, 0.206, 0.250), ring(0.130, 0.176, 0.220)], 18)
         }
-        HEAD => {
+        PART_HEAD => {
             face(mut m, FLESH.mul(0.85), fur, 1.25)
             // Great square beard in two plaits.
             m.own(fur.mul(0.55), CLOTH)
@@ -459,7 +459,7 @@ priv fn reader(mut m: Mesh, part: u64) {
     let snow = v3(0.62, 0.62, 0.66)
     let old = v3(0.46, 0.29, 0.20)
     match part {
-        CHEST => {
+        PART_CHEST => {
             trunk(mut m, 0.94, 0.98, deep, CLOTH, old)
             m.own(storm, CLOTH)
             m.plate(o, [ring_at(0.560, 0.090, 0.130, -0.010), ring_at(0.500, 0.138, 0.205, -0.004), ring_at(0.360, 0.162, 0.214, 0.010), ring_at(0.180, 0.146, 0.180, 0.006), ring_at(-0.02, 0.136, 0.164, 0.0)], 0.22, sim.TAU - 0.22, 22, 0.014)
@@ -483,7 +483,7 @@ priv fn reader(mut m: Mesh, part: u64) {
             m.own(v3(0.10, 0.36, 0.30), STONE)
             m.drum(o.move_by(0.155, -0.200, 0.075).rot_z(-sim.PI * 0.5), 0.030, 0.030, -0.006, 0.008, 12, true)
         }
-        HEAD => {
+        PART_HEAD => {
             face(mut m, old, snow, 0.90)
             m.own(snow, CLOTH)
             cap(mut m, 0.02, 1.05, 0.004)
@@ -538,7 +538,7 @@ priv fn crane(mut m: Mesh, part: u64) {
     let black = v3(0.030, 0.030, 0.038)
     let red = v3(0.48, 0.035, 0.025)
     match part {
-        CHEST => {
+        PART_CHEST => {
             trunk(mut m, 0.92, 0.92, white.mul(0.8), CLOTH, FLESH.mul(0.95))
             m.own(white, CLOTH)
             m.plate(o, [ring_at(0.555, 0.086, 0.128, -0.008), ring_at(0.480, 0.138, 0.196, 0.0), ring_at(0.350, 0.150, 0.194, 0.010), ring_at(0.180, 0.128, 0.156, 0.004), ring_at(-0.02, 0.126, 0.152, 0.0)], 0.12, sim.TAU - 0.24, 20, 0.012)
@@ -580,7 +580,7 @@ priv fn crane(mut m: Mesh, part: u64) {
             m.tint(1.0, CLOTH)
             m.loft(o, [ring(0.055, 0.112, 0.142), ring(0.072, 0.128, 0.156), ring(0.135, 0.126, 0.154), ring(0.150, 0.110, 0.140)], 16)
         }
-        HEAD => {
+        PART_HEAD => {
             face(mut m, FLESH.mul(0.95), INK, 0.95)
             m.own(INK, CLOTH)
             cap(mut m, 0.0, 0.95, 0.006)
@@ -633,7 +633,7 @@ priv fn oracle(mut m: Mesh, part: u64) {
     let soot = v3(0.028, 0.024, 0.026)
     let rust = v3(0.240, 0.070, 0.022)
     match part {
-        CHEST => {
+        PART_CHEST => {
             trunk(mut m, 0.98, 0.96, soot, CLOTH, soot)
             // Wrappings, wound slantwise.
             for k in 0..6u64 {
@@ -669,7 +669,7 @@ priv fn oracle(mut m: Mesh, part: u64) {
             m.own(IVORY, STONE)
             m.ball(o.move_by(0.150, 0.010, 0.0).scale(0.030, 0.045, 0.042), 7, 10, 0.0, 1)
         }
-        HEAD => {
+        PART_HEAD => {
             // The mask: long, pale, with a hollow for each eye.
             m.own(IVORY, STONE)
             m.loft(o, [ring_at(-0.030, 0.020, 0.014, 0.090), ring_at(0.020, 0.050, 0.036, 0.062), ring_at(0.080, 0.080, 0.060, 0.034), ring_at(0.150, 0.096, 0.080, 0.016), ring_at(0.220, 0.092, 0.080, 0.010), ring_at(0.270, 0.050, 0.045, 0.004)], 14)

@@ -106,7 +106,7 @@ pub fn build_mesh(id: u64) -> Mesh {
             m.drum(Mat.id().rot_x(sim.PI), 0.5, 0.36, 0.0, 1.0, 9, true)
         }
         6 | 7 | 8 | 9 | 10 | 11 | 12 | 33 => weapon(mut m, id)
-        13 => pine(mut m), 14 => broadleaf(mut m), 15 => rock(mut m), 16 => tower_jade(mut m), 17 => citadel_jade(mut m)
+        13 => pine(mut m, true), 14 => broadleaf(mut m, true), 15 => rock(mut m), 16 => tower_jade(mut m), 17 => citadel_jade(mut m)
         18 => bush(mut m), 19 => lantern(mut m), 20 => banner(mut m), 21 => cloth(mut m, false), 22 => cloth(mut m, true)
         23 => snag(mut m), 24 => fern(mut m), 25 => square(mut m), 26 => lake(mut m)
         28 => cracked_wall(mut m), 29 => seal_stone(mut m), 30 => well(mut m), 31 => gate(mut m), 32 => ruin(mut m), 34 => bamboo(mut m)

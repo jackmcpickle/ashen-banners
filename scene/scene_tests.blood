@@ -126,7 +126,7 @@ test "the lamps nearest the hero shine, brightest first, and the rest stay dark"
 }
 
 test "the height texture tells the river bed from the bank" {
-    let g = Ground { h: [0.0 - 0.75, 0.0, 0.5, 9.0], props: [], starts: [] }
+    let g = Ground { h: [0.0 - 0.75, 0.0, 0.5, 9.0], walk: [], vista: [], props: [], starts: [] }
     let px = height_picture(g)
     assert px[0] == 64 && px[1] == 128 && px[2] == 170 && px[3] == 255
 }
@@ -239,7 +239,7 @@ test "a match in full swing always makes a drawable frame" {
         assert s.frame.insts.len() > 100
         // The land, and the whole body of the champion being followed, whatever else is in view.
         let id = w.heroes[(t / 300) % 6].id.to_u64()
-        assert s.frame.solid[M_TERRAIN].len() == 1 && s.frame.solid[M_HERO + id * PARTS + CHEST].len() > 0
+        assert s.frame.solid[M_TERRAIN].len() == 1 && s.frame.solid[M_HERO + id * PARTS + PART_CHEST].len() > 0
         assert drawable(s.frame)
     }
 }

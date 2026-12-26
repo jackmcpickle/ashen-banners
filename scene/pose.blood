@@ -268,7 +268,7 @@ pub struct Kit {
 pub struct Rig { hips: Mat, chest: Mat, head: Mat, hand: Mat, left: Mat }
 
 /// A bone's frame at `p` running along `dir`, with +x turned as near to `front` as it goes.
-priv fn bone(p: V3, dir: V3, front: V3) -> Mat {
+priv fn limb_frame(p: V3, dir: V3, front: V3) -> Mat {
     let y = dir.mul(-1.0)
     let x = front.sub(y.mul(front.dot(y))).norm()
     Mat { x, y, z: x.cross(y), t: p }
@@ -284,7 +284,7 @@ priv fn reach(from: V3, to: V3, out: f32) -> (Mat, Mat) {
     let off = pole.sub(dir.mul(pole.dot(dir))).norm()
     let elbow = from.add(dir.mul(l * 0.5)).add(off.mul(h))
     let hand = from.add(dir.mul(l))
-    (bone(from, elbow.sub(from).norm(), v3(1.0, 0.2, 0.0)), bone(elbow, hand.sub(elbow).norm(), v3(0.6, 1.0, 0.0)))
+    (limb_frame(from, elbow.sub(from).norm(), v3(1.0, 0.2, 0.0)), limb_frame(elbow, hand.sub(elbow).norm(), v3(0.6, 1.0, 0.0)))
 }
 
 pub fn draw_body(mut f: Frame, base: Mat, p: Pose, k: Kit, fl: f32) -> Rig {
@@ -355,7 +355,7 @@ pub fn draw_body(mut f: Frame, base: Mat, p: Pose, k: Kit, fl: f32) -> Rig {
 
 pub fn hero_kit(id: u64, team: V3) -> Kit {
     let m = M_HERO + id * PARTS
-    let k = Kit { chest: m + CHEST, hips: m + HIPS, head: m + HEAD, upper: m + UPPER, fore: m + FORE, shin: m + SHIN, panel: m + PANEL, team, cloth: v3(0.03, 0.03, 0.04) }
+    let k = Kit { chest: m + PART_CHEST, hips: m + HIPS, head: m + PART_HEAD, upper: m + UPPER, fore: m + FORE, shin: m + SHIN, panel: m + PANEL, team, cloth: v3(0.03, 0.03, 0.04) }
     match id {
         0 => Kit { weapon: M_GLAIVE, panels: 6, drop: 0.50, girth: 0.138, cloth: v3(0.022, 0.050, 0.090), size: 1.08, arms: 0.255, ..k }
         1 => Kit { weapon: M_SABRE, twin: true, panels: 6, drop: 0.46, girth: 0.110, cloth: v3(0.028, 0.020, 0.036), size: 0.99, arms: 0.205, legs: 0.082, thick: 0.86, ..k }
@@ -405,7 +405,7 @@ priv fn tress(mut f: Frame, at: Mat, n: u64, link: f32, r: f32, col: V3, w: Wind
         let d = (i + 1).to_f32() / n.to_f32()
         let gust = std.f32.sin(w.time * (2.6 + pace * 0.7) - i.to_f32() * 0.9) * (0.05 + pace * 0.016)
         let dir = v3(0.0, -1.0, 0.0).add(w.drag.mul(-0.12 * (0.5 + d) * (1.0 - w.limp))).add(back.mul(0.55 * (1.0 - d) + 0.12 + gust)).add(side.mul(gust - w.swing * d)).norm()
-        let b = bone(p, dir, at.x)
+        let b = limb_frame(p, dir, at.x)
         // Swells a little below the knot, then runs to a point.
         let k = r * w.size * (if i == 0 { 1.0 } else { 1.15 - d * 0.75 })
         f.put(M_LIMB, b.scale(k * 2.0, link * w.size * 1.08, k * 2.0), col, 0.0, fl)
@@ -496,7 +496,7 @@ pub fn draw_unit(mut f: Frame, w: sim.World, u: sim.Unit, base: Mat, time: f32, 
             // An arrow on the string while the bow is drawn.
             if id == 4 && u.act is .Light | .Heavy | .Skill {
                 let m = w.move_of(u)
-                if m.shape is .Shots | .Zone && u.act_t < m.at { f.put(M_ARROW, Mat { t: r.left.t.mix(r.hand.t, 0.5), ..bone(r.hand.t, r.left.t.sub(r.hand.t).norm(), v3(0.0, 1.0, 0.1)).rot_z(-sim.PI * 0.5) }, v3(1.0, 1.0, 1.0), 0.0, 0.0) }
+                if m.shape is .Shots | .Zone && u.act_t < m.at { f.put(M_ARROW, Mat { t: r.left.t.mix(r.hand.t, 0.5), ..limb_frame(r.hand.t, r.left.t.sub(r.hand.t).norm(), v3(0.0, 1.0, 0.1)).rot_z(-sim.PI * 0.5) }, v3(1.0, 1.0, 1.0), 0.0, 0.0) }
             }
         }
         .Spear | .Archer | .Captain => {

@@ -91,7 +91,15 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     }
     Host.mesh(scene.M_TERRAIN.to_u32(), land.verts, land.idx)
     Host.texture(2, scene.GRID.to_u32(), scene.GRID.to_u32(), 1, scene.height_picture(ground))
+    for k in 0..scene.KIT {
+        let until = scene.kit_levels(k)
+        for level in 0..until.len() {
+            let (verts, idx) = scene.to_model(scene.kit_part(k, level))
+            Host.model((scene.KIT_BASE + k).to_u32(), level.to_u32(), until[level], verts, idx)
+        }
+    }
     let stage = scene.Stage.new(move ground, move fonts)
+    stage.frame.flatten_small()
     upload_map(w, side)
 
     if shot is .Some(path) {
@@ -295,9 +303,9 @@ priv fn cost(mut stage: scene.Stage, w: sim.World, id: u64, side: sim.Team, seat
     std.mem.swap(mut stage.frame, mut probe)
     runs.sort()
     let tris: u64 = 0
-    for r in probe.ranges { tris += scene.build_mesh(r.mesh.to_u64()).idx.len() / 3 * r.count.to_u64() }
+    for r in probe.ranges { if r.pass % 16 < 4 { tris += scene.build_mesh(r.mesh.to_u64()).idx.len() / 3 * r.count.to_u64() } }
     tris += 2 * (scene.GRID - 1) * (scene.GRID - 1)
-    std.sys.Stdio.write_out("${probe.insts.len()} instances, ${probe.ranges.len()} ranges, $tris triangles, ${runs[100] / 1000} us (best ${runs[0] / 1000})\n")?
+    std.sys.Stdio.write_out("${probe.insts.len()} instances, ${probe.bodies.len()} models, ${probe.ranges.len()} ranges, $tris triangles in meshes, ${runs[100] / 1000} us (best ${runs[0] / 1000})\n")?
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {

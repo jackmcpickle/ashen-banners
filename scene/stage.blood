@@ -42,7 +42,7 @@ pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
     s.notes.drop_front(s.notes.find_index(|n| n.t <= 4.2) ?? s.notes.len())
 }
 
-priv fn Stage.height(s: Stage, w: sim.World, p: sim.V2) -> f32 { s.ground.at(p) + (if w.map.tile_at(p) is .Water { 0.12 } else { 0.0 }) }
+priv fn Stage.height(s: Stage, w: sim.World, p: sim.V2) -> f32 { s.ground.at(p) }
 
 /// How much of the way from the focus to an eye `d` away stays above the ground, 0 to 1.
 priv fn Stage.clear_way(s: Stage, back: V3, pitch: f32, d: f32) -> f32 {
@@ -120,6 +120,7 @@ priv fn Stage.ease_to(s: Stage, now: f32, want: f32) -> f32 {
 
 priv fn Stage.scenery(mut s: Stage) {
     let c = s.cam
+    for p in s.ground.vista { if c.sees(p.m.t, p.r, 245.0) { s.frame.put_model(p.mesh - KIT_MESH + KIT_BASE, [bone(p.m)], p.col, 1.0, 0.0, 0.0) } }
     let focus = v3(s.focus.x, 0.0, s.focus.z)
     for cy in 0..CELLS {
         for cx in 0..CELLS {
@@ -145,7 +146,7 @@ priv fn Stage.scenery(mut s: Stage) {
                 let grown = sim.fmin((p.far - d) / (p.far * 0.18), 1.0)
                 let m = if grown < 1.0 && p.far < 90.0 { p.m.scale(grown, grown, grown) } else { p.m }
                 let mesh = if p.distant != 0 && d > DISTANT_M { p.distant } else { p.mesh }
-                s.frame.solid[mesh].push(inst(m, p.col, show, [p.glow, 0.0, 0.0, 0.0]))
+                if mesh >= KIT_MESH { s.frame.put_model(mesh - KIT_MESH + KIT_BASE, [bone(m)], p.col, show, p.glow, 0.0) } else { s.frame.solid[mesh].push(inst(m, p.col, show, [p.glow, 0.0, 0.0, 0.0])) }
                 if p.halo > 0.0 && d < 70.0 { halo(mut s.frame, c, p.m.point(v3(0.0, p.lamp, 0.0)), p.halo, p.col, 0.40 * show) }
             }
         }
@@ -163,7 +164,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
     let plain = v3(1.0, 1.0, 1.0)
     s.frame.put(M_TERRAIN, Mat.id(), plain, 0.0, 0.0)
     s.frame.put(M_RANGE, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
-    s.frame.put(M_WATER, Mat.at(v3(0.0, -0.28, 0.0)), plain, 0.0, 0.0)
+    s.frame.put(M_WATER, Mat.at(v3(0.0, RIVER, 0.0)), plain, 0.0, 0.0)
     s.scenery()
     let focus = v3(s.focus.x, 0.0, s.focus.z)
     let me = w.units[w.heroes[seat].unit.ix.to_u64()]
