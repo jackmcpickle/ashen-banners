@@ -17,7 +17,6 @@ pub struct Stage {
     /// The camera's own room to move: distance now, and extra height to see over the ground.
     reach: f32 = 10.5
     rise: f32 = 0.0
-    motions: Vec<Motion>
     /// How much of each prop is showing: less while it stands between the camera and the hero.
     shown: Vec<f32>
     /// The same for units, by slot.
@@ -35,7 +34,7 @@ pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
     Stage {
         ground: move ground, fonts: move fonts, frame: Frame.new(), fx: Effects.new(), notes: [],
         cam: Camera.look(v3(0.0, 10.0, 0.0), v3(1.0, 9.0, 0.0), 1.0), focus: v3(0.0, 0.0, 0.0), time: 0.0,
-        motions: Vec.filled<Motion>(sim.MAX_UNITS, Motion {}), shown: Vec.filled<f32>(n, 1.0), bodies: Vec.filled<f32>(sim.MAX_UNITS, 1.0),
+        shown: Vec.filled<f32>(n, 1.0), bodies: Vec.filled<f32>(sim.MAX_UNITS, 1.0),
         cast: Cast.new(), troops: Vec.filled<TroopMark>(sim.MAX_UNITS, TroopMark {}),
     }
 }
@@ -235,11 +234,6 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         let h = s.height(w, p)
         let at = lift(p, h + u.z)
         let big: f32 = if u.kind is .Citadel { 10.5 } else if u.kind is .Tower { 9.0 } else if u.kind.boss() { 6.0 } else { 1.8 }
-        if u.kind is .Sleeper {
-            let o = s.motions[i]
-            o.follow(w, u, s.time, s.dt)
-            s.motions[i] = o
-        }
         if !c.sees(at, big, 125.0) && at.sub(focus).length() > 24.0 { continue }
         let mine = u.kind is .Hero && u.hero.to_u64() == seat
         // Buildings in the way fade, and so do bodies that press against the lens.
@@ -274,7 +268,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
             }
         } else if u.kind.troop() { draw_troop(mut s.frame, s.troops[i], u, i, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, alpha, sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.30) }
         else if beast_kind_of(u.kind) is .Some(kind) { draw_beast(mut s.frame, c, kind, s.troops[i], u, i, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, alpha, sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.30) }
-        else { draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, s.motions[i]) }
+        else { draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time) }
         s.frame.rim = 0.0
         if show < 1.0 { thin(mut s.frame, marks, show) }
         let ground_at = lift(p, h + 0.07)
@@ -354,8 +348,7 @@ pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
     s.frame.put(M_RANGE, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
     s.scenery()
     mist(mut s.frame, s.cam, s.time)
-    let still = Motion {}
-    for u in w.units { if u.alive && u.kind is .Tower | .Citadel { draw_unit(mut s.frame, w, u, Mat.at(lift(u.pos, s.ground.at(u.pos))).rot_y(u.facing), s.time, still) } }
+    for u in w.units { if u.alive && u.kind is .Tower | .Citadel { draw_unit(mut s.frame, w, u, Mat.at(lift(u.pos, s.ground.at(u.pos))).rot_y(u.facing), s.time) } }
     let base = Mat.at(at).rot_y(face + 0.12)
     let u = sim.Unit {}
     s.cast.step(0, id, u, sim.Move {}, base, s.time, sim.DT)

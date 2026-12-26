@@ -44,6 +44,8 @@ pub struct Spark {
 @derive(Copy)
 pub struct Chip {
     mesh: u64
+    /// Whether that is the number of a model instead.
+    model: bool = false
     pos: V3
     vel: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
     fall: f32 = 0.0
@@ -194,10 +196,9 @@ pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
                     e.dust(floor_at, 4, 0.55 * ev.size, EARTH.mul(0.9))
                     // What they carried goes flying.
                     if !(ev.team is .Wild) {
-                        let n: u64 = if ev.team is .Cinder { 1 } else { 0 }
                         let d = lift(sim.from_angle(ev.dir + e.rng.span(-0.5, 0.5)), 0.0).mul(e.rng.span(2.0, 4.5))
                         let hat = e.rng.unit() < 0.5
-                        e.toss(Chip { mesh: if hat { M_HELM + n } else { M_SHIELD + n }, pos: at, vel: v3(d.x, e.rng.span(4.0, 6.5), d.z), fall: 18.0, turn: ev.dir, spin: e.rng.span(5.0, 11.0), life: 1.5, size: 0.95, col: team_color(ev.team), rest: floor_at.y })
+                        e.toss(Chip { mesh: if hat { SCRAP_HELM } else { SCRAP_SHIELD }, model: true, pos: at, vel: v3(d.x, e.rng.span(4.0, 6.5), d.z), fall: 18.0, turn: ev.dir, spin: e.rng.span(5.0, 11.0), life: 1.5, size: 0.95, col: team_color(ev.team), rest: floor_at.y })
                     }
                 } else {
                     e.dust(floor_at, 26, 4.0, v3(0.26, 0.23, 0.20))
@@ -539,7 +540,8 @@ pub fn Effects.draw(e: Effects, mut f: Frame, g: Ground, c: Camera) {
         if !c.sees(k.pos, 2.0, 60.0) { continue }
         // Up fast, away slowly.
         let grown = sim.fmin(k.t / 0.09, 1.0) * std.f32.smoothstep(0.0, 0.28, k.life - k.t)
-        f.put(k.mesh, Mat.at(k.pos).rot_y(k.turn).rot_z(k.tip).scale(k.size * (0.5 + grown * 0.5), k.size * k.tall * grown, k.size * (0.5 + grown * 0.5)), k.col, 0.0, 0.0)
+        let at = Mat.at(k.pos).rot_y(k.turn).rot_z(k.tip).scale(k.size * (0.5 + grown * 0.5), k.size * k.tall * grown, k.size * (0.5 + grown * 0.5))
+        if k.model { f.put_model(k.mesh, [bone(at)], k.col, 1.0, 0.0, 0.0) } else { f.put(k.mesh, at, k.col, 0.0, 0.0) }
     }
 }
 

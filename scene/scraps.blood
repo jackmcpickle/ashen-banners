@@ -12,49 +12,36 @@ pub fn arrow(mut m: Mesh) {
     for k in 0..3u64 { m.blade(o.move_by(-0.42, 0.0, 0.0).rot_x(k.to_f32() * 2.094), [v3(-0.05, 0.010, 0.0), v3(-0.07, 0.058, 0.0), v3(0.08, 0.052, 0.0), v3(0.14, 0.010, 0.0)], 0.004) }
 }
 
-/// A spearman's face and helmet.
-pub fn flung_helm(mut m: Mesh, east: bool) {
-    let o = Mat.id()
-    m.own(FLESH, SKIN)
-    m.loft(o, [ring_at(0.020, 0.040, 0.036, 0.040), ring_at(0.075, 0.084, 0.068, 0.018), ring_at(0.130, 0.100, 0.082, 0.004), ring_at(0.220, 0.100, 0.084, 0.0), ring_at(0.290, 0.060, 0.050, 0.0)], 11)
-    m.own(FLESH.mul(0.9), SKIN)
-    m.block(o.move_by(0.100, 0.105, 0.0), 0.018, 0.012, 0.0, 0.050, 0.5, 0.6)
-    m.own(INK, PLAIN)
-    for s in 0..2u64 { m.block(o.move_by(0.093, 0.148, if s == 0 { 0.036 } else { -0.036 }), 0.010, 0.016, 0.0, 0.016, 1.0, 1.0) }
-    if east {
-        // Black kettle helm, spiked, with a red neck cloth.
-        m.own(v3(0.055, 0.045, 0.048), METAL)
-        m.plate(o, [ring(0.180, 0.185, 0.170), ring(0.205, 0.130, 0.115), ring(0.280, 0.105, 0.092), ring(0.330, 0.050, 0.045), ring(0.345, 0.012, 0.012)], 0.0, sim.TAU, 13, 0.012)
-        m.own(BRASS, METAL)
-        m.drum(o, 0.024, 0.0, 0.330, 0.500, 7, true)
-        m.tint(0.9, CLOTH)
-        m.plate(o, [ring_at(0.190, 0.120, 0.105, -0.010), ring_at(0.020, 0.150, 0.135, -0.030)], 1.2, sim.TAU - 1.2, 9, 0.012)
-    } else {
-        // Broad straw cone with a team tassel.
-        m.own(v3(0.43, 0.33, 0.15), CLOTH)
-        m.plate(o, [ring(0.175, 0.255, 0.255), ring(0.265, 0.140, 0.140), ring(0.365, 0.014, 0.014)], 0.0, sim.TAU, 15, 0.014)
-        m.tint(1.0, CLOTH)
-        m.plate(o, [ring(0.172, 0.264, 0.264), ring(0.198, 0.232, 0.232)], 0.0, sim.TAU, 15, 0.012)
-        m.ball(o.move_by(0.0, 0.375, 0.0).scale(0.032, 0.040, 0.032), 5, 8, 0.0, 1)
-    }
-}
+/// The models of a helmet and a shield alone, cut out of the infantry's own when it loads. They wear its textures.
+pub const SCRAP_HELM: u64 = 18
+pub const SCRAP_SHIELD: u64 = 19
+/// They have the infantry's two finest levels: the first close to the lens, the second for all the rest.
+pub const SCRAP_UNTIL: [f32; 2] = [0.10, 0.0]
 
-/// Round and bossed for Jade, a tall coffin shape with a spike for Cinder. It faces +z.
-pub fn flung_shield(mut m: Mesh, east: bool) {
-    let o = Mat.id().rot_x(sim.PI * 0.5)
-    if east {
-        let at = Mat.id()
-        m.tint(0.9, WOODEN)
-        m.blade(at, [v3(-0.20, 0.36, -0.03), v3(0.0, 0.46, 0.0), v3(0.20, 0.36, -0.03), v3(0.25, 0.05, -0.05), v3(0.14, -0.42, -0.02), v3(0.0, -0.56, 0.0), v3(-0.14, -0.42, -0.02), v3(-0.25, 0.05, -0.05)], 0.045)
-        m.own(IRON, METAL)
-        m.block(at.move_by(0.0, 0.0, 0.035), 0.028, 0.018, -0.50, 0.42, 1.0, 1.0)
-        m.drum(at.move_by(0.0, 0.06, 0.03).rot_x(sim.PI * 0.5), 0.090, 0.0, 0.0, 0.150, 6, false)
-    } else {
-        m.tint(0.9, WOODEN)
-        m.drum(o, 0.350, 0.300, -0.010, 0.050, 18, true)
-        m.own(v3(0.55, 0.50, 0.36), METAL)
-        m.plate(o, [ring(-0.02, 0.352, 0.352), ring(0.030, 0.356, 0.356), ring(0.046, 0.318, 0.318)], 0.0, sim.TAU, 19, 0.016)
-        m.ball(o.move_by(0.0, 0.050, 0.0).scale(0.092, 0.060, 0.092), 6, 12, 0.0, 1)
-        for k in 0..6u64 { m.ball(o.rot_y(k.to_f32() * 1.047).move_by(0.215, 0.050, 0.0).scale(0.026, 0.020, 0.026), 4, 6, 0.0, 1) }
+/// One of those two, hung from bone 0 round its own middle. The shield has a bone of its own, and nothing else on a
+/// soldier's head but the helmet is metal.
+pub fn scrap_of(whole: Level, model: u64) -> Level {
+    let shield = model == SCRAP_SHIELD
+    let from = (if shield { TROOP_SHIELD } else { B_HEAD }).to_u8()
+    let mid = if shield { TROOP_SHIELD_AT } else { v3(-0.030, 1.850, 0.0) }
+    let out = Level { verts: [], idx: [] }
+    let name = Vec.filled<u32>(whole.verts.len(), 0xffffffff)
+    for t in 0..whole.idx.len() / 3 {
+        let mine = true
+        for e in 0..3u64 {
+            let q = whole.verts[whole.idx[t * 3 + e].to_u64()]
+            if q.bones[0] != from || q.weights[0] < 250 || (!shield && q.surface[0].to_f32() != METAL) { mine = false }
+        }
+        if !mine { continue }
+        for e in 0..3u64 {
+            let i = whole.idx[t * 3 + e].to_u64()
+            if name[i] == 0xffffffff {
+                name[i] = out.verts.len().to_u32()
+                let q = whole.verts[i]
+                out.verts.push(Point { x: q.x - mid.x, y: q.y - mid.y, z: q.z - mid.z, bones: [0, 0, 0, 0], weights: [255, 0, 0, 0], ..q })
+            }
+            out.idx.push(name[i])
+        }
     }
+    move out
 }

@@ -159,9 +159,26 @@ test "Wei Shan's own file is sound at every level" {
 test "the game sends every bone that a beast's model hangs on" {
     provide { std.sys.Host } {
     for kind in 0..scene.BEASTS {
-            if !scene.beast_sculpted(kind) { continue }
         let a = scene.Asset.parse(std.sys.Fs.read(scene.beast_file(kind))?)?
         for l in a.levels { for q in l.verts { for k in 0..4u64 { if q.weights[k] > 0 { assert q.bones[k].to_u64() < scene.beast_bone_count(kind) } } } }
     }
+    }
+}
+
+test "a helmet and a shield come whole out of the infantry's model, and nothing else with them" {
+    provide { std.sys.Host } {
+        let a = scene.Asset.parse(std.sys.Fs.read(scene.troop_file(scene.TROOP_SPEAR))?)?
+        for (id, wide) in [(scene.SCRAP_HELM, 0.30f32), (scene.SCRAP_SHIELD, 0.46)] {
+            for l in 0..2u64 {
+                let piece = scene.scrap_of(a.levels[l], id)
+                assert piece.idx.len() / 3 > 80 && piece.idx.len() / 3 < 1000
+                let far: f32 = 0.0
+                for q in piece.verts {
+                    far = hi(far, v(q.x, q.y, q.z).length())
+                    assert q.bones[0] == 0 && q.weights[0] == 255
+                }
+                assert far < wide && far > wide * 0.7
+            }
+        }
     }
 }

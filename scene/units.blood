@@ -1,16 +1,13 @@
-/// What the match's buildings and bosses look like from moment to moment.
+/// What the match's buildings look like from moment to moment.
 namespace scene
 
-/// Draws a building or a boss. `base` is its place and heading, `o` what the Sleeper carries over. Everyone else is a model:
-/// see cast.blood, troop_cast.blood and beast_cast.blood.
-pub fn draw_unit(mut f: Frame, w: sim.World, u: sim.Unit, base: Mat, time: f32, o: Motion) {
+/// Draws a building. `base` is its place and heading. Everyone who moves is a model: see cast.blood, troop_cast.blood and beast_cast.blood.
+pub fn draw_unit(mut f: Frame, w: sim.World, u: sim.Unit, base: Mat, time: f32) {
     // A short warm flash that never bleaches the body: the jolt does the talking.
     let fl: f32 = sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.34
     let team = team_color(u.team)
     let east = u.team is .Cinder
     match u.kind {
-        .Sleeper => sleeper(mut f, base, o.pose, fl)
-        .Serpent => serpent(mut f, u, base, time, fl)
         .Tower => {
             if u.act is .Dead { rubble(mut f, u, base, 2.0) } else {
                 let side: u64 = if east { 1 } else { 0 }

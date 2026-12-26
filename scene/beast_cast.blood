@@ -8,11 +8,8 @@ pub const BEASTS: u64 = 5
 pub fn beast_file(kind: u64) -> str { match kind { BEAST_WOLF => "assets/wolf.abm", BEAST_BANDIT => "assets/bandit.abm", BEAST_CLAY => "assets/clay.abm", BEAST_SLEEPER => "assets/sleeper.abm", _ => "assets/serpent.abm" } }
 /// The smallest share of the picture's half height that each level serves. The serpent counts as long as it is.
 pub fn beast_until(kind: u64) -> [f32; 4] { match kind { BEAST_SLEEPER => [0.45, 0.15, 0.0, 0.0], BEAST_SERPENT => [0.90, 0.30, 0.0, 0.0], _ => TROOP_UNTIL } }
-/// Whether a kind has its model yet. Those that don't are drawn as before.
-pub fn beast_sculpted(kind: u64) -> bool { kind <= BEAST_SERPENT }
 pub fn beast_kind_of(k: sim.Kind) -> Option<u64> {
-    let kind = match k { .Wolf => BEAST_WOLF, .Bandit => BEAST_BANDIT, .Clay => BEAST_CLAY, .Sleeper => BEAST_SLEEPER, .Serpent => BEAST_SERPENT, _ => { return .None } }
-    if beast_sculpted(kind) { .Some(kind) } else { .None }
+    .Some(match k { .Wolf => BEAST_WOLF, .Bandit => BEAST_BANDIT, .Clay => BEAST_CLAY, .Sleeper => BEAST_SLEEPER, .Serpent => BEAST_SERPENT, _ => { return .None } })
 }
 fn beast_bone_count(kind: u64) -> u64 { match kind { BEAST_CLAY => 25, BEAST_SLEEPER => SLEEPER_BONES, _ => 28 } }
 

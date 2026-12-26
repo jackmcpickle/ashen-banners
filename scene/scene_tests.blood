@@ -180,13 +180,13 @@ test "depth runs from 0 at the near plane to 1 at the far one" {
 
 /// Whether nothing has this mesh number any more, or scenery kits took its place.
 priv fn spare_mesh(id: u64) -> bool {
-    let few: Vec<u64> = [0, 1, 2, 4, 13, 14, 16, 17, 18, 31, 34, 110, 111, 114, 115]
-    few.contains(id) || (id >= 6 && id <= 12) || id == 21 || id == 22 || (id >= 35 && id <= 79) || (id >= 84 && id <= 99)
+    let few: Vec<u64> = [0, 1, 2, 4, 5, 13, 14, 16, 17, 18, 31, 34, 110, 111, 114, 115]
+    few.contains(id) || (id >= 6 && id <= 12) || id == 21 || id == 22 || (id >= 35 && id <= 105)
 }
 
 test "a spare mesh number has no mesh, so that drawing one would be noticed" {
     let spare: Vec<u64> = [id for id in 0..MESHES if spare_mesh(id)]
-    assert spare.len() == 85
+    assert spare.len() == 96
     for id in spare { assert build_mesh(id).idx.is_empty() }
 }
 
@@ -402,20 +402,6 @@ test "what looks solid stands on solid ground, so no prop invents a wall" {
     assert walls > 500 && stray == 0
 }
 
-test "the Sleeper's joints ease from one action to the next, and settle at once when told to" {
-    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
-    let u = sim.Unit { kind: .Sleeper, since_hit: 9.0 }
-    let m = Motion {}
-    m.follow(w, u, 1.0, 0.0)
-    let stand = m.pose.lean
-    u.act = .Run
-    u.stride = 0.9
-    m.follow(w, u, 1.016, 0.016)
-    let run = sleeper_pose(w, u, 1.016).lean
-    assert m.pose.lean < stand && m.pose.lean > run
-    m.follow(w, u, 1.016, 0.0)
-    assert close(m.pose.lean, run)
-}
 
 test "every scenery piece is whole at every level, and gets simpler with distance" {
     for id in 0..KIT {
@@ -896,24 +882,5 @@ test "a crown far away costs no more than twice the triangles of the cards it st
         for v in near.verts { a = sim.fmax(a, v.y) }
         for v in far.verts { b = sim.fmax(b, v.y) }
         assert sim.fabs(a - b) < 1.0
-    }
-}
-
-test "both bosses are drawn from meshes that exist, whatever they are doing" {
-    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
-    for kind in [sim.Kind.Sleeper, sim.Kind.Serpent] {
-        for act in [sim.Act.Idle, sim.Act.Run, sim.Act.Light, sim.Act.Heavy, sim.Act.Dead] {
-            let u = sim.Unit { kind, act, act_t: 0.6, act_dur: 1.6, stride: 1.0 }
-            let o = Motion {}
-            if kind is .Sleeper { o.follow(w, u, 1.0, 0.0) }
-            let f = Frame.new()
-            draw_unit(mut f, w, u, Mat.id(), 1.0, o)
-            let parts: u64 = 0
-            for id in 0..MESHES {
-                parts += f.solid[id].len()
-                assert f.solid[id].is_empty() || !spare_mesh(id)
-            }
-            assert parts > 8
-        }
     }
 }

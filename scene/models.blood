@@ -3,8 +3,6 @@ namespace scene
 
 pub const M_BALL: u64 = 3
 pub const M_WILLOW: u64 = 4
-/// A tapering metre that hangs from the origin.
-pub const M_LIMB: u64 = 5
 pub const M_PINE: u64 = 13
 pub const M_MAPLE: u64 = 14
 pub const M_ROCK: u64 = 15
@@ -22,16 +20,6 @@ pub const M_WELL: u64 = 30
 pub const M_RUIN: u64 = 32
 pub const M_ARROW: u64 = 33
 pub const M_BAMBOO: u64 = 34
-/// What the fallen let go of, Jade's and then Cinder's.
-pub const M_SHIELD: u64 = 80
-pub const M_HELM: u64 = 82
-/// The bosses' parts: see `bosses.blood`.
-pub const M_SLEEPER: u64 = 100
-pub const M_SLEEPER_HEAD: u64 = 101
-pub const M_SLEEPER_LIMB: u64 = 102
-pub const M_COIL: u64 = 103
-pub const M_SERPENT_HEAD: u64 = 104
-pub const M_SERPENT_JAW: u64 = 105
 pub const M_GRASS: u64 = 106
 pub const M_REEDS: u64 = 107
 pub const M_FLOWERS: u64 = 108
@@ -54,18 +42,13 @@ pub const M_CRYSTAL: u64 = 127
 pub const MESHES: u64 = 128
 
 pub fn build_mesh(id: u64) -> Mesh {
-    if id >= M_SLEEPER && id <= M_SERPENT_JAW { return boss_part(id) }
     let m = Mesh.new()
     match id {
         3 => {
             m.tint(1.0, TINT)
             m.ball(Mat.id(), 8, 12, 0.0, 1)
         }
-        5 => {
-            m.tint(1.0, CLOTH)
-            m.drum(Mat.id().rot_x(sim.PI), 0.5, 0.36, 0.0, 1.0, 9, true)
-        }
-        33 => arrow(mut m), 80 => flung_shield(mut m, false), 81 => flung_shield(mut m, true), 82 => flung_helm(mut m, false), 83 => flung_helm(mut m, true)
+        33 => arrow(mut m)
         15 => rock(mut m), 
         19 => lantern(mut m), 20 => banner(mut m)
         23 => snag(mut m), 24 => fern(mut m), 25 => square(mut m), 26 => lake(mut m)

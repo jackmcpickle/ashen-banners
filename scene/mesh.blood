@@ -363,10 +363,7 @@ pub fn Mesh.pipe(mut m: Mesh, at: Mat, r0: f32, r1: f32, y0: f32, y1: f32, sides
 
 const BRASS: V3 = V3 { x: 0.62, y: 0.38, z: 0.10 }
 const IRON: V3 = V3 { x: 0.17, y: 0.165, z: 0.175 }
-const LEATHER: V3 = V3 { x: 0.13, y: 0.070, z: 0.038 }
 const INK: V3 = V3 { x: 0.022, y: 0.018, z: 0.022 }
-const FLESH: V3 = V3 { x: 0.50, y: 0.29, z: 0.185 }
-const IVORY: V3 = V3 { x: 0.58, y: 0.50, z: 0.36 }
 
 priv fn ring(y: f32, rx: f32, rz: f32) -> Ring { Ring { y, rx, rz } }
 priv fn ring_at(y: f32, rx: f32, rz: f32, x: f32) -> Ring { Ring { y, rx, rz, x } }
