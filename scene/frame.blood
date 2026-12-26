@@ -37,7 +37,7 @@ pub struct Globals {
     up: [f32; 4]
     fwd: [f32; 4]
     screen: [f32; 4]
-    lamps: [f32; 48]
+    lamps: [f32; 256]
 }
 
 @derive(Copy)
@@ -261,15 +261,15 @@ pub fn globals(c: Camera, time: f32, w: f32, h: f32, focus: V3, day: f32) -> Glo
         up: [c.up.x, c.up.y, c.up.z, tall],
         fwd: [c.fwd.x, c.fwd.y, c.fwd.z, 0.0],
         screen: [w, h, NEAR, FAR],
-        lamps: [0.0; 48],
+        lamps: [0.0; 256],
     }
 }
 
-const LAMPS: u64 = 6
+const LAMPS: u64 = 32
 
 /// Light from the glowing effects of a frame, brightest near `focus` first: a place and a reach, then a
 /// colour. A lamp about to lose its seat to another dims first, so that none of them pop.
-pub fn Frame.lamps(f: Frame, focus: V3) -> [f32; 48] {
+pub fn Frame.lamps(f: Frame, focus: V3) -> [f32; 256] {
     let best: Vec<(f32, u64)> = []
     for k in 0..f.fx.len() {
         let i = f.fx[k]
@@ -286,7 +286,7 @@ pub fn Frame.lamps(f: Frame, focus: V3) -> [f32; 48] {
         }
         best.truncate(LAMPS + 1)
     }
-    let out = [0.0f32; 48]
+    let out = [0.0f32; 256]
     let last = if best.len() > LAMPS { best[LAMPS].0 } else { 0.0 }
     for n in 0..std.num.min(best.len(), LAMPS) {
         let (score, k) = best[n]

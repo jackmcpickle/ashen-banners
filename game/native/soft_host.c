@@ -6,6 +6,7 @@
 typedef float float2 __attribute__((ext_vector_type(2)));
 typedef float float3 __attribute__((ext_vector_type(3)));
 typedef float float4 __attribute__((ext_vector_type(4)));
+typedef unsigned uint;
 #define OV static inline __attribute__((overloadable, unused))
 #define FN static inline __attribute__((overloadable, unused))
 #define V2(a, b) ((float2){(a), (b)})
@@ -40,6 +41,7 @@ OV float step(float e, float x) { return x < e ? 0.0f : 1.0f; }
 #define fabs fabsf
 #define cos cosf
 #define sqrt sqrtf
+#define low_bit __builtin_ctz
 
 // A picture of colours or of depths, and what shade.inc needs to read one.
 typedef struct { int w, h; float4 *c; float *z; } Pic;
@@ -91,7 +93,7 @@ static Mesh meshes[MESHES];
 static Model models[MODELS];
 static Picture sets[SETS][3];
 static struct { uint32_t w, h, ch; uint8_t *d; } tex_u8[4];
-_Static_assert(sizeof(Globals) == sizeof(AbGlobals), "Globals in shade.inc");
+_Static_assert(sizeof(Globals) == sizeof(AbShade), "Globals in shade.inc");
 static uint32_t W, H;
 static char shot[1024];
 
@@ -323,7 +325,7 @@ static void raster(WORLD, const float *color, const float *misc, const Picture *
                 col *= painted(&set[AB_COLOR], uv, step[0], step[1], V4(1, 1, 1, 1)).xyz;
                 finish.x *= painted(&set[AB_OPEN], uv, step[0], step[1], V4(1, 1, 1, 1)).x;
             }
-            scene.c[k] = shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, sun_at(&near_map, &far_map, wp, n, AIR), AIR);
+            scene.c[k] = shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, meets_sun(a->kind, n, AIR) ? sun_at(&near_map, &far_map, wp, n, AIR) : 1, AIR);
         }
     }
 }
@@ -407,7 +409,7 @@ static float3 *finish(WORLD) {
     Pic glow[GLOWS];
     int n = 0;
     for (const Pic *from = &full; n < GLOWS && (n == 0 || from->h > 20); from = &glow[n++]) {
-        PASS(small, (from->w + 1) / 2, (from->h + 1) / 2, shade_shrink(from, uv, 1 / V2(from->w, from->h), n == 0))
+        PASS(small, n ? (from->w + 1) / 2 : (from->w + 3) / 4, n ? (from->h + 1) / 2 : (from->h + 3) / 4, shade_shrink(from, uv, 1 / V2(from->w, from->h), n == 0))
         glow[n] = small;
     }
     for (int i = n - 2; i >= 0; i--) {
@@ -450,7 +452,8 @@ static void draw_ranges(WORLD, const AbEyes *eyes, uint32_t pass, int mode, cons
 void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
     Globals globals;
     WORLD = &globals;
-    memcpy(&globals, g, sizeof globals);
+    const AbShade shade = ab_shade(g);
+    memcpy(&globals, &shade, sizeof globals);
     const AbEyes eyes = ab_eyes(g);
     drop(&far_map);
     far_map = blank(WIDE_SHADOW, WIDE_SHADOW, false, true);
@@ -463,7 +466,8 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
     if (!shot[0]) return 0;
     Globals globals;
     WORLD = &globals;
-    memcpy(&globals, g, sizeof globals);
+    const AbShade shade = ab_shade(g);
+    memcpy(&globals, &shade, sizeof globals);
     const AbEyes eyes = ab_eyes(g);
     scene = blank(W * SS, H * SS, true, true);
     near_map = blank(SHADOW, SHADOW, false, true);

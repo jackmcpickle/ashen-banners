@@ -39,6 +39,7 @@ static const char *head_src =
     "constexpr sampler exact_s(coord::normalized, filter::nearest, address::clamp_to_edge);\n"
     "constexpr sampler shadow_s(coord::normalized, filter::linear, address::clamp_to_edge, compare_func::less_equal);\n"
     "constexpr sampler grain_s(coord::normalized, filter::linear, address::repeat);\n"
+    "static inline int low_bit(uint x) { return int(ctz(x)); }\n"
     "#define grain_at(p, ...) grain.sample(grain_s, ((p) + 0.5f) / 256.0f, level(0.0f)).x\n"
     "static inline float4 tex(TEX t, float2 uv) { return t.sample(blend_s, uv, level(0.0f)); }\n"
     "static inline float depth_at(DEPTH t, float2 uv) { return t.sample(exact_s, uv, level(0.0f)); }\n"
@@ -80,7 +81,7 @@ static id<MTLTexture> smooth, open_all;  // stand in for pictures a set doesn't 
 static View views[VIEWS];
 
 // The still scenery, and how much of it the next wide shadow map holds so far.
-static struct { AbGlobals globals; id<MTLBuffer> insts, bodies, bones; size_t next; uint32_t skip; BOOL drawing; } still;  // `skip` instances of run `next` are done
+static struct { AbShade globals; id<MTLBuffer> insts, bodies, bones; size_t next; uint32_t skip; BOOL drawing; } still;  // `skip` instances of run `next` are done
 enum { STILL_TRIANGLES = 200000 };  // the most a frame adds to that map
 static dispatch_semaphore_t flight;
 static NSUInteger frame_no;
@@ -581,8 +582,8 @@ static void size_targets(NSUInteger w, NSUInteger h) {
     t_air = target(MTLPixelFormatRGBA16Float, (w + 1) / 2, (h + 1) / 2, 1, READ);
     t_half = target(MTLPixelFormatRGBA16Float, (w + 1) / 2, (h + 1) / 2, 1, READ);
     for (glows = 0; glows < GLOWS && (glows == 0 || h > 20); glows++) {
-        w = (w + 1) / 2;
-        h = (h + 1) / 2;
+        w = glows ? (w + 1) / 2 : (w + 3) / 4;
+        h = glows ? (h + 1) / 2 : (h + 3) / 4;
         glow_down[glows] = target(MTLPixelFormatRG11B10Float, w, h, 1, READ);
         glow_up[glows] = target(MTLPixelFormatRG11B10Float, w, h, 1, READ);
     }
@@ -604,7 +605,7 @@ static void look(int view, const AbEyes *eyes, Room *to, const AbInst *inst, siz
 void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
     // New buffers each time: a frame in flight may still be reading the old ones.
     still.insts = still.bodies = still.bones = nil;
-    still.globals = *g;
+    still.globals = ab_shade(g);
     Room to = {room(&still.insts, ni * sizeof *inst).contents, room(&still.bodies, nb * sizeof *b).contents, 0, 0};
     if (nt) memcpy(room(&still.bones, nt * sizeof *t).contents, t, nt * sizeof *t);
     AbEyes eyes = ab_eyes(g);
@@ -657,7 +658,7 @@ static void draw_wide(id<MTLCommandBuffer> cb, BOOL all) {
     t_far = done;
 }
 
-static void draw_shadow(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f) {
+static void draw_shadow(id<MTLCommandBuffer> cb, const AbShade *g, NSUInteger f) {
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.depthAttachment.texture = t_near;
     d.depthAttachment.loadAction = MTLLoadActionClear;
@@ -682,7 +683,7 @@ static void draw_shadow(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger 
 }
 
 // Starts a pass that fills `to` with one triangle, reading `from` first of all.
-static id<MTLRenderCommandEncoder> fill_screen(id<MTLCommandBuffer> cb, id<MTLRenderPipelineState> p, id<MTLTexture> to, id<MTLTexture> from, const AbGlobals *g) {
+static id<MTLRenderCommandEncoder> fill_screen(id<MTLCommandBuffer> cb, id<MTLRenderPipelineState> p, id<MTLTexture> to, id<MTLTexture> from, const AbShade *g) {
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.colorAttachments[0].texture = to;
     d.colorAttachments[0].loadAction = MTLLoadActionDontCare;
@@ -701,7 +702,7 @@ static void finish(id<MTLRenderCommandEncoder> e) {
     [e endEncoding];
 }
 
-static void draw_scene(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f) {
+static void draw_scene(id<MTLCommandBuffer> cb, const AbShade *g, NSUInteger f) {
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.colorAttachments[0].texture = t_color;
     d.colorAttachments[0].resolveTexture = t_scene;
@@ -745,7 +746,7 @@ static void draw_scene(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
     [e endEncoding];
 }
 
-static void draw_clear(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f) {
+static void draw_clear(id<MTLCommandBuffer> cb, const AbShade *g, NSUInteger f) {
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.colorAttachments[0].texture = t_scene;
     d.colorAttachments[0].loadAction = MTLLoadActionLoad;
@@ -771,7 +772,7 @@ static void draw_clear(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
 }
 
 // The screen passes, in the order soft_host.c runs them.
-static void draw_air(id<MTLCommandBuffer> cb, const AbGlobals *g) {
+static void draw_air(id<MTLCommandBuffer> cb, const AbShade *g) {
     id<MTLRenderCommandEncoder> e = fill_screen(cb, p_air, t_air, t_flat, g);
     [e setFragmentTexture:t_far atIndex:1];
     finish(e);
@@ -779,7 +780,7 @@ static void draw_air(id<MTLCommandBuffer> cb, const AbGlobals *g) {
     finish(fill_screen(cb, p_smooth_y, t_air, t_half, g));
 }
 
-static void draw_glow(id<MTLCommandBuffer> cb, const AbGlobals *g) {
+static void draw_glow(id<MTLCommandBuffer> cb, const AbShade *g) {
     for (NSUInteger k = 0; k < glows; k++) finish(fill_screen(cb, k ? p_shrink : p_pick, glow_down[k], k ? glow_down[k - 1] : t_scene, g));
     for (NSUInteger k = glows - 1; k-- > 0;) {
         id<MTLRenderCommandEncoder> e = fill_screen(cb, p_spread, glow_up[k], k + 2 == glows ? glow_down[k + 1] : glow_up[k + 1], g);
@@ -789,7 +790,7 @@ static void draw_glow(id<MTLCommandBuffer> cb, const AbGlobals *g) {
 }
 
 // The finished picture, with the HUD on top.
-static void draw_final(id<MTLCommandBuffer> cb, const AbGlobals *g, id<MTLTexture> out, id<MTLBuffer> qb, size_t nq) {
+static void draw_final(id<MTLCommandBuffer> cb, const AbShade *g, id<MTLTexture> out, id<MTLBuffer> qb, size_t nq) {
     id<MTLRenderCommandEncoder> e = fill_screen(cb, p_final, out, t_scene, g);
     [e setFragmentTexture:t_air atIndex:1];
     [e setFragmentTexture:glows > 1 ? glow_up[0] : glow_down[0] atIndex:2];
@@ -897,15 +898,17 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         look(CAMERA, &eyes, &to, inst, ni, r, nr, b, nb, t, nt);
         id<MTLTexture> out = shot_mode ? t_out : drawable.texture;
         double looking = (CACurrentMediaTime() - began) * 1000;
+        AbShade shade = ab_shade(g);
+        const AbShade *s = &shade;
         void (^draw)(id<MTLCommandBuffer>, int) = ^(id<MTLCommandBuffer> cb, int stage) {
             switch (stage) {
-                case 0: draw_shadow(cb, g, f); break;
+                case 0: draw_shadow(cb, s, f); break;
                 case 1: draw_wide(cb, NO); break;
-                case 2: draw_scene(cb, g, f); break;
-                case 3: draw_clear(cb, g, f); break;
-                case 4: draw_air(cb, g); break;
-                case 5: draw_glow(cb, g); break;
-                default: draw_final(cb, g, out, qb, nq);
+                case 2: draw_scene(cb, s, f); break;
+                case 3: draw_clear(cb, s, f); break;
+                case 4: draw_air(cb, s); break;
+                case 5: draw_glow(cb, s); break;
+                default: draw_final(cb, s, out, qb, nq);
             }
         };
         if (shot_mode && still.drawing) {
@@ -922,7 +925,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
             atomic_store(&took, (ended.GPUEndTime - ended.GPUStartTime) * 1000);
             dispatch_semaphore_signal(done);
         }];
-        for (int s = 0; s < STAGE_COUNT; s++) draw(cb, s);
+        for (int k = 0; k < STAGE_COUNT; k++) draw(cb, k);
         id<MTLBuffer> back = nil;
         NSUInteger stride = (w * 4 + 255) & ~(NSUInteger)255;
         if (shot_mode && shot_path) {
