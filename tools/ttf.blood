@@ -1,0 +1,216 @@
+/// Reads glyph outlines and widths out of a TrueType font: just what the baker needs.
+/// Hinting is ignored; the atlas is baked large enough not to miss it.
+namespace tools.font
+
+/// Why a font could not be baked.
+pub struct Refused { why: str }
+
+pub struct Ttf { data: Vec<u8>, glyf: u64, loca: u64, long_loca: bool, cmap: u64, hmtx: u64, wide: u64, upem: f64, asc: f64, desc: f64 }
+
+/// A straight piece of an outline. Curves are cut into these.
+@derive(Copy)
+pub struct Edge { x0: f64, y0: f64, x1: f64, y1: f64 }
+
+@derive(Copy)
+struct Dot { x: f64, y: f64, on: bool }
+
+/// Maps font units onto the page: x' = a x + c y + e, y' = b x + d y + f.
+@derive(Copy)
+pub struct Place { a: f64 = 1.0, b: f64 = 0.0, c: f64 = 0.0, d: f64 = 1.0, e: f64 = 0.0, f: f64 = 0.0 }
+
+const CURVE_STEPS: u64 = 16
+const MAX_NESTING: u64 = 5
+
+priv fn Ttf.u16(t: Ttf, at: u64) -> u64 { std.bytes.load_u16_be(t.data, at).to_u64() }
+priv fn Ttf.i16(t: Ttf, at: u64) -> f64 { std.bytes.load_i16_be(t.data, at).to_f64() }
+priv fn Ttf.u32(t: Ttf, at: u64) -> u64 { std.bytes.load_u32_be(t.data, at).to_u64() }
+
+priv fn Ttf.table(t: Ttf, tag: str) -> u64 fails { Refused } {
+    for k in 0..t.u16(4) {
+        let at = 12 + k * 16
+        if t.data[at..at + 4] == std.bytes.of_str(tag) { return t.u32(at + 8) }
+    }
+    fail Refused { why: "it has no $tag table" }
+}
+
+pub fn Ttf.open(move data: Vec<u8>) -> Ttf fails { Refused } {
+    if data.len() < 12 { fail Refused { why: "it is too short" } }
+    let t = Ttf { data: move data, glyf: 0, loca: 0, long_loca: false, cmap: 0, hmtx: 0, wide: 0, upem: 1.0, asc: 0.0, desc: 0.0 }
+    let head = t.table("head")?
+    let hhea = t.table("hhea")?
+    let cmap = t.table("cmap")?
+    t.glyf = t.table("glyf")?
+    t.loca = t.table("loca")?
+    t.hmtx = t.table("hmtx")?
+    t.long_loca = t.u16(head + 50) != 0
+    t.upem = t.u16(head + 18).to_f64()
+    t.asc = t.i16(hhea + 4)
+    t.desc = 0.0 - t.i16(hhea + 6)
+    t.wide = t.u16(hhea + 34)
+    if t.upem < 16.0 || t.wide == 0 { fail Refused { why: "its header is damaged" } }
+    for k in 0..t.u16(cmap + 2) {
+        let sub = cmap + t.u32(cmap + 8 + k * 8)
+        if t.u16(sub) == 4 { t.cmap = sub }
+    }
+    if t.cmap == 0 { fail Refused { why: "it has no format 4 character map" } }
+    move t
+}
+
+/// The glyph for a character, or 0 if the font lacks it.
+pub fn Ttf.glyph(t: Ttf, ch: u64) -> u64 {
+    let span = t.u16(t.cmap + 6)
+    let ends = t.cmap + 14
+    for k in 0..span / 2 {
+        let end = ends + k * 2
+        if ch > t.u16(end) { continue }
+        let start = t.u16(end + span + 2)
+        if ch < start { return 0 }
+        let delta = t.u16(end + span * 2 + 2)
+        let skip = end + span * 3 + 2
+        if t.u16(skip) == 0 { return (ch + delta) % 65536 }
+        let id = t.u16(skip + t.u16(skip) + (ch - start) * 2)
+        return if id == 0 { 0 } else { (id + delta) % 65536 }
+    }
+    0
+}
+
+/// How far the pen moves, in font units.
+pub fn Ttf.advance(t: Ttf, id: u64) -> f64 { t.u16(t.hmtx + std.num.min(id, t.wide - 1) * 4).to_f64() }
+
+priv fn Ttf.offset(t: Ttf, id: u64) -> u64 { if t.long_loca { t.u32(t.loca + id * 4) } else { t.u16(t.loca + id * 2) * 2 } }
+
+/// Adds the outline of glyph `id` to `out`. A blank glyph adds nothing.
+pub fn Ttf.outline(t: Ttf, id: u64, place: Place, mut out: Vec<Edge>) fails { Refused } { t.trace(id, place, 0, mut out)? }
+
+priv fn Ttf.trace(t: Ttf, id: u64, place: Place, depth: u64, mut out: Vec<Edge>) fails { Refused } {
+    if depth > MAX_NESTING { fail Refused { why: "its glyphs nest too deeply" } }
+    let from = t.offset(id)
+    if t.offset(id + 1) == from { return }
+    let at = t.glyf + from
+    if t.i16(at) < 0.0 { t.trace_parts(at + 10, place, depth, mut out)? } else { t.trace_simple(at, place, mut out) }
+}
+
+/// A glyph built from others, such as a quote mark from two ticks.
+priv fn Ttf.trace_parts(t: Ttf, start: u64, p: Place, depth: u64, mut out: Vec<Edge>) fails { Refused } {
+    let at = start
+    while true {
+        let flags = t.u16(at)
+        let id = t.u16(at + 2)
+        at += 4
+        if flags & 0x2 == 0 { fail Refused { why: "glyph $id is placed by matching points" } }
+        let (x, y) = (0.0f64, 0.0f64)
+        if flags & 0x1 != 0 {
+            x = t.i16(at)
+            y = t.i16(at + 2)
+            at += 4
+        } else {
+            x = signed_byte(t.data[at])
+            y = signed_byte(t.data[at + 1])
+            at += 2
+        }
+        let q = Place {}
+        if flags & 0x8 != 0 {
+            q.a = t.i16(at) / 16384.0
+            q.d = q.a
+            at += 2
+        } else if flags & 0x40 != 0 {
+            q.a = t.i16(at) / 16384.0
+            q.d = t.i16(at + 2) / 16384.0
+            at += 4
+        } else if flags & 0x80 != 0 {
+            q.a = t.i16(at) / 16384.0
+            q.b = t.i16(at + 2) / 16384.0
+            q.c = t.i16(at + 4) / 16384.0
+            q.d = t.i16(at + 6) / 16384.0
+            at += 8
+        }
+        let part = Place {
+            a: p.a * q.a + p.c * q.b, b: p.b * q.a + p.d * q.b,
+            c: p.a * q.c + p.c * q.d, d: p.b * q.c + p.d * q.d,
+            e: p.a * x + p.c * y + p.e, f: p.b * x + p.d * y + p.f,
+        }
+        t.trace(id, part, depth + 1, mut out)?
+        if flags & 0x20 == 0 { return }
+    }
+}
+
+priv fn signed_byte(b: u8) -> f64 { if b < 128 { b.to_f64() } else { b.to_f64() - 256.0 } }
+
+/// Reads one packed row of coordinates; `short` and `same` are its two flag bits.
+priv fn Ttf.coords(t: Ttf, start: u64, flags: [u64], short: u64, same: u64) -> (Vec<f64>, u64) {
+    let at = start
+    let v: f64 = 0.0
+    let row: Vec<f64> = []
+    for f in flags {
+        if f & short != 0 {
+            let step = t.data[at].to_f64()
+            v += if f & same != 0 { step } else { 0.0 - step }
+            at += 1
+        } else if f & same == 0 {
+            v += t.i16(at)
+            at += 2
+        }
+        row.push(v)
+    }
+    (row, at)
+}
+
+priv fn Ttf.trace_simple(t: Ttf, glyph: u64, p: Place, mut out: Vec<Edge>) {
+    let contours = t.u16(glyph)
+    if contours == 0 { return }
+    let ends = glyph + 10
+    let points = t.u16(ends + contours * 2 - 2) + 1
+    let at = ends + contours * 2
+    at += 2 + t.u16(at)
+    let flags: Vec<u64> = []
+    while flags.len() < points {
+        let f = t.data[at].to_u64()
+        at += 1
+        flags.push(f)
+        if f & 0x8 != 0 {
+            for _ in 0..t.data[at] { flags.push(f) }
+            at += 1
+        }
+    }
+    let (xs, next) = t.coords(at, flags, 0x2, 0x10)
+    let (ys, _) = t.coords(next, flags, 0x4, 0x20)
+    let first: u64 = 0
+    for c in 0..contours {
+        let end = t.u16(ends + c * 2) + 1
+        let dots = [
+            Dot { x: p.a * xs[k] + p.c * ys[k] + p.e, y: p.b * xs[k] + p.d * ys[k] + p.f, on: flags[k] & 1 != 0 }
+            for k in first..end
+        ]
+        trace_contour(dots, mut out)
+        first = end
+    }
+}
+
+priv fn middle(a: Dot, b: Dot) -> Dot { Dot { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0, on: true } }
+
+/// Walks a closed contour. Two control points in a row have an unwritten point halfway between them.
+priv fn trace_contour(dots: [Dot], mut out: Vec<Edge>) {
+    let n = dots.len()
+    if n < 2 { return }
+    let pen = if dots[0].on { dots[0] } else if dots[n - 1].on { dots[n - 1] } else { middle(dots[0], dots[n - 1]) }
+    for k in 0..n {
+        let d = dots[k]
+        if d.on {
+            out.push(Edge { x0: pen.x, y0: pen.y, x1: d.x, y1: d.y })
+            pen = d
+            continue
+        }
+        let after = dots[(k + 1) % n]
+        let end = if after.on { after } else { middle(d, after) }
+        let from = pen
+        for s in 1..=CURVE_STEPS {
+            let u = s.to_f64() / CURVE_STEPS.to_f64()
+            let v = 1.0 - u
+            let to = Dot { x: v * v * from.x + 2.0 * u * v * d.x + u * u * end.x, y: v * v * from.y + 2.0 * u * v * d.y + u * u * end.y, on: true }
+            out.push(Edge { x0: pen.x, y0: pen.y, x1: to.x, y1: to.y })
+            pen = to
+        }
+    }
+    // A contour that starts on a control point has already come back round to its pen.
+    if dots[0].on { out.push(Edge { x0: pen.x, y0: pen.y, x1: dots[0].x, y1: dots[0].y }) }
+}

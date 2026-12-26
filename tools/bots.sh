@@ -3,6 +3,7 @@
 # lopsided map, or a simulation too slow for its 1/60 s step.
 set -e
 n=${1:-10}; mkdir -p build
+blood pkg fetch
 blood build --release headless.main -o build/headless
 pids=""
 for s in 1000 2000 3000 4000; do ./build/headless "$n" $s > build/bots$s.txt & pids="$pids $!"; done

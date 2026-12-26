@@ -1,0 +1,53 @@
+/// What the picture tools share: loading, and measuring how far two pictures differ.
+namespace tools
+
+/// References are this size. Captures are shrunk to it, so anti-aliasing and rounding may differ
+/// but shapes and colours may not.
+pub const REF_W: u32 = 320
+pub const REF_H: u32 = 180
+
+/// Limits, of 255: the mean over the whole picture, and the worst channel of any 20x20 patch.
+pub const MEAN_LIMIT: f64 = 4.0
+pub const PATCH_LIMIT: u8 = 40
+
+@derive(Copy)
+pub struct Drift { mean: f64, patch: u8 }
+
+pub fn Drift.ok(d: Drift) -> bool { d.mean <= MEAN_LIMIT && d.patch <= PATCH_LIMIT }
+
+/// Decodes a PNG or PPM and drops any alpha, as the pictures are opaque.
+pub fn open_picture(bytes: [u8]) -> image.Image fails { image.Error } {
+    let caps = image.Caps.default()
+    let is_png = bytes.len() > 1 && bytes[0] == 0x89 && bytes[1] == 0x50
+    let pic = if is_png { image.png_decode(bytes, caps, .Pillow)? } else { image.decode(bytes, caps)? }
+    for k in 0..pic.pixels.len() / 4 { pic.pixels[k * 4 + 3] = 255 }
+    move pic
+}
+
+/// Shrinks `shot` to the reference size and measures it against `want`, which must already be that size.
+pub fn drift(want: image.Image, shot: image.Image) -> Drift fails { image.Error } {
+    if want.w != REF_W || want.h != REF_H { fail image.Error.Unsupported }
+    let diff = image.resample(shot, REF_W, REF_H, .Box)?
+    let sum: u64 = 0
+    for k in 0..diff.pixels.len() {
+        // Alpha stays opaque: the patches below are averaged with it.
+        if k % 4 == 3 { continue }
+        let (a, b) = (want.pixels[k], diff.pixels[k])
+        let d = if a > b { a - b } else { b - a }
+        diff.pixels[k] = d
+        sum += d.to_u64()
+    }
+    let patches = image.resample(diff, REF_W / 20, REF_H / 20, .Box)?
+    let patch: u8 = 0
+    for k in 0..patches.pixels.len() { if k % 4 != 3 { patch = std.num.max(patch, patches.pixels[k]) } }
+    Drift { mean: sum.to_f64() / (REF_W * REF_H * 3).to_f64(), patch }
+}
+
+/// `x` to two decimal places.
+pub fn hundredths(x: f64) -> str {
+    let size = if x < 0.0 { 0.0 - x } else { x }
+    let n = std.f64.round(size * 100.0).to_u64()
+    let sign: str = if x < 0.0 && n > 0 { "-" } else { "" }
+    let zero: str = if n % 100 < 10 { "0" } else { "" }
+    "$sign${n / 100}.$zero${n % 100}"
+}
