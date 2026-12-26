@@ -16,6 +16,9 @@ typedef struct { AbBall ball; uint32_t first, count; } AbPiece; // a run of a me
 
 enum { MESHES = 512, MODELS = 512, LEVELS = 4, SETS = 256, MIPS = 14 };
 
+// Models below 128 are champions and troops, as are two of the stand-ins at the very end. The rest are scenery.
+static inline bool ab_is_person(uint32_t model) { return model < 128 || model > 509; }
+
 // Bytes in a set's picture of this kind, or 0 if the numbers make no sense.
 static inline size_t ab_blocks(uint32_t kind, uint32_t w, uint32_t h, uint32_t levels) {
     if (kind > AB_OPEN || !w || !h || w % 4 || h % 4 || w > 8192 || h > 8192 || !levels || levels > MIPS || (levels > 1 && !((w > h ? w : h) >> (levels - 1)))) return 0;
@@ -139,41 +142,9 @@ static inline int ab_level(const AbEyes *e, int view, AbBall ball, const float u
     return k < levels ? k : levels - 1;
 }
 
-// Which lamps can reach each tile of the picture, and each slice of distance, one bit a lamp. A pixel
-// only looks at those that are in both of its own.
-enum { LAMPS = 32, TILES_X = 24, TILES_Y = 16, SLICES = 32 };
-typedef struct { AbGlobals g; uint32_t tiles[TILES_X * TILES_Y], slices[SLICES]; } AbShade;  // Globals in shade.inc
-
-// The tiles from `low` to `high` that a lamp spans along one side of the picture.
-static inline void ab_span(float at, float r, float z, float half, int tiles, int *low, int *high) {
-    float a = at - r, b = at + r;
-    a /= (a < 0 ? z - r : z + r) * half;
-    b /= (b > 0 ? z - r : z + r) * half;
-    *low = (int)floorf(fminf(fmaxf((a * 0.5f + 0.5f) * tiles, 0), tiles));
-    *high = (int)floorf(fminf(fmaxf((b * 0.5f + 0.5f) * tiles, -1), tiles - 1));
-}
-
-// Slices grow with distance, the last from 128 m on. lamp_light in shade.inc does the same sum.
-static inline int ab_slice(float z) { return (int)fminf(log2f(fmaxf(z, 1)) * (SLICES / 7.0f), SLICES - 1); }
-
-static inline AbShade ab_shade(const AbGlobals *g) {
-    AbShade s = {*g, {0}, {0}};
-    for (uint32_t k = 0; k < LAMPS && g->lamps[k * 8 + 3] > 0; k++) {
-        const float *l = &g->lamps[k * 8];
-        float d[3] = {l[0] - g->eye[0], l[1] - g->eye[1], l[2] - g->eye[2]}, r = l[3];
-        float x = d[0] * g->right[0] + d[1] * g->right[1] + d[2] * g->right[2], y = d[0] * g->up[0] + d[1] * g->up[1] + d[2] * g->up[2];
-        float z = d[0] * g->fwd[0] + d[1] * g->fwd[1] + d[2] * g->fwd[2];
-        if (z < -r) continue;
-        int x0 = 0, x1 = TILES_X - 1, y0 = 0, y1 = TILES_Y - 1;
-        if (z > r + 0.1f) {
-            ab_span(x, r, z, g->right[3], TILES_X, &x0, &x1);
-            ab_span(-y, r, z, g->up[3], TILES_Y, &y0, &y1);
-        }
-        for (int i = ab_slice(z - r); i <= ab_slice(z + r); i++) s.slices[i] |= 1u << k;
-        for (int j = y0; j <= y1; j++) for (int i = x0; i <= x1; i++) s.tiles[j * TILES_X + i] |= 1u << k;
-    }
-    return s;
-}
+// What the lamps shed is worked out once for each cell of a grid that fills the view: across, down, and
+// away from the eye, where cells grow with distance. shade_cell in shade.inc fills it.
+enum { CELLS_X = 48, CELLS_Y = 30, CELLS_Z = 32 };
 
 // The most pixels the scene is drawn with, a step at a time; anything larger is scaled up from that.
 // The HUD is always drawn at full size. The first step is a whole 2560 by 1600 window.

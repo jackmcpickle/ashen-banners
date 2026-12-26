@@ -31,13 +31,14 @@ static const char *head_src =
     "#define AIR G, grain\n"
     "#define DEPTH depth2d<float>\n"
     "#define SHADOWS depth2d<float>\n"
+    "#define CELLS texture3d<float>\n"
     "constexpr sampler blend_s(coord::normalized, filter::linear, address::clamp_to_edge);\n"
     "constexpr sampler exact_s(coord::normalized, filter::nearest, address::clamp_to_edge);\n"
     "constexpr sampler shadow_s(coord::normalized, filter::linear, address::clamp_to_edge, compare_func::less_equal);\n"
     "constexpr sampler grain_s(coord::normalized, filter::linear, address::repeat);\n"
-    "static inline int low_bit(uint x) { return int(ctz(x)); }\n"
     "#define grain_at(p, ...) grain.sample(grain_s, ((p) + 0.5f) / 256.0f, level(0.0f)).x\n"
     "static inline float4 tex(TEX t, float2 uv) { return t.sample(blend_s, uv, level(0.0f)); }\n"
+    "static inline float4 cell_at(CELLS t, float3 at) { return t.sample(blend_s, at, level(0.0f)); }\n"
     "static inline float depth_at(DEPTH t, float2 uv) { return t.sample(exact_s, uv, level(0.0f)); }\n"
     "static inline float shadow_tap(SHADOWS t, float2 uv, float z) { return t.sample_compare(shadow_s, uv, z, level(0.0f)); }\n"
     "static inline float ramp(float a, float b, float x) {\n"
@@ -59,10 +60,12 @@ typedef struct { Run *runs; size_t count, room; } View;
 
 static id<MTLDevice> device;
 static id<MTLCommandQueue> queue;
-static id<MTLRenderPipelineState> p_shadow, p_shadow_body, p_wide, p_wide_body, p_solid, p_fade, p_body, p_body_fade, p_dressed, p_dressed_fade, p_water, p_fx, p_quad, p_sky;
+static id<MTLRenderPipelineState> p_shadow, p_shadow_body, p_wide, p_wide_body, p_solid, p_fade, p_water, p_fx, p_quad, p_sky;
+static id<MTLRenderPipelineState> p_body[2], p_body_fade[2], p_dressed[2], p_dressed_fade[2];  // by PLACE or PERSON
+static id<MTLComputePipelineState> p_cells;
 static id<MTLRenderPipelineState> p_air, p_smooth_x, p_smooth_y, p_pick, p_shrink, p_spread, p_final;
 static id<MTLDepthStencilState> d_write, d_read, d_off;
-static id<MTLTexture> t_grain, t_near, t_far, t_far_next, t_color, t_depth, t_out, slots[TEXTURES];
+static id<MTLTexture> t_cells, t_ways, t_grain, t_near, t_far, t_far_next, t_color, t_depth, t_out, slots[TEXTURES];
 static id<MTLTexture> t_scene, t_flat, t_air, t_half, glow_down[GLOWS], glow_up[GLOWS];  // t_flat: the depth of t_scene
 static NSUInteger glows;
 static AbPace pace;
@@ -77,7 +80,7 @@ static id<MTLTexture> smooth, open_all;  // stand in for pictures a set doesn't 
 static View views[VIEWS];
 
 // The still scenery, and how much of it the next wide shadow map holds so far.
-static struct { AbShade globals; id<MTLBuffer> insts, bodies, bones; size_t next; uint32_t skip; BOOL drawing; } still;  // `skip` instances of run `next` are done
+static struct { AbGlobals globals; id<MTLBuffer> insts, bodies, bones; size_t next; uint32_t skip; BOOL drawing; } still;  // `skip` instances of run `next` are done
 enum { STILL_TRIANGLES = 200000 };  // the most a frame adds to that map
 static dispatch_semaphore_t flight;
 static NSUInteger frame_no;
@@ -124,10 +127,18 @@ static AshenDelegate *delegate;
 
 enum { DEPTH_ONLY, WIDE_DEPTH_ONLY, SCENE, SCENE_BLEND, SCENE_OVER, SCREEN, SCREEN_BLEND, AIR_PASS, GLOW_PASS };
 
-static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSString *f, int kind) {
+enum { PLACE, PERSON, EITHER };
+
+static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSString *f, int kind, int who) {
     MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
     d.vertexFunction = [lib newFunctionWithName:v];
-    if (f) d.fragmentFunction = [lib newFunctionWithName:f];
+    if (f) {
+        MTLFunctionConstantValues *fixed = [MTLFunctionConstantValues new];
+        BOOL person = who != PLACE, place = who != PERSON;
+        [fixed setConstantValue:&person type:MTLDataTypeBool atIndex:0];
+        [fixed setConstantValue:&place type:MTLDataTypeBool atIndex:1];
+        d.fragmentFunction = [lib newFunctionWithName:f constantValues:fixed error:nil];
+    }
     if (!d.vertexFunction || (f && !d.fragmentFunction)) {
         NSLog(@"Ashen Banners: the shaders have no %@ or no %@", v, f);
         return nil;
@@ -242,33 +253,50 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
             NSLog(@"Ashen Banners: shaders failed: %@", err);
             return 2;
         }
-        p_shadow = pipeline(lib, @"shadow_v", nil, DEPTH_ONLY);
-        p_wide = pipeline(lib, @"shadow_v", nil, WIDE_DEPTH_ONLY);
-        p_wide_body = pipeline(lib, @"shadow_body_v", nil, WIDE_DEPTH_ONLY);
-        p_shadow_body = pipeline(lib, @"shadow_body_v", nil, DEPTH_ONLY);
-        p_body = pipeline(lib, @"body_v", @"solid_f", SCENE);
-        p_body_fade = pipeline(lib, @"body_v", @"fade_f", SCENE);
-        p_dressed = pipeline(lib, @"dressed_v", @"dressed_f", SCENE);
-        p_dressed_fade = pipeline(lib, @"dressed_v", @"dressed_fade_f", SCENE);
-        p_solid = pipeline(lib, @"solid_v", @"solid_f", SCENE);
-        p_fade = pipeline(lib, @"solid_v", @"fade_f", SCENE);
-        p_sky = pipeline(lib, @"full_v", @"sky_f", SCENE);
-        p_water = pipeline(lib, @"solid_v", @"water_f", SCENE_OVER);
-        p_fx = pipeline(lib, @"fx_v", @"fx_f", SCENE_BLEND);
-        p_air = pipeline(lib, @"full_v", @"air_f", AIR_PASS);
-        p_smooth_x = pipeline(lib, @"full_v", @"smooth_x_f", AIR_PASS);
-        p_smooth_y = pipeline(lib, @"full_v", @"smooth_y_f", AIR_PASS);
-        p_pick = pipeline(lib, @"full_v", @"pick_f", GLOW_PASS);
-        p_shrink = pipeline(lib, @"full_v", @"shrink_f", GLOW_PASS);
-        p_spread = pipeline(lib, @"full_v", @"spread_f", GLOW_PASS);
-        p_final = pipeline(lib, @"full_v", @"final_f", SCREEN);
-        p_quad = pipeline(lib, @"quad_v", @"quad_f", SCREEN_BLEND);
-        if (!p_shadow || !p_shadow_body || !p_wide || !p_wide_body || !p_body || !p_body_fade || !p_dressed || !p_dressed_fade || !p_solid || !p_fade || !p_sky || !p_water || !p_fx || !p_air || !p_smooth_x || !p_smooth_y || !p_pick || !p_shrink || !p_spread || !p_final || !p_quad) return 3;
+        p_shadow = pipeline(lib, @"shadow_v", nil, DEPTH_ONLY, EITHER);
+        p_wide = pipeline(lib, @"shadow_v", nil, WIDE_DEPTH_ONLY, EITHER);
+        p_wide_body = pipeline(lib, @"shadow_body_v", nil, WIDE_DEPTH_ONLY, EITHER);
+        p_shadow_body = pipeline(lib, @"shadow_body_v", nil, DEPTH_ONLY, EITHER);
+        for (int who = PLACE; who <= PERSON; who++) p_body[who] = pipeline(lib, @"body_v", @"solid_f", SCENE, who);
+        for (int who = PLACE; who <= PERSON; who++) p_body_fade[who] = pipeline(lib, @"body_v", @"fade_f", SCENE, who);
+        for (int who = PLACE; who <= PERSON; who++) p_dressed[who] = pipeline(lib, @"dressed_v", @"dressed_f", SCENE, who);
+        for (int who = PLACE; who <= PERSON; who++) p_dressed_fade[who] = pipeline(lib, @"dressed_v", @"dressed_fade_f", SCENE, who);
+        p_solid = pipeline(lib, @"solid_v", @"solid_f", SCENE, EITHER);
+        p_fade = pipeline(lib, @"solid_v", @"fade_f", SCENE, EITHER);
+        p_sky = pipeline(lib, @"full_v", @"sky_f", SCENE, EITHER);
+        p_water = pipeline(lib, @"solid_v", @"water_f", SCENE_OVER, EITHER);
+        p_fx = pipeline(lib, @"fx_v", @"fx_f", SCENE_BLEND, EITHER);
+        p_air = pipeline(lib, @"full_v", @"air_f", AIR_PASS, EITHER);
+        p_smooth_x = pipeline(lib, @"full_v", @"smooth_x_f", AIR_PASS, EITHER);
+        p_smooth_y = pipeline(lib, @"full_v", @"smooth_y_f", AIR_PASS, EITHER);
+        p_pick = pipeline(lib, @"full_v", @"pick_f", GLOW_PASS, EITHER);
+        p_shrink = pipeline(lib, @"full_v", @"shrink_f", GLOW_PASS, EITHER);
+        p_spread = pipeline(lib, @"full_v", @"spread_f", GLOW_PASS, EITHER);
+        p_final = pipeline(lib, @"full_v", @"final_f", SCREEN, EITHER);
+        p_quad = pipeline(lib, @"quad_v", @"quad_f", SCREEN_BLEND, EITHER);
+        for (int who = PLACE; who <= PERSON; who++) if (!p_body[who] || !p_body_fade[who] || !p_dressed[who] || !p_dressed_fade[who]) return 3;
+        if (!p_shadow || !p_shadow_body || !p_wide || !p_wide_body || !p_solid || !p_fade || !p_sky || !p_water || !p_fx || !p_air || !p_smooth_x || !p_smooth_y || !p_pick || !p_shrink || !p_spread || !p_final || !p_quad) return 3;
         d_write = depth_state(MTLCompareFunctionLessEqual, YES);
         d_read = depth_state(MTLCompareFunctionLessEqual, NO);
         d_off = depth_state(MTLCompareFunctionAlways, NO);
         uint8_t grain[GRAIN * GRAIN];
         ab_grain(grain);
+        id<MTLFunction> cells = [lib newFunctionWithName:@"cells_k"];
+        p_cells = cells ? [device newComputePipelineStateWithFunction:cells error:&err] : nil;
+        if (!p_cells) {
+            NSLog(@"Ashen Banners: the lamp grid failed: %@", err);
+            return 3;
+        }
+        MTLTextureDescriptor *grid = [MTLTextureDescriptor new];
+        grid.textureType = MTLTextureType3D;
+        grid.pixelFormat = MTLPixelFormatRGBA16Float;
+        grid.width = CELLS_X;
+        grid.height = CELLS_Y;
+        grid.depth = CELLS_Z;
+        grid.storageMode = MTLStorageModePrivate;
+        grid.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+        t_cells = [device newTextureWithDescriptor:grid];
+        t_ways = [device newTextureWithDescriptor:grid];
         smooth = picture(1, 1, 4, (const uint8_t[]){128, 128, 255, 255});
         open_all = picture(1, 1, 1, (const uint8_t[]){255});
         t_grain = picture(GRAIN, GRAIN, 1, grain);
@@ -546,11 +574,12 @@ static void draw_run(id<MTLRenderCommandEncoder> e, Run r) {
 
 enum { ANY, BARE, DRESSED };
 
-// Draws the runs of one pass: all of them, or only the models without textures, or only those with.
-static void draw_pass(id<MTLRenderCommandEncoder> e, const View *v, uint32_t pass, int which) {
+// Draws the runs of one pass: all of them, or only the models without textures, or only those with,
+// and then only the people or the places.
+static void draw_pass(id<MTLRenderCommandEncoder> e, const View *v, uint32_t pass, int which, int who) {
     for (size_t k = 0; k < v->count; k++) {
         Run r = v->runs[k];
-        if (r.pass != pass || (which != ANY && is_dressed(r.model) != (which == DRESSED))) continue;
+        if (r.pass != pass || (which != ANY && is_dressed(r.model) != (which == DRESSED)) || (who != EITHER && ab_is_person((uint32_t)(r.model - models)) != (who == PERSON))) continue;
         if (which == DRESSED) {
             const Set *set = &sets[r.model->set - 1];
             [e setVertexBytes:r.model->span length:sizeof r.model->span atIndex:5];
@@ -617,7 +646,7 @@ static void look(int view, const AbEyes *eyes, Room *to, const AbInst *inst, siz
 void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
     // New buffers each time: a frame in flight may still be reading the old ones.
     still.insts = still.bodies = still.bones = nil;
-    still.globals = ab_shade(g);
+    still.globals = *g;
     Room to = {room(&still.insts, ni * sizeof *inst).contents, room(&still.bodies, nb * sizeof *b).contents, 0, 0};
     if (nt) memcpy(room(&still.bones, nt * sizeof *t).contents, t, nt * sizeof *t);
     AbEyes eyes = ab_eyes(g);
@@ -670,7 +699,7 @@ static void draw_wide(id<MTLCommandBuffer> cb, BOOL all) {
     t_far = done;
 }
 
-static void draw_shadow(id<MTLCommandBuffer> cb, const AbShade *g, NSUInteger f) {
+static void draw_shadow(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f) {
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.depthAttachment.texture = t_near;
     d.depthAttachment.loadAction = MTLLoadActionClear;
@@ -684,18 +713,18 @@ static void draw_shadow(id<MTLCommandBuffer> cb, const AbShade *g, NSUInteger f)
     [e setVertexBytes:g length:sizeof *g atIndex:2];
     uint32_t wide = 0;
     [e setVertexBytes:&wide length:sizeof wide atIndex:3];
-    draw_pass(e, &views[NEAR_SHADOW], 0, ANY);
-    draw_pass(e, &views[NEAR_SHADOW], 3, ANY);
+    draw_pass(e, &views[NEAR_SHADOW], 0, ANY, EITHER);
+    draw_pass(e, &views[NEAR_SHADOW], 3, ANY, EITHER);
     [e setRenderPipelineState:p_shadow_body];
     [e setVertexBuffer:bodies[f] offset:0 atIndex:1];
     [e setVertexBuffer:bones[f] offset:0 atIndex:4];
-    draw_pass(e, &views[NEAR_SHADOW], 4, ANY);
-    draw_pass(e, &views[NEAR_SHADOW], 5, ANY);
+    draw_pass(e, &views[NEAR_SHADOW], 4, ANY, EITHER);
+    draw_pass(e, &views[NEAR_SHADOW], 5, ANY, EITHER);
     [e endEncoding];
 }
 
 // Starts a pass that fills `to` with one triangle, reading `from` first of all.
-static id<MTLRenderCommandEncoder> fill_screen(id<MTLCommandBuffer> cb, id<MTLRenderPipelineState> p, id<MTLTexture> to, id<MTLTexture> from, const AbShade *g) {
+static id<MTLRenderCommandEncoder> fill_screen(id<MTLCommandBuffer> cb, id<MTLRenderPipelineState> p, id<MTLTexture> to, id<MTLTexture> from, const AbGlobals *g) {
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.colorAttachments[0].texture = to;
     d.colorAttachments[0].loadAction = MTLLoadActionDontCare;
@@ -714,7 +743,18 @@ static void finish(id<MTLRenderCommandEncoder> e) {
     [e endEncoding];
 }
 
-static void draw_scene(id<MTLCommandBuffer> cb, const AbShade *g, NSUInteger f) {
+static void fill_cells(id<MTLCommandBuffer> cb, const AbGlobals *g) {
+    id<MTLComputeCommandEncoder> e = [cb computeCommandEncoder];
+    [e setComputePipelineState:p_cells];
+    [e setBytes:g length:sizeof *g atIndex:2];
+    [e setTexture:t_cells atIndex:0];
+    [e setTexture:t_ways atIndex:1];
+    [e setTexture:t_grain atIndex:5];
+    [e dispatchThreads:MTLSizeMake(CELLS_X, CELLS_Y, CELLS_Z) threadsPerThreadgroup:MTLSizeMake(8, 6, 4)];
+    [e endEncoding];
+}
+
+static void draw_scene(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f) {
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.colorAttachments[0].texture = t_color;
     d.colorAttachments[0].resolveTexture = t_scene;
@@ -734,23 +774,27 @@ static void draw_scene(id<MTLCommandBuffer> cb, const AbShade *g, NSUInteger f) 
     [e setFragmentTexture:t_near atIndex:0];
     [e setFragmentTexture:t_far atIndex:1];
     [e setFragmentTexture:t_grain atIndex:5];
+    [e setFragmentTexture:t_cells atIndex:9];
+    [e setFragmentTexture:t_ways atIndex:10];
     [e setFrontFacingWinding:MTLWindingCounterClockwise];
     [e setCullMode:MTLCullModeBack];
     [e setDepthStencilState:d_write];
     [e setRenderPipelineState:p_solid];
-    draw_pass(e, &views[CAMERA], 0, ANY);
+    draw_pass(e, &views[CAMERA], 0, ANY, EITHER);
     [e setRenderPipelineState:p_fade];
-    draw_pass(e, &views[CAMERA], 3, ANY);
+    draw_pass(e, &views[CAMERA], 3, ANY, EITHER);
     [e setVertexBuffer:bodies[f] offset:0 atIndex:1];
     [e setVertexBuffer:bones[f] offset:0 atIndex:4];
-    [e setRenderPipelineState:p_body];
-    draw_pass(e, &views[CAMERA], 4, BARE);
-    [e setRenderPipelineState:p_dressed];
-    draw_pass(e, &views[CAMERA], 4, DRESSED);
-    [e setRenderPipelineState:p_body_fade];
-    draw_pass(e, &views[CAMERA], 5, BARE);
-    [e setRenderPipelineState:p_dressed_fade];
-    draw_pass(e, &views[CAMERA], 5, DRESSED);
+    for (int who = PLACE; who <= PERSON; who++) {
+        [e setRenderPipelineState:p_body[who]];
+        draw_pass(e, &views[CAMERA], 4, BARE, who);
+        [e setRenderPipelineState:p_dressed[who]];
+        draw_pass(e, &views[CAMERA], 4, DRESSED, who);
+        [e setRenderPipelineState:p_body_fade[who]];
+        draw_pass(e, &views[CAMERA], 5, BARE, who);
+        [e setRenderPipelineState:p_dressed_fade[who]];
+        draw_pass(e, &views[CAMERA], 5, DRESSED, who);
+    }
     [e setCullMode:MTLCullModeNone];
     [e setDepthStencilState:d_read];
     [e setRenderPipelineState:p_sky];  // at the far plane, so only where nothing stands
@@ -758,7 +802,7 @@ static void draw_scene(id<MTLCommandBuffer> cb, const AbShade *g, NSUInteger f) 
     [e endEncoding];
 }
 
-static void draw_clear(id<MTLCommandBuffer> cb, const AbShade *g, NSUInteger f) {
+static void draw_clear(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f) {
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.colorAttachments[0].texture = t_scene;
     d.colorAttachments[0].loadAction = MTLLoadActionLoad;
@@ -774,17 +818,19 @@ static void draw_clear(id<MTLCommandBuffer> cb, const AbShade *g, NSUInteger f) 
     [e setFragmentTexture:slots[2] atIndex:2];
     [e setFragmentTexture:t_flat atIndex:3];
     [e setFragmentTexture:t_grain atIndex:5];
+    [e setFragmentTexture:t_cells atIndex:9];
+    [e setFragmentTexture:t_ways atIndex:10];
     if (slots[2]) {
         [e setRenderPipelineState:p_water];
-        draw_pass(e, &views[CAMERA], 1, ANY);
+        draw_pass(e, &views[CAMERA], 1, ANY, EITHER);
     }
     [e setRenderPipelineState:p_fx];
-    draw_pass(e, &views[CAMERA], 2, ANY);
+    draw_pass(e, &views[CAMERA], 2, ANY, EITHER);
     [e endEncoding];
 }
 
 // The screen passes, in the order soft_host.c runs them.
-static void draw_air(id<MTLCommandBuffer> cb, const AbShade *g) {
+static void draw_air(id<MTLCommandBuffer> cb, const AbGlobals *g) {
     id<MTLRenderCommandEncoder> e = fill_screen(cb, p_air, t_air, t_flat, g);
     [e setFragmentTexture:t_far atIndex:1];
     finish(e);
@@ -792,7 +838,7 @@ static void draw_air(id<MTLCommandBuffer> cb, const AbShade *g) {
     finish(fill_screen(cb, p_smooth_y, t_air, t_half, g));
 }
 
-static void draw_glow(id<MTLCommandBuffer> cb, const AbShade *g) {
+static void draw_glow(id<MTLCommandBuffer> cb, const AbGlobals *g) {
     for (NSUInteger k = 0; k < glows; k++) finish(fill_screen(cb, k ? p_shrink : p_pick, glow_down[k], k ? glow_down[k - 1] : t_scene, g));
     for (NSUInteger k = glows - 1; k-- > 0;) {
         id<MTLRenderCommandEncoder> e = fill_screen(cb, p_spread, glow_up[k], k + 2 == glows ? glow_down[k + 1] : glow_up[k + 1], g);
@@ -802,7 +848,7 @@ static void draw_glow(id<MTLCommandBuffer> cb, const AbShade *g) {
 }
 
 // The finished picture, with the HUD on top.
-static void draw_final(id<MTLCommandBuffer> cb, const AbShade *g, id<MTLTexture> out, id<MTLBuffer> qb, size_t nq) {
+static void draw_final(id<MTLCommandBuffer> cb, const AbGlobals *g, id<MTLTexture> out, id<MTLBuffer> qb, size_t nq) {
     id<MTLRenderCommandEncoder> e = fill_screen(cb, p_final, out, t_scene, g);
     float size[4] = {out.width, out.height, 2 * t_air.width, 2 * t_air.height};
     [e setFragmentBytes:size length:sizeof size atIndex:3];
@@ -975,17 +1021,18 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         look(CAMERA, &eyes, &to, inst, ni, r, nr, b, nb, t, nt);
         id<MTLTexture> out = shot_mode ? t_out : drawable.texture;
         double looking = (CACurrentMediaTime() - began) * 1000;
-        AbShade shade = ab_shade(g);
-        const AbShade *s = &shade;
         void (^draw)(id<MTLCommandBuffer>, int) = ^(id<MTLCommandBuffer> cb, int stage) {
             switch (stage) {
-                case 0: draw_shadow(cb, s, f); break;
+                case 0: draw_shadow(cb, g, f); break;
                 case 1: draw_wide(cb, NO); break;
-                case 2: draw_scene(cb, s, f); break;
-                case 3: draw_clear(cb, s, f); break;
-                case 4: draw_air(cb, s); break;
-                case 5: draw_glow(cb, s); break;
-                default: draw_final(cb, s, out, qb, nq);
+                case 2:
+                    fill_cells(cb, g);
+                    draw_scene(cb, g, f);
+                    break;
+                case 3: draw_clear(cb, g, f); break;
+                case 4: draw_air(cb, g); break;
+                case 5: draw_glow(cb, g); break;
+                default: draw_final(cb, g, out, qb, nq);
             }
         };
         if (shot_mode && still.drawing) {
