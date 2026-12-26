@@ -1,0 +1,128 @@
+/// Makes the Sleeper.
+///   blood run --release tools.sculpt.sleeper.main -- bake OUT.abm [quick]
+///   ... -- show IN.abm OUT.png VIEW LEVEL    VIEW holds body, back, face, boots, seal, raised, stamped, kneel or
+///                                            levels, and clay or gaps
+///   ... -- check IN.abm, or strip IN.abm DIR wake walk sweep sweep2 slam stagger death
+namespace tools.sculpt
+
+const SLEEPER_PARTS: u64 = 19
+fn sleeper_part(k: u64) -> Raw {
+    match k {
+        0 => sleeper_trunk(), 1 => sleeper_breast(), 2 => troop_both(sleeper_shoulder()), 3 => troop_both(sleeper_arm()), 4 => troop_both(sleeper_bracer()), 5 => sleeper_skirt(false), 6 => sleeper_skirt(true)
+        7 => sleeper_belt(), 8 => troop_both(sleeper_leg()), 9 => troop_both(sleeper_boot()), 10 => sleeper_head(), 11 => sleeper_jaw(), 12 => sleeper_eyes(), 13 => sleeper_shroud(), 14 => sleeper_maul(), 15 => sleeper_runes()
+        16 => sleeper_staff(), _ => sleeper_beads(k - 17)
+    }
+}
+
+/// His bones at a moment, as large as he was sculpted.
+fn sleeper_posed(u: sim.Unit, turn: u64, age: f32) -> Vec<scene.Mat> {
+    let rest = scene.sleeper_stance(sim.Unit { act_t: 9.0 }, 0, 9.0, scene.Stance {}, 0.0)
+    let flow: f32 = if u.act is .Run { 1.0 } else { 0.0 }
+    troop_list(scene.sleeper_solve(scene.sleeper_stance(u, turn, age, rest, 0.0), flow, 0.0))
+}
+fn sleeper_poses() -> Vec<Vec<scene.Mat>> { [sleeper_posed(m.0, m.1, m.2) for m in scene.sleeper_moments()] }
+
+fn sleeper_bake(path: str, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..SLEEPER_PARTS]
+    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(sleeper_part(k), 1.0) })
+    let poses: Vec<Vec<scene.Mat>> = []
+    if !quick { poses = sleeper_poses() }
+    let a = dress("sleeper", pieces, poses, Plan { counts: [30000, 8000, 2000, 0], tell: quick }, 1024)?
+    let bytes = pack(a)
+    std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
+    std.sys.Fs.write(path, bytes)?
+}
+fn sleeper_check(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let a = scene.Asset.parse(std.sys.Fs.read(path)?)?
+    for l in 0..a.levels.len() {
+        let f = faults(a.levels[l])
+        std.sys.Stdio.write_out("level $l: ${f.turned} turned, ${f.needles} needles; pixels that see inside, per thousand:")?
+        for p in sleeper_poses() {
+            let (all, bad) = peeks(a.levels[l], p)
+            std.sys.Stdio.write_out(" ${tools.hundredths(bad.to_f64() * 1000.0 / all.to_f64())}")?
+        }
+        std.sys.Stdio.write_out("\n")?
+    }
+}
+
+/// The game's own light for him, a little up from rest.
+fn sleeper_dye(light: f32) -> scene.V3 { scene.BEAST_FROST.mul(light) }
+fn sleeper_show(model: str, path: str, what: str, level: u64) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let still = sim.Unit { act_t: 9.0 }
+    let pose = if what.contains("raised") { sleeper_posed(sim.Unit { act: .Heavy, act_t: 0.85, act_dur: 1.9 }, 0, 9.0) }
+        else if what.contains("stamped") { sleeper_posed(sim.Unit { act: .Heavy, act_t: 1.05, act_dur: 1.9 }, 0, 9.0) }
+        else if what.contains("kneel") { sleeper_posed(sim.Unit { act: .Dead, act_t: 0.90 }, 0, 9.0) } else { sleeper_posed(still, 0, 9.0) }
+    let look = View { eye: v(0.0, 0.0, 0.0), at: v(0.0, 0.0, 0.0), fov: 0.44, w: 800, h: 800, team: sleeper_dye(0.9), clay: what.contains("clay"), gaps: what.contains("gaps") }
+    let pics: Vec<image.Image> = []
+    if what.contains("levels") {
+        for l in a.levels { pics.push(picture(l, a.maps, pose, View { eye: v(4.8, 1.7, 3.4), at: v(0.1, 1.08, 0.0), ..look })) }
+        pics.push(picture(a.levels[0], a.maps, pose, View { eye: v(-4.8, 2.2, -3.0), at: v(0.1, 1.08, 0.0), ..look }))
+    } else {
+        let see: Vec<(scene.V3, scene.V3)> = if what.contains("face") { [(v(1.5, 1.78, 0.0), v(0.10, 1.84, 0.0)), (v(1.05, 1.70, 1.0), v(0.10, 1.84, 0.0)), (v(0.1, 1.80, 1.5), v(0.10, 1.84, 0.0)), (v(-1.0, 2.20, -1.1), v(0.0, 1.80, 0.0))] }
+            else if what.contains("boots") { [(v(1.9, 0.6, 0.5), v(0.0, 0.34, 0.0)), (v(0.3, 0.6, -2.0), v(0.05, 0.34, 0.0)), (v(1.3, 0.9, -1.3), v(0.05, 0.34, 0.0)), (v(-1.6, 0.8, 1.2), v(0.0, 0.34, 0.0))] }
+            else if what.contains("seal") { [(v(1.9, 0.9, 1.6), v(0.35, 0.40, 0.60)), (v(0.35, 0.7, 2.4), v(0.35, 0.40, 0.60)), (v(1.5, 0.3, 0.6), v(0.35, 0.34, 0.60)), (v(1.3, 1.6, 1.4), v(0.35, 0.40, 0.60))] }
+            else { [(v(5.8, 1.5, 0.0), v(0.1, 1.22, 0.0)), (v(4.1, 1.5, 4.1), v(0.1, 1.22, 0.0)), (v(0.1, 1.5, 5.8), v(0.1, 1.22, 0.0)), (v(-4.1, 2.2, -4.1), v(0.1, 1.22, 0.0))] }
+        for s in see { pics.push(picture(a.levels[level], a.maps, pose, View { eye: s.0, at: s.1, fov: if what.contains("raised") { 0.60 } else { look.fov }, ..look })) }
+    }
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 2))?)?
+}
+
+/// Ten frames of a move as the game keeps time, and how true it is: how high the seal's face is and how far ahead as a
+/// blow lands, and how far his sound foot slides in the walk.
+fn sleeper_strip(model: str, path: str, what: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let size = scene.beast_scale(scene.BEAST_SLEEPER)
+    let (act, dur, long): (sim.Act, f32, f32) = match what { "walk" => (.Run, 0.0, 1.10), "sweep" | "sweep2" => (.Light, 1.6, 1.6), "slam" => (.Heavy, 1.9, 1.9), "stagger" => (.Stagger, 0.42, 0.6), "death" => (.Dead, 0.0, 1.58), _ => (.Idle, 0.0, 3.0) }
+    let land: f32 = match what { "sweep" | "sweep2" => 0.672, "slam" => 1.05, _ => 99.0 }
+    let u = sim.Unit { kind: .Sleeper, gen: 7 }
+    let mark = scene.TroopMark {}
+    let warm: u64 = if what == "wake" { 0 } else { 240 }
+    let pics: Vec<image.Image> = []
+    if act is .Run { warm = 240 }
+    let (next, slide, down, old) = (0.0f32, 0.0f32, 0u64, v(0.0, 9.0, 0.0))
+    for n in 0..warm + (long / sim.DT).to_u64() + 1 {
+        if (n == warm || (act is .Run && n == 0)) && what != "wake" {
+            u.act = act
+            u.act_t = 0.0
+            u.act_dur = dur
+        } else { u.act_t += sim.DT }
+        if act is .Run { u.stride += 3.4 * sim.DT }
+        mark.step(u, sim.DT)
+        if what == "sweep2" && n == warm { mark.turn += 1 }
+        if n < warm { continue }
+        let t = (n - warm).to_f32() * sim.DT
+        let bones = scene.sleeper_bones(mark, u, t, 1.0)
+        let toe = scene.B_LEG_R + 3
+        let p = bones[toe].point(sleeper_build().place(toe).t).mul(size)
+        if act is .Run && p.y < 0.125 && old.y < 0.125 {
+            slide += ab(p.x - old.x + 3.4 * sim.DT) / sim.DT
+            down += 1
+        }
+        old = p
+        if t < land + 0.001 && t + sim.DT > land + 0.001 {
+            let seal = bones[scene.B_WEAPON].point(scene.first_place(scene.B_WEAPON).point(v(scene.SLEEPER_SEAL, 0.0, 0.0))).mul(size)
+            std.sys.Stdio.write_out("$what: as it lands the seal's face is ${tools.hundredths(seal.x.to_f64())} m ahead and ${tools.hundredths(seal.y.to_f64())} m up\n")?
+        }
+        if t + 0.001 >= next && pics.len() < 10 {
+            next += long / 9.0
+            let pose: Vec<scene.Mat> = [scene.Mat.id().scale(size, size, size).after(m) for m in troop_list(bones)]
+            let light = scene.sleeper_light(u, mark.age, t)
+            pics.push(picture(a.levels[0], a.maps, pose, View { eye: v(9.0, 5.0, 12.5), at: v(0.9, 3.3, 0.0), fov: 0.62, w: 400, h: 400, team: sleeper_dye(light) }))
+        }
+    }
+    if down > 0 { std.sys.Stdio.write_out("$what: his sound foot slides ${tools.hundredths((slide / down.to_f32()).to_f64())} m/s\n")? }
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 5))?)?
+}
+
+namespace tools.sculpt.sleeper
+
+pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args[0] == "bake" { tools.sculpt.sleeper_bake(args[1], args.len() > 2)? }
+        if args[0] == "check" { tools.sculpt.sleeper_check(args[1])? }
+        if args[0] == "show" { tools.sculpt.sleeper_show(args[1], args[2], args[3], std.num.parse_u64(args[4])?)? }
+        if args[0] == "strip" { for k in 3..args.len() { tools.sculpt.sleeper_strip(args[1], "${args[2]}/${args[k]}.png", args[k])? } }
+    }
+}

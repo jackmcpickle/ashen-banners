@@ -9,12 +9,12 @@ pub fn beast_file(kind: u64) -> str { match kind { BEAST_WOLF => "assets/wolf.ab
 /// The smallest share of the picture's half height that each level serves. The serpent counts as long as it is.
 pub fn beast_until(kind: u64) -> [f32; 4] { match kind { BEAST_SLEEPER => [0.45, 0.15, 0.0, 0.0], BEAST_SERPENT => [0.90, 0.30, 0.0, 0.0], _ => TROOP_UNTIL } }
 /// Whether a kind has its model yet. Those that don't are drawn as before.
-pub fn beast_sculpted(kind: u64) -> bool { kind != BEAST_SLEEPER }
+pub fn beast_sculpted(kind: u64) -> bool { kind <= BEAST_SERPENT }
 pub fn beast_kind_of(k: sim.Kind) -> Option<u64> {
     let kind = match k { .Wolf => BEAST_WOLF, .Bandit => BEAST_BANDIT, .Clay => BEAST_CLAY, .Sleeper => BEAST_SLEEPER, .Serpent => BEAST_SERPENT, _ => { return .None } }
     if beast_sculpted(kind) { .Some(kind) } else { .None }
 }
-fn beast_bone_count(kind: u64) -> u64 { if kind == BEAST_CLAY || kind == BEAST_SLEEPER { 25 } else { 28 } }
+fn beast_bone_count(kind: u64) -> u64 { match kind { BEAST_CLAY => 25, BEAST_SLEEPER => SLEEPER_BONES, _ => 28 } }
 
 /// What the undyed cloth of bandits is worth, and the colour of the light in clay.
 const BEAST_CLOTH: V3 = V3 { x: 0.560, y: 0.420, z: 0.270 }
@@ -31,6 +31,7 @@ pub fn beast_bones(kind: u64, m: TroopMark, u: sim.Unit, slot: u64, time: f32, a
         let from = if m.eases(now) { wolf_pose(old, before, luck, wolf_ready(luck, time), time) } else { WolfPose {} }
         return wolf_pose(now, turn, luck, from, time).solve()
     }
+    if kind == BEAST_SLEEPER { return sleeper_bones(m, u, time, alpha) }
     if kind == BEAST_SERPENT {
         let from = if now.act_t < 0.35 || m.eases(now) { serpent_pose(old, before, serpent_ready(u.facing, time), time) } else { serpent_ready(u.facing, time) }
         let s = serpent_pose(now, turn, from, time)
@@ -64,7 +65,8 @@ pub fn draw_beast(mut f: Frame, c: Camera, kind: u64, m: TroopMark, u: sim.Unit,
         halo(mut f, c, at.after(bones[B_CHEST]).point(v3(0.20, 1.42, -0.16)), 0.45 + 0.40 * light, BEAST_EMBER, 0.16 * light)
     }
     if kind == BEAST_SLEEPER {
-        let light = sleeper_light(m.clocks(u, alpha).0, time)
+        let now = m.clocks(u, alpha).0
+        let light = sleeper_light(now, m.age, time)
         dye = BEAST_FROST.mul(light)
         if light > 0.7 { halo(mut f, c, at.after(bones[B_WEAPON]).after(beast_build(kind).place(B_WEAPON)).point(v3(1.07, 0.0, 0.0)), 1.5, BEAST_FROST, 0.22 * light) }
     }

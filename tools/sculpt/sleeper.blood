@@ -1,5 +1,10 @@
-/// The sleeper: a king buried in his armour, who gets up with the seal of his kingdom for a hammer.
+/// The Sleeper: a king buried in his armour, who gets up with the seal of his kingdom for a hammer. A suit of
+/// bone plaques sewn with gold, black iron over it, and a skull behind the beads of his crown.
 namespace tools.sculpt
+
+const SLEEPER_BONE: scene.V3 = scene.V3 { x: 0.460, y: 0.420, z: 0.340 }
+const SLEEPER_IRON: scene.V3 = scene.V3 { x: 0.034, y: 0.036, z: 0.044 }
+const SLEEPER_GOLD: scene.V3 = scene.V3 { x: 0.200, y: 0.115, z: 0.038 }
 
 /// Rows of plaques sewn together, as burial suits are: how far they stand out.
 priv fn sleeper_plaques(x: f32, y: f32) -> f32 {
@@ -8,183 +13,537 @@ priv fn sleeper_plaques(x: f32, y: f32) -> f32 {
     let (_, b) = every(y, tall)
     0.0075 * step(0.0020, 0.0075, lo(wide * 0.5 - ab(a), tall * 0.5 - ab(b)))
 }
+/// Old bone, no two plaques of one shade, with gold wire in the seams and the earth of the grave in its hollows.
+priv fn sleeper_bone(s: Spot, x: f32, y: f32) -> Paint {
+    let (i, _) = every(x, 0.074)
+    let (j, _) = every(y, 0.062)
+    let tone = 0.80 + 0.30 * dice(i.to_i32(), j.to_i32(), 3)
+    let earth = sat(0.75 * step(0.42, 0.72, rough(s.p.mul(5.0), 3)) + 0.45 * step(0.75, 0.25, s.p.y))
+    let c = SLEEPER_BONE.mul(tone * (1.0 + 0.35 * s.edge)).mix(v(0.105, 0.082, 0.058), earth * 0.62)
+    // Bound at the crossings of the seams.
+    let seam = step(0.0042, 0.0012, sleeper_plaques(x, y))
+    c = c.mix(v(0.030, 0.024, 0.018), seam * 0.85)
+    let knot = seam * step(0.0165, 0.0110, ab(ab(x - i * 0.074) - 0.037) + ab(ab(y - j * 0.062) - 0.031))
+    Paint { col: c.mix(SLEEPER_GOLD.mul(1.9), knot), mat: scene.PLAIN, gloss: 0.30 }
+}
+/// Black iron, worn bright along the edges and rusted where it is not.
+priv fn sleeper_iron(s: Spot) -> Paint {
+    let rust = step(0.50, 0.74, rough(s.p.mul(7.0), 3)) * (1.0 - s.edge)
+    let c = SLEEPER_IRON.mul(1.0 + 3.2 * s.edge - 0.6 * s.dent).mix(v(0.060, 0.026, 0.012), rust * 0.55)
+    Paint { col: c, mat: scene.METAL, gloss: 0.44 - 0.18 * rust }
+}
+/// Gold gone brown in the hollows.
+priv fn sleeper_gilt(s: Spot) -> Paint {
+    let c = SLEEPER_GOLD.mul(0.70 + 0.55 * noise(s.p.mul(19.0)) + 1.5 * s.edge).mix(v(0.020, 0.011, 0.006), sat(s.dent * 1.4))
+    Paint { col: c, mat: scene.METAL, gloss: 0.50 + 0.2 * s.edge }
+}
+priv fn sleeper_build() -> scene.Build { scene.beast_build(scene.BEAST_SLEEPER) }
+
+priv fn sleeper_torso(p: scene.V3) -> f32 {
+    let q = half(p)
+    let d = egg(q.sub(v(-0.010, 1.420, 0.0)), v(0.215, 0.235, 0.335))
+    d = blend(d, block(q.sub(v(0.0, 1.330, 0.0)), v(0.165, 0.220, 0.235), 0.10), 0.08)
+    blend(d, egg(q.sub(v(0.010, 1.100, 0.0)), v(0.170, 0.160, 0.215)), 0.07)
+}
 fn sleeper_trunk() -> Raw {
-    let m = solid(Room { lo: v(-0.34, 0.98, -0.46), hi: v(0.36, 1.78, 0.46), cell: 0.0058, slack: 2.4 }, { p =>
-        let q = half(p)
-        let d = egg(q.sub(v(-0.010, 1.420, 0.0)), v(0.215, 0.235, 0.335))
-        d = blend(d, block(q.sub(v(0.0, 1.330, 0.0)), v(0.165, 0.220, 0.235), 0.10), 0.08)
-        d = blend(d, egg(q.sub(v(0.010, 1.100, 0.0)), v(0.170, 0.160, 0.215)), 0.07)
-        let a = std.f32.atan2(p.z, p.x)
-        d -= sleeper_plaques(a * 0.26, p.y) * step(1.56, 1.52, p.y)
-        // Breast plate in two great halves, with a mirror in the middle.
-        let plate = hi(d - 0.028, hi(1.255 - p.y - 0.35 * ab(p.z), hi(p.y - 1.545 + 0.45 * hi(ab(p.z) - 0.15, 0.0), 0.030 - p.x)))
-        d = join(d, plate)
-        let disc = v(p.y - 1.395, p.x - 0.242, p.z)
-        d = join(d, drum(disc, 0.078, 0.024, 0.010))
-        d = join(d, ring(disc.sub(v(0.0, 0.022, 0.0)), 0.066, 0.011))
-        // The collar stands up round his neck.
-        let r = std.f32.sqrt((p.x + 0.030) * (p.x + 0.030) + p.z * p.z)
-        join(d, hi(hi(ab(r - 0.165 - 0.35 * (p.y - 1.62)) - 0.014, ab(p.y - 1.640) - 0.085), p.x - 0.075))
-    })
+    let m = solid(Room { lo: v(-0.34, 0.90, -0.46), hi: v(0.36, 1.80, 0.46), cell: 0.0058, slack: 3.4 }, { p => sleeper_torso(p) - sleeper_plaques(std.f32.atan2(p.z, p.x) * 0.26, p.y) })
+    m.paint({ s => sleeper_bone(s, std.f32.atan2(s.p.z, s.p.x) * 0.26, s.p.y) })
     m.weigh({ s => trunk_skin(s.p) })
+    m.care = 0.8
     move m
 }
+/// Below 0 on the breast plate: two great halves that dip to a point.
+priv fn sleeper_breast_edge(p: scene.V3) -> f32 { hi(1.255 - p.y - 0.35 * ab(p.z), hi(p.y - 1.545 + 0.45 * hi(ab(p.z) - 0.15, 0.0), 0.030 - p.x)) * 0.90 }
+/// The breast plate with its mirror, and the collar that stands round his neck.
+fn sleeper_breast() -> Raw {
+    let clouds: Vec<Curve> = [polyline(scroll(v(0.128, 1.462, 0.0), 0.042, 0.006, -1.2, 1.4, 0.0085, 0.0040, 0.010)), polyline(scroll(v(0.190, 1.415, 0.0), 0.034, 0.005, 2.4, -1.4, 0.0080, 0.0040, 0.010)), polyline(scroll(v(0.128, 1.375, 0.0), 0.026, 0.005, 1.6, 1.3, 0.0070, 0.0035, 0.010))]
+    let m = solid(Room { lo: v(-0.32, 1.08, -0.42), hi: v(0.38, 1.80, 0.42), cell: 0.0054, slack: 3.4 }, { p =>
+        let d = sleeper_torso(p)
+        let e = sleeper_breast_edge(p)
+        let plate = hi(hi(d - 0.028 + 0.010 * step(0.010, 0.0, ab(p.z)), 0.0 - d - 0.010), e)
+        plate = join(plate, hi(ab(d - 0.030) - 0.010, ab(e + 0.014) - 0.014))
+        // A cloud in relief on each breast.
+        for c in clouds { plate = join(plate, hi(c.oval(v(ab(p.z), p.y, d - 0.030)), 0.030 - p.x)) }
+        let disc = v(p.y - 1.395, p.x - 0.242, p.z)
+        plate = join(plate, drum(disc, 0.078, 0.024, 0.010))
+        plate = join(plate, ring(disc.sub(v(0.0, 0.022, 0.0)), 0.066, 0.011))
+        let r = std.f32.sqrt((p.x + 0.030) * (p.x + 0.030) + p.z * p.z)
+        let collar = r - 0.165 - 0.35 * (p.y - 1.62)
+        plate = join(plate, hi(hi(ab(collar) - 0.014, ab(p.y - 1.640) - 0.085), p.x - 0.075))
+        join(plate, hi(hi(ab(collar) - 0.022, ab(p.y - 1.718) - 0.014), p.x - 0.075))
+    })
+    m.paint({ s =>
+        let p = s.p
+        let d = sleeper_torso(p)
+        let disc = std.f32.sqrt((p.y - 1.395) * (p.y - 1.395) + p.z * p.z)
+        if p.x > 0.05 && p.y < 1.60 {
+            if disc < 0.054 { return Paint { col: v(0.170, 0.180, 0.200), mat: scene.METAL, gloss: 0.88 } }
+            if disc < 0.081 || sleeper_breast_edge(p) > -0.0285 || d > 0.0305 { return sleeper_gilt(s) }
+        }
+        if p.y > 1.7025 { sleeper_gilt(s) } else { sleeper_iron(s) }
+    })
+    m.weigh({ s => trunk_skin(s.p) })
+    m.fine = 1.3
+    move m
+}
+/// Four lames in the solid, each wider than the last, and a horn that curls up from the top one.
 fn sleeper_shoulder() -> Raw {
-    let b = scene.beast_build(scene.BEAST_SLEEPER)
     let horn = curve([
         Knot { p: v(-0.020, 0.090, 0.130), r: 0.052, q: 0.045 }, Knot { p: v(-0.040, 0.200, 0.205), r: 0.042, q: 0.036 }
         Knot { p: v(-0.060, 0.310, 0.200), r: 0.026, q: 0.022 }, Knot { p: v(-0.060, 0.400, 0.140), r: 0.003, q: 0.003 }
     ], 7)
-    let m = solid(Room { lo: v(-0.27, -0.33, -0.12), hi: v(0.27, 0.42, 0.36), cell: 0.0060, slack: 2.2 }, { q =>
-        // Four lames, each wider than the last, and a horn that curls up from the top one.
+    let m = solid(Room { lo: v(-0.27, -0.34, -0.14), hi: v(0.27, 0.42, 0.36), cell: 0.0058, slack: 2.4 }, { q =>
         let e = egg(q.sub(v(0.0, -0.020, 0.030)), v(0.205, 0.270, 0.190))
         let (k, _) = beast_band(0.200 - q.y, 0.118)
-        let d = hi(hi(e - 0.026 * k, 0.0 - e - 0.085), hi(-0.268 - q.y, 0.0 - q.z - 0.030))
-        d = join(d, hi(ab(e - 0.024) - 0.016, ab(q.y + 0.262) - 0.018))
-        join(d, horn.oval(q))
+        // Filled right through, so that no side of it is hollow.
+        let d = hi(hi(e - 0.026 * k, -0.262 - q.y), 0.0 - q.z - 0.060)
+        // Padding swells out of its open end round the arm.
+        d = join(d, egg(q.sub(v(0.0, -0.225, 0.030)), v(0.150, 0.105, 0.145)))
+        d = join(d, hi(hi(ab(e - 0.024) - 0.016, ab(q.y + 0.262) - 0.018), 0.0 - q.z - 0.060))
+        // A beast's brow above the horn: two bosses and a ridge between them.
+        let b = v(ab(q.x + 0.010) - 0.082, q.y - 0.055, q.z - 0.198)
+        d = join(d, egg(b, v(0.030, 0.026, 0.022)))
+        join(d, blend(horn.oval(q), hi(horn.oval(q) - 0.010, ab(q.y - 0.150) - 0.012), 0.004))
     })
-    m.place(b.place(scene.B_PAD_R))
+    m.paint({ s =>
+        let q = s.p
+        let (k, _) = beast_band(0.200 - q.y, 0.118)
+        if q.y < -0.284 {
+            // Quilted leather, stitched in rings.
+            let (_, r) = every(std.f32.sqrt(q.x * q.x + (q.z - 0.030) * (q.z - 0.030)), 0.026)
+            return Paint { col: v(0.050, 0.026, 0.018).mul(1.0 - 0.5 * step(0.0045, 0.0015, ab(ab(r) - 0.013)) + 0.6 * s.edge), mat: scene.PLAIN, gloss: 0.16 }
+        }
+        let on_horn = horn.oval(q) < 0.0120
+        if on_horn { return if q.y > 0.290 || ab(q.y - 0.150) < 0.0145 { sleeper_gilt(s) } else { sleeper_iron(s) } }
+        let boss = egg(v(ab(q.x + 0.010) - 0.082, q.y - 0.055, q.z - 0.198), v(0.030, 0.026, 0.022))
+        if k > 0.80 || q.y < -0.242 || boss < 0.002 { sleeper_gilt(s) } else { sleeper_iron(s) }
+    })
+    m.place(sleeper_build().place(scene.B_PAD_R))
     m.bind(scene.B_PAD_R)
     move m
 }
 fn sleeper_arm() -> Raw {
-    let b = scene.beast_build(scene.BEAST_SLEEPER)
+    let b = sleeper_build()
     let long = b.upper_arm + b.forearm
     let f = Fist.new()
-    let m = solid(Room { lo: v(-0.19, -0.90, -0.19), hi: v(0.19, 0.10, 0.19), cell: 0.0052, slack: 2.2 }, { q =>
+    let h = HAND * b.hand
+    let m = solid(Room { lo: v(-0.19, -0.90, -0.19), hi: v(0.19, 0.10, 0.19), cell: 0.0050, slack: 2.2 }, { q =>
         let t = 0.0 - q.y
-        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
         let a = std.f32.atan2(q.x, q.z)
         let d = seg(q, v(0.0, 0.0, 0.0), v(0.0, 0.0 - b.upper_arm, 0.0), 0.098, 0.082) - sleeper_plaques(a * 0.095, t)
         d = blend(d, seg(q, v(0.0, 0.0 - b.upper_arm, 0.0), v(0.0, 0.0 - long, 0.0), 0.084, 0.060), 0.03)
-        // A bracer flared at the elbow, and a point over it.
-        d = join(d, rim(r - 0.118 + 0.13 * (t - 0.33), ab(t - 0.465) - 0.115, 0.008))
-        d = join(d, hi(r - 0.150, hi(ab(t - 0.350) - 0.030 + 0.25 * hi(r - 0.10, 0.0), 0.0 - q.x * 0.0 - 1.0)))
-        let h = HAND * b.hand
         blend(d, f.at(q.add(v(0.0, long, 0.0)).mul(1.0 / h)) * h, 0.010)
+    })
+    m.paint({ s =>
+        let t = 0.0 - s.p.y
+        // His hands are wrapped in the linen he was buried in.
+        if t > long - 0.05 {
+            let (_, x) = every(s.p.y + 0.35 * s.p.x, 0.021)
+            return Paint { col: v(0.200, 0.165, 0.120).mul((0.75 + 0.4 * noise(s.p.mul(40.0))) * (1.0 - 0.55 * step(0.0030, 0.0008, ab(x))) * (1.0 - 0.5 * s.dent)), mat: scene.PLAIN, gloss: 0.05 }
+        }
+        sleeper_bone(s, std.f32.atan2(s.p.x, s.p.z) * 0.095, t)
     })
     m.place(b.place(scene.B_ARM_R + 1))
     m.weigh({ s => beast_arm_skin(b, s.p) })
+    m.care = 1.2
     move m
 }
-/// Skirts of plaques: long ones that part before and behind, under shorter armoured ones at the sides.
-fn sleeper_skirt(short: bool) -> Raw {
-    let (long, out): (f32, f32) = if short { (0.330, 0.050) } else { (0.760, 0.0) }
-    let m = solid(Room { lo: v(-0.60, 0.22, -0.64), hi: v(0.60, 1.14, 0.64), cell: 0.0070, slack: 2.8 }, { p =>
-        let t = 1.090 - p.y
-        let (rx, rz) = (0.185 + out + 0.33 * t, 0.240 + out + 0.32 * t)
-        let r = std.f32.sqrt(p.x * p.x / (rx * rx) + p.z * p.z / (rz * rz))
-        let a = std.f32.atan2(p.z, p.x)
-        let base = (r - 1.0) * rx * 0.92 - sleeper_plaques(a * (0.20 + 0.3 * t), t)
-        let gap = if short { lo(ab(ab(a) - 0.62), ab(ab(a) - 2.45)) } else { lo(ab(a), sim.PI - ab(a)) }
-        let ragged = 0.040 * noise(v(a * 7.0, 1.0, 2.0)) + (if short { 0.0 } else { 0.10 * noise(v(a * 2.4, 5.0, 2.0)) })
-        let d = hi(hi(base, 0.0 - base - 0.026), hi(t - long + ragged, 0.0 - t))
-        d = hi(d, (0.012 + 0.10 * t - gap * rx) * 0.8)
-        if short { join(d, rim(ab(r - 1.06) * rx - 0.034, ab(t - 0.015) - 0.044, 0.014)) } else { d }
+/// A bracer flared at the elbow, in three bands.
+fn sleeper_bracer() -> Raw {
+    let b = sleeper_build()
+    let m = solid(Room { lo: v(-0.20, -0.62, -0.20), hi: v(0.20, -0.28, 0.20), cell: 0.0052, slack: 2.0 }, { q =>
+        let t = 0.0 - q.y
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let wide = 0.118 - 0.13 * (t - 0.33)
+        let d = rim(r - wide, ab(t - 0.465) - 0.115, 0.008)
+        d = join(d, hi(r - 0.152, ab(t - 0.350) - 0.030 + 0.25 * hi(r - 0.10, 0.0)))
+        for at in [0.352f32, 0.452, 0.572] { d = join(d, rim(r - wide - (if at < 0.4 { 0.040 } else { 0.010 }), ab(t - at) - 0.0110, 0.004)) }
+        d
     })
+    m.paint({ s =>
+        let t = 0.0 - s.p.y
+        for at in [0.352f32, 0.452, 0.572] { if ab(t - at) < 0.0125 { return sleeper_gilt(s) } }
+        sleeper_iron(s)
+    })
+    m.place(b.place(scene.B_ARM_R + 1))
+    m.bind(scene.B_ARM_R + 2)
+    move m
+}
+/// How far a place is from the skirt, and where it lies on it: round, down, and past its edges.
+priv fn sleeper_skirt_at(p: scene.V3, short: bool) -> (f32, f32, f32, f32) {
+    let (long, out): (f32, f32) = if short { (0.330, 0.050) } else { (0.760, 0.0) }
+    let t = 1.090 - p.y
+    let (rx, rz) = (0.185 + out + 0.33 * t, 0.240 + out + 0.32 * t)
+    let r = std.f32.sqrt(p.x * p.x / (rx * rx) + p.z * p.z / (rz * rz))
+    let a = std.f32.atan2(p.z, p.x)
+    let gap = if short { lo(ab(ab(a) - 0.62), ab(ab(a) - 2.45)) } else { lo(ab(a), sim.PI - ab(a)) }
+    let ragged = 0.040 * noise(v(a * 7.0, 1.0, 2.0)) + (if short { 0.0 } else { 0.10 * noise(v(a * 2.4, 5.0, 2.0)) })
+    ((r - 1.0) * rx * 0.92, a * (0.20 + 0.3 * t), t, hi(hi(t - long + ragged, 0.0 - t), (0.012 + 0.10 * t - gap * rx) * 0.8))
+}
+/// Skirts of plaques: long ones that part before and behind, under shorter ones at the sides.
+fn sleeper_skirt(short: bool) -> Raw {
+    let m = solid(Room { lo: v(-0.60, 0.22, -0.64), hi: v(0.60, 1.14, 0.64), cell: 0.0068, slack: 2.8 }, { p =>
+        let (far, x, t, edge) = sleeper_skirt_at(p, short)
+        let base = far - sleeper_plaques(x, t)
+        hi(hi(base, 0.0 - far - 0.026), edge)
+    })
+    m.paint({ s =>
+        let (_, x, t, edge) = sleeper_skirt_at(s.p, short)
+        if short && edge > -0.014 { return Paint { col: SLEEPER_GOLD.mul(1.5 - 0.8 * s.dent), mat: scene.PLAIN, gloss: 0.40 } }
+        sleeper_bone(s, x, t)
+    })
+    m.line({ s => sleeper_skirt_at(s.p, short).0 < -0.012 })
     m.weigh({ s => beast_skirt_skin(s.p, 1.02, 0.45, if short { 0.70 } else { 0.88 }) })
     move m
 }
-fn sleeper_leg() -> Raw {
-    let b = scene.beast_build(scene.BEAST_SLEEPER)
-    let at = b.place(scene.B_LEG_R)
-    let m = solid(Room { lo: v(-0.21, -0.01, 0.05), hi: v(0.34, 1.02, 0.50), cell: 0.0060, slack: 2.0 }, { p =>
-        let q = into(at, p)
-        let t = 0.0 - q.y
-        let d = seg(q, v(0.0, 0.0, 0.0), v(0.0, 0.0 - b.thigh, 0.0), 0.125, 0.105)
-        d = blend(d, seg(q, v(0.0, 0.0 - b.thigh, 0.0), v(0.0, -0.86, 0.0), 0.104, 0.082), 0.03)
-        // Greaves with a ridge down the front and a cap at the knee.
-        d = join(d, hi(d - 0.022, hi(ab(t - 0.650) - 0.170, 0.0 - q.x - 0.02)))
-        d = join(d, egg(q.sub(v(0.085, 0.0 - b.thigh + 0.010, 0.0)), v(0.055, 0.085, 0.085)))
-        let f = p.sub(v(0.0, 0.0, b.foot_out))
-        d = blend(d, seg(f, v(-0.040, 0.075, 0.0), v(0.170, 0.055, 0.0), 0.078, 0.066), 0.03)
-        // Toes that turn up.
-        d = blend(d, seg(f, v(0.180, 0.060, 0.0), v(0.245, 0.105, 0.0), 0.052, 0.022), 0.03)
-        hi(d, 0.0 - p.y)
+/// A broad iron belt, and a beast's face for its buckle.
+fn sleeper_belt() -> Raw {
+    let m = solid(Room { lo: v(-0.34, 1.00, -0.38), hi: v(0.40, 1.18, 0.38), cell: 0.0050, slack: 2.0 }, { p =>
+        let (far, _, _, _) = sleeper_skirt_at(v(p.x, 1.075, p.z), true)
+        let d = rim(far - 0.044, ab(p.y - 1.075) - 0.044, 0.014)
+        for y in [1.043f32, 1.107] { d = join(d, rim(ab(far - 0.030) - 0.020, ab(p.y - y) - 0.0090, 0.004)) }
+        // Brow, snout, and a ring in its teeth.
+        let q = half(p).sub(v(0.286, 1.080, 0.0))
+        d = join(d, egg(q, v(0.032, 0.062, 0.070)))
+        d = join(d, egg(q.sub(v(0.026, 0.026, 0.030)), v(0.020, 0.013, 0.026)))
+        d = join(d, egg(q.sub(v(0.034, -0.008, 0.0)), v(0.020, 0.024, 0.020)))
+        join(d, ring(into(scene.Mat.at(v(0.318, 1.046, 0.0)).rot_z(sim.PI * 0.5), p), 0.030, 0.0070))
     })
-    m.weigh({ s => beast_leg_skin(b, s.p) })
+    m.paint({ s =>
+        if s.p.y > 1.112 && sleeper_skirt_at(v(s.p.x, 1.075, s.p.z), true).0 < 0.026 { return Paint { col: v(0.026, 0.034, 0.060).mul(0.7 + 0.5 * noise(s.p.mul(30.0))), mat: scene.PLAIN, gloss: 0.03 } }
+        let buckle = s.p.x > 0.250 && ab(s.p.z) < 0.078
+        if buckle || ab(s.p.y - 1.043) < 0.0105 || ab(s.p.y - 1.107) < 0.0105 { sleeper_gilt(s) } else { sleeper_iron(s) }
+    })
+    m.weigh({ s => trunk_skin(s.p) })
     move m
 }
-/// A mask of plaques for a face, a beard in ringlets, and the crown of a king: a board with strings of beads
-/// before and behind.
-fn sleeper_head() -> Raw {
-    let k = Face { skin: v(0.3, 0.3, 0.3), lips: v(0.3, 0.3, 0.3), iris: v(0.0, 0.0, 0.0), hair: v(0.1, 0.1, 0.1), scowl: 0.012 }
-    let size: f32 = 1.34
-    let m = solid(Room { lo: v(-0.260, -0.340, -0.200), hi: v(0.260, 0.330, 0.200), cell: 0.0042, slack: 2.2 }, { p =>
-        let q = half(p)
-        let d = hi(skull(p, k) - 0.008, -0.130 - p.y)
-        // Deep sockets for the light in them.
-        d = carve(d, egg(q.sub(v(0.092, 0.004, 0.031)), v(0.026, 0.012, 0.021)), 0.005)
-        // The beard hangs in five ropes.
-        for i in 0..3u64 {
-            let z = i.to_f32() * 0.030
-            let low = 0.0 - 0.300 + i.to_f32() * 0.045
-            let rope = seg(q, v(0.082 - 0.012 * i.to_f32(), -0.085, z), v(0.120 - 0.020 * i.to_f32(), low, z * 1.05), 0.0195, 0.0120)
-            d = join(d, rope - 0.0035 * std.f32.sin(p.y * 210.0))
+/// Thighs in plaques, mostly under the skirt.
+fn sleeper_leg() -> Raw {
+    let b = sleeper_build()
+    let at = b.place(scene.B_LEG_R)
+    let m = solid(Room { lo: v(-0.20, 0.36, -0.04), hi: v(0.22, 1.13, 0.46), cell: 0.0064, slack: 2.0 }, { p =>
+        let q = into(at, p)
+        seg(q, v(0.0, 0.0, 0.0), v(0.0, 0.0 - b.thigh - 0.03, 0.0), 0.120, 0.098)
+    })
+    m.paint({ s =>
+        let q = into(at, s.p)
+        sleeper_bone(s, std.f32.atan2(q.z, q.x) * 0.11, 0.0 - q.y)
+    })
+    m.weigh({ s => beast_leg_skin(b, s.p) })
+    m.care = 0.6
+    move m
+}
+/// How far up from the sole the foot's plates are, `x` ahead of the ankle: they turn up at the toe.
+priv fn sleeper_toe(x: f32) -> f32 { 0.085 * step(0.150, 0.300, x) }
+/// Greaves and boots of iron: a ridge down the shin, a mask on the knee, and plates that overlap over the foot to a
+/// gold toe that turns up.
+fn sleeper_boot() -> Raw {
+    let b = sleeper_build()
+    let at = b.place(scene.B_LEG_R)
+    let m = solid(Room { lo: v(-0.22, -0.01, 0.10), hi: v(0.40, 0.66, 0.52), cell: 0.0054, slack: 2.6 }, { p =>
+        let q = into(at, p)
+        let t = 0.0 - q.y
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let calf = 0.112 - 0.030 * step(0.56, 0.84, t) + 0.014 * bump(0.60, 0.12, t)
+        // The ridge.
+        let a = ab(std.f32.atan2(q.z, q.x))
+        let d = rim(r - calf - 0.020 * step(0.30, 0.0, a), ab(t - 0.660) - 0.200, 0.008)
+        for w in [[0.478f32, 0.016], [0.660, 0.008], [0.826, 0.014]] { d = join(d, rim(r - calf - w[1], ab(t - w[0]) - 0.0140, 0.005)) }
+        // The knee: a round boss with a brow, eyes and a snout.
+        let k = v(q.x - 0.098, 0.0 - t + b.thigh - 0.004, q.z)
+        d = join(d, egg(k, v(0.050, 0.088, 0.086)))
+        d = join(d, egg(v(k.x - 0.036, k.y - 0.030, ab(k.z) - 0.034), v(0.022, 0.014, 0.028)))
+        d = join(d, egg(k.sub(v(0.044, -0.012, 0.0)), v(0.022, 0.030, 0.020)))
+        // The foot.
+        let f = p.sub(v(0.0, 0.0, b.foot_out))
+        let up = f.y - sleeper_toe(f.x)
+        let g = v(f.x, up, f.z)
+        let foot = blend(seg(g, v(-0.050, 0.078, 0.0), v(0.120, 0.060, 0.0), 0.088, 0.076), seg(g, v(0.120, 0.052, 0.0), v(0.300, 0.026, 0.0), 0.076, 0.020), 0.04)
+        let (lame, _) = beast_band(f.x + 0.045 + 0.35 * up, 0.066)
+        foot = hi(foot - 0.011 * lame * step(0.0, 0.03, f.x) * step(0.020, 0.040, up), 0.010 - up)
+        // A sole all round.
+        let x = f.x - lo(hi(f.x, -0.050), 0.250)
+        let wide = mix(0.092, 0.022, sat((f.x - 0.100) / 0.190))
+        d = join(d, foot)
+        d = join(d, rim(std.f32.sqrt(x * x + f.z * f.z) - wide, ab(up - 0.012) - 0.0125, 0.004))
+        hi(d * 0.95, 0.0 - p.y)
+    })
+    m.paint({ s =>
+        let q = into(at, s.p)
+        let t = 0.0 - q.y
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let f = s.p.sub(v(0.0, 0.0, b.foot_out))
+        if f.y > 0.150 {
+            for w in [0.478f32, 0.660, 0.826] { if ab(t - w) < 0.0152 && r < 0.150 { return sleeper_gilt(s) } }
+            let k = v(q.x - 0.098, 0.0 - t + b.thigh - 0.004, q.z)
+            if egg(k, v(0.050, 0.088, 0.086)) < 0.004 || k.x > 0.030 { return sleeper_gilt(s) }
+            if ab(std.f32.atan2(q.z, q.x)) < 0.075 { return sleeper_gilt(s) }
+            return sleeper_iron(s)
         }
-        // A round cap with a band, and a pin through it.
+        let up = f.y - sleeper_toe(f.x)
+        let (lame, _) = beast_band(f.x + 0.045 + 0.35 * up, 0.066)
+        if f.x > 0.215 || (f.x > 0.0 && up > 0.045 && lame > 0.84) || (up < 0.0250 && up > 0.0030) { sleeper_gilt(s) } else { sleeper_iron(s) }
+    })
+    m.weigh({ s =>
+        let k = beast_leg_skin(b, s.p)
+        // The toe bends with the ball of the foot.
+        let toe = step(0.120, 0.180, s.p.x) * k.pull[2]
+        k.bone[3] = scene.B_LEG_R.to_u8() + 3
+        k.pull[2] -= toe
+        k.pull[3] = toe
+        k
+    })
+    m.fine = 1.2
+    move m
+}
+
+// The head, in a frame of its own: the size it is made at, and where it goes.
+
+const SLEEPER_SIZE: f32 = 1.34
+priv fn sleeper_head_at() -> scene.Mat { scene.Mat.at(v(0.030, 1.790, 0.0)).scale(SLEEPER_SIZE, SLEEPER_SIZE, SLEEPER_SIZE) }
+/// How deep the gaps between teeth are, near `z` from the middle.
+priv fn sleeper_teeth(z: f32) -> f32 { 0.0030 * step(0.0022, 0.0004, 0.0052 - ab(every(ab(z) - 0.0052, 0.0104).1)) }
+/// The skull above the jaw.
+priv fn sleeper_skull(p: scene.V3) -> f32 {
+    let q = half(p)
+    let d = egg(q.sub(v(-0.012, 0.040, 0.0)), v(0.100, 0.095, 0.080))
+    d = blend(d, egg(q.sub(v(0.034, -0.018, 0.0)), v(0.057, 0.052, 0.050)), 0.02)
+    // A heavy brow that comes down in the middle, and cheekbones that stand clear.
+    d = blend(d, seg(q, v(0.0900, 0.0200, 0.006), v(0.0700, 0.0300, 0.056), 0.0125, 0.0105), 0.010)
+    d = blend(d, seg(q, v(0.0780, -0.0240, 0.040), v(0.008, -0.0140, 0.0730), 0.0125, 0.0080), 0.010)
+    d = blend(d, block(q.sub(v(0.0640, -0.0540, 0.0)), v(0.0300, 0.0230, 0.0310), 0.0120), 0.014)
+    // Eyes, nose, and the hollows of the cheeks.
+    d = carve(d, egg(q.sub(v(0.0940, -0.0010, 0.0325)), v(0.0400, 0.0165, 0.0190)), 0.005)
+    d = carve(d, egg(v(q.x - 0.0980, q.y + 0.0270, q.z - 0.0040 - 0.20 * (0.0 - q.y - 0.018)), v(0.0220, 0.0130, 0.0062)), 0.0025)
+    d = carve(d, egg(q.sub(v(0.0480, -0.0560, 0.0640)), v(0.0320, 0.0220, 0.0190)), 0.010)
+    if p.y < -0.050 && p.x > 0.03 { d += sleeper_teeth(p.z) * step(-0.050, -0.056, p.y) }
+    hi(d, -0.0760 - p.y)
+}
+fn sleeper_mask_paint(s: Spot) -> Paint {
+    let stain = step(0.45, 0.75, rough(s.p.mul(24.0), 3))
+    let c = SLEEPER_BONE.mul(1.08 + 0.3 * s.edge).mix(v(0.120, 0.085, 0.050), 0.45 * stain).mul(1.0 - 0.80 * s.dent)
+    let q = half(s.p)
+    // Black inside the eyes and nose.
+    let hole = lo(egg(q.sub(v(0.0900, -0.0010, 0.0325)), v(0.0400, 0.0150, 0.0175)), egg(q.sub(v(0.0920, -0.0270, 0.0050)), v(0.0200, 0.0120, 0.0060)))
+    Paint { col: c.mix(v(0.004, 0.004, 0.005), step(0.0012, -0.0008, hole)), mat: scene.PLAIN, gloss: 0.28 }
+}
+/// The skull, and the cap and board of his crown.
+fn sleeper_head() -> Raw {
+    let m = solid(Room { lo: v(-0.125, -0.090, -0.095), hi: v(0.125, 0.150, 0.095), cell: 0.0024, slack: 1.8 }, { p => hi(sleeper_skull(p), p.y - 0.095) })
+    m.paint({ s => sleeper_mask_paint(s) })
+    let crown = solid(Room { lo: v(-0.230, 0.020, -0.200), hi: v(0.240, 0.270, 0.200), cell: 0.0040, slack: 1.8 }, { p =>
+        let q = half(p)
         let r = std.f32.sqrt((p.x + 0.010) * (p.x + 0.010) + p.z * p.z)
-        d = join(d, rim(r - 0.098 - 0.03 * (p.y - 0.10), ab(p.y - 0.125) - 0.085, 0.010))
-        d = join(d, rim(r - 0.110, ab(p.y - 0.060) - 0.020, 0.005))
+        let d = rim(r - 0.098 - 0.03 * (p.y - 0.10), ab(p.y - 0.134) - 0.076, 0.010)
+        d = join(d, rim(r - 0.110, ab(p.y - 0.062) - 0.016, 0.005))
+        d = join(d, rim(r - 0.106, ab(p.y - 0.190) - 0.008, 0.004))
+        // A plate over the brow, and the pin through the cap.
+        d = join(d, egg(p.sub(v(0.100, 0.088, 0.0)), v(0.014, 0.034, 0.026)))
         d = join(d, seg(q, v(-0.010, 0.120, 0.0), v(-0.010, 0.120, 0.165), 0.010, 0.010))
         d = join(d, ball(q.sub(v(-0.010, 0.120, 0.168)), 0.020))
-        // The board, tipped a little forward.
-        let c = into(scene.Mat.at(v(0.005, 0.226, 0.0)).rot_z(-0.10), p)
-        d = join(d, block(c, v(0.200, 0.0130, 0.108), 0.006))
-        for i in 0..4u64 {
-            let z = 0.013 + i.to_f32() * 0.0265
-            for end in [1.0f32, -1.0] {
-                let s = v(c.x - 0.188 * end, c.y, ab(c.z) - z)
-                let line = std.f32.sqrt(s.x * s.x + s.z * s.z)
-                let (_, y) = every(c.y, 0.024)
-                d = join(d, hi(lo(line - 0.0045, std.f32.sqrt(line * line + y * y) - 0.0098), hi(c.y, -0.115 - c.y)))
-            }
+        let c = into(sleeper_board(), p)
+        d = join(d, block(c, v(0.200, 0.0110, 0.108), 0.005))
+        join(d, hi(block(c, v(0.206, 0.0160, 0.114), 0.005), 0.0 - block(c, v(0.188, 0.05, 0.096), 0.004)))
+    })
+    crown.paint({ s =>
+        let p = s.p
+        let c = into(sleeper_board(), p)
+        if c.y > -0.017 { return if hi(ab(c.x) - 0.188, ab(c.z) - 0.096) > -0.001 { sleeper_gilt(s) } else { Paint { col: v(0.013, 0.013, 0.018), mat: scene.PLAIN, gloss: 0.35 } } }
+        if ab(p.y - 0.062) < 0.018 || ab(p.y - 0.190) < 0.0095 || ab(p.z) > 0.110 || (p.x > 0.094 && p.y < 0.125) { sleeper_gilt(s) } else { sleeper_iron(s) }
+    })
+    m.add(move crown)
+    m.place(sleeper_head_at())
+    m.bind(scene.B_HEAD)
+    m.care = 1.9
+    m.afar = 1.5
+    m.fine = 1.8
+    move m
+}
+/// The crown's board tips a little forward.
+priv fn sleeper_board() -> scene.Mat { scene.Mat.at(v(0.005, 0.226, 0.0)).rot_z(-0.10) }
+/// The jaw, with a beard in ropes bound in gold.
+fn sleeper_jaw() -> Raw {
+    let m = solid(Room { lo: v(-0.040, -0.340, -0.090), hi: v(0.165, -0.010, 0.090), cell: 0.0027, slack: 2.0 }, { p =>
+        let q = half(p)
+        let d = block(q.sub(v(0.0590, -0.0980, 0.0)), v(0.0310, 0.0170, 0.0290), 0.0110)
+        d = blend(d, seg(q, v(0.0480, -0.1000, 0.0300), v(-0.0080, -0.0800, 0.0560), 0.0125, 0.0105), 0.010)
+        d = blend(d, seg(q, v(-0.0080, -0.0800, 0.0560), v(-0.0060, -0.0300, 0.0620), 0.0105, 0.0080), 0.008)
+        if p.x > 0.04 { d += sleeper_teeth(p.z) * step(-0.098, -0.090, p.y) }
+        for i in 0..3u64 {
+            let n = i.to_f32()
+            let rope = seg(q, v(0.080 - 0.012 * n, -0.106, n * 0.027), v(0.112 - 0.020 * n, -0.300 + n * 0.045, n * 0.030), 0.0180, 0.0100)
+            d = join(d, rope - 0.0032 * std.f32.sin(p.y * 210.0))
         }
         d
     })
-    m.place(scene.Mat.at(v(0.030, 1.790, 0.0)).scale(size, size, size))
+    m.paint({ s =>
+        if s.p.y > -0.118 && s.p.y > -0.200 + s.p.x { return sleeper_mask_paint(s) }
+        if ab(s.p.y + 0.222) < 0.012 { return Paint { col: SLEEPER_GOLD.mul(1.7 - 0.8 * s.dent), mat: scene.PLAIN, gloss: 0.45 } }
+        Paint { col: v(0.120, 0.115, 0.110).mul(0.65 + 0.6 * noise(v(s.p.x * 300.0, s.p.y * 40.0, s.p.z * 300.0)) - 0.4 * s.dent), mat: scene.PLAIN, gloss: 0.12 }
+    })
+    m.place(sleeper_head_at())
+    m.bind(scene.B_JAW)
+    m.care = 1.6
+    m.fine = 1.4
+    move m
+}
+/// The cold light in his eyes.
+fn sleeper_eyes() -> Raw {
+    let m = solid(Room { lo: v(0.040, -0.020, -0.056), hi: v(0.092, 0.020, 0.056), cell: 0.0022 }, { p => egg(half(p).sub(v(0.0680, -0.0010, 0.0310)), v(0.0100, 0.0088, 0.0118)) })
+    sleeper_burn(mut m)
+    m.place(sleeper_head_at())
     m.bind(scene.B_HEAD)
+    m.care = 3.0
+    m.afar = 2.0
+    move m
+}
+priv fn sleeper_burn(mut m: Raw) { m.paint({ _ => Paint { col: v(1.0, 1.0, 1.0), mat: scene.PLAIN, gloss: 0.1, glow: 1.0, dye: 1.0 } }) }
+/// The strings of beads, before his face (0) or behind his head (1). Those before are short, so that the face shows.
+fn sleeper_beads(end: u64) -> Raw {
+    let long: f32 = if end == 0 { 0.088 } else { 0.150 }
+    let at = scene.SLEEPER_BOARD[end]
+    let m = solid(Room { lo: at.sub(v(0.020, long + 0.020, 0.150)), hi: at.add(v(0.020, 0.022, 0.150)), cell: 0.0042, slack: 1.8 }, { p =>
+        let q = p.sub(at)
+        let (n, z) = every(ab(q.z) - 0.0177, 0.0355)
+        if n > 3.0 { return z.max(0.02) }
+        let line = std.f32.sqrt(q.x * q.x + z * z)
+        let (_, y) = every(q.y + 0.016, 0.032)
+        hi(lo(line - 0.0060, std.f32.sqrt(line * line + y * y) - 0.0130), hi(q.y - 0.012, 0.0 - long - q.y))
+    })
+    m.paint({ s =>
+        let (n, _) = every(s.p.y - at.y + 0.016, 0.032)
+        // Every third bead is gold.
+        let gold_ = n.to_i32() % 3 == 0
+        Paint { col: (if gold_ { SLEEPER_GOLD.mul(1.8) } else { v(0.300, 0.420, 0.400) }).mul(1.0 - 0.5 * s.dent), mat: scene.PLAIN, gloss: 0.7 }
+    })
+    m.bind(scene.SLEEPER_BEADS + end)
+    m.last = 1
+    m.care = 2.2
     move m
 }
 /// What is left of his shroud, from the shoulders to the ground.
 fn sleeper_shroud() -> Raw {
-    let m = cloth(steps(60, []), steps(60, []), 0.010, { u, w =>
+    let m = cloth(steps(60, []), steps(72, []), 0.010, { u, w =>
         let x = (u - 0.5) * 2.0
         let wide = 0.300 + 0.180 * w
         let torn = 0.86 + 0.14 * noise(v(u * 9.0, 0.0, 4.0)) + 0.05 * std.f32.sin(u * 31.0)
-        let fold = 0.030 * std.f32.sin(u * 22.0 + 2.0 * w) * step(0.05, 0.6, w)
-        v(-0.215 - 0.030 * (1.0 - x * x) - 0.260 * w * w - 0.05 * w + fold, 1.600 - 1.480 * w * torn, 0.0 - x * wide)
+        let fold = 0.034 * std.f32.sin(u * 16.0 + 2.0 * w) * step(0.05, 0.6, w)
+        v(-0.215 - 0.085 * step(0.05, 0.34, w) - 0.030 * (1.0 - x * x) - 0.260 * w * w - 0.05 * w + fold, 1.600 - 1.480 * w * torn, 0.0 - x * wide)
     })
+    m.paint({ s =>
+        let fold = 0.80 + 0.28 * std.f32.sin(s.u * 16.0 + 2.0 * s.v)
+        let rot = step(0.40, 0.70, rough(v(s.u * 9.0, s.v * 14.0, 1.0), 3))
+        // Indigo once, with a border of gold thread that has mostly gone.
+        let c = v(0.026, 0.034, 0.060).mix(v(0.060, 0.052, 0.042), 0.65 * rot).mul(fold)
+        let border = bump(0.055, 0.016, s.u) + bump(0.945, 0.016, s.u)
+        Paint { col: c.mix(SLEEPER_GOLD.mul(1.1), border * (1.0 - rot) * 0.8), mat: scene.PLAIN, gloss: 0.03 }
+    })
+    let first = scene.SLEEPER_SHROUD.to_u8()
     m.weigh({ s =>
-        let low = step(1.30, 0.90, s.p.y)
-        Skin { bone: [scene.B_CHEST.to_u8(), scene.B_HIPS.to_u8(), 0, 0], pull: [1.0 - low, low, 0.0, 0.0] }
+        let (a, b) = (step(1.22, 0.98, s.p.y), step(0.72, 0.48, s.p.y))
+        let top = step(1.48, 1.60, s.p.y)
+        Skin { bone: [scene.B_CHEST.to_u8(), first, first + 1, first + 2], pull: [top, (1.0 - top) * (1.0 - a), a * (1.0 - b), a * b] }
     })
+    m.care = 1.2
     move m
 }
-/// The seal of state on a shaft: a cube of stone cut with characters below, and a beast crouched on top for a
-/// handle. The shaft goes in through the beast, so the seal's face strikes the ground.
+
+// The seal of state on a shaft, in the weapon's frame: its face strikes the ground.
+
+/// A character in seal script, some 0.23 m square: how far a place is from its strokes.
+priv fn sleeper_script(x: f32, y: f32) -> f32 {
+    let r = hi(ab(x), ab(y))
+    let outer = hi(ab(r - 0.105) - 0.0095, hi(0.022 - ab(x), 0.0 - y) * step(0.0, 0.03, y))
+    let inner = hi(ab(r - 0.056) - 0.0090, hi(0.018 - ab(y), x - 0.0) * step(0.02, 0.0, x))
+    let bar = lo(hi(ab(x) - 0.0085, ab(y - 0.050) - 0.055), hi(ab(y) - 0.0085, ab(x) - 0.030))
+    lo(lo(outer, inner), bar)
+}
+/// How far a place is from the strokes cut in the seal, on its face and its four sides, and how deep below the
+/// surface there.
+priv fn sleeper_cut(p: scene.V3) -> (f32, f32) {
+    let face = (sleeper_script(p.y / 1.45, p.z / 1.45) * 1.45, 1.220 - p.x)
+    let side = if ab(p.y) > ab(p.z) { (sleeper_script(p.x - 1.066, p.z), 0.205 - ab(p.y)) } else { (sleeper_script(p.x - 1.066, p.y), 0.205 - ab(p.z)) }
+    if face.1 < side.1 { face } else { side }
+}
+/// A cube of dark stone, stepped at its shoulders and cut with characters.
 fn sleeper_maul() -> Raw {
-    let m = solid(Room { lo: v(-0.86, -0.25, -0.25), hi: v(1.32, 0.25, 0.25), cell: 0.0070, slack: 2.0 }, { p =>
+    let m = solid(Room { lo: v(0.850, -0.240, -0.240), hi: v(1.250, 0.240, 0.240), cell: 0.0060, slack: 2.2 }, { p =>
+        let d = block(p.sub(v(1.070, 0.0, 0.0)), v(0.150, 0.205, 0.205), 0.014)
+        d = join(d, block(p.sub(v(0.915, 0.0, 0.0)), v(0.040, 0.165, 0.165), 0.012))
+        let (cut_, deep) = sleeper_cut(p)
+        // Chips knocked off the edges.
+        let worn = 0.016 * step(0.60, 0.80, noise(p.mul(11.0))) * step(0.055, 0.0, 0.29 - std.f32.sqrt(p.y * p.y + p.z * p.z))
+        hi(d + worn, 0.0 - hi(cut_, deep - 0.014) * 0.9)
+    })
+    m.paint({ s =>
+        let grain = rough(s.p.mul(9.0), 3)
+        let c = v(0.021, 0.025, 0.030).mul(0.65 + 0.8 * grain + 1.3 * s.edge - 0.5 * s.dent)
+        Paint { col: c, mat: scene.PLAIN, gloss: 0.20 }
+    })
+    m.place(sleeper_build().place(scene.B_WEAPON))
+    m.bind(scene.B_WEAPON)
+    m.care = 1.2
+    m.fine = 1.2
+    move m
+}
+/// The light in the characters: flat strokes, which stay whole however coarse the seal gets. They lie in the
+/// carving up close, and coarse levels lift them clear of it.
+fn sleeper_runes() -> Raw {
+    // The strokes of `sleeper_script`: from and to across, then up.
+    let strokes_: [[f32; 4]; 12] = [
+        [-0.1145, 0.1145, -0.1145, -0.0955], [-0.1145, -0.022, 0.0955, 0.1145], [0.022, 0.1145, 0.0955, 0.1145], [-0.1145, -0.0955, -0.0955, 0.0955], [0.0955, 0.1145, -0.0955, 0.0955]
+        [-0.065, 0.065, -0.065, -0.047], [-0.065, 0.065, 0.047, 0.065], [0.047, 0.065, -0.047, 0.047], [-0.065, -0.047, -0.047, -0.018], [-0.065, -0.047, 0.018, 0.047]
+        [-0.0085, 0.0085, -0.030, 0.105], [-0.030, 0.030, -0.0085, 0.0085]
+    ]
+    let m = Raw.new()
+    for side in 0..5u64 {
+        // The face, and then the four sides: the way out, across and up, and the middle of each.
+        let out = [v(1.0, 0.0, 0.0), v(0.0, 1.0, 0.0), v(0.0, -1.0, 0.0), v(0.0, 0.0, 1.0), v(0.0, 0.0, -1.0)][side]
+        let across = if side == 0 { v(0.0, 1.0, 0.0) } else { v(1.0, 0.0, 0.0) }
+        let up = if side == 0 || side < 3 { v(0.0, 0.0, 1.0) } else { v(0.0, 1.0, 0.0) }
+        let size: f32 = if side == 0 { 1.45 } else { 1.0 }
+        let mid = if side == 0 { v(1.220 - 0.008, 0.0, 0.0) } else { v(1.066, 0.0, 0.0).add(out.mul(0.205 - 0.008)) }
+        let turned = across.cross(up).dot(out) < 0.0
+        for s in strokes_ {
+            let first = m.spot.len().to_u32()
+            for c in [(s[0], s[2]), (s[1], s[2]), (s[1], s[3]), (s[0], s[3])] { m.spot.push(Spot { p: mid.add(across.mul(c.0 * size)).add(up.mul(c.1 * size)), n: out }) }
+            for j in (if turned { [0u32, 2, 1, 0, 3, 2] } else { [0u32, 1, 2, 0, 2, 3] }) { m.tri.push(first + j) }
+            m.norm.push(out)
+            m.norm.push(out)
+        }
+    }
+    sleeper_burn(mut m)
+    m.place(sleeper_build().place(scene.B_WEAPON))
+    m.bind(scene.B_WEAPON)
+    m.care = 60.0
+    m.afar = 10.0
+    m.puff = 1.0
+    move m
+}
+/// The iron shaft, and the gold beast that crouches on the seal for a handle.
+fn sleeper_staff() -> Raw {
+    let m = solid(Room { lo: v(-0.88, -0.22, -0.20), hi: v(0.96, 0.18, 0.20), cell: 0.0058, slack: 2.0 }, { p =>
         let r = std.f32.sqrt(p.y * p.y + p.z * p.z)
         let d = hi(r - SHAFT * HAND * 1.15, hi(p.x - 0.90, -0.80 - p.x))
-        d = join(d, egg(p.sub(v(-0.80, 0.0, 0.0)), v(0.050, 0.044, 0.044)))
-        for x in [-0.45f32, 0.28, 0.62] { d = join(d, rim(r - 0.040, ab(p.x - x) - 0.020, 0.006)) }
-        // The cube, stepped at its shoulders.
-        let c = block(p.sub(v(1.070, 0.0, 0.0)), v(0.150, 0.205, 0.205), 0.018)
-        c = join(c, block(p.sub(v(0.915, 0.0, 0.0)), v(0.040, 0.165, 0.165), 0.014))
-        // Bands of fret round it, and the characters on its face.
-        let (_, a) = every(p.y, 0.082)
-        let (_, b) = every(p.z, 0.082)
-        c = hi(c, 0.0 - hi(hi(ab(hi(ab(a), ab(b)) - 0.024) - 0.0070, 1.206 - p.x), hi(ab(p.y), ab(p.z)) - 0.170))
-        c = hi(c, 0.0 - hi(ab(p.x - 1.070) - 0.012, 0.193 - hi(ab(p.y), ab(p.z))))
-        d = join(d, c)
-        // The beast: a back, a head and four feet round the shaft.
-        d = blend(d, egg(p.sub(v(0.830, 0.0, 0.0)), v(0.075, 0.145, 0.100)), 0.02)
-        d = blend(d, egg(p.sub(v(0.790, -0.135, 0.0)), v(0.062, 0.060, 0.062)), 0.02)
+        d = join(d, egg(p.sub(v(-0.80, 0.0, 0.0)), v(0.054, 0.046, 0.046)))
+        for x in [-0.720f32, -0.54, 0.28, 0.62] { d = join(d, rim(r - 0.040, ab(p.x - x) - 0.018, 0.006)) }
+        // A back, a head with horns, four feet, and a tail curled over.
+        d = blend(d, egg(p.sub(v(0.815, 0.0, 0.0)), v(0.072, 0.140, 0.098)), 0.02)
+        d = blend(d, egg(p.sub(v(0.770, -0.140, 0.0)), v(0.056, 0.056, 0.058)), 0.02)
+        d = blend(d, egg(p.sub(v(0.785, -0.186, 0.0)), v(0.032, 0.026, 0.036)), 0.010)
         let q = v(p.x, ab(p.y), ab(p.z))
-        blend(d, egg(q.sub(v(0.870, 0.105, 0.095)), v(0.045, 0.040, 0.034)), 0.012)
+        let z = v(p.x, p.y, ab(p.z))
+        d = blend(d, seg(z, v(0.735, -0.130, 0.028), v(0.665, -0.080, 0.062), 0.016, 0.005), 0.008)
+        d = join(d, egg(z.sub(v(0.745, -0.172, 0.030)), v(0.013, 0.012, 0.012)))
+        d = blend(d, seg(p, v(0.800, 0.125, 0.0), v(0.700, 0.110, 0.0), 0.030, 0.014), 0.012)
+        blend(d, egg(q.sub(v(0.868, 0.105, 0.095)), v(0.045, 0.040, 0.034)), 0.012)
     })
-    m.place(scene.beast_build(scene.BEAST_SLEEPER).place(scene.B_WEAPON))
+    m.paint({ s =>
+        for x in [-0.720f32, -0.54, 0.28, 0.62] { if ab(s.p.x - x) < 0.0195 { return sleeper_gilt(s) } }
+        if s.p.x > 0.655 || s.p.x < -0.770 { sleeper_gilt(s) } else { sleeper_iron(s) }
+    })
+    m.place(sleeper_build().place(scene.B_WEAPON))
     m.bind(scene.B_WEAPON)
+    m.afar = 1.6
     move m
 }

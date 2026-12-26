@@ -279,6 +279,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         if show < 1.0 { thin(mut s.frame, marks, show) }
         let ground_at = lift(p, h + 0.07)
         if !u.kind.fixed() && !(u.act is .Dead) { shade(mut s.frame, ground_at, u.radius * 1.9) }
+        if u.kind is .Sleeper { sleeper_warning(mut s.frame, s.ground, w, u, s.time) }
         if u.kind is .Hero && !(u.act is .Dead) {
             foot_ring(mut s.frame, ground_at, 1.05, if mine { v3(1.0, 0.85, 0.45) } else { team_ui(u.team) }, if mine { 0.6 } else { 0.9 })
             if u.shield_t > 0.0 && u.shield > 0.0 {

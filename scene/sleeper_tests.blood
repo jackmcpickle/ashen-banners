@@ -1,0 +1,34 @@
+/// The Sleeper's blows, against what the sim says of them.
+namespace scene
+
+/// The middle of the seal's face, in metres from where he stands.
+priv fn sleeper_seal_at(u: sim.Unit, turn: u64, age: f32) -> V3 {
+    let bones = sleeper_solve(sleeper_stance(u, turn, age, sleeper_stance(sim.Unit { act_t: 9.0 }, 0, 9.0, Stance {}, 0.0), 0.0), 0.0, 0.0)
+    bones[B_WEAPON].point(first_place(B_WEAPON).point(v3(SLEEPER_SEAL, 0.0, 0.0))).mul(beast_scale(BEAST_SLEEPER))
+}
+
+test "the Sleeper's slam lands on the floor when the sim says, and hangs over his crown well before" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let m = w.move_of(sim.Unit { kind: .Sleeper, act: .Heavy, act_dur: 1.9 })
+    let slam = sim.Unit { kind: .Sleeper, act: .Heavy, act_dur: m.dur }
+    assert sim.fabs(sleeper_seal_at(sim.Unit { act_t: m.at, ..slam }, 0, 9.0).y) < 0.15
+    for t in [0.50f32, 0.70, 0.88] { assert sleeper_seal_at(sim.Unit { act_t: t, ..slam }, 0, 9.0).y > 7.0 }
+    assert sim.fabs(SLEEPER_REACH - m.range - sim.Unit {}.radius) < 0.001
+}
+
+test "nothing but the slam lifts the Sleeper's seal over his head" {
+    for k in 0..40u64 {
+        let t = k.to_f32() * 0.04
+        for turn in 0..2u64 { assert sleeper_seal_at(sim.Unit { act: .Light, act_t: t, act_dur: 1.6 }, turn, 9.0).y < 4.0 }
+        assert sleeper_seal_at(sim.Unit { act: .Run, act_t: 9.0, stride: t * 3.0 }, 0, 9.0).y < 2.0
+        assert sleeper_seal_at(sim.Unit { act: .Dead, act_t: t }, 0, 9.0).y < 4.0
+        assert sleeper_seal_at(sim.Unit { act_t: 9.0 }, 0, t * 2.0).y < 2.0
+    }
+}
+
+test "each of the Sleeper's sweeps has the seal ahead of him as it lands" {
+    for turn in 0..2u64 {
+        let at = sleeper_seal_at(sim.Unit { act: .Light, act_t: 1.6 * 0.42, act_dur: 1.6 }, turn, 9.0)
+        assert at.x > 3.5 && at.x < 5.6 && sim.fabs(at.z) < 1.5
+    }
+}
