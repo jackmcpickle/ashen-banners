@@ -50,6 +50,13 @@ pub fn hero_glow(id: u64) -> V3 {
 
 priv fn Effects.add(mut e: Effects, s: Spark) { if e.sparks.len() < 1400 { e.sparks.push(s) } }
 
+/// Drops item `i`, which must be in the list, and moves the last item into its place.
+priv fn swap_out<T: std.Copy>(mut v: Vec<T>, i: u64) {
+    let last = v.len() - 1
+    v.swap(i, last)
+    v.truncate(last)
+}
+
 priv fn Effects.burst(mut e: Effects, pos: V3, n: u64, speed: f32, col: V3, size: f32, life: f32) {
     for _ in 0..n {
         let a = e.rng.span(0.0, sim.TAU)
@@ -176,7 +183,7 @@ pub fn Effects.step(mut e: Effects, dt: f32) {
     while k < e.sparks.len() {
         let s = e.sparks[k]
         if s.t + dt >= s.life {
-            let _ = try e.sparks.swap_remove(k)
+            swap_out(mut e.sparks, k)
             continue
         }
         e.sparks[k].t = s.t + dt
@@ -189,7 +196,7 @@ pub fn Effects.step(mut e: Effects, dt: f32) {
     while k < e.popups.len() {
         e.popups[k].t += dt
         e.popups[k].pos.y += dt * 1.6
-        if e.popups[k].t > 0.7 { let _ = try e.popups.swap_remove(k) } else { k += 1 }
+        if e.popups[k].t > 0.7 { swap_out(mut e.popups, k) } else { k += 1 }
     }
     e.shake = sim.fmax(e.shake - dt * 1.1, 0.0)
 }
