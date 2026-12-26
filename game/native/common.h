@@ -160,7 +160,7 @@ static inline AbShade ab_shade(const AbGlobals *g) {
     AbShade s = {*g, {0}, {0}};
     for (uint32_t k = 0; k < LAMPS && g->lamps[k * 8 + 3] > 0; k++) {
         const float *l = &g->lamps[k * 8];
-        float d[3] = {l[0] - g->eye[0], l[1] - g->eye[1], l[2] - g->eye[2]}, r = l[3] * 1.74f;  // reflections reach that much further
+        float d[3] = {l[0] - g->eye[0], l[1] - g->eye[1], l[2] - g->eye[2]}, r = l[3];
         float x = d[0] * g->right[0] + d[1] * g->right[1] + d[2] * g->right[2], y = d[0] * g->up[0] + d[1] * g->up[1] + d[2] * g->up[2];
         float z = d[0] * g->fwd[0] + d[1] * g->fwd[1] + d[2] * g->fwd[2];
         if (z < -r) continue;

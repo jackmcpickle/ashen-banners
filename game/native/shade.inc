@@ -359,7 +359,7 @@ typedef struct { float3 light, shine; } Glow;
 
 // Lanterns, towers and spells light what's round them. The tile of the picture that `p` falls in and
 // its slice of distance know which of them can reach it. `look` is the view turned about the normal, for
-// reflections, which carry further than the light. One loop does both: a second one, even when it never
+// reflections, and a gloss of 0 is for what has none. One loop does both: a second one, even when it never
 // ran, made every pixel several times slower.
 FN Glow lamp_light(float3 p, float3 n, float3 look, float gloss, WORLD) {
     Glow sum;
@@ -376,12 +376,12 @@ FN Glow lamp_light(float3 p, float3 n, float3 look, float gloss, WORLD) {
         float4 at = G.lamps[k * 2];
         float3 d = at.xyz - p;
         float far = dot(d, d) / (at.w * at.w);
-        if (far >= 3.0f) { continue; }
+        if (far >= 1.0f) { continue; }
         d = normalize(d);
-        float near = max(1.0f - far, 0.0f);
+        float near = 1.0f - far;
         float3 col = G.lamps[k * 2 + 1].xyz;
         sum.light = sum.light + col * (near * near / (1.0f + far * 6.0f) * (0.35f + 0.65f * clamp(dot(n, d), 0.0f, 1.0f)));
-        sum.shine = sum.shine + col * (pow(max(dot(look, d), 0.0f), gloss) * (1.0f - far / 3.0f));
+        if (gloss > 0.0f) { sum.shine = sum.shine + col * (pow(max(dot(look, d), 0.0f), gloss) * near); }
     }
     return sum;
 }
@@ -432,7 +432,7 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     float3 amb = mix(G.ground.xyz, G.sky.xyz, n.y * 0.5f + 0.5f) + G.sun_color.xyz * (0.035f * (1.0f + dot(n, V3(sun.x, 0.0f, sun.z))));
     amb = amb * finish.x;
     float3 look = mirror_n * (2.0f * dot(mirror_n, v)) - v;
-    Glow glow = lamp_light(p, n, look, wet > 0.0f ? 40.0f : k.gloss * 0.5f, AIR);
+    Glow glow = lamp_light(p, n, look, wet > 0.0f ? 40.0f : (k.mirror > 0.3f ? k.gloss * 0.5f : 0.0f), AIR);
     float3 body = albedo * (1.0f - 0.6f * k.mirror);
     float3 shade = body * amb;
     float3 c = shade + body * (light + glow.light);
