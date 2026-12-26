@@ -55,7 +55,7 @@ Or, from the project folder, `blood run --release game.main`.
 | `headless/` | bot matches without graphics, for balance |
 | `scene/` | turns a match into meshes, animation, effects and HUD |
 | `game/` | the program, and the native host in `game/native` (Metal on macOS, a software renderer for captures on Linux) |
-| `tools/` | the picture gate, contact sheets, and build and test scripts |
+| `tools/` | the picture gate, contact sheets, the font baker, and build and test scripts |
 
 ## Tests
 
@@ -70,4 +70,5 @@ The `mac` workflow runs all of them on every push. When a change of look is mean
 references with the Linux software renderer: 320x180 PNGs of the same six pictures.
 
 `game/main.blood` lists the other capture settings. Fonts: Barlow Condensed and Marcellus SC, both
-under the SIL Open Font License (`assets/OFL-*.txt`).
+under the SIL Open Font License (`assets/OFL-*.txt`). After changing a font or the
+character set, rebake with `blood run --release tools.font.main -- assets`.
