@@ -1,7 +1,7 @@
 [files]
 # Hidden paths hold the workflows, so check them too.
 ignore-hidden = false
-extend-exclude = [".git/", "mise.lock"]
+extend-exclude = [".git/", "mise.lock", "CHANGELOG.md"]
 
 [default.extend-identifiers]
 PNGs = "PNGs"

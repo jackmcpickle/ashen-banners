@@ -6,6 +6,12 @@ citadel. Written in [Blood](https://github.com/anomalyco/blood), drawn with Meta
 
 ## Play
 
+Download the disk image from [Releases](https://github.com/jackmcpickle/ashen-banners/releases), open it and drag the
+game to Applications. It needs an Apple Silicon Mac with macOS 15 or later. The app isn't notarized, so the
+first time macOS refuses to open it: allow it under System Settings > Privacy & Security > Open Anyway.
+
+### Build it yourself
+
 Needs an Apple Silicon Mac, macOS 15 or later, the Xcode Command Line Tools and Blood 0.0.23.
 
 [mise](https://mise.jdx.dev) installs Blood and the lint tools at the versions in `mise.toml`, with the
@@ -62,6 +68,13 @@ needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 | `game/` | the program, and the native host in `game/native` (Metal on macOS, a software renderer for captures on Linux) |
 | `tools/` | the picture gate, contact sheets, the font baker, and build and test scripts |
 
+## Releases
+
+Every merge to `main` runs all the checks, then `tools/release.sh`. Commits since the last tag decide the
+version: `feat` raises the minor number, `fix` the patch number, and a breaking change the major one (the
+minor one before 1.0). Other types release nothing. A release adds to `CHANGELOG.md`, tags the commit and
+publishes the disk image. `mise run dmg` builds an image without releasing it.
+
 ## Tests
 
 | Run | Checks |
@@ -71,7 +84,7 @@ needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 | `sh tools/golden.sh "$PWD/build/ashen" "$PWD/shots"`, then `blood run tools.golden.main -- shots` | six pictures against `tests/golden`. Build first with `blood build game.main -o build/ashen` |
 | `ASHEN_SMOKE=20 build/ashen` | a live window that plays itself |
 
-The `mac` workflow runs all of them on every push. When a change of look is meant, regenerate the
+The `mac` workflow runs all of them on every pull request and again before a release. When a change of look is meant, regenerate the
 references with the Linux software renderer: take the pictures there with `sh tools/golden.sh BINARY DIR ppm`,
 then `blood run tools.refs.main -- DIR`.
 
