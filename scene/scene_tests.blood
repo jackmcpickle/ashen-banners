@@ -149,7 +149,7 @@ test "every mesh is whole: triangles, real corners, unit normals" {
 }
 
 priv fn known(mat: f32) -> bool {
-    for k in [TINT, GLOW, PAINT, CLOTH, SKIN, METAL, STONE, WOODEN, LEAF, SOIL, FLAG, PLAIN, ROOF] { if k == mat { return true } }
+    for k in [TINT, GLOW, PAINT, CLOTH, SKIN, METAL, STONE, WOODEN, LEAF, SOIL, FLAG, PLAIN, ROOF, FALLS] { if k == mat { return true } }
     false
 }
 

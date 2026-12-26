@@ -2,10 +2,11 @@
 ///
 /// Environment, for captures and tests:
 ///   ASHEN_SHOT=file   draw one frame to a file, then exit
-///   ASHEN_SCREEN      select, play (default), board, pause, end, or crowd: ASHEN_CROWD=n stand-ins for soldiers
+///   ASHEN_SCREEN      select, play (default), board, pause, end, or crowd (a bare road)
+///   ASHEN_CROWD=n     adds n stand-ins for champions and soldiers, to weigh what a crowd costs to draw
 ///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then
 ///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..3 casts that skill just before
-///   ASHEN_PIXELS=2560x1600 the size to draw a capture at   ASHEN_TIME=n  draw it n times and print the GPU's time
+///   ASHEN_PIXELS=2560x1600 the size to draw a capture at   ASHEN_TIME=n  draw it n times and print the time each stage takes
 ///   ASHEN_SMOKE=secs  open the window, start a match, play itself for that long, then exit
 namespace game
 
@@ -226,15 +227,18 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
     let cast = env_num("ASHEN_FURY", 0.0).to_u64().to_u8()
     let sw: f32 = 1280.0
     let sh: f32 = 720.0
+    let crowd = env_num("ASHEN_CROWD", if what == "crowd" { 60.0 } else { 0.0 }).to_u64()
     stage.time = 3.0
-    if what == "crowd" {
-        // Stand-ins for the champions and troops, to weigh what a crowd costs to draw.
-        let sizes: [u64; 3] = [1, 2, 5]
+    if crowd > 0 {
         for level in 0..3u64 {
-            let (verts, idx) = scene.dummy(sizes[level])
-            Host.model(0, level.to_u32(), [0.14f32, 0.055, 0.0][level], verts, idx)
+            let (verts, idx) = scene.dummy(scene.HERO_CUTS[level])
+            Host.model(scene.STAND_IN_HERO.to_u32(), level.to_u32(), scene.CUT_UNTIL[level], verts, idx)
+            let (small, small_idx) = scene.dummy(scene.TROOP_CUTS[level])
+            Host.model(scene.STAND_IN_TROOP.to_u32(), level.to_u32(), scene.CUT_UNTIL[level], small, small_idx)
         }
-        stage.parade(env_num("ASHEN_CROWD", 60.0).to_u64(), env_num("ASHEN_DIST", 9.0).to_f32())
+    }
+    if what == "crowd" {
+        stage.parade(env_num("ASHEN_DIST", 9.0).to_f32())
     } else if what == "select" {
         stage.showcase(w, id, side)
         scene.draw_select(mut stage.frame, stage.fonts, id, side, sw, sh, 1.0)
@@ -256,6 +260,18 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         let yaw = env_num("ASHEN_YAW", u.facing.to_f64()).to_f32()
         upload_map(w, side)
         stage.follow(w, seat, yaw, env_num("ASHEN_PITCH", 0.42).to_f32(), env_num("ASHEN_DIST", 10.5).to_f32(), 1.0, true)
+        let builds = env_num("ASHEN_TIME", 0.0).to_u64()
+        if builds > 0 {
+            let began = std.perf.now_ns()
+            for _ in 0..builds {
+                stage.frame.clear()
+                stage.world(w, seat, 1.0)
+                stage.stand_ins(crowd)
+                stage.frame.seal()
+            }
+            std.sys.Stdio.eprintln("cpu: building the world ${(std.perf.now_ns() - began) / builds / 1000} us")
+            stage.frame.clear()
+        }
         stage.world(w, seat, 1.0)
         if what == "end" { scene.draw_end(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
         else if what == "pause" { scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, 1.0) }
@@ -267,6 +283,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
             if what == "board" { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
         }
     }
+    stage.stand_ins(crowd)
     let _ = Host.capture(path)
     let r = present(mut stage, sw, sh)
     std.sys.Stdio.write_out(if r == 1 { "wrote $path\n" } else { "could not write $path\n" })?

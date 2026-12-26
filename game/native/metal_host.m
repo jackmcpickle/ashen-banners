@@ -118,7 +118,7 @@ static void set_grab(uint32_t on) {
 
 static AshenDelegate *delegate;
 
-enum { DEPTH_ONLY, SCENE, SCENE_BLEND, SCREEN, SCREEN_BLEND, AIR_PASS, GLOW_PASS };
+enum { DEPTH_ONLY, SCENE, SCENE_BLEND, SCENE_OVER, SCREEN, SCREEN_BLEND, AIR_PASS, GLOW_PASS };
 
 static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSString *f, int kind) {
     MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
@@ -129,11 +129,11 @@ static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSSt
         return nil;
     }
     MTLRenderPipelineColorAttachmentDescriptor *c = d.colorAttachments[0];
-    if (kind <= SCENE_BLEND) d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
-    if (kind == SCENE || kind == SCENE_BLEND) {
+    if (kind <= SCENE) d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+    if (kind == SCENE) {
         d.rasterSampleCount = SAMPLES;
         c.pixelFormat = MTLPixelFormatRGBA16Float;
-    } else if (kind == AIR_PASS) c.pixelFormat = MTLPixelFormatRGBA16Float;
+    } else if (kind == AIR_PASS || kind == SCENE_BLEND || kind == SCENE_OVER) c.pixelFormat = MTLPixelFormatRGBA16Float;
     else if (kind == GLOW_PASS) c.pixelFormat = MTLPixelFormatRG11B10Float;
     else if (kind != DEPTH_ONLY) c.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
     if (kind == SCENE_BLEND || kind == SCREEN_BLEND) {
@@ -229,7 +229,7 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         p_solid = pipeline(lib, @"solid_v", @"solid_f", SCENE);
         p_fade = pipeline(lib, @"solid_v", @"fade_f", SCENE);
         p_sky = pipeline(lib, @"full_v", @"sky_f", SCENE);
-        p_water = pipeline(lib, @"solid_v", @"water_f", SCENE_BLEND);
+        p_water = pipeline(lib, @"solid_v", @"water_f", SCENE_OVER);
         p_fx = pipeline(lib, @"fx_v", @"fx_f", SCENE_BLEND);
         p_air = pipeline(lib, @"full_v", @"air_f", AIR_PASS);
         p_smooth_x = pipeline(lib, @"full_v", @"smooth_x_f", AIR_PASS);
@@ -594,7 +594,6 @@ static void draw_scene(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
     [e setVertexBuffer:insts[f] offset:0 atIndex:1];
     [e setFragmentTexture:t_near atIndex:0];
     [e setFragmentTexture:t_far atIndex:1];
-    [e setFragmentTexture:slots[2] atIndex:2];
     [e setFragmentTexture:t_grain atIndex:5];
     [e setFrontFacingWinding:MTLWindingCounterClockwise];
     [e setCullMode:MTLCullModeBack];
@@ -609,11 +608,29 @@ static void draw_scene(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
     draw_pass(e, &views[CAMERA], 4);
     [e setRenderPipelineState:p_body_fade];
     draw_pass(e, &views[CAMERA], 5);
-    [e setVertexBuffer:insts[f] offset:0 atIndex:1];
     [e setCullMode:MTLCullModeNone];
     [e setDepthStencilState:d_read];
     [e setRenderPipelineState:p_sky];  // at the far plane, so only where nothing stands
     [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [e endEncoding];
+}
+
+static void draw_clear(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f) {
+    MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
+    d.colorAttachments[0].texture = t_scene;
+    d.colorAttachments[0].loadAction = MTLLoadActionLoad;
+    d.colorAttachments[0].storeAction = MTLStoreActionStore;
+    id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d];
+    float size[4] = {t_scene.width, t_scene.height, 1, 1};
+    [e setVertexBytes:g length:sizeof *g atIndex:2];
+    [e setFragmentBytes:g length:sizeof *g atIndex:2];
+    [e setFragmentBytes:size length:sizeof size atIndex:3];
+    [e setVertexBuffer:insts[f] offset:0 atIndex:1];
+    [e setFragmentTexture:t_near atIndex:0];
+    [e setFragmentTexture:t_far atIndex:1];
+    [e setFragmentTexture:slots[2] atIndex:2];
+    [e setFragmentTexture:t_flat atIndex:3];
+    [e setFragmentTexture:t_grain atIndex:5];
     if (slots[2]) {
         [e setRenderPipelineState:p_water];
         draw_pass(e, &views[CAMERA], 1);
@@ -623,20 +640,27 @@ static void draw_scene(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
     [e endEncoding];
 }
 
-// The screen passes, in the order soft_host.c runs them, with the HUD on top.
-static void draw_screen(id<MTLCommandBuffer> cb, const AbGlobals *g, id<MTLTexture> out, id<MTLBuffer> qb, size_t nq) {
+// The screen passes, in the order soft_host.c runs them.
+static void draw_air(id<MTLCommandBuffer> cb, const AbGlobals *g) {
     id<MTLRenderCommandEncoder> e = fill_screen(cb, p_air, t_air, t_flat, g);
     [e setFragmentTexture:t_far atIndex:1];
     finish(e);
     finish(fill_screen(cb, p_smooth_x, t_half, t_air, g));
     finish(fill_screen(cb, p_smooth_y, t_air, t_half, g));
+}
+
+static void draw_glow(id<MTLCommandBuffer> cb, const AbGlobals *g) {
     for (NSUInteger k = 0; k < glows; k++) finish(fill_screen(cb, k ? p_shrink : p_pick, glow_down[k], k ? glow_down[k - 1] : t_scene, g));
     for (NSUInteger k = glows - 1; k-- > 0;) {
-        e = fill_screen(cb, p_spread, glow_up[k], k + 2 == glows ? glow_down[k + 1] : glow_up[k + 1], g);
+        id<MTLRenderCommandEncoder> e = fill_screen(cb, p_spread, glow_up[k], k + 2 == glows ? glow_down[k + 1] : glow_up[k + 1], g);
         [e setFragmentTexture:glow_down[k] atIndex:1];
         finish(e);
     }
-    e = fill_screen(cb, p_final, out, t_scene, g);
+}
+
+// The finished picture, with the HUD on top.
+static void draw_final(id<MTLCommandBuffer> cb, const AbGlobals *g, id<MTLTexture> out, id<MTLBuffer> qb, size_t nq) {
+    id<MTLRenderCommandEncoder> e = fill_screen(cb, p_final, out, t_scene, g);
     [e setFragmentTexture:t_air atIndex:1];
     [e setFragmentTexture:glows > 1 ? glow_up[0] : glow_down[0] atIndex:2];
     [e setFragmentTexture:t_flat atIndex:3];
@@ -657,20 +681,40 @@ static int by_size(const void *a, const void *b) {
     return (d > 0) - (d < 0);
 }
 
-// ASHEN_TIME=n draws the captured frame n times more, one at a time, and prints what the GPU took.
-static void time_frames(int n, void (^draw)(id<MTLCommandBuffer>)) {
+static const char *const STAGES[] = {"sharp shadows", "wide shadows", "solids", "water and effects", "occlusion and air", "glow", "grade and HUD"};
+enum { STAGE_COUNT = 7 };
+
+// The middle of n timings of one stage, or of the whole frame when `stage` is STAGE_COUNT.
+static double time_stage(int n, int stage, void (^draw)(id<MTLCommandBuffer>, int)) {
     double ms[1000];
-    n = MIN(n, 1000);
-    for (int k = 0; k < n; k++) @autoreleasepool {
+    for (int k = 0; k < n; k++)  {
         id<MTLCommandBuffer> cb = [queue commandBuffer];
-        draw(cb);
+        for (int s = 0; s < STAGE_COUNT; s++) if (stage == s || stage == STAGE_COUNT) draw(cb, s);
         [cb commit];
         [cb waitUntilCompleted];
         ms[k] = (cb.GPUEndTime - cb.GPUStartTime) * 1000;
     }
-    if (n < 1) return;
     qsort(ms, n, sizeof *ms, by_size);
-    fprintf(stderr, "gpu ms: min %.2f median %.2f p90 %.2f at %ux%u on %s\n", ms[0], ms[n / 2], ms[n * 9 / 10], shot_w, shot_h, device.name.UTF8String);
+    return ms[n / 2];
+}
+
+// ASHEN_TIME=n draws the captured frame n times more, one at a time, and prints what the GPU took:
+// first whole, then stage by stage. Stages overlap in a whole frame, so they add up to more.
+static void time_frames(int n, double looking, void (^draw)(id<MTLCommandBuffer>, int)) {
+    n = MIN(n, 1000);
+    if (n < 1) return;
+    fprintf(stderr, "gpu ms: median %.2f at %ux%u on %s\n", time_stage(n, STAGE_COUNT, draw), shot_w, shot_h, device.name.UTF8String);
+    for (int s = 0; s < STAGE_COUNT; s++) fprintf(stderr, "  %-18s %.2f\n", STAGES[s], time_stage(n, s, draw));
+    for (int v = 0; v < VIEWS; v++) {
+        size_t tris = 0, things = 0;
+        for (size_t k = 0; k < views[v].count; k++) {
+            Run r = views[v].runs[k];
+            tris += (size_t)r.mesh->pieces[r.piece].count / 3 * r.count;
+            things += r.count;
+        }
+        fprintf(stderr, "  %s: %zu triangles in %zu instances and %zu draws\n", v == CAMERA ? "camera" : STAGES[v], tris, things, views[v].count);
+    }
+    fprintf(stderr, "  cpu: culling and copying %.2f ms\n", looking);
 }
 
 int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq,
@@ -696,6 +740,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         size_targets(w, h);
         dispatch_semaphore_wait(flight, DISPATCH_TIME_FOREVER);
         NSUInteger f = frame_no++ % FLIGHT;
+        CFTimeInterval began = CACurrentMediaTime();
         id<MTLBuffer> qb = room(&quads[f], nq * sizeof *q);
         if (nq) memcpy(qb.contents, q, nq * sizeof *q);
         room(&bones[f], nt * sizeof *t);
@@ -714,14 +759,20 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
             }
         }
         id<MTLTexture> out = shot_mode ? t_out : drawable.texture;
-        void (^draw)(id<MTLCommandBuffer>) = ^(id<MTLCommandBuffer> cb) {
-            draw_shadow(cb, t_near, 0, g, f);
-            draw_shadow(cb, t_far, 1, g, f);
-            draw_scene(cb, g, f);
-            draw_screen(cb, g, out, qb, nq);
+        double looking = (CACurrentMediaTime() - began) * 1000;
+        void (^draw)(id<MTLCommandBuffer>, int) = ^(id<MTLCommandBuffer> cb, int stage) {
+            switch (stage) {
+                case 0: draw_shadow(cb, t_near, 0, g, f); break;
+                case 1: draw_shadow(cb, t_far, 1, g, f); break;
+                case 2: draw_scene(cb, g, f); break;
+                case 3: draw_clear(cb, g, f); break;
+                case 4: draw_air(cb, g); break;
+                case 5: draw_glow(cb, g); break;
+                default: draw_final(cb, g, out, qb, nq);
+            }
         };
         const char *again = shot_mode ? getenv("ASHEN_TIME") : NULL;
-        if (again) time_frames(atoi(again), draw);
+        if (again) time_frames(atoi(again), looking, draw);
 
         id<MTLCommandBuffer> cb = [queue commandBuffer];
         dispatch_semaphore_t done = flight;
@@ -729,7 +780,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
             atomic_store(&took, (ended.GPUEndTime - ended.GPUStartTime) * 1000);
             dispatch_semaphore_signal(done);
         }];
-        draw(cb);
+        for (int s = 0; s < STAGE_COUNT; s++) draw(cb, s);
         id<MTLBuffer> back = nil;
         NSUInteger stride = (w * 4 + 255) & ~(NSUInteger)255;
         if (shot_mode && shot_path) {
