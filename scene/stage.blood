@@ -48,7 +48,7 @@ pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
     for k in 0..sim.HEROES {
         if !sculpted(w.heroes[k].id.to_u64()) { continue }
         let u = w.units[w.heroes[k].unit.ix.to_u64()]
-        s.cast.step(k, u, Mat.at(lift(u.pos, s.height(w, u.pos) + u.z)).rot_y(u.facing), w.time, sim.DT)
+        s.cast.step(k, u, w.move_of(u), Mat.at(lift(u.pos, s.height(w, u.pos) + u.z)).rot_y(u.facing), w.time, sim.DT)
     }
 }
 
@@ -228,9 +228,8 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         s.frame.rim = if !(u.kind is .Hero) { 0.0 } else if mine { 3.0 } else if u.team is .Jade { 1.0 } else { 2.0 }
         let seat_of = u.hero.to_u64()
         if u.kind is .Hero && sculpted(w.heroes[seat_of].id.to_u64()) {
-            s.cast.draw(mut s.frame, seat_of, w.heroes[seat_of].id.to_u64(), wei_stance(u, w.time), Mat.at(at).rot_y(u.facing), team_color(u.team), alpha, if u.flash > 0.0 { 0.30 } else { 0.0 })
-        } else { draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, s.motions[i])
- }
+            s.cast.draw(mut s.frame, seat_of, w.heroes[seat_of].id.to_u64(), Mat.at(at).rot_y(u.facing), team_color(u.team), alpha, show, if u.flash > 0.0 { 0.30 } else { 0.0 })
+        } else { draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, s.motions[i]) }
         s.frame.rim = 0.0
         if show < 1.0 { thin(mut s.frame, marks, show) }
         let ground_at = lift(p, h + 0.07)
@@ -312,9 +311,9 @@ pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
     if sculpted(id) {
         let base = Mat.at(at).rot_y(face + 0.12)
         let u = sim.Unit {}
-        s.cast.step(0, u, base, s.time, sim.DT)
+        s.cast.step(0, u, sim.Move {}, base, s.time, sim.DT)
         s.frame.rim = if jade { 1.0 } else { 2.0 }
-        s.cast.draw(mut s.frame, 0, id, wei_stance(u, s.time), base, team_color(team), 1.0, 0.0)
+        s.cast.draw(mut s.frame, 0, id, base, team_color(team), 1.0, 1.0, 0.0)
         s.frame.rim = 0.0
     } else {
         let k = hero_kit(id, team_color(team))

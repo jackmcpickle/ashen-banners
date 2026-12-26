@@ -224,6 +224,7 @@ pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow 
         let args = std.os.args()
         if args[0] == "bake" { tools.sculpt.wei_bake(args[1], std.num.parse_u64(args[2])?)? }
         if args[0] == "check" { tools.sculpt.wei_check(args[1])? }
+        if args[0] == "strip" { for k in 3..args.len() { tools.sculpt.wei_strip(args[1], "${args[2]}/${args[k]}.png", args[k], false)? } }
         if args[0] == "draft" { tools.sculpt.wei_draft(args[1])? }
         if args[0] == "show" { tools.sculpt.wei_show(args[1], args[2], args[3], std.num.parse_u64(args[4])?, args[5])? }
     }

@@ -1,0 +1,238 @@
+/// How people move, whoever they are: running, guarding, dashing, being struck, falling and dying. A
+/// character brings a `Manner`, which says how they carry their weapon through all that, and stances of
+/// their own for idling and attacking. See wei_moves.blood for one.
+///
+/// Feet on the ground stay where they are in the world: every step is worked out from how far the sim
+/// moves the body. Blows land when the sim says, as beats are set by the move's `at`.
+namespace scene
+
+/// How a character carries the weapon. Only the arms of these stances count: `arms`, `aim`, `hold`,
+/// `free`, `palm` and `elbows`.
+@derive(Copy)
+pub struct Manner {
+    idle: Stance
+    run: Stance
+    guard: Stance
+    /// Thrown off balance, and lying on their back, where the weapon lies along the body.
+    loose: Stance
+    lying: Stance
+}
+
+/// This body with those arms.
+pub fn Stance.armed(s: Stance, a: Stance) -> Stance { Stance { arms: a.arms, aim: a.aim, hold: a.hold, free: a.free, palm: a.palm, elbows: a.elbows, ..s } }
+
+pub fn eased(t: f32) -> f32 { std.f32.smoothstep(0.0, 1.0, t) }
+
+/// Where a foot is in a walk, from the middle of its path: `turn` counts whole double steps, each `long`
+/// metres. For the first `down` of it the foot is on the ground and goes back as fast as the body goes
+/// forward; then it swings through, up to `high` metres up. Also gives how far its heel is raised.
+priv fn footfall(turn: f32, long: f32, down: f32, high: f32) -> (f32, f32, f32) {
+    let p = turn - std.f32.floor(turn)
+    let half = long * down * 0.5
+    if p < down {
+        let q = p / down
+        let heel = 0.75 * std.f32.smoothstep(0.55, 1.0, q) - 0.22 * std.f32.smoothstep(0.18, 0.0, q)
+        return (half - p * long, 0.13 * std.f32.sin(sim.fmax(heel, 0.0)), heel)
+    }
+    let q = (p - down) / (1.0 - down)
+    let (q2, q3) = (q * q, q * q * q)
+    // It leaves and meets the ground going back, though not quite as fast as the ground.
+    let pace = 0.0 - long * (1.0 - down) * 0.55
+    let x = (2.0 * q3 - 3.0 * q2 + 1.0) * (0.0 - half) + (3.0 * q2 - 2.0 * q3) * half + (q3 - 2.0 * q2 + q) * pace + (q3 - q2) * pace
+    let up = std.f32.sin(q * sim.PI)
+    let start = 0.13 * std.f32.sin(0.75) * (1.0 - eased(q * 2.5))
+    (x, start + high * up * (1.15 - 0.45 * q), 0.75 + 0.55 * std.f32.sin(q * 3.4) - 0.97 * eased(q))
+}
+
+/// The length of a double step at a run, and how much of it each foot is on the ground.
+const RUN_LONG: f32 = 3.40
+const RUN_DOWN: f32 = 0.27
+
+pub fn run_body(stride: f32) -> Stance {
+    let turn = stride / RUN_LONG
+    let (rx, ry, rh) = footfall(turn, RUN_LONG, RUN_DOWN, 0.30)
+    let (lx, ly, lh) = footfall(turn + 0.5, RUN_LONG, RUN_DOWN, 0.30)
+    // Lowest in the middle of each footfall. The hips swing with the leg that reaches forward.
+    let a = (turn - RUN_DOWN * 0.5) * sim.TAU
+    let (s, c) = std.f32.sin_cos(a)
+    Stance {
+        hips: v3(0.02, 0.855 - 0.030 * std.f32.cos(2.0 * a), 0.018 * c), turn: v3(0.22 * s, 0.17, 0.05 * c), chest: v3(0.0 - 0.42 * s, 0.20, 0.0 - 0.04 * c)
+        look: v3(0.0, 0.10, 0.0), foot_r: v3(rx, 0.10 + ry, 0.105), foot_l: v3(lx, 0.10 + ly, -0.105)
+        step_r: sim.v2(-0.06, rh), step_l: sim.v2(0.06, lh), knees: sim.v2(0.10, 0.10)
+    }
+}
+
+/// Which way and how fast a unit moves, as it sees it: ahead and to its right.
+priv fn drift_of(u: sim.Unit) -> sim.V2 {
+    let (s, c) = std.f32.sin_cos(u.facing)
+    sim.v2(u.vel.x * c + u.vel.y * s, u.vel.x * s - u.vel.y * c)
+}
+
+/// Braced behind the weapon, or shuffling that way without crossing the feet.
+pub fn guard_body(u: sim.Unit, time: f32) -> Stance {
+    let s = Stance {
+        hips: v3(-0.05, 0.80 + 0.004 * std.f32.sin(time * 2.4), 0.0), turn: v3(-0.30, 0.10, 0.0), chest: v3(-0.12, 0.14, 0.0), look: v3(0.0, 0.10, 0.0)
+        foot_r: v3(-0.30, 0.10, 0.24), foot_l: v3(0.26, 0.10, -0.17), step_r: sim.v2(-0.75, 0.0), step_l: sim.v2(0.05, 0.0), knees: sim.v2(0.45, 0.20)
+    }
+    let go = drift_of(u)
+    let pace = go.length()
+    if pace < 0.1 { return s }
+    let long: f32 = 1.05
+    let (rx, ry, _) = footfall(u.stride / long, long, 0.60, 0.06)
+    let (lx, ly, _) = footfall(u.stride / long + 0.5, long, 0.60, 0.06)
+    s.foot_r = s.foot_r.add(v3(go.x / pace * rx, ry * 0.5, go.y / pace * rx))
+    s.foot_l = s.foot_l.add(v3(go.x / pace * lx, ly * 0.5, go.y / pace * lx))
+    s
+}
+
+/// How far a move has carried the body after `t` seconds. As `run_action` in sim/step.blood has it.
+pub fn carried_by(m: sim.Move, t: f32) -> f32 {
+    m.lunge * (if m.hits > 1 { t } else { sim.fmin(t, m.at + 0.06) })
+}
+
+/// Where the feet end after stepping into a blow.
+const LEAD: f32 = 0.27
+const TRAIL: f32 = -0.36
+
+/// Gives a stance the feet of someone who steps into a blow: one foot stays planted while the other
+/// passes it, and then both stand. A chain of blows thus walks, if `right` takes turns. `from` is the
+/// stance at the start.
+pub fn Stance.stepping(s: Stance, from: Stance, m: sim.Move, t: f32, right: bool) -> Stance {
+    let all = carried_by(m, m.at + 0.06)
+    let left = all - carried_by(m, t)
+    // The planted foot: as it stood at the start, then where it will stand at the end.
+    let gone = carried_by(m, t)
+    let (early, late) = (LEAD - gone, TRAIL + left)
+    let (px, py): (f32, f32) = if all < LEAD - TRAIL + 0.05 { (late, 0.0) }
+        else if early > -0.50 { (early, 0.0) }
+        else if late < 0.10 { (late, 0.0) }
+        else {
+            let q = eased((gone - LEAD - 0.50) / sim.fmax(all - LEAD - 0.60 + TRAIL, 0.05))
+            (sim.mix(-0.50, 0.10, q), 0.16 * std.f32.sin(q * sim.PI))
+        }
+    let lands = m.at * 0.88
+    let q = sim.clampf(t / lands, 0.0, 1.0)
+    let sx = sim.mix(TRAIL, sim.fmin(LEAD + left, 0.60), eased(q))
+    let lead = v3(sx, 0.10 + 0.13 * std.f32.sin(q * sim.PI), 0.15)
+    let heel = 0.55 * std.f32.smoothstep(LEAD, TRAIL, px)
+    let trail = v3(px, 0.10 + py + 0.13 * std.f32.sin(heel), 0.19)
+    let o = s
+    let k = eased(t / 0.07)
+    if right {
+        o.foot_r = from.foot_r.mix(lead, k)
+        o.foot_l = from.foot_l.mix(across(trail), k)
+        o.step_r = sim.v2(-0.12, 0.0)
+        o.step_l = sim.v2(0.60, heel)
+    } else {
+        o.foot_l = from.foot_l.mix(across(lead), k)
+        o.foot_r = from.foot_r.mix(trail, k)
+        o.step_l = sim.v2(0.12, 0.0)
+        o.step_r = sim.v2(-0.60, heel)
+    }
+    o
+}
+
+priv fn across(p: V3) -> V3 { v3(p.x, p.y, 0.0 - p.z) }
+
+/// Short quick steps under a flurry that carries the body on.
+pub fn Stance.shuffling(s: Stance, from: Stance, m: sim.Move, t: f32) -> Stance {
+    let long: f32 = 0.95
+    let turn = carried_by(m, t) / long
+    let (rx, ry, _) = footfall(turn + 0.30, long, 0.62, 0.07)
+    let (lx, ly, _) = footfall(turn + 0.80, long, 0.62, 0.07)
+    let o = s
+    let k = eased(t / 0.07)
+    o.foot_r = from.foot_r.mix(v3(-0.20 + rx, 0.10 + ry * 0.5, 0.19), k)
+    o.foot_l = from.foot_l.mix(v3(0.18 + lx, 0.10 + ly * 0.5, -0.16), k)
+    o
+}
+
+priv fn dash_body() -> Stance {
+    Stance {
+        hips: v3(-0.05, 0.66, 0.0), turn: v3(-0.12, 0.55, 0.0), chest: v3(-0.10, 0.28, 0.0), look: v3(0.0, 0.18, 0.0)
+        foot_r: v3(-0.68, 0.30, 0.13), foot_l: v3(0.44, 0.22, -0.12), step_r: sim.v2(-0.10, 1.05), step_l: sim.v2(0.0, -0.20), knees: sim.v2(0.15, 0.15), lift: 0.04
+    }
+}
+
+/// Hips and head above the ground when lying on the back.
+const LYING: f32 = 0.21
+
+priv fn lying_body() -> Stance {
+    Stance {
+        hips: v3(0.0, 0.97, 0.0), turn: v3(0.0, 0.0, 0.0), chest: v3(0.10, 0.06, 0.0), look: v3(0.45, 0.10, 0.0)
+        foot_r: v3(0.16, 0.16, 0.24), foot_l: v3(0.03, 0.11, -0.20), step_r: sim.v2(-0.5, 0.35), step_l: sim.v2(0.5, 0.35), knees: sim.v2(0.6, 0.4)
+        whole: v3(0.0, -1.53, 0.0), lift: LYING - 0.97
+    }
+}
+
+priv fn crouch_body() -> Stance {
+    Stance {
+        hips: v3(-0.12, 0.52, 0.0), turn: v3(0.0, 0.35, 0.0), chest: v3(0.0, 0.40, 0.0), look: v3(0.0, 0.05, 0.0)
+        foot_r: v3(-0.28, 0.14, 0.20), foot_l: v3(0.18, 0.10, -0.18), step_r: sim.v2(-0.35, 0.55), step_l: sim.v2(0.2, 0.0), knees: sim.v2(0.5, 0.4)
+    }
+}
+
+/// Goes over from one stance to another in `over` seconds.
+priv fn settled_in(from: Stance, t: f32, to: Stance, over: f32) -> Stance { if t >= over { to } else { from.unwound(to).mix(to, eased(t / over)) } }
+
+/// The stance for whatever anyone may do that isn't an attack; `None` for attacks. `from` is how they
+/// stood when it began, and `idle` how they stand at rest.
+pub fn Manner.stance(m: Manner, u: sim.Unit, from: Stance, time: f32) -> Option<Stance> {
+    let t = u.act_t
+    .Some(match u.act {
+        .Idle => settled_in(from, t, m.idle, 0.22)
+        .Run => {
+            let s = run_body(u.stride).armed(m.run)
+            // The weapon rides the bounce of the hips.
+            s.arms.y += s.hips.y - 0.855
+            s.aim.y += (s.hips.y - 0.855) * 1.2
+            settled_in(from, t, s, 0.12)
+        }
+        .Guard => settled_in(from, t, guard_body(u, time).armed(m.guard), 0.10)
+        .Dash => {
+            let go = dash_body().armed(m.run)
+            let land = crouch_body().armed(m.run)
+            play([Beat { t: 0.0, s: from.unwound(go) }, Beat { t: 0.07, s: go }, Beat { t: u.act_dur * 0.68, s: go }, Beat { t: u.act_dur, s: go.mix(land, 0.55) }], t)
+        }
+        .Stagger => {
+            // Knocked back on the heels, then a hand's breadth of recovery at a time.
+            let hit = Stance {
+                hips: v3(-0.16, 0.84, 0.03), turn: v3(0.35, -0.16, 0.06), chest: v3(0.30, -0.34, 0.10), look: v3(-0.15, -0.25, 0.12)
+                foot_r: v3(-0.42, 0.10, 0.22), foot_l: v3(0.20, 0.13, -0.20), step_r: sim.v2(-0.6, 0.0), step_l: sim.v2(0.3, -0.25), knees: sim.v2(0.4, 0.3), jaw: 0.25
+            }.armed(m.loose)
+            let reel = Stance { hips: v3(-0.10, 0.80, -0.02), chest: v3(0.05, 0.22, -0.08), look: v3(0.10, 0.28, -0.05), foot_l: v3(0.20, 0.10, -0.20), step_l: sim.v2(0.3, 0.0), ..hit }
+            let long = sim.fmax(u.act_dur, 0.2)
+            play([Beat { t: 0.0, s: from.unwound(hit) }, Beat { t: sim.fmin(0.07, long * 0.35), s: hit }, Beat { t: long * 0.62, s: hit.mix(reel, 0.8) }, Beat { t: long, s: reel.mix(m.idle, 0.5) }], t)
+        }
+        .Launched => {
+            // Thrown on the back, limbs trailing; the body meets the ground as the sim's height runs out.
+            let s = lying_body().armed(m.loose)
+            s.foot_r = v3(0.34, 0.34, 0.26)
+            s.foot_l = v3(-0.12, 0.16, -0.22)
+            s.chest.y = -0.30
+            s.look.y = 0.35
+            s.whole.y = -1.15 - 0.25 * std.f32.smoothstep(4.0, -5.0, u.vz)
+            s.lift = if u.vz > 0.0 { -0.10 } else { sim.mix(LYING - 0.90, -0.10, std.f32.smoothstep(0.0, 1.0, u.z)) }
+            settled_in(from, t, s, 0.16)
+        }
+        .Down => {
+            let flat = lying_body().armed(m.lying)
+            let rise = crouch_body().armed(m.loose)
+            let long = sim.fmax(u.act_dur, 0.3)
+            play([Beat { t: 0.0, s: from.unwound(flat) }, Beat { t: 0.06, s: flat }, Beat { t: long - 0.26, s: flat }, Beat { t: long - 0.11, s: rise }, Beat { t: long, s: rise.mix(m.idle, 0.7) }], t)
+        }
+        .Dead => {
+            // The knees go, then the rest of him.
+            let sag = Stance {
+                hips: v3(-0.10, 0.60, 0.02), turn: v3(0.15, -0.10, 0.05), chest: v3(0.10, -0.12, 0.05), look: v3(0.0, -0.20, 0.10)
+                foot_r: v3(-0.20, 0.14, 0.20), foot_l: v3(0.14, 0.10, -0.18), step_r: sim.v2(-0.3, 0.5), step_l: sim.v2(0.3, 0.0), knees: sim.v2(0.5, 0.4), jaw: 0.3
+            }.armed(m.loose)
+            let flat = lying_body().armed(m.lying)
+            let bounce = flat
+            bounce.lift += 0.05
+            bounce.whole.y += 0.10
+            play([Beat { t: 0.0, s: from.unwound(sag) }, Beat { t: 0.20, s: sag }, Beat { t: 0.46, s: flat }, Beat { t: 0.55, s: bounce }, Beat { t: 0.66, s: flat }], t)
+        }
+        .Light | .Heavy | .Skill => { return .None }
+    })
+}

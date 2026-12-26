@@ -28,17 +28,74 @@ pub struct Stance {
     /// How far each elbow is lifted out from hanging down.
     elbows: sim.V2 = sim.V2 { x: 0.6, y: 0.6 }
     jaw: f32 = 0.0
+    /// The whole figure, weapon and all, turned about the hips (yaw, pitch forward, roll) and then raised.
+    whole: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+    lift: f32 = 0.0
 }
 
-priv fn mix2(a: sim.V2, b: sim.V2, t: f32) -> sim.V2 { sim.V2 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
+/// How many numbers make a stance.
+const STANCE: u64 = 43
+
+priv fn Stance.flat(s: Stance) -> [f32; 43] {
+    [
+        s.hips.x, s.hips.y, s.hips.z, s.turn.x, s.turn.y, s.turn.z, s.chest.x, s.chest.y, s.chest.z, s.look.x, s.look.y, s.look.z
+        s.foot_r.x, s.foot_r.y, s.foot_r.z, s.foot_l.x, s.foot_l.y, s.foot_l.z, s.step_r.x, s.step_r.y, s.step_l.x, s.step_l.y, s.knees.x, s.knees.y
+        s.arms.x, s.arms.y, s.arms.z, s.aim.x, s.aim.y, s.aim.z, s.hold.x, s.hold.y, s.free, s.palm.x, s.palm.y, s.palm.z, s.elbows.x, s.elbows.y, s.jaw
+        s.whole.x, s.whole.y, s.whole.z, s.lift
+    ]
+}
+priv fn stance_of(f: [f32; 43]) -> Stance {
+    Stance {
+        hips: v3(f[0], f[1], f[2]), turn: v3(f[3], f[4], f[5]), chest: v3(f[6], f[7], f[8]), look: v3(f[9], f[10], f[11])
+        foot_r: v3(f[12], f[13], f[14]), foot_l: v3(f[15], f[16], f[17]), step_r: sim.v2(f[18], f[19]), step_l: sim.v2(f[20], f[21]), knees: sim.v2(f[22], f[23])
+        arms: v3(f[24], f[25], f[26]), aim: v3(f[27], f[28], f[29]), hold: sim.v2(f[30], f[31]), free: f[32], palm: v3(f[33], f[34], f[35]), elbows: sim.v2(f[36], f[37]), jaw: f[38]
+        whole: v3(f[39], f[40], f[41]), lift: f[42]
+    }
+}
 
 pub fn Stance.mix(a: Stance, b: Stance, t: f32) -> Stance {
-    Stance {
-        hips: a.hips.mix(b.hips, t), turn: a.turn.mix(b.turn, t), chest: a.chest.mix(b.chest, t), look: a.look.mix(b.look, t)
-        foot_r: a.foot_r.mix(b.foot_r, t), foot_l: a.foot_l.mix(b.foot_l, t), step_r: mix2(a.step_r, b.step_r, t), step_l: mix2(a.step_l, b.step_l, t)
-        knees: mix2(a.knees, b.knees, t), arms: a.arms.mix(b.arms, t), aim: a.aim.mix(b.aim, t), hold: mix2(a.hold, b.hold, t)
-        free: sim.mix(a.free, b.free, t), palm: a.palm.mix(b.palm, t), elbows: mix2(a.elbows, b.elbows, t), jaw: sim.mix(a.jaw, b.jaw, t)
+    let (p, q) = (a.flat(), b.flat())
+    for k in 0..STANCE { p[k] += (q[k] - p[k]) * t }
+    stance_of(p)
+}
+
+priv fn nearest_turn(x: f32, y: f32) -> f32 { y + sim.wrap_angle(x - y) }
+
+/// The same stance with its turns counted so that `to` is reached the short way round.
+pub fn Stance.unwound(s: Stance, to: Stance) -> Stance {
+    let o = s
+    o.aim.x = nearest_turn(s.aim.x, to.aim.x)
+    o.aim.z = nearest_turn(s.aim.z, to.aim.z)
+    o.whole = v3(nearest_turn(s.whole.x, to.whole.x), nearest_turn(s.whole.y, to.whole.y), nearest_turn(s.whole.z, to.whole.z))
+    o
+}
+
+/// A stance to be in at a moment, in seconds from the start of a move.
+@derive(Copy)
+pub struct Beat { t: f32, s: Stance }
+
+/// Passes smoothly through all beats, and stays in the last.
+pub fn play(beats: [Beat], t: f32) -> Stance {
+    let last = beats.len() - 1
+    if t >= beats[last].t { return beats[last].s }
+    let k: u64 = 0
+    while k + 1 < last && beats[k + 1].t <= t { k += 1 }
+    let (b, c) = (beats[k], beats[k + 1])
+    let long = sim.fmax(c.t - b.t, 0.0001)
+    let q = sim.clampf((t - b.t) / long, 0.0, 1.0)
+    let (q2, q3) = (q * q, q * q * q)
+    let (hb, hc, tb, tc) = (2.0 * q3 - 3.0 * q2 + 1.0, 3.0 * q2 - 2.0 * q3, (q3 - 2.0 * q2 + q) * long, (q3 - q2) * long)
+    let (fa, fb, fc, fd) = (beats[if k == 0 { 0 } else { k - 1 }].s.flat(), b.s.flat(), c.s.flat(), beats[std.num.min(k + 2, last)].s.flat())
+    let before = sim.fmax(c.t - beats[if k == 0 { 0 } else { k - 1 }].t, 0.0001)
+    let after = sim.fmax(beats[std.num.min(k + 2, last)].t - b.t, 0.0001)
+    let out = fb
+    for j in 0..STANCE {
+        // It starts and ends at rest.
+        let vb = if k == 0 { 0.0 } else { (fc[j] - fa[j]) / before }
+        let vc = if k + 1 == last { 0.0 } else { (fd[j] - fb[j]) / after }
+        out[j] = fb[j] * hb + fc[j] * hc + vb * tb + vc * tc
     }
+    stance_of(out)
 }
 
 /// `a` after `b`: takes a place through `b`, then `a`.
@@ -153,7 +210,8 @@ pub fn Stance.solve(s: Stance) -> [Mat; 60] {
         at[leg + 2] = Mat.at(ankle).rot_y(gait.x).rot_z(0.0 - gait.y)
         at[leg + 3] = carried(at, first, leg + 2, leg + 3).rot_z(sim.clampf(gait.y, 0.0, 0.7) * 0.8)
     }
-    for k in 0..25u64 { out[k] = at[k].after(first[k].back()) }
+    let all = Mat.at(s.hips.add(v3(0.0, s.lift, 0.0))).turned(s.whole).after(Mat.at(s.hips.mul(-1.0)))
+    for k in 0..25u64 { out[k] = all.after(at[k]).after(first[k].back()) }
     out
 }
 priv fn carried_from(parent: Mat, first: [Mat; 25], up: u64, b: u64) -> Mat { parent.after(first[up].back().after(first[b])) }
