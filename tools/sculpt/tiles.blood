@@ -205,10 +205,10 @@ priv fn dressed_at(u: f32, w: f32) -> Speck {
 priv fn fract(x: f32) -> f32 { x - std.f32.floor(x) }
 
 /// A picture on its way to blocks, `n` square: linear colour and a normal at every texel.
-struct Sheet { n: u64, col: Vec<scene.V3>, norm: Vec<scene.V3> }
+struct TileArt { n: u64, col: Vec<scene.V3>, norm: Vec<scene.V3> }
 
 /// Works out a tile `span` metres square at `n` texels.
-priv fn lay(kind: u64, n: u64, span: f32) -> Sheet needs { std.tasks.Tasks } {
+priv fn lay(kind: u64, n: u64, span: f32) -> TileArt needs { std.tasks.Tasks } {
     let rows: Vec<u64> = []
     for j in 0..n { rows.push(j) }
     let done = std.tasks.par_map_dynamic(rows, 8, { j =>
@@ -219,7 +219,7 @@ priv fn lay(kind: u64, n: u64, span: f32) -> Sheet needs { std.tasks.Tasks } {
         }
         line
     })
-    let s = Sheet { n, col: Vec.with_capacity<scene.V3>(n * n), norm: Vec.with_capacity<scene.V3>(n * n) }
+    let s = TileArt { n, col: Vec.with_capacity<scene.V3>(n * n), norm: Vec.with_capacity<scene.V3>(n * n) }
     let step_m = span / n.to_f32() * 2.0
     for j in 0..n {
         for i in 0..n {
@@ -236,9 +236,9 @@ priv fn lay(kind: u64, n: u64, span: f32) -> Sheet needs { std.tasks.Tasks } {
 }
 
 /// Half the size, averaged.
-priv fn halve(s: Sheet) -> Sheet {
+priv fn halve(s: TileArt) -> TileArt {
     let n = s.n / 2
-    let out = Sheet { n, col: [], norm: [] }
+    let out = TileArt { n, col: [], norm: [] }
     for j in 0..n {
         for i in 0..n {
             let (a, b) = (j * 2 * s.n + i * 2, (j * 2 + 1) * s.n + i * 2)
@@ -329,7 +329,7 @@ priv fn channel_block(mut out: Vec<u8>, t: [f32; 16]) {
 }
 
 /// Packs a tile with all its mips.
-priv fn wrap_up(move first: Sheet) -> Vec<u8> {
+priv fn wrap_up(move first: TileArt) -> Vec<u8> {
     let (colour, normal): (Vec<u8>, Vec<u8>) = ([], [])
     let n = first.n
     let levels: u32 = 0
@@ -361,7 +361,7 @@ priv fn wrap_up(move first: Sheet) -> Vec<u8> {
 }
 
 /// The tile as a picture, lit from the upper left, to judge it by.
-priv fn proof(s: Sheet) -> image.Image {
+priv fn proof(s: TileArt) -> image.Image {
     let px: Vec<u8> = []
     let sun = v(-0.5, -0.45, 0.74).norm()
     for k in 0..s.n * s.n {

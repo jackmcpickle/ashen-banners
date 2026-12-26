@@ -275,7 +275,7 @@ priv fn limb_frame(p: V3, dir: V3, front: V3) -> Mat {
 }
 
 /// Upper arm and forearm that bring a hand from `from` toward `to`, elbow down and out.
-priv fn reach(from: V3, to: V3, out: f32) -> (Mat, Mat) {
+priv fn arm_to(from: V3, to: V3, out: f32) -> (Mat, Mat) {
     let d = to.sub(from)
     let l = sim.clampf(d.length(), 0.12, 0.60)
     let dir = d.norm()
@@ -333,7 +333,7 @@ pub fn draw_body(mut f: Frame, base: Mat, p: Pose, k: Kit, fl: f32) -> Rig {
         let hold = p.both * std.f32.smoothstep(0.85, 0.62, far)
         if hold > 0.05 {
             let free = chest.local(lf.point(v3(0.0, -0.305, 0.0)))
-            let (a, b) = reach(from, free.mix(best, hold), -1.0)
+            let (a, b) = arm_to(from, free.mix(best, hold), -1.0)
             l = chest.mul(a)
             lf = chest.mul(b)
         }
@@ -355,7 +355,7 @@ pub fn draw_body(mut f: Frame, base: Mat, p: Pose, k: Kit, fl: f32) -> Rig {
 
 pub fn hero_kit(id: u64, team: V3) -> Kit {
     let m = M_HERO + id * PARTS
-    let k = Kit { chest: m + PART_CHEST, hips: m + HIPS, head: m + PART_HEAD, upper: m + UPPER, fore: m + FORE, shin: m + SHIN, panel: m + PANEL, team, cloth: v3(0.03, 0.03, 0.04) }
+    let k = Kit { chest: m + PART_CHEST, hips: m + PART_HIPS, head: m + PART_HEAD, upper: m + PART_UPPER, fore: m + PART_FORE, shin: m + PART_SHIN, panel: m + PART_PANEL, team, cloth: v3(0.03, 0.03, 0.04) }
     match id {
         0 => Kit { weapon: M_GLAIVE, panels: 6, drop: 0.50, girth: 0.138, cloth: v3(0.022, 0.050, 0.090), size: 1.08, arms: 0.255, ..k }
         1 => Kit { weapon: M_SABRE, twin: true, panels: 6, drop: 0.46, girth: 0.110, cloth: v3(0.028, 0.020, 0.036), size: 0.99, arms: 0.205, legs: 0.082, thick: 0.86, ..k }

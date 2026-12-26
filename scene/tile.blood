@@ -87,7 +87,7 @@ pub fn dress(verts: [Point], idx: [u32], w: Wear, mean: V3, at_least: f32) -> (V
     let pts: Vec<Point> = Vec.with_capacity<Point>(from.len())
     for (i, q) in from {
         let v = verts[i.to_u64()]
-        let own = v3(squared(v.color[0]), squared(v.color[1]), squared(v.color[2]))
+        let own = v3(unpacked(v.color[0]), unpacked(v.color[1]), unpacked(v.color[2]))
         let paint = if neutral { v3(own.x / mean.x, own.y / mean.y, own.z / mean.z) } else { own }
         let coat = Coat { col: own, surface: v.surface[0].to_f32(), dye: v.surface[1].to_f32() / 255.0, open: v.color[3].to_f32() / 255.0, gloss: v.surface[2].to_f32() / 255.0, glow: v.surface[3].to_f32() / 255.0 }
         let facing = v3(v.normal[0].to_f32(), v.normal[1].to_f32(), v.normal[2].to_f32()).norm()
@@ -96,7 +96,7 @@ pub fn dress(verts: [Point], idx: [u32], w: Wear, mean: V3, at_least: f32) -> (V
     (move pts, move out, span)
 }
 priv fn spot_of(v: Point) -> V3 { v3(v.x, v.y, v.z) }
-priv fn squared(b: u8) -> f32 {
+priv fn unpacked(b: u8) -> f32 {
     let x = b.to_f32() / 255.0
     x * x
 }
