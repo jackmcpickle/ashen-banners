@@ -110,6 +110,9 @@ static inline size_t ab_pieces(const void *v, size_t size, const uint32_t *ix, s
     return made;
 }
 
+// Texels across the two shadow maps. shade.inc knows them too.
+enum { SHADOW = 2048, WIDE_SHADOW = 4096 };
+
 enum { NEAR_SHADOW, FAR_SHADOW, CAMERA, VIEWS };
 typedef struct { AbSides sides[VIEWS]; float eye[3], tall; } AbEyes;
 
@@ -134,6 +137,37 @@ static inline int ab_level(const AbEyes *e, int view, AbBall ball, const float u
     int k = view == FAR_SHADOW ? levels - 1 : view == NEAR_SHADOW ? 1 : 0;
     for (int j = 0; j < levels - 1 && share < until[j]; j++) if (k < j + 1 + (view == NEAR_SHADOW)) k = j + 1 + (view == NEAR_SHADOW);
     return k < levels ? k : levels - 1;
+}
+
+// Which lamps can reach each tile of the picture, one bit a lamp, so that a pixel only looks at those.
+enum { LAMPS = 32, TILES_X = 24, TILES_Y = 16 };
+typedef struct { AbGlobals g; uint32_t tiles[TILES_X * TILES_Y]; } AbShade;  // Globals in shade.inc
+
+// The tiles from `low` to `high` that a lamp spans along one side of the picture.
+static inline void ab_span(float at, float r, float z, float half, int tiles, int *low, int *high) {
+    float a = at - r, b = at + r;
+    a /= (a < 0 ? z - r : z + r) * half;
+    b /= (b > 0 ? z - r : z + r) * half;
+    *low = (int)floorf(fminf(fmaxf((a * 0.5f + 0.5f) * tiles, 0), tiles));
+    *high = (int)floorf(fminf(fmaxf((b * 0.5f + 0.5f) * tiles, -1), tiles - 1));
+}
+
+static inline AbShade ab_shade(const AbGlobals *g) {
+    AbShade s = {*g, {0}};
+    for (uint32_t k = 0; k < LAMPS && g->lamps[k * 8 + 3] > 0; k++) {
+        const float *l = &g->lamps[k * 8];
+        float d[3] = {l[0] - g->eye[0], l[1] - g->eye[1], l[2] - g->eye[2]}, r = l[3];
+        float x = d[0] * g->right[0] + d[1] * g->right[1] + d[2] * g->right[2], y = d[0] * g->up[0] + d[1] * g->up[1] + d[2] * g->up[2];
+        float z = d[0] * g->fwd[0] + d[1] * g->fwd[1] + d[2] * g->fwd[2];
+        if (z < -r) continue;
+        int x0 = 0, x1 = TILES_X - 1, y0 = 0, y1 = TILES_Y - 1;
+        if (z > r + 0.1f) {
+            ab_span(x, r, z, g->right[3], TILES_X, &x0, &x1);
+            ab_span(-y, r, z, g->up[3], TILES_Y, &y0, &y1);
+        }
+        for (int j = y0; j <= y1; j++) for (int i = x0; i <= x1; i++) s.tiles[j * TILES_X + i] |= 1u << k;
+    }
+    return s;
 }
 
 enum { GRAIN = 256 };

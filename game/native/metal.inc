@@ -150,7 +150,7 @@ vertex Solid solid_v(uint id [[vertex_id]], uint n [[instance_id]], const device
 
 static inline float4 lit(Solid v, SHADOWS near_map, SHADOWS far_map, WORLD) {
     float3 n = normalize(v.normal);
-    return shade_surface(v.kind, v.color, n, v.local, v.world, v.misc, v.finish, 1.0f, sun_at(near_map, far_map, v.world, n, AIR), AIR);
+    return shade_surface(v.kind, v.color, n, v.local, v.world, v.misc, v.finish, 1.0f, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, AIR) : 1.0f, AIR);
 }
 
 fragment float4 solid_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) { return lit(v, a, b, AIR); }
@@ -167,7 +167,7 @@ static inline float4 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, TEX pai
     float2 tilt = bumps.sample(s, v.uv).xy * 2.0f - 1.0f;
     float3 bent = tilted(n, tilt, dfdx(v.world), dfdy(v.world), dfdx(v.uv), dfdy(v.uv));
     v.finish.x *= open.sample(s, v.uv).x;
-    return shade_surface(v.kind, v.color * paint.sample(s, v.uv).xyz, bent, v.local, v.world, v.misc, v.finish, 0.0f, sun_at(near_map, far_map, v.world, n, AIR), AIR);
+    return shade_surface(v.kind, v.color * paint.sample(s, v.uv).xyz, bent, v.local, v.world, v.misc, v.finish, 0.0f, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, AIR) : 1.0f, AIR);
 }
 
 fragment float4 dressed_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
