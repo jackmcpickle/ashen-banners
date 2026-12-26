@@ -1,0 +1,171 @@
+/// Bodies, for everyone who shares the skeleton in scene/rig.blood: the trunk that clothes are laid
+/// over, arms, hands that grip, and how skin and cloth follow the bones.
+namespace tools.sculpt
+
+/// `p` as a bone sees it, before anything moves.
+pub fn on_bone(b: u64, p: scene.V3) -> scene.V3 { into(scene.first_place(b), p) }
+
+pub fn trunk(p: scene.V3) -> f32 {
+    let q = v(p.x, p.y, ab(p.z))
+    let d = egg(q.sub(v(-0.012, 1.385, 0.0)), v(0.160, 0.200, 0.222))
+    d = blend(d, egg(q.sub(v(0.006, 1.180, 0.0)), v(0.112, 0.180, 0.152)), 0.08)
+    d = blend(d, egg(q.sub(v(-0.006, 1.020, 0.0)), v(0.128, 0.110, 0.170)), 0.06)
+    // Chest, shoulders sloping up to the neck, and the wide of the back.
+    d = blend(d, egg(q.sub(v(0.092, 1.420, 0.090)), v(0.076, 0.082, 0.110)), 0.030)
+    d = blend(d, seg(q, v(-0.045, 1.630, 0.035), v(-0.024, 1.520, 0.215), 0.058, 0.066), 0.05)
+    blend(d, egg(q.sub(v(-0.080, 1.380, 0.120)), v(0.078, 0.155, 0.105)), 0.05)
+}
+
+/// Follows the hips below the waist and the chest above it.
+pub fn trunk_skin(p: scene.V3) -> Skin {
+    let a = step(1.05, 1.19, p.y)
+    let b = step(1.21, 1.37, p.y)
+    let side = step(0.15, 0.25, ab(p.z)) * step(1.40, 1.50, p.y) * 0.7
+    let collar = if p.z > 0.0 { scene.B_ARM_R } else { scene.B_ARM_L }
+    Skin { bone: [scene.B_HIPS.to_u8(), scene.B_SPINE.to_u8(), scene.B_CHEST.to_u8(), collar.to_u8()], pull: [1.0 - a, a * (1.0 - b), a * b * (1.0 - side), a * b * side] }
+}
+
+/// Follows the right arm. `t` is how far down the arm from the shoulder.
+pub fn arm_skin(p: scene.V3) -> Skin {
+    let t = 0.0 - on_bone(scene.B_ARM_R + 1, p).y
+    let a = step(-0.050, 0.070, t)
+    let e = scene.UPPER_ARM
+    let b = step(e - 0.050, e + 0.050, t)
+    let w = step(e + scene.FOREARM - 0.030, e + scene.FOREARM + 0.012, t)
+    let first = scene.B_ARM_R.to_u8()
+    Skin { bone: [first, first + 1, first + 2, first + 3], pull: [1.0 - a, a * (1.0 - b), a * b * (1.0 - w), a * b * w] }
+}
+
+/// Follows both legs, meeting in the hips.
+pub fn leg_skin(p: scene.V3) -> Skin {
+    let first: u8 = if p.z > 0.0 { scene.B_LEG_R.to_u8() } else { scene.B_LEG_L.to_u8() }
+    let t = 0.9625 - p.y
+    let a = step(-0.060, 0.130, t) * step(-0.010, 0.055, ab(p.z) + hi(t - 0.05, 0.0))
+    let b = step(scene.THIGH - 0.080, scene.THIGH + 0.070, t)
+    let w = step(scene.THIGH + scene.SHIN - 0.060, scene.THIGH + scene.SHIN + 0.010, t)
+    Skin { bone: [scene.B_HIPS.to_u8(), first, first + 1, first + 2], pull: [1.0 - a, a * (1.0 - b), a * b * (1.0 - w), a * b * w] }
+}
+
+fn arm(q: scene.V3) -> f32 {
+    let e = 0.0 - scene.UPPER_ARM
+    // Deltoid, biceps in front, triceps behind, and the groove between them.
+    let d = egg(q.sub(v(0.000, -0.050, 0.014)), v(0.098, 0.125, 0.098))
+    let biceps = egg(q.sub(v(0.036, -0.180, -0.004)), v(0.060, 0.098, 0.062))
+    let triceps = egg(q.sub(v(-0.036, -0.170, 0.004)), v(0.060, 0.115, 0.068))
+    d = blend(d, blend(biceps, triceps, 0.014), 0.018)
+    d = blend(d, egg(q.sub(v(-0.002, e + 0.004, 0.0)), v(0.058, 0.060, 0.054)), 0.03)
+    // Forearm: the great muscle on the thumb's side starts above the elbow.
+    d = blend(d, egg(q.sub(v(0.030, e - 0.058, 0.018)), v(0.054, 0.120, 0.052)), 0.018)
+    d = blend(d, egg(q.sub(v(-0.018, e - 0.075, -0.010)), v(0.056, 0.118, 0.054)), 0.020)
+    d = blend(d, seg(q, v(0.0, e - 0.130, 0.0), v(0.0, e - 0.262, 0.0), 0.055, 0.040), 0.035)
+    d = blend(d, ball(q.sub(v(-0.052, e + 0.006, 0.004)), 0.018), 0.022)
+    // A vein or two.
+    blend(d, seg(q, v(0.078, -0.270, 0.012), v(0.092, -0.150, 0.010), 0.0022, 0.0018), 0.006)
+}
+
+/// Where the shaft lies in a hand: it runs along the hand's X through here.
+pub const GRIP: scene.V3 = scene.V3 { x: 0.0, y: -0.094, z: -0.014 }
+pub const HAND: f32 = 1.42
+pub const SHAFT: f32 = 0.0165
+
+/// A right hand closed round a shaft, seen from the wrist. The thumb is on the +X side.
+pub struct Fist { fingers: Vec<Curve>, thumb: Curve }
+
+pub fn Fist.new() -> Fist {
+    let fingers: Vec<Curve> = []
+    for i in 0..4u64 {
+        let x = 0.0355 - i.to_f32() * 0.0235
+        let fat: f32 = [0.0122f32, 0.0128, 0.0124, 0.0112][i]
+        let r = SHAFT + fat * 0.80
+        let k: Vec<Knot> = []
+        // From the knuckle on the back of the hand, over the shaft and round into the palm.
+        k.push(Knot { p: v(x * 0.94, -0.046, 0.008), r: fat, q: fat })
+        // Straight between the joints, so that each joint is a corner.
+        let bend: [f32; 5] = [0.95, 0.02, -1.35, -2.30, -2.85]
+        let out: [f32; 5] = [0.0085, 0.0075, 0.0068, 0.0040, 0.0010]
+        for j in 0..5u64 {
+            let (s, c) = std.f32.sin_cos(bend[j])
+            k.push(Knot { p: v(x, GRIP.y + s * (r + out[j]), GRIP.z + c * (r + out[j])), r: fat * (1.04 - 0.045 * j.to_f32()), q: fat * (0.96 - 0.04 * j.to_f32()), up: v(0.0, s, c) })
+        }
+        fingers.push(curve(k, 3))
+    }
+    let thumb = curve([
+        Knot { p: v(0.012, -0.014, -0.008), r: 0.0200, q: 0.018 }
+        Knot { p: v(0.036, -0.042, -0.022), r: 0.0180, q: 0.016 }
+        Knot { p: v(0.044, -0.066, -0.038), r: 0.0142, q: 0.012 }
+        Knot { p: v(0.034, -0.086, -0.0475), r: 0.0138, q: 0.011 }
+        Knot { p: v(0.022, -0.098, -0.0480), r: 0.0115, q: 0.010 }
+    ], 4)
+    Fist { fingers: move fingers, thumb: move thumb }
+}
+
+pub fn Fist.at(f: Fist, q: scene.V3) -> f32 {
+    // A palm as thick as a plank, broadest at the knuckles.
+    let d = block(q.sub(v(0.000, -0.044, 0.004)), v(0.0455 - 0.10 * hi(q.y + 0.044, 0.0), 0.038, 0.0185), 0.014)
+    d = blend(d, seg(q, v(0.0, 0.030, 0.0), v(0.002, -0.020, 0.002), 0.0290, 0.0260), 0.024)
+    d = blend(d, egg(q.sub(v(-0.028, -0.048, -0.012)), v(0.020, 0.036, 0.016)), 0.012)
+    let hand = d
+    for i in 0..4u64 {
+        let c = f.fingers[i]
+        let n = c.near(q)
+        // Square in section: a flat back and flat sides.
+        let one = rim(ab(n.side) - n.r * 0.92, ab(n.rise) - n.q * 0.96, n.r * 0.62)
+        if n.past != 0.0 { one = hi(one, n.far - n.r) }
+        one += 0.0008 * bump(0.40, 0.030, n.t) + 0.0008 * bump(0.80, 0.025, n.t)
+        hand = lo(hand, blend(d, one, 0.007))
+    }
+    // Knuckles, and the cords that run to them.
+    for i in 0..4u64 {
+        let x = 0.0355 - i.to_f32() * 0.0235
+        hand = blend(hand, ball(q.sub(v(x, -0.0700, 0.0205)), 0.0078), 0.008)
+        hand = blend(hand, seg(q, v(x, -0.064, 0.0215), v(x * 0.4, -0.008, 0.0200), 0.0032, 0.0018), 0.007)
+    }
+    let t = f.thumb.near(q)
+    let thumb = rim(ab(t.side) - t.r * 0.95, ab(t.rise) - t.q * 0.98, t.r * 0.70)
+    if t.past != 0.0 { thumb = hi(thumb, t.far - t.r) }
+    blend(hand, thumb, 0.004)
+}
+
+/// The bare right arm and its hand.
+pub fn arm_and_fist(skin: scene.V3) -> Raw {
+    let f = Fist.new()
+    let place = scene.first_place(scene.B_ARM_R + 1)
+    let wrist = scene.UPPER_ARM + scene.FOREARM
+    let m = solid(Room { lo: v(-0.120, -0.780, -0.120), hi: v(0.125, -0.190, 0.125), cell: 0.0021 }, { q =>
+        let d = hi(arm(q), q.y + 0.222)
+        // Nothing shows under the bracer, so nothing is there to poke through it.
+        d = cut(d, ab(q.y + 0.452) - 0.060)
+        if q.y > 0.0 - wrist + 0.06 { d } else { blend(d, f.at(q.add(v(0.0, wrist, 0.0)).mul(1.0 / HAND)) * HAND, 0.010) }
+    })
+    m.paint({ s =>
+        let q = s.p.add(v(0.0, wrist, 0.0)).mul(1.0 / HAND)
+        let c = skin.mul(1.0 - 0.55 * s.dent + 0.10 * s.edge)
+        // Knuckles and fingertips are redder.
+        let warm = step(-0.055, -0.085, q.y) * step(0.008, 0.022, ab(q.z + 0.012)) * 0.7
+        Paint { col: v(c.x * (1.0 + 0.10 * warm), c.y * (1.0 - 0.12 * warm), c.z * (1.0 - 0.12 * warm)), mat: scene.SKIN }
+    })
+    m.place(place)
+    m.weigh({ s => arm_skin(s.p) })
+    m.care = 1.6
+    move m
+}
+
+pub fn plates(u: f32, w: f32, pu: f32, pw: f32) -> (f32, f32, f32) {
+    let row = std.f32.floor(w / pw)
+    let y = w / pw - row
+    let (_, x) = every(u, pu)
+    let side = pu * 0.5 - ab(x)
+    let foot = (1.0 - y) * pw
+    let gap = step(0.0021, 0.0006, side)
+    let under = step(0.0060, 0.0, w - row * pw)
+    // Two cords in each plate, high up, that tie it to the row above.
+    let cord = step(0.0021, 0.0013, ab(ab(x) - pu * 0.17)) * step(0.20, 0.24, y) * step(0.52, 0.48, y)
+    let out = 0.0015 + 0.0085 * y - 0.0024 * gap + 0.0014 * cord - 0.0020 * step(0.0026, 0.0, foot) - 0.0010 * step(0.004, 0.0, side)
+    (out, hi(gap, under * 0.9), cord)
+}
+
+pub fn trunk_front(y: f32, z: f32) -> f32 {
+    let x: f32 = 0.40
+    for _ in 0..30u64 { x -= trunk(v(x, y, z)) }
+    x
+}

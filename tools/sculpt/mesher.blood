@@ -71,7 +71,7 @@ const SIDE: u64 = 8
 const EDGE: u64 = 9
 
 /// The way out from the surface at `p`, felt for over `h` metres.
-priv fn slope(p: scene.V3, h: f32, f: scene.V3 -> f32) -> scene.V3 {
+fn slope(p: scene.V3, h: f32, f: scene.V3 -> f32) -> scene.V3 {
     let a = f(v(p.x + h, p.y - h, p.z - h))
     let b = f(v(p.x - h, p.y - h, p.z + h))
     let c = f(v(p.x - h, p.y + h, p.z - h))
@@ -379,7 +379,7 @@ pub fn cloth(us: [f32], vs: [f32], thick: f32, at: (f32, f32) -> scene.V3) -> Ra
     m.puff = 0.8
     move m
 }
-priv fn sheet_way(a: f32, b: f32, at: (f32, f32) -> scene.V3) -> scene.V3 {
+fn sheet_way(a: f32, b: f32, at: (f32, f32) -> scene.V3) -> scene.V3 {
     let h: f32 = 0.002
     at(a + h, b).sub(at(a - h, b)).cross(at(a, b + h).sub(at(a, b - h))).norm()
 }

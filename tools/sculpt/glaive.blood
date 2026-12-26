@@ -1,0 +1,155 @@
+/// The great crescent glaive. It lies along +X with the crescent's belly toward -Y, so that Y is the
+/// flat of the hand; its bone sits where the leading hand holds it.
+namespace tools.sculpt
+
+const TAIL: f32 = -0.84
+const NECK: f32 = 0.66
+
+/// Bound shaft, and the gold on it.
+fn glaive_shaft() -> Raw {
+    let m = solid(Room { lo: v(TAIL - 0.10, -0.050, -0.050), hi: v(NECK + 0.02, 0.050, 0.050), cell: 0.0030 }, { p =>
+        let r = std.f32.sqrt(p.y * p.y + p.z * p.z)
+        let a = std.f32.atan2(p.z, p.y)
+        // Cord wound round it.
+        let wind = (p.x + a * 0.0040) / 0.0250
+        let k = wind - std.f32.floor(wind)
+        let d = hi(r - SHAFT * HAND + 0.0012 * step(0.10, 0.02, lo(k, 1.0 - k)), hi(p.x - NECK, TAIL - p.x))
+        // Collars, and the butt with its bulb.
+        for c in [-0.52f32, 0.30] {
+            d = join(d, rim(r - 0.0265, ab(p.x - c) - 0.020, 0.004))
+            for e in [-0.022f32, 0.022] { d = join(d, std.f32.sqrt((r - 0.0255) * (r - 0.0255) + (p.x - c - e) * (p.x - c - e)) - 0.0052) }
+        }
+        d = join(d, rim(r - 0.0265, ab(p.x - TAIL) - 0.030, 0.004))
+        d = join(d, egg(p.sub(v(TAIL - 0.045, 0.0, 0.0)), v(0.046, 0.033, 0.033)))
+        join(d, std.f32.sqrt((r - 0.024) * (r - 0.024) + (p.x - TAIL + 0.012) * (p.x - TAIL + 0.012)) - 0.007)
+    })
+    m.paint({ s =>
+        let x = s.p.x
+        let metal = x < TAIL + 0.032 || ab(x + 0.52) < 0.0285 || ab(x - 0.30) < 0.0285
+        if metal { gold(s) } else { dull(v(0.009, 0.011, 0.024), s) }
+    })
+    m.bind(scene.B_WEAPON)
+    move m
+}
+
+/// The outline of the blade, from the neck: a broad crescent whose back breaks into waves.
+fn crescent() -> Outline {
+    outline([
+        .Corner { x: 0.700, y: -0.041 }
+        // The heel, then the inside of the hook down to its point.
+        .Bend { x: 0.751, y: -0.102 }
+        .Corner { x: 0.812, y: -0.149 }
+        .Bend { x: 0.895, y: -0.086 }
+        .Bend { x: 1.023, y: -0.050 }
+        .Bend { x: 1.142, y: -0.091 }
+        .Bend { x: 1.194, y: -0.179 }
+        .Corner { x: 1.164, y: -0.320 }
+        // Round the outside, the great cutting edge.
+        .Bend { x: 1.298, y: -0.265 }
+        .Bend { x: 1.398, y: -0.117 }
+        .Bend { x: 1.414, y: 0.048 }
+        .Bend { x: 1.341, y: 0.193 }
+        .Corner { x: 1.194, y: 0.279 }
+        // Back along the spine, wave after wave.
+        .Bend { x: 1.227, y: 0.200 }
+        .Bend { x: 1.176, y: 0.149 }
+        .Corner { x: 1.048, y: 0.200 }
+        .Bend { x: 1.078, y: 0.130 }
+        .Bend { x: 1.029, y: 0.094 }
+        .Corner { x: 0.905, y: 0.135 }
+        .Bend { x: 0.932, y: 0.079 }
+        .Bend { x: 0.881, y: 0.055 }
+        .Corner { x: 0.763, y: 0.088 }
+        .Corner { x: 0.700, y: 0.039 }
+    ], 6)
+}
+
+fn glaive_blade() -> Raw {
+    let o = crescent()
+    // Engraved scrolls that follow the waves of its back.
+    let cuts: Vec<Curve> = []
+    for k in 0..4u64 {
+        let at = [sim.v2(0.785f32, -0.020f32), sim.v2(0.895, 0.000), sim.v2(1.020, 0.016), sim.v2(1.165, 0.030)][k]
+        let size: f32 = [0.040f32, 0.052, 0.064, 0.072][k]
+        for line in wave(at, size, 0.10, 0.0066, 1.0) { cuts.push(polyline([Knot { up: v(0.0, 0.0, 1.0), ..q } for q in line])) }
+    }
+    let m = solid(Room { lo: v(0.680, -0.350, -0.030), hi: v(1.460, 0.310, 0.030), cell: 0.0026 }, { p =>
+        let q = v(p.x, p.y, ab(p.z))
+        let e = o.edge(p.x, p.y)
+        // Thick along the back, ground thin toward the edge, with a step where the grinding starts.
+        let belly = step(-0.03, 0.04, hi(0.0 - p.y - 0.02, p.x - 1.28))
+        let ground = 0.0055 + 0.0085 * step(0.0, mix(0.022, 0.056, belly), 0.0 - e)
+        let thin = hi(0.0 - e, 0.0) * 0.34 + 0.0006
+        let d = hi(e, (q.z - lo(ground, thin)) * 0.92)
+        for c in cuts { d = carve(d, c.oval(v(q.x, q.y, q.z - 0.0135)), 0.0020) }
+        d
+    })
+    m.paint({ s =>
+        let e = 0.0 - o.edge(s.p.x, s.p.y)
+        let belly = step(-0.03, 0.04, hi(0.0 - s.p.y - 0.02, s.p.x - 1.28))
+        // The ground edge is bright; the flat above it is a cooler, darker steel.
+        let bright = step(mix(0.024, 0.058, belly), mix(0.016, 0.048, belly), e)
+        let c = v(0.110, 0.120, 0.150).mix(v(0.330, 0.350, 0.390), bright)
+        Paint { col: c.mul(1.0 + 0.5 * s.edge).mix(v(0.050, 0.055, 0.085), sat(s.dent * 1.3)), mat: scene.METAL, gloss: mix(0.5, 0.75, bright) }
+    })
+    m.bind(scene.B_WEAPON)
+    m.care = 1.4
+    move m
+}
+
+/// The gold socket that holds the blade: rings, a ribbed neck and flames that lick up both sides of it.
+fn glaive_socket() -> Raw {
+    let tongues: Vec<Curve> = []
+    let shapes: [[f32; 6]; 5] = [
+        // x and y where it starts, bends and ends.
+        [0.66, 0.012, 0.76, 0.050, 0.865, 0.036], [0.66, -0.012, 0.75, -0.060, 0.850, -0.082], [0.68, 0.0, 0.78, -0.006, 0.880, -0.020]
+        [0.64, 0.020, 0.690, 0.062, 0.745, 0.088], [0.64, -0.020, 0.675, -0.058, 0.715, -0.092]
+    ]
+    for s in shapes {
+        tongues.push(curve([
+            Knot { p: v(s[0], s[1], 0.010), r: 0.016, q: 0.014, up: v(0.0, 0.0, 1.0) }
+            Knot { p: v(s[2], s[3], 0.013), r: 0.0145, q: 0.010, up: v(0.0, 0.0, 1.0) }
+            Knot { p: v(s[4], s[5], 0.012), r: 0.0012, q: 0.004, up: v(0.0, 0.0, 1.0) }
+        ], 10))
+    }
+    let curls: Vec<Curve> = []
+    for line in wave(sim.v2(0.665, 0.004), 0.040, -0.10, 0.0080, 1.0) { curls.push(polyline([Knot { p: v(q.p.x, q.p.y, 0.017), up: v(0.0, 0.0, 1.0), ..q } for q in line])) }
+    let m = solid(Room { lo: v(0.535, -0.105, -0.045), hi: v(0.900, 0.105, 0.045), cell: 0.0024, slack: 1.6 }, { p =>
+        let q = v(p.x, p.y, ab(p.z))
+        let r = std.f32.sqrt(p.y * p.y + p.z * p.z)
+        let wide = 0.0235 + 0.006 * step(0.60, 0.68, p.x) + 0.0014 * std.f32.sin(p.x * 520.0) * step(0.585, 0.59, p.x) * step(0.64, 0.635, p.x)
+        let d = rim(r - wide, ab(p.x - 0.625) - 0.066, 0.006)
+        for x in [0.566f32, 0.582, 0.648] { d = join(d, std.f32.sqrt((r - 0.0265) * (r - 0.0265) + (p.x - x) * (p.x - x)) - 0.0070) }
+        for c in tongues { d = blend(d, c.oval(q), 0.006) }
+        for c in curls { d = crease(d, c.oval(q), 0.0015) }
+        // The eye that the tassel hangs from.
+        join(d, ring(into(scene.Mat.at(v(0.605, -0.040, 0.0)).rot_x(sim.PI * 0.5), p), 0.0115, 0.0036))
+    })
+    m.paint({ s => gold(s) })
+    m.bind(scene.B_WEAPON)
+    m.care = 1.2
+    move m
+}
+
+fn glaive_tassel() -> Raw {
+    let at = v(0.605, -0.052, 0.0)
+    let m = solid(Room { lo: at.sub(v(0.045, 0.240, 0.045)), hi: at.add(v(0.045, 0.012, 0.045)), cell: 0.0026, slack: 1.6 }, { p =>
+        let q = p.sub(at)
+        let a = std.f32.atan2(q.z, q.x)
+        let t = 0.0 - q.y
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let cord = hi(r - 0.0035, ab(t - 0.012) - 0.018)
+        let cap = rim(r - 0.0125 - 0.003 * bump(0.040, 0.012, t), ab(t - 0.042) - 0.0170, 0.004)
+        let bead = egg(q.add(v(0.0, 0.024, 0.0)), v(0.0095, 0.0075, 0.0095))
+        let skirt_ = 0.0125 + 0.090 * (t - 0.055) - 0.10 * hi(t - 0.17, 0.0)
+        let threads = 0.0018 * std.f32.sin(a * 16.0 + t * 12.0)
+        let hair = rim(r - skirt_ - threads, ab(t - 0.130) - 0.0800 - 0.006 * std.f32.sin(a * 7.0), 0.005)
+        join(join(cord, bead), join(cap, hair))
+    })
+    m.paint({ s => if at.y - s.p.y < 0.060 { gold(s) } else { dull(v(0.007, 0.100, 0.090), s) } })
+    m.weigh({ s =>
+        let b = step(0.06, 0.14, at.y - s.p.y)
+        Skin { bone: [scene.WEI_TASSEL.to_u8(), scene.WEI_TASSEL.to_u8() + 1, 0, 0], pull: [1.0 - b, b, 0.0, 0.0] }
+    })
+    move m
+}

@@ -149,7 +149,7 @@ pub fn cells(p: scene.V3) -> (f32, f32) {
 @derive(Copy)
 pub struct Knot { p: scene.V3, r: f32, q: f32, up: scene.V3 = scene.V3 { x: 0.0, y: 1.0, z: 0.0 } }
 
-pub struct Curve { k: Vec<Knot>, reach: f32, mid: scene.V3 }
+pub struct Curve { k: Vec<Knot>, way: Vec<scene.V3>, reach: f32, mid: scene.V3 }
 
 /// Where a place lies against a curve.
 @derive(Copy)
@@ -192,7 +192,10 @@ pub fn polyline(move k: Vec<Knot>) -> Curve {
     for a in k { mid = mid.add(a.p.mul(1.0 / k.len().to_f32())) }
     let reach: f32 = 0.0
     for a in k { reach = hi(reach, a.p.sub(mid).length() + hi(a.r, a.q)) }
-    Curve { k: move k, reach, mid }
+    // The direction at each knot, so that cross-sections turn smoothly from one piece to the next.
+    let way: Vec<scene.V3> = []
+    for i in 0..k.len() { way.push(k[std.num.min(i + 1, k.len() - 1)].p.sub(k[if i == 0 { 0 } else { i - 1 }].p).norm()) }
+    Curve { k: move k, way: move way, reach, mid }
 }
 
 /// A flat scroll in the XY plane that winds from radius `r0` in to `r1` over `turns`, starting at
@@ -227,11 +230,12 @@ pub fn Curve.near(c: Curve, p: scene.V3) -> Near {
         }
     }
     let (a, b) = (c.k[at], c.k[at + 1])
-    let way = b.p.sub(a.p).norm()
+    let way = c.way[at].mix(c.way[at + 1], bt).norm()
     let q = p.sub(a.p.add(b.p.sub(a.p).mul(bt)))
+    let end = (at == 0 && bt <= 0.0) || (at == n - 1 && bt >= 1.0)
     let side = way.cross(a.up.mix(b.up, bt)).norm()
     Near {
-        t: (at.to_f32() + bt) / n.to_f32(), side: q.dot(side), rise: q.dot(side.cross(way)), past: q.dot(way)
+        t: (at.to_f32() + bt) / n.to_f32(), side: q.dot(side), rise: q.dot(side.cross(way)), past: if end { q.dot(way) } else { 0.0 }
         r: mix(a.r, b.r, bt), q: mix(a.q, b.q, bt), far: std.f32.sqrt(best.far)
     }
 }
@@ -256,7 +260,7 @@ pub fn Curve.oval(c: Curve, p: scene.V3) -> f32 {
     let g = len2(x / n.r, y / n.q)
     let d = if g < 0.0001 { 0.0 - lo(n.r, n.q) } else { a * (a - 1.0) / g }
     // Close the ends, where the oval would run on.
-    if ab(n.past) < 0.00001 { d } else { len2(hi(d, 0.0), n.past) }
+    if n.past == 0.0 { d } else { len2(hi(d, 0.0), n.past) }
 }
 /// A flat band with edges rounded by `round`.
 pub fn Curve.band(c: Curve, p: scene.V3, round: f32) -> f32 {
@@ -265,7 +269,7 @@ pub fn Curve.band(c: Curve, p: scene.V3, round: f32) -> f32 {
     let n = c.near(p)
     let k = lo(round, lo(n.r, n.q))
     let d = rim(ab(n.side) - n.r, ab(n.rise) - n.q, k)
-    if ab(n.past) < 0.00001 { d } else { len2(hi(d, 0.0), n.past) }
+    if n.past == 0.0 { d } else { len2(hi(d, 0.0), n.past) }
 }
 
 /// Moves and turns a curve by `m`.
@@ -332,4 +336,18 @@ pub fn Outline.plate(o: Outline, p: scene.V3, thick: f32, bevel: f32) -> f32 {
     let face = ab(p.z) - thick
     let ground = (ab(p.z) + d * slope) / std.f32.sqrt(1.0 + slope * slope)
     hi(hi(face, ground), d)
+}
+/// A carved ridge: flat sides that meet in an edge along the middle, with a flute down each.
+pub fn Curve.ridge(c: Curve, p: scene.V3) -> f32 {
+    let far = c.about(p)
+    if far > c.reach * 0.5 + 0.02 { return far }
+    let n = c.near(p)
+    // The edge runs off centre, as a wave leans.
+    let x = n.side / n.r
+    let lean = x + 0.30 * (1.0 - sat(ab(x)))
+    let roof = 1.0 - ab(lean) / (if lean > 0.0 { 1.30 } else { 0.70 })
+    let flute = 0.16 * bump(0.55, 0.30, ab(x))
+    let top = n.rise - n.q * (0.20 + 1.15 * hi(roof, 0.0) - flute)
+    let d = hi(hi(ab(n.side) - n.r, top * 0.72), -n.rise - n.q)
+    if n.past == 0.0 { d } else { len2(hi(d, 0.0), n.past) }
 }

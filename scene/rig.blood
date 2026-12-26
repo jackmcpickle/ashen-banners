@@ -1,0 +1,83 @@
+/// The skeleton that all people share. Bones are placed for a man standing with his arms held out
+/// and down; champions of another build scale or move them.
+///
+/// Every bone's frame has Y running from its far end back to its near one, so that a limb hangs along
+/// -Y, and X to the front. The model faces +X with its right hand toward +Z.
+namespace scene
+
+pub const B_HIPS: u64 = 0
+pub const B_SPINE: u64 = 1
+pub const B_CHEST: u64 = 2
+pub const B_NECK: u64 = 3
+pub const B_HEAD: u64 = 4
+/// Collar, upper arm, forearm and hand; then the same for the left.
+pub const B_ARM_R: u64 = 5
+pub const B_ARM_L: u64 = 9
+/// Thigh, shin, foot and toes; then the same for the left.
+pub const B_LEG_R: u64 = 13
+pub const B_LEG_L: u64 = 17
+pub const B_WEAPON: u64 = 21
+pub const B_PAD_R: u64 = 22
+pub const B_PAD_L: u64 = 23
+pub const B_JAW: u64 = 24
+/// From here on, bones hang from others by springs. What they are is up to the champion.
+pub const B_LOOSE: u64 = 25
+pub const BONES: u64 = 60
+
+/// The bone on the other side of the body, for those that come in pairs.
+pub fn other_side(b: u64) -> u64 {
+    if b >= B_ARM_R && b < B_ARM_L { b + 4 }
+    else if b >= B_ARM_L && b < B_LEG_R { b - 4 }
+    else if b >= B_LEG_R && b < B_LEG_L { b + 4 }
+    else if b >= B_LEG_L && b < B_WEAPON { b - 4 }
+    else if b == B_PAD_R { B_PAD_L }
+    else if b == B_PAD_L { B_PAD_R }
+    else { b }
+}
+
+/// Lengths of the bones that reaching works out, in metres.
+pub const UPPER_ARM: f32 = 0.300
+pub const FOREARM: f32 = 0.265
+pub const THIGH: f32 = 0.450
+pub const SHIN: f32 = 0.430
+/// How far the arms are held out from straight down, and the legs. They stand apart so that
+/// neither shades the other when occlusion is baked.
+pub const ARM_OUT: f32 = 0.80
+pub const LEG_OUT: f32 = 0.200
+/// How far each ankle is from the middle, in the first pose.
+pub const FOOT_OUT: f32 = 0.2798
+
+/// Where a bone is before anything moves.
+pub fn first_place(b: u64) -> Mat {
+    let m = Mat.id()
+    if b >= B_ARM_L && b < B_LEG_R || b >= B_LEG_L && b < B_WEAPON || b == B_PAD_L { return mirror(first_place(other_side(b))) }
+    let shoulder = m.move_by(-0.014, 1.510, 0.240)
+    let hip = m.move_by(0.0, 0.9625, 0.105)
+    match b {
+        0 => m.move_by(0.0, 1.000, 0.0)
+        1 => m.move_by(0.0, 1.120, 0.0)
+        2 => m.move_by(0.0, 1.320, 0.0)
+        3 => m.move_by(-0.020, 1.590, 0.0)
+        4 => m.move_by(-0.010, 1.675, 0.0)
+        24 => m.move_by(0.010, 1.710, 0.0)
+        5 => m.move_by(0.0, 1.510, 0.070)
+        6 => shoulder.rot_x(0.0 - ARM_OUT)
+        // It lies flat on the shoulder.
+        22 => shoulder.rot_x(-1.20)
+        7 => shoulder.rot_x(0.0 - ARM_OUT).move_by(0.0, 0.0 - UPPER_ARM, 0.0)
+        8 => shoulder.rot_x(0.0 - ARM_OUT).move_by(0.0, 0.0 - UPPER_ARM - FOREARM, 0.0)
+        13 => hip.rot_x(0.0 - LEG_OUT)
+        14 => hip.rot_x(0.0 - LEG_OUT).move_by(0.0, 0.0 - THIGH, 0.0)
+        15 => m.move_by(0.0, 0.100, FOOT_OUT)
+        16 => m.move_by(0.130, 0.035, FOOT_OUT)
+        // Well clear of the body, whose shade would else be baked into it.
+        21 => m.move_by(0.0, 2.450, 0.0)
+        _ => m
+    }
+}
+
+/// Its reflection from one side of the body to the other, still a proper turn: the model's halves
+/// mirror each other, and so must the ways their bones turn.
+pub fn mirror(m: Mat) -> Mat {
+    Mat { x: v3(m.x.x, m.x.y, 0.0 - m.x.z), y: v3(m.y.x, m.y.y, 0.0 - m.y.z), z: v3(0.0 - m.z.x, 0.0 - m.z.y, m.z.z), t: v3(m.t.x, m.t.y, 0.0 - m.t.z) }
+}

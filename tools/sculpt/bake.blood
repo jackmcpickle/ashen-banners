@@ -152,7 +152,7 @@ priv fn min3(a: scene.V3, b: scene.V3) -> scene.V3 { v(lo(a.x, b.x), lo(a.y, b.y
 priv fn max3(a: scene.V3, b: scene.V3) -> scene.V3 { v(hi(a.x, b.x), hi(a.y, b.y), hi(a.z, b.z)) }
 priv fn axis_of(p: scene.V3, k: u64) -> f32 { if k == 0 { p.x } else if k == 1 { p.y } else { p.z } }
 
-priv fn Tree.build(m: Rough) -> Tree {
+fn Tree.build(m: Rough) -> Tree {
     let t = Tree { nodes: [], tri: [] }
     for k in 0..m.idx.len() / 3 { t.tri.push([m.verts[m.idx[k * 3].to_u64()].p, m.verts[m.idx[k * 3 + 1].to_u64()].p, m.verts[m.idx[k * 3 + 2].to_u64()].p]) }
     t.nodes.push(Node { lo: v(0.0, 0.0, 0.0), hi: v(0.0, 0.0, 0.0), first: 0, count: t.tri.len().to_u32() })
@@ -193,7 +193,7 @@ priv fn Tree.build(m: Rough) -> Tree {
 }
 
 /// How far a ray gets before it hits something, up to `far`.
-priv fn Tree.shoot(t: Tree, from: scene.V3, way: scene.V3, far: f32) -> f32 {
+fn Tree.shoot(t: Tree, from: scene.V3, way: scene.V3, far: f32) -> f32 {
     let inv = v(1.0 / (if ab(way.x) < 1.0e-8 { 1.0e-8 } else { way.x }), 1.0 / (if ab(way.y) < 1.0e-8 { 1.0e-8 } else { way.y }), 1.0 / (if ab(way.z) < 1.0e-8 { 1.0e-8 } else { way.z }))
     let best = far
     let stack: [u32; 64] = [0; 64]
@@ -234,7 +234,7 @@ priv fn Tree.shoot(t: Tree, from: scene.V3, way: scene.V3, far: f32) -> f32 {
 }
 
 /// The share of light from all round that reaches a place, and whether anything reaches it from outside.
-priv fn Tree.open(t: Tree, p: scene.V3, n: scene.V3, plan: Plan) -> (f32, bool) {
+fn Tree.open(t: Tree, p: scene.V3, n: scene.V3, plan: Plan) -> (f32, bool) {
     let f = frame(p, n, if ab(n.y) < 0.8 { v(0.0, 1.0, 0.0) } else { v(1.0, 0.0, 0.0) })
     let from = p.add(n.mul(0.0025 * plan.unit))
     let (sum, seen) = (0.0f32, false)
@@ -251,7 +251,7 @@ priv fn Tree.open(t: Tree, p: scene.V3, n: scene.V3, plan: Plan) -> (f32, bool) 
     (sum / plan.rays.to_f32(), seen)
 }
 
-priv fn Tree.middle_open(t: Tree, m: Rough, q: [u32; 3], plan: Plan) -> bool {
+fn Tree.middle_open(t: Tree, m: Rough, q: [u32; 3], plan: Plan) -> bool {
     let (a, b, c) = (m.verts[q[0].to_u64()], m.verts[q[1].to_u64()], m.verts[q[2].to_u64()])
     t.open(a.p.add(b.p).add(c.p).mul(1.0 / 3.0), b.p.sub(a.p).cross(c.p.sub(a.p)).norm(), plan).1
 }

@@ -1,0 +1,127 @@
+/// What hangs from a body and swings: headbands, sashes, skirts, tassels. Each strand is a chain of
+/// bones on simple springs, stepped at the simulation's own pace, so that the same match always looks
+/// the same.
+namespace scene
+
+@derive(Copy)
+pub struct Strand {
+    /// Its first bone; the rest follow. And the bone it hangs from.
+    bone: u64
+    from: u64
+    /// Its joints in the first pose, and how many bones that makes.
+    joint: [V3; 4]
+    n: u64
+    /// How quickly it follows, in turns a second, and how much it would rather hang straight down than
+    /// keep its angle to the body: 0 to 1.
+    pace: f32
+    hang: f32
+    /// Kept this far from the thighs and shins, as cloth half as wide as this would be. 0 for none.
+    clear: f32 = 0.0
+    wide: f32 = 0.0
+}
+
+/// Where each strand's joints are now, and how fast they move.
+pub struct Swing { p: Vec<V3>, v: Vec<V3>, set: bool }
+
+pub fn Swing.new() -> Swing { Swing { p: [], v: [], set: false } }
+
+/// The turn that takes the way `a` to the way `b`, applied to `m`.
+priv fn swung(m: Mat, a: V3, b: V3) -> Mat {
+    let axis = a.cross(b)
+    let c = a.dot(b)
+    if c < -0.999 { return m }
+    let k = 1.0 / (1.0 + c)
+    Mat { x: spun(m.x, axis, c, k), y: spun(m.y, axis, c, k), z: spun(m.z, axis, c, k), t: m.t }
+}
+priv fn spun(v: V3, axis: V3, c: f32, k: f32) -> V3 { v.mul(c).add(axis.cross(v)).add(axis.mul(axis.dot(v) * k)) }
+
+/// Moves every strand on by `dt` seconds and sets its bones in `bones`, which holds each bone's way from
+/// its first place to its place in the world. `wind` is how fast the air moves.
+pub fn Swing.step(mut s: Swing, strands: [Strand], mut bones: [Mat; 60], wind: V3, dt: f32) {
+    let k: u64 = 0
+    if !s.set {
+        s.p.clear()
+        s.v.clear()
+    }
+    for q in strands {
+        let base = bones[q.from]
+        // Hanging free: upright, but facing as the body does.
+        let ahead = v3(base.x.x, 0.0, base.x.z)
+        let free = if ahead.length() > 0.05 { squared(v3(0.0, 1.0, 0.0), ahead, base.t) } else { base }
+        let start = base.point(q.joint[0])
+        for i in 0..q.n {
+            let rest = q.joint[i + 1].sub(q.joint[i])
+            let long = rest.length()
+            let way = base.dir(rest).norm().mix(free.dir(rest).norm(), q.hang).norm()
+            let goal = start.add(way.mul(long))
+            if !s.set {
+                s.p.push(goal)
+                s.v.push(v3(0.0, 0.0, 0.0))
+            }
+            // A damped spring, solved for the end of the step so that it can't run away.
+            let w = q.pace * sim.TAU / (1.0 + i.to_f32() * 0.35)
+            let drag = 1.1 * w
+            let push = goal.sub(s.p[k]).mul(w * w).add(wind.mul(drag * 0.5))
+            let v = s.v[k].add(push.mul(dt)).mul(1.0 / (1.0 + drag * dt + w * w * dt * dt))
+            let p = s.p[k].add(v.mul(dt))
+            p = start.add(p.sub(start).norm().mul(long))
+            if q.clear > 0.0 {
+                p = p.add(keep_off(p, start, q, bones))
+                p = start.add(p.sub(start).norm().mul(long))
+            }
+            p.y = sim.fmax(p.y, 0.03)
+            s.v[k] = p.sub(s.p[k]).mul(1.0 / dt)
+            s.p[k] = p
+            let turn = swung(base, base.dir(rest).norm(), p.sub(start).norm())
+            bones[q.bone + i] = Mat { t: start.sub(turn.dir(q.joint[i])), ..turn }
+            base = bones[q.bone + i]
+            start = p
+            k += 1
+        }
+    }
+    s.set = true
+}
+
+/// How far to push a joint, and with it the panel's edges, to clear the legs.
+priv fn keep_off(p: V3, start: V3, q: Strand, bones: [Mat; 60]) -> V3 {
+    let push = v3(0.0, 0.0, 0.0)
+    let hips = bones[B_HIPS]
+    let mid = hips.point(v3(0.0, 0.95, 0.0))
+    // Across the panel, level with the ground of the hips.
+    let out = p.add(start).mul(0.5).sub(mid)
+    out = out.sub(hips.y.mul(out.dot(hips.y))).norm()
+    let side = hips.y.cross(out).norm()
+    for leg in [B_LEG_R, B_LEG_L] {
+        let hip = bones[leg].point(first_place(leg).t)
+        let knee = bones[leg + 1].point(first_place(leg + 1).t)
+        let foot = bones[leg + 2].point(first_place(leg + 2).t)
+        for e in [-1.0f32, 0.0, 1.0] {
+            for up in [0.0f32, 0.5] {
+                let a = p.mix(start, up).add(side.mul(e * q.wide)).add(push)
+                for part in 0..2u64 {
+                    let (u, w) = if part == 0 { (hip, knee) } else { (knee, foot) }
+                    let r = (if part == 0 { 0.155 } else { 0.115 }) + q.clear
+                    let d = w.sub(u)
+                    let t = sim.clampf(a.sub(u).dot(d) / d.dot(d), 0.0, 1.0)
+                    let off = a.sub(u.add(d.mul(t)))
+                    let far = off.length()
+                    // Push outward from the body, never through the leg.
+                    if far < r {
+                        let way = off.mul(1.0 / sim.fmax(far, 0.001)).add(out.mul(0.8)).norm()
+                        push = push.add(way.mul((r - far) * 0.8))
+                    }
+                }
+            }
+        }
+    }
+    push
+}
+
+/// The surface that skirts hang on in the first pose: at angle `a` round the body and height `y`, `out`
+/// metres further out.
+pub fn skirt(a: f32, y: f32, out: f32) -> V3 {
+    let (s, c) = std.f32.sin_cos(a)
+    let drop = 1.075 - y
+    let flare = 0.34 * drop + 0.10 * drop * drop
+    v3(c * (0.142 + out + flare) - 0.004, y, s * (0.180 + out + flare * 0.92))
+}

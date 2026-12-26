@@ -1,0 +1,166 @@
+/// `blood run --release tools.sculpt.wei.main -- draft OUT.abm` sculpts him without thinning, and
+/// `... -- show IN.abm OUT.png VIEW LEVEL wei.png` draws a model.
+namespace tools.sculpt
+
+/// A mesh as it was sculpted, for a quick look before the slow work of thinning it.
+pub fn draft(parts: [Raw], rays: u64) -> scene.Level needs { std.tasks.Tasks } {
+    let m = Rough { verts: [], idx: [] }
+    for p in parts { level_of(Part { raw: p.clone(), folds: [] }, 0.0, 0, mut m) }
+    let tree = Tree.build(m)
+    let look = std.tasks.par_map_dynamic(m.verts, 512, { q => tree.open(q.p, q.n, Plan { counts: [0; 4], rays }) })
+    finish(m, look, m.idx)
+}
+
+/// How many parts he has.
+const WEI_PARTS: u64 = 38
+
+/// The head's parts are sculpted round its own centre.
+priv fn on_head(move m: Raw) -> Raw {
+    m.place(scene.Mat.at(WEI_HEAD).scale(WEI_SIZE, WEI_SIZE, WEI_SIZE))
+    m.weigh({ s =>
+        let q = s.p.sub(WEI_HEAD).mul(1.0 / WEI_SIZE)
+        // The jaw takes what lies below the line of the lips, less toward the ear.
+        let j = step(MOUTH + 0.0012, MOUTH - 0.0012, q.y + step(0.080, 0.030, q.x) * 0.030) * step(-0.020, 0.045, q.x) * step(-0.165, -0.135, q.y + 0.35 * hi(q.x, 0.0) - 0.02)
+        let n = step(-0.105, -0.185, q.y + 0.35 * hi(q.x - 0.02, 0.0))
+        let c = step(-0.175, -0.235, q.y)
+        Skin { bone: [scene.B_HEAD.to_u8(), scene.B_JAW.to_u8(), scene.B_NECK.to_u8(), scene.B_CHEST.to_u8()], pull: [(1.0 - j) * (1.0 - n), j * (1.0 - n), n * (1.0 - c), n * c] }
+    })
+    move m
+}
+priv fn both(move m: Raw) -> Raw {
+    let o = m.mirrored({ b => scene.other_side(b) })
+    m.add(move o)
+    move m
+}
+
+fn wei_part(k: u64) -> Raw {
+    let f = wei_face()
+    match k {
+        0 => on_head(face(f))
+        1 => on_head(eyes(f))
+        2 => on_head(teeth())
+        3 => on_head(brows(f))
+        4 => on_head(wei_hair())
+        5 => on_head(wei_beard())
+        6 => on_head(wei_band())
+        7 => on_head(wei_ring())
+        8 => wei_chest()
+        9 => wei_robe()
+        10 => wei_collar()
+        11 => wei_cuirass()
+        12 => wei_straps()
+        13 => both(wei_pauldron())
+        14 => both(wei_arm_guard())
+        15 => both(wei_bracer())
+        16 => both(arm_and_fist(f.skin))
+        17 => wei_sash()
+        18 => wei_disc()
+        19 => wei_trousers()
+        20 => both(wei_boot())
+        21 => glaive_shaft()
+        22 => glaive_blade()
+        23 => glaive_socket()
+        24 => glaive_tassel()
+        25 | 26 => wei_ends(k - 25)
+        27 | 28 => wei_tail(k - 27)
+        _ => wei_skirt(k - 29)
+    }
+}
+
+/// The glaive's parts lie in its own frame; in the first pose that frame is wherever its bone is.
+fn wei_raw(k: u64) -> Raw {
+    let m = wei_part(k)
+    if k >= 21 && k <= 24 { m.place(scene.first_place(scene.B_WEAPON)) }
+    move m
+}
+
+fn wei_draft(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..WEI_PARTS + 1]
+    let parts = std.tasks.par_map_dynamic(which, 1, { k => wei_raw(k) })
+    for k in 0..parts.len() { if parts[k].care < 0.0 { std.sys.Stdio.write_out("part $k has holes\n")? } }
+    let l = draft(parts, 32)
+    std.sys.Stdio.write_out("${l.idx.len() / 3} triangles\n")?
+    let all: Vec<scene.Level> = []
+    all.push(move l)
+    std.sys.Fs.write(path, pack(scene.Asset { levels: move all }))?
+}
+
+/// The part of a picture from (x, y), `w` by `h`, resized to `size` square.
+fn crop(p: image.Image, x: u64, y: u64, w: u64, size: u64) -> image.Image fails { image.Error } {
+    let out = image.Image { w: w.to_u32(), h: w.to_u32(), pixels: Vec.filled<u8>(w * w * 4, 255) }
+    for j in 0..w { for i in 0..w { if y + j < p.h.to_u64() && x + i < p.w.to_u64() {
+        for k in 0..4u64 { out.pixels[(j * w + i) * 4 + k] = p.pixels[((y + j) * p.w.to_u64() + x + i) * 4 + k] }
+    } } }
+    image.resample(out, size.to_u32(), size.to_u32(), .Lanczos)?
+}
+
+/// A stance with everything that hangs from him come to rest in the wind.
+fn settled(s: scene.Stance, wind: scene.V3) -> Vec<scene.Mat> {
+    let swing = scene.Swing.new()
+    let strands = scene.wei_strands()
+    let now = s.solve()
+    for _ in 0..240u64 {
+        now = s.solve()
+        swing.step(strands, mut now, wind, 1.0 / 60.0)
+    }
+    let out: Vec<scene.Mat> = []
+    for m in now { out.push(m) }
+    move out
+}
+
+fn wei_show(model: str, path: str, what: str, level: u64, reference: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let l = a.levels[std.num.min(level, a.levels.len() - 1)]
+    let pics: Vec<image.Image> = []
+    let size: u64 = 800
+    let see: Vec<View> = if what.contains("face") { [
+        View { eye: v(1.05, 1.80, 0.0), at: v(0.0, 1.77, 0.0) }, View { eye: v(0.76, 1.80, 0.74), at: v(0.0, 1.77, 0.0) }
+        View { eye: v(0.0, 1.82, 1.05), at: v(0.0, 1.77, 0.0) }, View { eye: v(-0.76, 1.90, 0.70), at: v(0.0, 1.77, 0.0) }
+    ] } else if what.contains("hand") { [
+        View { eye: v(0.55, 1.10, 1.05), at: v(0.0, 1.06, 0.68) }, View { eye: v(0.0, 1.10, 1.5), at: v(0.0, 1.06, 0.68) }
+        View { eye: v(0.60, 0.95, 0.30), at: v(0.0, 1.02, 0.68) }, View { eye: v(-0.3, 1.0, -0.1), at: v(0.0, 1.02, 0.68) }
+    ] } else if what.contains("glaive") { [
+        View { eye: v(0.0, 2.45, 5.6), at: v(0.1, 2.45, 0.0) }, View { eye: v(1.0, 2.60, 2.0), at: v(1.0, 2.43, 0.0) }
+    ] } else if what.contains("torso") { [
+        View { eye: v(2.3, 1.60, 0.0), at: v(0.0, 1.38, 0.0) }, View { eye: v(1.7, 1.60, 1.6), at: v(0.0, 1.38, 0.0) }
+        View { eye: v(0.0, 1.60, 2.3), at: v(0.0, 1.38, 0.0) }, View { eye: v(-1.7, 1.80, 1.6), at: v(0.0, 1.38, 0.0) }
+    ] } else { [
+        View { eye: v(5.2, 1.35, 0.0), at: v(0.0, 1.05, 0.0) }, View { eye: v(3.6, 1.35, 3.6), at: v(0.0, 1.05, 0.0) }
+        View { eye: v(0.0, 1.35, 5.2), at: v(0.0, 1.05, 0.0) }, View { eye: v(-5.2, 1.35, 0.0), at: v(0.0, 1.05, 0.0) }
+    ] }
+    let clay = what.contains("clay")
+    let team = if what.contains("cinder") { v(0.46, 0.075, 0.030) } else { v(0.045, 0.30, 0.19) }
+    if what.contains("undertow") {
+        let pose = settled(scene.wei_undertow(), v(-0.5, 0.0, 0.8))
+        let sheet = tools.open_picture(std.sys.Fs.read(reference)?)?
+        pics.push(crop(sheet, 0, 300, 520, size)?)
+        for eye in [v(5.4, 1.30, -0.9), v(3.0, 1.6, 4.4), v(-4.2, 1.8, 3.2)] {
+            pics.push(picture(l, pose, View { eye, at: v(0.25, 0.80, 0.0), fov: 0.34, clay, w: size, h: size, team }))
+        }
+    } else { for c in see { pics.push(picture(l, [], View { clay, w: size, h: size, team, fov: 0.42, ..c })) } }
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 2))?)?
+}
+
+/// Lays pictures of one size out in rows.
+pub fn strip(p: [image.Image], across: u64) -> image.Image {
+    let (w, h) = (p[0].w.to_u64(), p[0].h.to_u64())
+    let down = (p.len() + across - 1) / across
+    let out = image.Image { w: (w * across).to_u32(), h: (h * down).to_u32(), pixels: Vec.filled<u8>(w * h * 4 * across * down, 255) }
+    for n in 0..p.len() {
+        for y in 0..h {
+            let to = ((n / across * h + y) * w * across + n % across * w) * 4
+            for k in 0..w * 4 { out.pixels[to + k] = p[n].pixels[y * w * 4 + k] }
+        }
+    }
+    move out
+}
+
+namespace tools.sculpt.wei
+
+pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args[0] == "draft" { tools.sculpt.wei_draft(args[1])? }
+        if args[0] == "show" { tools.sculpt.wei_show(args[1], args[2], args[3], std.num.parse_u64(args[4])?, args[5])? }
+    }
+}

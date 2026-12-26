@@ -1,0 +1,165 @@
+/// How a person stands. A stance says where the hips, feet and weapon are; the arms and legs are
+/// worked out from that, so feet stay where they are planted and hands never leave the shaft.
+/// Places are in metres from the feet, +X ahead and +Z to the right.
+namespace scene
+
+@derive(Copy)
+pub struct Stance {
+    /// Where the hips are, and how they turn: yaw, pitch forward, roll to the right.
+    hips: V3 = V3 { x: 0.0, y: 0.97, z: 0.0 }
+    turn: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+    /// How far the chest turns beyond the hips, in the same order; the head's is from straight ahead.
+    chest: V3 = V3 { x: 0.0, y: 0.06, z: 0.0 }
+    look: V3 = V3 { x: 0.0, y: 0.05, z: 0.0 }
+    /// Ankles, then each foot's yaw and how far its heel is raised.
+    foot_r: V3 = V3 { x: 0.0, y: 0.10, z: 0.20 }
+    foot_l: V3 = V3 { x: 0.0, y: 0.10, z: -0.20 }
+    step_r: sim.V2 = sim.V2 { x: -0.25, y: 0.0 }
+    step_l: sim.V2 = sim.V2 { x: 0.25, y: 0.0 }
+    /// How far each knee points out from ahead.
+    knees: sim.V2 = sim.V2 { x: 0.35, y: 0.35 }
+    /// The weapon's middle, its yaw and pitch, and how far it rolls about its own length.
+    arms: V3 = V3 { x: 0.35, y: 1.10, z: 0.10 }
+    aim: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+    /// Where along it each hand holds. The left hand lets go as `free` goes to 1, and goes to `palm`.
+    hold: sim.V2 = sim.V2 { x: -0.45, y: 0.15 }
+    free: f32 = 0.0
+    palm: V3 = V3 { x: 0.20, y: 1.00, z: -0.40 }
+    /// How far each elbow is lifted out from hanging down.
+    elbows: sim.V2 = sim.V2 { x: 0.6, y: 0.6 }
+    jaw: f32 = 0.0
+}
+
+priv fn mix2(a: sim.V2, b: sim.V2, t: f32) -> sim.V2 { sim.V2 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
+
+pub fn Stance.mix(a: Stance, b: Stance, t: f32) -> Stance {
+    Stance {
+        hips: a.hips.mix(b.hips, t), turn: a.turn.mix(b.turn, t), chest: a.chest.mix(b.chest, t), look: a.look.mix(b.look, t)
+        foot_r: a.foot_r.mix(b.foot_r, t), foot_l: a.foot_l.mix(b.foot_l, t), step_r: mix2(a.step_r, b.step_r, t), step_l: mix2(a.step_l, b.step_l, t)
+        knees: mix2(a.knees, b.knees, t), arms: a.arms.mix(b.arms, t), aim: a.aim.mix(b.aim, t), hold: mix2(a.hold, b.hold, t)
+        free: sim.mix(a.free, b.free, t), palm: a.palm.mix(b.palm, t), elbows: mix2(a.elbows, b.elbows, t), jaw: sim.mix(a.jaw, b.jaw, t)
+    }
+}
+
+/// `a` after `b`: takes a place through `b`, then `a`.
+pub fn Mat.after(a: Mat, b: Mat) -> Mat { Mat { x: a.dir(b.x), y: a.dir(b.y), z: a.dir(b.z), t: a.point(b.t) } }
+/// The way back, for frames whose axes are square and of length 1.
+pub fn Mat.back(m: Mat) -> Mat {
+    let x = v3(m.x.x, m.y.x, m.z.x)
+    let y = v3(m.x.y, m.y.y, m.z.y)
+    let z = v3(m.x.z, m.y.z, m.z.z)
+    Mat { x, y, z, t: x.mul(0.0 - m.t.x).sub(y.mul(m.t.y)).sub(z.mul(m.t.z)) }
+}
+/// Yaw, then pitch forward, then roll to the right.
+priv fn Mat.turned(m: Mat, by: V3) -> Mat { m.rot_y(by.x).rot_z(0.0 - by.y).rot_x(by.z) }
+/// A square frame from Y and roughly X.
+priv fn squared(y: V3, x: V3, t: V3) -> Mat {
+    let b = y.norm()
+    let c = x.cross(b).norm()
+    Mat { x: b.cross(c), y: b, z: c, t }
+}
+/// Between two turns, for angles short of half a circle.
+priv fn half_way(a: Mat, b: Mat, k: f32) -> Mat { squared(a.y.mix(b.y, k), a.x.mix(b.x, k), a.t.mix(b.t, k)) }
+
+/// Where a joint in the middle of a limb goes, when the limb reaches from `a` to `b` and the joint
+/// leans toward `pole`. Also gives the end of the reach, which falls short if `b` is too far.
+priv fn reach(a: V3, b: V3, up: f32, low: f32, pole: V3) -> (V3, V3) {
+    let way = b.sub(a)
+    let far = sim.clampf(way.length(), sim.fabs(up - low) + 0.02, (up + low) * 0.998)
+    let d = way.norm()
+    let along = (up * up - low * low + far * far) / (2.0 * far)
+    let out = std.f32.sqrt(sim.fmax(up * up - along * along, 0.0))
+    let p = pole.sub(d.mul(pole.dot(d))).norm()
+    (a.add(d.mul(along)).add(p.mul(out)), a.add(d.mul(far)))
+}
+
+/// Works out the skeleton: for each bone, the way from its first place to where it is now. Bones that
+/// hang by springs are left on what they hang from; `Strands.step` moves them.
+pub fn Stance.solve(s: Stance) -> [Mat; 60] {
+    let out: [Mat; 60] = [Mat.id(); 60]
+    let at: [Mat; 25] = [Mat.id(); 25]
+    let first: [Mat; 25] = [Mat.id(); 25]
+    for k in 0..25u64 { first[k] = first_place(k) }
+    // A bone in the place its parent carries it to.
+    let hips = Mat.at(s.hips).turned(s.turn)
+    at[B_HIPS] = hips
+    let lean = s.chest
+    at[B_SPINE] = carried(at, first, B_HIPS, B_SPINE).turned(lean.mul(0.45))
+    at[B_CHEST] = carried(at, first, B_SPINE, B_CHEST).turned(lean.mul(0.55))
+    let chest = at[B_CHEST]
+    // The head turns from straight ahead, half of it in the neck.
+    let ahead = Mat.id().turned(s.look)
+    let neck = carried(at, first, B_CHEST, B_NECK)
+    at[B_NECK] = Mat { t: neck.t, ..half_way(neck, ahead, 0.45) }
+    let head = carried(at, first, B_NECK, B_HEAD)
+    at[B_HEAD] = Mat { t: head.t, ..half_way(head, ahead, 0.95) }
+    at[B_JAW] = carried(at, first, B_HEAD, B_JAW).rot_z(0.0 - s.jaw)
+
+    let tool = Mat.at(s.arms).turned(v3(s.aim.x, 0.0 - s.aim.y, s.aim.z))
+    at[B_WEAPON] = tool
+    for side in 0..2u64 {
+        let right = side == 0
+        let z: f32 = if right { 1.0 } else { -1.0 }
+        let arm = if right { B_ARM_R } else { B_ARM_L }
+        let hold = if right { s.hold.x } else { s.hold.y }
+        let grip = tool.point(v3(hold, 0.0, 0.0))
+        let loose = if right { 0.0 } else { s.free }
+        if loose > 0.0 { grip = grip.mix(chest.point(first[B_CHEST].back().point(s.palm)), loose) }
+        // The shoulder lifts and comes forward as the arm reaches up and across.
+        let collar = carried(at, first, B_CHEST, arm)
+        let joint = carried_from(collar, first, arm, arm + 1)
+        let to = grip.sub(joint.t).norm()
+        let lift = sim.clampf(to.dot(chest.y) * 0.45 + 0.20, 0.0, 0.42)
+        let swing = sim.clampf(to.dot(chest.x) * 0.30 - 0.05, -0.20, 0.25)
+        collar = Mat { t: collar.t, ..half_turn(collar, chest, lift * z, swing * z) }
+        at[arm] = collar
+        joint = carried_from(collar, first, arm, arm + 1)
+        // The wrist follows from the grip: thumb along the shaft, back of the hand toward the elbow.
+        let bend = if right { s.elbows.x } else { s.elbows.y }
+        let pole = chest.y.mul(0.0 - std.f32.cos(bend)).add(chest.z.mul(z * std.f32.sin(bend))).sub(chest.x.mul(0.45))
+        let guess = reach(joint.t, grip, UPPER_ARM, FOREARM + 0.10, pole).0
+        let hand = squared(guess.sub(grip).sub(tool.x.mul(guess.sub(grip).dot(tool.x))), tool.x, grip)
+        if loose > 0.0 {
+            let rest = squared(guess.sub(grip), chest.x.add(chest.y.mul(0.4)), grip)
+            hand = Mat { t: grip, ..half_way(hand, rest, loose) }
+        }
+        let wrist = hand.point(v3(0.0, 0.133, z * 0.020))
+        let (elbow, end) = reach(joint.t, wrist, UPPER_ARM, FOREARM, pole)
+        let (u, f) = (elbow.sub(joint.t).norm(), end.sub(elbow).norm())
+        let hinge = u.cross(f).norm()
+        at[arm + 1] = Mat { x: u.mul(-1.0).cross(hinge), y: u.mul(-1.0), z: hinge, t: joint.t }
+        let fore = f.mul(-1.0)
+        // The forearm takes half the twist of the wrist.
+        at[arm + 2] = squared(fore, fore.cross(hinge).mix(hand.x, 0.5), elbow)
+        at[arm + 3] = Mat { t: end, ..hand }
+        // The pauldron rides between the collar and the arm.
+        let pad = if right { B_PAD_R } else { B_PAD_L }
+        let with_chest = carried_from(collar, first, arm, pad)
+        let with_arm = carried_from(at[arm + 1], first, arm + 1, pad)
+        at[pad] = Mat { t: joint.t, ..half_way(with_chest, with_arm, 0.38) }
+
+        let leg = if right { B_LEG_R } else { B_LEG_L }
+        let hip = carried_from(hips, first, B_HIPS, leg)
+        let foot = if right { s.foot_r } else { s.foot_l }
+        let gait = if right { s.step_r } else { s.step_l }
+        let out_ = (if right { s.knees.x } else { s.knees.y }) * z
+        let knee_way = Mat.id().rot_y(0.0 - out_ + s.turn.x * 0.5).x
+        let (knee, ankle) = reach(hip.t, foot, THIGH, SHIN, knee_way.add(v3(0.0, 0.25, 0.0)))
+        let (tu, tf) = (knee.sub(hip.t).norm(), ankle.sub(knee).norm())
+        let axis = tf.cross(tu)
+        axis = if axis.length() < 0.001 { knee_way.cross(v3(0.0, 1.0, 0.0)).norm() } else { axis.norm() }
+        at[leg] = Mat { x: tu.mul(-1.0).cross(axis), y: tu.mul(-1.0), z: axis, t: hip.t }
+        at[leg + 1] = Mat { x: tf.mul(-1.0).cross(axis), y: tf.mul(-1.0), z: axis, t: knee }
+        at[leg + 2] = Mat.at(ankle).rot_y(gait.x).rot_z(0.0 - gait.y)
+        at[leg + 3] = carried(at, first, leg + 2, leg + 3).rot_z(sim.clampf(gait.y, 0.0, 0.7) * 0.8)
+    }
+    for k in 0..25u64 { out[k] = at[k].after(first[k].back()) }
+    out
+}
+priv fn carried_from(parent: Mat, first: [Mat; 25], up: u64, b: u64) -> Mat { parent.after(first[up].back().after(first[b])) }
+priv fn carried(at: [Mat; 25], first: [Mat; 25], up: u64, b: u64) -> Mat { carried_from(at[up], first, up, b) }
+/// Turns `m` about the chest's own X and Y.
+priv fn half_turn(m: Mat, chest: Mat, x: f32, y: f32) -> Mat {
+    let turn = Mat { t: v3(0.0, 0.0, 0.0), ..chest }
+    turn.rot_y(0.0 - y).rot_x(0.0 - x).after(turn.back()).after(Mat { t: v3(0.0, 0.0, 0.0), ..m })
+}
