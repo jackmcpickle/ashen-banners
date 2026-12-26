@@ -50,8 +50,8 @@ pub fn wei_strands() -> Vec<Strand> {
 /// Low and wide, the glaive driven down across him to the ground on his left.
 pub fn wei_undertow() -> Stance {
     Stance {
-        hips: v3(-0.10, 0.72, 0.02), turn: v3(-0.10, 0.22, -0.05), chest: v3(-0.08, 0.42, -0.18), look: v3(0.55, 0.14, 0.0)
+        hips: v3(-0.16, 0.70, 0.02), turn: v3(-0.10, 0.28, -0.05), chest: v3(-0.08, 0.60, -0.18), look: v3(0.55, 0.26, 0.0)
         foot_r: v3(-0.02, 0.10, 0.62), foot_l: v3(-0.10, 0.10, -0.60), step_r: sim.v2(-0.75, 0.0), step_l: sim.v2(0.80, 0.0), knees: sim.v2(0.95, 0.95)
-        arms: v3(0.32, 0.92, 0.24), aim: v3(1.02, -0.66, 0.0), hold: sim.v2(-0.46, 0.34), elbows: sim.v2(1.95, 0.75)
+        arms: v3(0.34, 0.88, 0.24), aim: v3(1.02, -0.66, 0.0), hold: sim.v2(-0.46, 0.34), elbows: sim.v2(1.95, 0.75)
     }
 }

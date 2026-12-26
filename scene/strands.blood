@@ -100,7 +100,7 @@ priv fn keep_off(p: V3, start: V3, q: Strand, bones: [Mat; 60]) -> V3 {
                 let a = p.mix(start, up).add(side.mul(e * q.wide)).add(push)
                 for part in 0..2u64 {
                     let (u, w) = if part == 0 { (hip, knee) } else { (knee, foot) }
-                    let r = (if part == 0 { 0.155 } else { 0.115 }) + q.clear
+                    let r = (if part == 0 { 0.180 } else { 0.120 }) + q.clear
                     let d = w.sub(u)
                     let t = sim.clampf(a.sub(u).dot(d) / d.dot(d), 0.0, 1.0)
                     let off = a.sub(u.add(d.mul(t)))
@@ -123,5 +123,5 @@ pub fn skirt(a: f32, y: f32, out: f32) -> V3 {
     let (s, c) = std.f32.sin_cos(a)
     let drop = 1.075 - y
     let flare = 0.34 * drop + 0.10 * drop * drop
-    v3(c * (0.142 + out + flare) - 0.004, y, s * (0.180 + out + flare * 0.92))
+    v3(c * (0.142 + out + flare) - 0.004, y, s * (0.208 + out + flare * 0.92))
 }

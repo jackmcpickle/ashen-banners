@@ -68,10 +68,9 @@ fn glaive_blade() -> Raw {
     let o = crescent()
     // Engraved scrolls that follow the waves of its back.
     let cuts: Vec<Curve> = []
-    for k in 0..4u64 {
-        let at = [sim.v2(0.785f32, -0.020f32), sim.v2(0.895, 0.000), sim.v2(1.020, 0.016), sim.v2(1.165, 0.030)][k]
-        let size: f32 = [0.040f32, 0.052, 0.064, 0.072][k]
-        for line in wave(at, size, 0.10, 0.0066, 1.0) { cuts.push(polyline([Knot { up: v(0.0, 0.0, 1.0), ..q } for q in line])) }
+    for w in [[0.810f32, -0.010, 0.020, 0.075, 0.0048], [0.920, 0.004, 0.030, 0.120, 0.0062], [1.055, 0.024, 0.040, 0.150, 0.0078], [1.215, 0.060, 0.050, 0.190, 0.0092], [1.250, -0.080, 0.034, 0.110, 0.0068]] {
+        let at = sim.v2(w[0], w[1])
+        cuts.push(raised(crest(at, w[2], w[3], 0.45, w[4], 1.0), 0.0))
     }
     let m = solid(Room { lo: v(0.680, -0.350, -0.030), hi: v(1.460, 0.310, 0.030), cell: 0.0026 }, { p =>
         let q = v(p.x, p.y, ab(p.z))
@@ -81,7 +80,7 @@ fn glaive_blade() -> Raw {
         let ground = 0.0055 + 0.0085 * step(0.0, mix(0.022, 0.056, belly), 0.0 - e)
         let thin = hi(0.0 - e, 0.0) * 0.34 + 0.0006
         let d = hi(e, (q.z - lo(ground, thin)) * 0.92)
-        for c in cuts { d = carve(d, c.oval(v(q.x, q.y, q.z - 0.0135)), 0.0020) }
+        for c in cuts { d = carve(d, c.oval(v(q.x, q.y, (q.z - 0.0140) * 1.4)), 0.0020) }
         d
     })
     m.paint({ s =>
@@ -97,31 +96,32 @@ fn glaive_blade() -> Raw {
     move m
 }
 
-/// The gold socket that holds the blade: rings, a ribbed neck and flames that lick up both sides of it.
 fn glaive_socket() -> Raw {
-    let tongues: Vec<Curve> = []
-    let shapes: [[f32; 6]; 5] = [
-        // x and y where it starts, bends and ends.
-        [0.66, 0.012, 0.76, 0.050, 0.865, 0.036], [0.66, -0.012, 0.75, -0.060, 0.850, -0.082], [0.68, 0.0, 0.78, -0.006, 0.880, -0.020]
-        [0.64, 0.020, 0.690, 0.062, 0.745, 0.088], [0.64, -0.020, 0.675, -0.058, 0.715, -0.092]
-    ]
-    for s in shapes {
-        tongues.push(curve([
-            Knot { p: v(s[0], s[1], 0.010), r: 0.016, q: 0.014, up: v(0.0, 0.0, 1.0) }
-            Knot { p: v(s[2], s[3], 0.013), r: 0.0145, q: 0.010, up: v(0.0, 0.0, 1.0) }
-            Knot { p: v(s[4], s[5], 0.012), r: 0.0012, q: 0.004, up: v(0.0, 0.0, 1.0) }
-        ], 10))
-    }
-    let curls: Vec<Curve> = []
-    for line in wave(sim.v2(0.665, 0.004), 0.040, -0.10, 0.0080, 1.0) { curls.push(polyline([Knot { p: v(q.p.x, q.p.y, 0.017), up: v(0.0, 0.0, 1.0), ..q } for q in line])) }
-    let m = solid(Room { lo: v(0.535, -0.105, -0.045), hi: v(0.900, 0.105, 0.045), cell: 0.0024, slack: 1.6 }, { p =>
+    let o = outline([
+        .Corner { x: 0.610, y: -0.034 }
+        .Bend { x: 0.665, y: -0.048 }
+        .Bend { x: 0.715, y: -0.090 }
+        .Corner { x: 0.800, y: -0.128 }
+        .Bend { x: 0.778, y: -0.078 }
+        .Bend { x: 0.792, y: -0.036 }
+        .Bend { x: 0.850, y: -0.004 }
+        .Bend { x: 0.930, y: 0.018 }
+        .Corner { x: 1.030, y: 0.034 }
+        .Bend { x: 0.940, y: 0.054 }
+        .Bend { x: 0.850, y: 0.060 }
+        .Bend { x: 0.760, y: 0.058 }
+        .Bend { x: 0.680, y: 0.046 }
+        .Corner { x: 0.610, y: 0.034 }
+    ], 7)
+    let wave = raised(crest(sim.v2(0.905, 0.066), 0.030, 0.235, 0.36, 0.0150, 1.0), 0.0150)
+    let m = solid(Room { lo: v(0.530, -0.145, -0.050), hi: v(1.045, 0.130, 0.050), cell: 0.0025, slack: 1.6 }, { p =>
         let q = v(p.x, p.y, ab(p.z))
         let r = std.f32.sqrt(p.y * p.y + p.z * p.z)
-        let wide = 0.0235 + 0.006 * step(0.60, 0.68, p.x) + 0.0014 * std.f32.sin(p.x * 520.0) * step(0.585, 0.59, p.x) * step(0.64, 0.635, p.x)
-        let d = rim(r - wide, ab(p.x - 0.625) - 0.066, 0.006)
-        for x in [0.566f32, 0.582, 0.648] { d = join(d, std.f32.sqrt((r - 0.0265) * (r - 0.0265) + (p.x - x) * (p.x - x)) - 0.0070) }
-        for c in tongues { d = blend(d, c.oval(q), 0.006) }
-        for c in curls { d = crease(d, c.oval(q), 0.0015) }
+        let d = rim(r - 0.0270, ab(p.x - 0.610) - 0.056, 0.006)
+        for x in [0.558f32, 0.578, 0.640] { d = join(d, std.f32.sqrt((r - 0.0285) * (r - 0.0285) + (p.x - x) * (p.x - x)) - 0.0080) }
+        // The collar swells from the neck and thins toward its tips.
+        d = blend(d, o.plate(p, mix(0.0310, 0.0170, step(0.640, 0.800, p.x)), 0.022), 0.008)
+        d = join(d, hi(wave.ridge(q), 0.0 - q.z))
         // The eye that the tassel hangs from.
         join(d, ring(into(scene.Mat.at(v(0.605, -0.040, 0.0)).rot_x(sim.PI * 0.5), p), 0.0115, 0.0036))
     })
@@ -153,3 +153,5 @@ fn glaive_tassel() -> Raw {
     })
     move m
 }
+
+fn raised(line: [Knot], z: f32) -> Curve { polyline([Knot { p: v(k.p.x, k.p.y, z), up: v(0.0, 0.0, 1.0), ..k } for k in line]) }

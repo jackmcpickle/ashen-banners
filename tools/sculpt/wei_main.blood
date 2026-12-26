@@ -131,7 +131,7 @@ fn wei_show(model: str, path: str, what: str, level: u64, reference: str) needs 
     let clay = what.contains("clay")
     let team = if what.contains("cinder") { v(0.46, 0.075, 0.030) } else { v(0.045, 0.30, 0.19) }
     if what.contains("undertow") {
-        let pose = settled(scene.wei_undertow(), v(-0.5, 0.0, 0.8))
+        let pose = settled(scene.wei_undertow(), v(-3.0, 1.2, 4.5))
         let sheet = tools.open_picture(std.sys.Fs.read(reference)?)?
         pics.push(crop(sheet, 0, 300, 520, size)?)
         for eye in [v(5.4, 1.30, -0.9), v(3.0, 1.6, 4.4), v(-4.2, 1.8, 3.2)] {

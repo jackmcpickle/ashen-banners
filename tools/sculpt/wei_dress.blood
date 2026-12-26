@@ -9,7 +9,7 @@ const WAIST: f32 = 1.095
 /// How far forward the jade disc sits.
 const DISC: f32 = 0.184
 
-fn dull(c: scene.V3, s: Spot) -> Paint { Paint { col: c.mul(1.0 + 0.9 * s.edge - 0.65 * s.dent), mat: scene.CLOTH } }
+fn dull(c: scene.V3, s: Spot) -> Paint { Paint { col: c.mul(1.0 + 0.8 * s.edge - 0.6 * s.dent), mat: scene.PLAIN, gloss: 0.16 } }
 fn lacquer(c: scene.V3, s: Spot) -> Paint { Paint { col: c.mul(1.0 + 1.6 * s.edge - 0.75 * s.dent), mat: scene.PLAIN, gloss: 0.56 } }
 
 // The robe: a crossed collar, a bare throat and wide short sleeves.
@@ -42,7 +42,7 @@ fn wei_robe() -> Raw {
         // Sleeves billow, then gather above the elbow.
         let t = 0.0 - q.y
         let a = std.f32.atan2(q.x, q.z)
-        let wide = 0.106 + 0.016 * bump(0.13, 0.12, t) - 0.018 * step(0.19, 0.24, t)
+        let wide = 0.106 + 0.016 * bump(0.13, 0.12, t) - 0.004 * step(0.19, 0.24, t)
         let folds_ = 0.0050 * std.f32.sin(t * 80.0 + std.f32.cos(a) * 2.6) * step(0.06, 0.14, t) + 0.0035 * std.f32.sin(a * 7.0 + t * 25.0) * step(0.08, 0.20, t)
         let sleeve = rim(std.f32.sqrt(q.x * q.x + q.z * q.z) - wide - folds_, ab(t - 0.09) - 0.158, 0.012)
         let d = blend(body, sleeve, 0.06)
@@ -173,67 +173,33 @@ priv fn dome(x: f32, y: f32) -> (scene.V3, scene.V3) {
     (v(s * r * 1.08, y, c * r + 0.016), v(s, t * 0.70, c).norm())
 }
 
-/// A tongue of scrollwork, drawn flat: it leaves `at` heading `way`, `long` metres in all, bending
-/// ever tighter until its tip has turned through `curl`. `fat` is its greatest half width.
-fn tongue(at: sim.V2, way: f32, long: f32, curl: f32, fat: f32) -> Vec<Knot> {
-    let out: Vec<Knot> = []
-    let p = at
-    let n: u64 = 26
-    for i in 0..n + 1 {
-        let t = i.to_f32() / n.to_f32()
-        let body = step(0.0, 0.42, t) * mix(1.0, 0.22, sat((t - 0.50) / 0.40))
-        // The tip ends in a bead, as carved scrolls do.
-        let w = body + 0.16 * step(0.86, 0.96, t)
-        out.push(Knot { p: v(p.x, p.y, 0.0), r: hi(fat * w, 0.0007), q: hi(fat * w * 0.75, 0.0007) })
-        let a = way + curl * t * t * t * 0.86 + curl * 0.14 * t
-        p = p.add(sim.v2(std.f32.cos(a), std.f32.sin(a)).mul(long / n.to_f32()))
-    }
-    move out
-}
-
-/// A breaking wave: three tongues from one root, the middle one longest. `size` is about its height.
-fn wave(at: sim.V2, size: f32, way: f32, fat: f32, flip: f32) -> Vec<Vec<Knot>> {
-    let (s, c) = std.f32.sin_cos(way)
-    let up = sim.v2(0.0 - s, c).mul(flip)
-    [
-        tongue(at, way + 0.42 * flip, size * 3.4, -4.6 * flip, fat)
-        tongue(at.add(up.mul(-size * 0.22)), way + 0.02 * flip, size * 2.5, -4.4 * flip, fat * 0.78)
-        tongue(at.add(up.mul(size * 0.25)), way + 0.95 * flip, size * 1.9, -4.2 * flip, fat * 0.62)
-    ]
-}
-
 fn wei_pauldron() -> Raw {
     let place = scene.first_place(scene.B_PAD_R)
-    // Crests that chase each other from the back of the shoulder to the front. The highest, by the
-    // neck, lies over the rest. Each has its root, its heading, its length, curl and width, then lift.
-    let rows: [[f32; 7]; 8] = [
-        [-0.215, -0.095, 0.10, 0.580, -4.7, 0.0190, 0.000], [0.000, -0.105, 0.25, 0.230, 4.3, 0.0105, 0.003]
-        [-0.220, -0.025, 0.14, 0.640, -4.9, 0.0220, 0.006], [-0.060, -0.030, 0.40, 0.230, 4.4, 0.0105, 0.009]
-        [-0.215, 0.050, 0.14, 0.600, -4.9, 0.0215, 0.011], [0.020, 0.060, 0.45, 0.200, 4.2, 0.0095, 0.013]
-        [-0.170, 0.112, 0.05, 0.470, -4.6, 0.0175, 0.015], [0.130, 0.110, -0.30, 0.210, -4.4, 0.0110, 0.010]
+    // Three great waves that overlap like tiles, all sweeping from back to front over a plain shell.
+    // Each has where it curls, its size, tail, bend and width, and how far it lies over the last.
+    let waves: [[f32; 7]; 3] = [
+        [0.112, -0.058, 0.044, 0.330, 0.22, 0.0230, 0.000], [0.060, 0.022, 0.054, 0.310, 0.26, 0.0280, 0.010], [0.128, 0.098, 0.050, 0.380, 0.24, 0.0270, 0.020]
     ]
     let lines: Vec<Curve> = []
-    for w in rows {
+    for w in waves {
         let k: Vec<Knot> = []
-        let line = tongue(sim.v2(w[0], w[1]), w[2], w[3], w[4], w[5])
+        let line = crest(sim.v2(w[0], w[1]), w[2], w[3], w[4], w[5], 1.0)
         for i in 0..line.len() {
             let q = line[i]
-            let t = i.to_f32() / 26.0
-            let (p, n) = dome(q.p.x, lo(hi(q.p.y, -0.160), 0.190))
-            // The crest stands off the plate and breaks the outline.
-            k.push(Knot { p: p.add(n.mul(0.0030 + w[6] * 0.6 + q.q * 0.40 + 0.010 * step(0.35, 0.80, t))), r: q.r, q: q.q, up: n })
+            let (p, n) = dome(q.p.x, lo(hi(q.p.y, -0.165), 0.190))
+            // The curl stands off the plate and breaks the outline.
+            k.push(Knot { p: p.add(n.mul(0.0010 + w[6] * 0.55 + q.q * 0.35 + 0.012 * step(30.0, 12.0, i.to_f32()))), r: q.r, q: q.q, up: n })
         }
         lines.push(polyline(move k))
     }
-    let m = solid(Room { lo: v(-0.225, -0.185, -0.110), hi: v(0.225, 0.240, 0.250), cell: 0.0028, slack: 1.7 }, { q =>
+    let m = solid(Room { lo: v(-0.235, -0.190, -0.110), hi: v(0.235, 0.250, 0.260), cell: 0.0027, slack: 1.7 }, { q =>
         let e = egg(q.sub(v(0.0, 0.020, 0.016)), v(0.158, 0.200, 0.146))
         // Only the outer half, down to an even band; open toward the neck.
         let cover = hi(hi((-0.122 - q.y - q.x * q.x * 1.3) * 0.92, 0.002 - q.z - 0.20 * hi(q.y, 0.0)), q.y - 0.176)
         let d = hi(shell(e + 0.002, 0.0055), cover)
         d = join(d, trim(e - 0.0015, cover, 0.0200, 0.0085))
-        let scrolls: f32 = 9.0
-        for c in lines { scrolls = join(scrolls, c.ridge(q)) }
-        join(d, scrolls)
+        for c in lines { d = join(d, hi(c.ridge(q), hi(0.0 - e - 0.004, cover - 0.004))) }
+        d
     })
     m.paint({ s => gold(s) })
     m.place(place)
@@ -403,31 +369,44 @@ priv fn bend_way(n: scene.V3, a: f32) -> scene.V3 {
     x.mul(n.x).add(y.mul(n.y)).add(z.mul(n.z)).norm()
 }
 
-/// A panel of the teal skirt. Its hem carries a band and waves in thread.
 fn panel(mid: f32, wide: f32, long: f32, seed: f32, bone: u64) -> Raw {
-    let m = cloth(steps(26, [0.045, 0.955]), steps(30, [0.965]), 0.0050, { u, w => hang_panel(u, w, mid, wide, long, seed) })
+    let m = cloth(steps(40, [0.045, 0.955]), steps(34, [0.965]), 0.0050, { u, w => hang_panel(u, w, mid, wide, long, seed) })
     m.paint({ s =>
         let hem = s.u < 0.045 || s.u > 0.955 || s.v > 0.965
-        let fade = TEAL.mix(v(0.010, 0.110, 0.092), s.v)
-        if hem || s.face == 0.0 { Paint { col: v(0.200, 0.145, 0.070), mat: scene.CLOTH, gloss: 0.7 } } else { Paint { col: fade.mul(if s.face > 0.0 { 1.0 } else { 0.6 }), mat: scene.CLOTH } }
+        let fade = TEAL.mix(v(0.0075, 0.080, 0.072), s.v)
+        // Darker in the depths of the folds.
+        let deep = (0.5 - 0.5 * pleat(s.u, wide, seed)) * s.v
+        if hem || s.face == 0.0 { Paint { col: v(0.170, 0.115, 0.050), mat: scene.CLOTH, gloss: 0.7 } }
+        else { Paint { col: fade.mul((if s.face > 0.0 { 1.15 } else { 0.7 }) * (1.0 - 0.45 * deep)), mat: scene.CLOTH } }
     })
-    // Waves along the foot: curls in pale thread, each with a tail, and a line running over them.
-    let width = wide * 0.24
-    let n = std.num.max(std.f32.round(width / 0.085).to_u64(), 2)
-    for i in 0..n {
-        for side in [1u64, 2] {
-            let cu = (i.to_f32() + 0.5) / n.to_f32()
-            let size = 0.030 * (if (i + side) % 2 == 0 { 1.0 } else { 0.8 })
-            let high = 1.0 - 0.062 / long * (if (i + side) % 2 == 0 { 1.0 } else { 1.5 })
-            for line in wave(sim.v2(-size * 1.1, -size * 0.45), size, 0.0, 0.0044, 1.0) {
-                let flat: Vec<Knot> = [Knot { p: v(lo(hi(cu + k.p.x / width, 0.06), 0.94), lo(high - k.p.y / long, 0.955), 0.0), ..k } for k in line]
-                let one = strokes(flat, if side == 1 { 0.0036 } else { -0.0036 }, { u, w => hang_panel(u, w, mid, wide, long, seed) })
-                one.paint({ _ => Paint { col: v(0.130, 0.215, 0.175), mat: scene.CLOTH, gloss: 0.7 } })
-                m.add(move one)
+    let width = wide * 0.27
+    let n = std.num.max(std.f32.round(width / 0.075).to_u64(), 2)
+    let thread = v(0.120, 0.190, 0.150)
+    for side in [0.0036f32, -0.0036] {
+        for row in 0..3u64 {
+            for i in 0..n + 1 {
+                let cu = (i.to_f32() + 0.45 + 0.5 * (row % 2).to_f32()) / n.to_f32()
+                if cu > 1.0 { continue }
+                let size: f32 = [0.0200f32, 0.0155, 0.0110][row]
+                // Rows of waves climb from the band, each smaller and paler than the last.
+                let high = [0.040f32, 0.082, 0.114][row]
+                let sets: Vec<Vec<Knot>> = [crest(sim.v2(0.0, 0.0), size, size * 3.4, 0.75, size * 0.20, 1.0), crest(sim.v2(-size * 0.2, -size * 0.55), size * 0.55, size * 2.4, 0.70, size * 0.11, 1.0)]
+                for line in sets {
+                    let flat: Vec<Knot> = []
+                    for k in line {
+                        let u = cu + k.p.x / width
+                        if u < 0.055 || u > 0.945 { continue }
+                        flat.push(Knot { p: v(u, lo(1.0 - (high + k.p.y) / long, 0.960), 0.0), ..k })
+                    }
+                    if flat.len() < 3 { continue }
+                    let one = strokes(flat, side, { u, w => hang_panel(u, w, mid, wide, long, seed) })
+                    let pale = 1.0 - 0.22 * row.to_f32()
+                    one.paint({ _ => Paint { col: thread.mul(pale), mat: scene.CLOTH, gloss: 0.7 } })
+                    m.add(move one)
+                }
             }
         }
     }
-    m.last = 9
     let b = bone.to_u8()
     m.weigh({ s =>
         let low = step(0.35, 0.70, s.v)
@@ -437,10 +416,10 @@ fn panel(mid: f32, wide: f32, long: f32, seed: f32, bone: u64) -> Raw {
     move m
 }
 priv fn hang_panel(u: f32, w: f32, mid: f32, wide: f32, long: f32, seed: f32) -> scene.V3 {
-    let a = mid - (u - 0.5) * wide * (1.0 + 0.10 * w)
-    let fold = std.f32.sin((u - 0.5) * wide * 9.0 + seed) * 0.024 * step(0.05, 0.8, w) + std.f32.sin((u - 0.5) * wide * 19.0 + seed * 2.0 + w * 2.0) * 0.005 * w
-    // The foot is cut to hang a little lower in the middle.
-    scene.skirt(a, 1.050 - long * w * (1.0 - 0.20 * (u - 0.5) * (u - 0.5) * 4.0), 0.034 + fold - 0.010 * w)
+    let a = mid - (u - 0.5) * wide * (1.0 + 0.14 * w)
+    let fold = pleat(u, wide, seed) * 0.028 * step(0.0, 0.85, w) + std.f32.sin(u * wide * 23.0 + seed * 2.0 + w * 3.0) * 0.004 * w
+    // The foot hangs lower in the middle.
+    scene.skirt(a, 1.050 - long * w * (1.0 - 0.16 * (u - 0.5) * (u - 0.5) * 4.0 + 0.016 * std.f32.sin(u * 11.0 + seed)), 0.036 + fold - 0.006 * w)
 }
 
 /// The loose ends of the sash in front, below the disc, and the knot they hang from.
@@ -468,29 +447,32 @@ priv fn hang_end(u: f32, w: f32, side: f32, long: f32) -> scene.V3 {
 }
 
 fn wei_trousers() -> Raw {
-    let m = solid(Room { lo: v(-0.28, 0.36, -0.42), hi: v(0.28, 1.32, 0.42), cell: 0.0046, slack: 2.4 }, { p =>
+    let m = solid(Room { lo: v(-0.30, 0.34, -0.46), hi: v(0.30, 1.32, 0.46), cell: 0.0044, slack: 2.6 }, { p =>
         let q = into(scene.first_place(scene.B_LEG_R), half(p))
         let t = 0.0 - q.y
         // Full over the thigh, fullest at the knee, then tucked under its own weight into the boot.
-        let wide = 0.130 + 0.052 * bump(0.38, 0.27, t) - 0.060 * step(0.47, 0.545, t) - 0.055 * step(0.10, -0.06, t)
+        let wide = 0.130 + 0.050 * bump(0.38, 0.27, t) - 0.060 * step(0.47, 0.545, t) - 0.055 * step(0.10, -0.06, t)
         let a = std.f32.atan2(q.z, q.x)
-        let sag = 0.0125 * std.f32.sin(t * 52.0 + std.f32.cos(a + 0.6) * 2.6) * step(0.22, 0.42, t) * step(0.545, 0.49, t)
-        let long = 0.0070 * std.f32.sin(a * 6.0 + t * 9.0) * step(0.02, 0.25, t) + 0.0050 * std.f32.sin(a * 11.0) * step(0.43, 0.51, t)
-        let pull = 0.0060 * std.f32.sin(t * 34.0 - a * 2.0 + 1.0) * step(0.30, 0.10, t)
+        let drift = noise(p.mul(9.0)) * 2.4
+        // Slack rings pile up above the boot and round the back of the knee; long folds fall from the hip.
+        let ring_ = 1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(t * 27.0 + std.f32.cos(a + 0.6) * 1.3 + drift)), 0.75)
+        let sag = 0.0150 * ring_ * step(0.24, 0.40, t) * step(0.550, 0.50, t)
+        let fall = 1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(a * 2.5 + t * 3.0 + drift * 0.8)), 0.7)
+        let long = 0.0100 * fall * step(0.04, 0.18, t) * step(0.44, 0.30, t) + 0.0060 * std.f32.sin(a * 13.0) * step(0.46, 0.52, t)
         let x = q.x - 0.014 * bump(0.32, 0.3, t)
-        let leg = rim(std.f32.sqrt(x * x + q.z * q.z) - wide - sag - long - pull, ab(t - 0.21) - 0.340, 0.02)
+        let leg = rim(std.f32.sqrt(x * x + q.z * q.z) - wide - sag - long, ab(t - 0.21) - 0.340, 0.02)
         // The legs part below the crotch, so that they can move apart.
-        leg = hi(leg, (0.005 - ab(p.z)) * step(0.10, 0.13, t) - 1.0 * step(0.13, 0.10, t))
+        leg = hi(leg, (0.005 - ab(p.z)) * step(0.10, 0.13, t) - step(0.13, 0.10, t))
         let hip = egg(p.sub(v(-0.006, 0.985, 0.0)), v(0.146, 0.110, 0.184))
         hi(blend(leg, hip, 0.05), p.y - 1.075)
     })
-    m.paint({ s => dull(NAVY.mul(1.15), s) })
+    m.paint({ s => dull(NAVY.mul(1.35), s) })
     m.weigh({ s => leg_skin(s.p) })
     move m
 }
 
 fn wei_boot() -> Raw {
-    let m = solid(Room { lo: v(-0.17, -0.01, 0.00), hi: v(0.28, 0.60, 0.34), cell: 0.0029, slack: 1.6 }, { p =>
+    let m = solid(Room { lo: v(-0.17, -0.01, 0.05), hi: v(0.28, 0.60, 0.40), cell: 0.0029, slack: 1.6 }, { p =>
         let s = into(scene.first_place(scene.B_LEG_R + 1), p)
         let t = 0.0 - s.y
         let a = std.f32.atan2(s.z, s.x)
@@ -623,4 +605,44 @@ priv fn sole(p: scene.V3) -> f32 {
     let wide = 0.066 - 0.020 * bump(-0.030, 0.07, x)
     let flat = std.f32.sqrt(hi(ab(x) - 0.105, 0.0) * hi(ab(x) - 0.105, 0.0) + (f.z - 0.004) * (f.z - 0.004)) - wide
     rim(flat, ab(f.y - 0.012) - 0.0125, 0.003)
+}
+
+fn crest(at: sim.V2, size: f32, tail: f32, bend: f32, fat: f32, flip: f32) -> Vec<Knot> {
+    let out: Vec<Knot> = []
+    let n: u64 = 22
+    for i in 0..n {
+        let t = i.to_f32() / n.to_f32()
+        let a = sim.PI * 0.5 - (1.0 - t) * 0.98 * sim.TAU
+        let r = size * (0.16 + 0.84 * std.f32.pow(t, 0.80))
+        // It comes to one point at the heart of the curl.
+        let w = 0.04 + 0.96 * std.f32.pow(t, 0.75)
+        out.push(Knot { p: v(at.x + std.f32.cos(a) * r, at.y + std.f32.sin(a) * r * flip, 0.0), r: fat * w, q: fat * hi(w, 0.30) * 0.75 })
+    }
+    let p = sim.v2(at.x, at.y + size * flip)
+    for i in 0..17u64 {
+        let t = i.to_f32() / 16.0
+        let w = hi(1.0 + 1.5 * t - 2.5 * t * t, 0.03)
+        out.push(Knot { p: v(p.x, p.y, 0.0), r: fat * w, q: fat * lo(w, 1.0) * 0.75 })
+        let a = sim.PI + bend * t
+        p = p.add(sim.v2(std.f32.cos(a), std.f32.sin(a) * flip).mul(tail / 16.0))
+    }
+    move out
+}
+
+fn spray(at: sim.V2, size: f32, tail: f32, bend: f32, fat: f32, flip: f32) -> Vec<Knot> {
+    let out: Vec<Knot> = []
+    let p = sim.v2(at.x - size * 0.75, at.y + (size * 0.62 - fat * 1.1) * flip)
+    for i in 0..17u64 {
+        let t = i.to_f32() / 16.0
+        let w = hi(4.0 * t * (1.0 - t) * (1.15 - 0.5 * t), 0.03) * 0.62
+        out.push(Knot { p: v(p.x, p.y, 0.0), r: fat * w, q: fat * w * 0.8 })
+        let a = sim.PI + 0.28 + bend * 1.15 * t
+        p = p.add(sim.v2(std.f32.cos(a), std.f32.sin(a) * flip).mul(tail * 0.62 / 16.0))
+    }
+    move out
+}
+
+priv fn pleat(u: f32, wide: f32, seed: f32) -> f32 {
+    let n = std.f32.round(wide * 3.2)
+    1.0 - 2.0 * std.f32.pow(ab(std.f32.sin((u - 0.5) * n * sim.PI + seed)), 0.7)
 }

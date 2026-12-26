@@ -39,14 +39,14 @@ pub fn skull(p: scene.V3, k: Face) -> f32 {
     let d = egg(q.sub(v(-0.014, 0.036, 0.0)), v(0.100, 0.096, 0.077))
     d = blend(d, egg(q.sub(v(0.034, 0.044, 0.0)), v(0.056, 0.054, 0.062)), 0.03)
     // The mask of the face, and a jaw that turns a hard corner under the ear.
-    d = blend(d, egg(q.sub(v(0.030, -0.034, 0.0)), v(0.062, 0.078, mix(0.054, 0.060, m))), 0.030)
+    d = blend(d, egg(q.sub(v(0.030, -0.034, 0.0)), v(0.062, 0.078, mix(0.053, 0.0575, m))), 0.030)
     let corner = v(-0.002, mix(-0.058, -0.070, m), mix(0.050, 0.0605, m))
     let jaw = blend(seg(q, corner, v(0.066, -0.104, 0.020), 0.0165, 0.0175), seg(q, corner, v(-0.012, -0.010, 0.066), 0.0165, 0.010), 0.02)
     d = blend(d, jaw, 0.028)
     // A square chin.
     d = blend(d, block(q.sub(v(0.070, -0.105, 0.0)), v(0.0165, 0.0140, 0.012 + 0.010 * m), 0.011), 0.018)
     // The cheekbone runs back to the ear as one plane; below it the face falls in.
-    d = blend(d, seg(q, v(0.066, -0.014, 0.036), v(0.006, -0.004, 0.068), 0.0145, 0.0085), 0.022)
+    d = blend(d, seg(q, v(0.066, -0.014, 0.034), v(0.006, -0.004, 0.0645), 0.0140, 0.0080), 0.022)
     d = carve(d, egg(q.sub(v(0.054, -0.052, 0.070)), v(0.030, 0.020, 0.0125)), 0.030)
     // The brow, heavy over the sockets.
     let dip = k.scowl
@@ -154,16 +154,16 @@ pub fn teeth() -> Raw {
 /// Thick brows, drawn down in the middle.
 pub fn brows(k: Face) -> Raw {
     let c = curve([
-        Knot { p: v(0.1035, 0.0185 - k.scowl, 0.0075), r: 0.0046, q: 0.0030, up: v(1.0, 0.1, 0.0) }
-        Knot { p: v(0.1010, 0.0250 - k.scowl * 0.6, 0.0230), r: 0.0062, q: 0.0038, up: v(1.0, 0.1, 0.3) }
-        Knot { p: v(0.0900, 0.0335, 0.0420), r: 0.0046, q: 0.0032, up: v(0.8, 0.1, 0.6) }
-        Knot { p: v(0.0745, 0.0320, 0.0570), r: 0.0010, q: 0.0010, up: v(0.6, 0.1, 0.8) }
+        Knot { p: v(0.1035, 0.0190 - k.scowl, 0.0085), r: 0.0034, q: 0.0026, up: v(1.0, 0.1, 0.0) }
+        Knot { p: v(0.1010, 0.0285 - k.scowl * 0.6, 0.0240), r: 0.0042, q: 0.0032, up: v(1.0, 0.1, 0.3) }
+        Knot { p: v(0.0905, 0.0385, 0.0410), r: 0.0034, q: 0.0028, up: v(0.8, 0.1, 0.6) }
+        Knot { p: v(0.0745, 0.0310, 0.0575), r: 0.0006, q: 0.0008, up: v(0.6, 0.1, 0.8) }
     ], 6)
     let m = solid(Room { lo: v(0.060, 0.0, -0.062), hi: v(0.112, 0.050, 0.062), cell: 0.0013 }, { p =>
         let n = c.near(half(p))
         c.oval(half(p)) + std.f32.sin(n.t * 26.0 + n.side * 1500.0) * 0.00035
     })
-    m.paint({ s => Paint { col: k.hair.mul(1.0 + s.edge - 0.5 * s.dent), mat: scene.CLOTH, gloss: 0.6 } })
+    m.paint({ s => Paint { col: k.hair.mul(1.0 + s.edge - 0.5 * s.dent), mat: scene.PLAIN, gloss: 0.2 } })
     m.care = 2.0
     move m
 }
