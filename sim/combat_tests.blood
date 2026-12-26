@@ -144,3 +144,23 @@ test "the same seed plays the same match" {
     assert a.digest() == b.digest()
     assert a.digest() != c.digest()
 }
+
+test "seeds that differ only in the lowest bit play different matches" {
+    let r = Rng.new(10)
+    let s = Rng.new(11)
+    assert r.next() != s.next()
+    let a = World.new(10, PICKS, 6)
+    let b = World.new(11, PICKS, 6)
+    for _ in 0..1800u64 {
+        a.step()
+        b.step()
+    }
+    assert a.digest() != b.digest()
+}
+
+test "no seed leaves the generator stuck at zero" {
+    // The one seed that would cancel the constant out: a zero state only ever gives zeros.
+    let r = Rng.new(0x9E3779B97F4A7C14)
+    assert r.next() != 0
+    assert r.next() != r.next()
+}
