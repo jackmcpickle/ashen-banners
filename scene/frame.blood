@@ -4,6 +4,18 @@ namespace scene
 @repr(C) @derive(Copy)
 pub struct Inst { row0: [f32; 4], row1: [f32; 4], row2: [f32; 4], color: [f32; 4], misc: [f32; 4] }
 
+/// One vertex of a model. See `AbPoint` in game/native/host.h, and `point` below, which packs one.
+@repr(C) @derive(Copy)
+pub struct Point { x: f32, y: f32, z: f32, normal: [i8; 4], color: [u8; 4], surface: [u8; 4], bones: [u8; 4], weights: [u8; 4] }
+
+/// Takes a model's first pose to where a bone is now in the world.
+@repr(C) @derive(Copy)
+pub struct Bone { row0: [f32; 4], row1: [f32; 4], row2: [f32; 4] }
+
+/// One model to draw: the instance colour and misc of `Inst`, and which of the frame's bones are its own.
+@repr(C) @derive(Copy)
+pub struct Body { color: [f32; 4], misc: [f32; 4], bone: u32, bones: u32, spare: [u32; 2] }
+
 @repr(C) @derive(Copy)
 pub struct Range { mesh: u32, first: u32, count: u32, pass: u32 }
 
@@ -72,6 +84,41 @@ pub fn surface_guess(mesh: u64) -> f32 {
     0.0
 }
 
+/// Added to a range's pass.
+const NO_SHADOW: u32 = 16
+
+/// Models have numbers of their own, apart from the meshes'.
+pub const MODELS: u64 = 512
+
+/// How a model's surface looks at a vertex. `surface` is one of the numbers above, without PAINTED.
+/// `dye` is how far the body's colour tints `col`, `open` the baked occlusion, and a gloss of 0.5 is usual.
+@derive(Copy)
+pub struct Coat { col: V3, surface: f32, dye: f32 = 0.0, open: f32 = 1.0, gloss: f32 = 0.5, glow: f32 = 0.0 }
+
+/// Packs a vertex. Its weights are eased to add up to exactly 255.
+pub fn point(p: V3, n: V3, c: Coat, bones: [u8; 4], weights: [f32; 4]) -> Point {
+    let w: [u8; 4] = [0, 0, 0, 0]
+    let sum = sim.fmax(weights[0] + weights[1] + weights[2] + weights[3], 0.0001)
+    let left: u8 = 255
+    for k in 1..4u64 {
+        w[k] = std.num.min(byte(weights[k] / sum), left)
+        left -= w[k]
+    }
+    w[0] = left
+    Point {
+        x: p.x, y: p.y, z: p.z, normal: [signed(n.x), signed(n.y), signed(n.z), 0],
+        color: [byte(std.f32.sqrt(sim.fmax(c.col.x, 0.0))), byte(std.f32.sqrt(sim.fmax(c.col.y, 0.0))), byte(std.f32.sqrt(sim.fmax(c.col.z, 0.0))), byte(c.open)],
+        surface: [c.surface.to_u8(), byte(c.dye), byte(c.gloss), byte(c.glow)], bones, weights: w,
+    }
+}
+
+priv fn byte(x: f32) -> u8 { (sim.clampf(x, 0.0, 1.0) * 255.0 + 0.5).to_u8() }
+priv fn signed(x: f32) -> i8 { std.f32.round(sim.clampf(x, 0.0 - 1.0, 1.0) * 127.0).to_i8() }
+
+pub fn bone(m: Mat) -> Bone {
+    Bone { row0: [m.x.x, m.y.x, m.z.x, m.t.x], row1: [m.x.y, m.y.y, m.z.y, m.t.y], row2: [m.x.z, m.y.z, m.z.z, m.t.z] }
+}
+
 /// Collects instances by mesh, so that each mesh is one draw call.
 pub struct Frame {
     solid: Vec<Vec<Inst>>
@@ -79,6 +126,14 @@ pub struct Frame {
     insts: Vec<Inst>
     ranges: Vec<Range>
     quads: Vec<Quad>
+    /// Bodies by model, until `seal` lays them out in `bodies`.
+    waiting: Vec<Vec<Body>>
+    bodies: Vec<Body>
+    bones: Vec<Bone>
+    /// By mesh and by model: true for grass, pebbles and the like, which are too small to be worth a
+    /// shadow. Set once at the start; `clear` leaves them be.
+    mesh_flat: Vec<bool>
+    model_flat: Vec<bool>
     /// Set while drawing a champion, so that the edge of light in shade.inc sets them apart from the
     /// crowd: 0 nobody, 1 jade, 2 cinder, 3 the player.
     rim: f32
@@ -87,11 +142,16 @@ pub struct Frame {
 pub fn Frame.new() -> Frame {
     let solid: Vec<Vec<Inst>> = []
     for _ in 0..MESHES { solid.push([]) }
-    Frame { solid: move solid, fx: [], insts: [], ranges: [], quads: [], rim: 0.0 }
+    let waiting: Vec<Vec<Body>> = []
+    for _ in 0..MODELS { waiting.push([]) }
+    Frame { solid: move solid, fx: [], insts: [], ranges: [], quads: [], waiting: move waiting, bodies: [], bones: [], mesh_flat: Vec.filled<bool>(MESHES, false), model_flat: Vec.filled<bool>(MODELS, false), rim: 0.0 }
 }
 
 pub fn Frame.clear(mut f: Frame) {
     for k in 0..MESHES { f.solid[k].clear() }
+    for k in 0..MODELS { f.waiting[k].clear() }
+    f.bodies.clear()
+    f.bones.clear()
     f.fx.clear()
     f.insts.clear()
     f.ranges.clear()
@@ -109,6 +169,15 @@ pub fn Frame.put(mut f: Frame, mesh: u64, m: Mat, col: V3, glow: f32, flash: f32
     f.solid[mesh].push(inst(m, col, 1.0, [glow, flash, surface_guess(mesh), f.rim]))
 }
 
+/// Draws a model bent by `pose`, one matrix a bone: the bone's place in the world times the inverse of
+/// its place in the first pose. The first bone should be the hips, as it places the model for culling.
+/// An `a` below 1 fades it. A rigid model has one bone.
+pub fn Frame.put_model(mut f: Frame, model: u64, pose: [Bone], col: V3, a: f32, glow: f32, flash: f32) {
+    let bone = f.bones.len().to_u32()
+    for b in pose { f.bones.push(b) }
+    f.waiting[model].push(Body { color: [col.x, col.y, col.z, a], misc: [glow, flash, 0.0, f.rim], bone, bones: pose.len().to_u32(), spare: [0, 0] })
+}
+
 /// Packs everything into one instance list with a range per mesh, and another for its instances that
 /// are fading out, as leaving pixels out needs a slower shader.
 pub fn Frame.seal(mut f: Frame) {
@@ -120,7 +189,16 @@ pub fn Frame.seal(mut f: Frame) {
             for i in 0..n { if (f.solid[k][i].color[3] < 1.0) == fading { f.insts.push(f.solid[k][i]) } }
             let count = f.insts.len() - first
             if count == 0 { continue }
-            f.ranges.push(Range { mesh: k.to_u32(), first: first.to_u32(), count: count.to_u32(), pass: if k == M_WATER { 1 } else if fading { 3 } else { 0 } })
+            f.ranges.push(Range { mesh: k.to_u32(), first: first.to_u32(), count: count.to_u32(), pass: (if k == M_WATER { 1u32 } else if fading { 3 } else { 0 }) + (if f.mesh_flat[k] { NO_SHADOW } else { 0 }) })
+        }
+    }
+    for k in 0..MODELS {
+        if f.waiting[k].is_empty() { continue }
+        for fading in [false, true] {
+            let first = f.bodies.len()
+            for i in 0..f.waiting[k].len() { if (f.waiting[k][i].color[3] < 1.0) == fading { f.bodies.push(f.waiting[k][i]) } }
+            let count = f.bodies.len() - first
+            if count > 0 { f.ranges.push(Range { mesh: k.to_u32(), first: first.to_u32(), count: count.to_u32(), pass: (if fading { 5u32 } else { 4 }) + (if f.model_flat[k] { NO_SHADOW } else { 0 }) }) }
         }
     }
     if f.fx.len() > 0 {

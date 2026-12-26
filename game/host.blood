@@ -42,9 +42,10 @@ pub const KEY_BACK: u64 = 262144
 pub extern service Host {
     fn open(w: u32, h: u32, shot: u32) -> i32 = "ab_open"
     fn mesh(id: u32, verts: [scene.Vert], idx: [u32]) = "ab_mesh"
+    fn model(id: u32, level: u32, until: f32, verts: [scene.Point], idx: [u32]) = "ab_model"
     fn texture(slot: u32, w: u32, h: u32, channels: u32, data: [u8]) = "ab_texture"
     fn poll(mut input: Input) = "ab_poll"
     fn grab(on: u32) = "ab_grab"
-    fn present(g: scene.Globals, insts: [scene.Inst], ranges: [scene.Range], quads: [scene.Quad]) -> i32 = "ab_present"
+    fn present(g: scene.Globals, insts: [scene.Inst], ranges: [scene.Range], quads: [scene.Quad], bodies: [scene.Body], bones: [scene.Bone]) -> i32 = "ab_present"
     fn capture(path: [u8]) -> i32 = "ab_capture"
 }

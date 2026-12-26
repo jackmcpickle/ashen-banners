@@ -82,9 +82,12 @@ static float grain_read(float2 p) {
 #define SHADE_SRC(...) __VA_ARGS__
 #include "shade.inc"
 
-enum { MESHES = 128, SS = 2, SHADOW = 2048, GLOWS = 8 };
-typedef struct { AbVert *v; uint32_t *ix; size_t nv, ni; AbBall ball; } Mesh;
+enum { SS = 2, SHADOW = 2048, GLOWS = 8 };
+// A mesh holds vertices of one kind or the other.
+typedef struct { AbVert *v; AbPoint *p; uint32_t *ix; size_t nv, ni; AbBall ball; } Mesh;
+typedef struct { Mesh levels[LEVELS]; float until[LEVELS]; int count; } Model;
 static Mesh meshes[MESHES];
+static Model models[MODELS];
 static struct { uint32_t w, h, ch; uint8_t *d; } tex_u8[4];
 _Static_assert(sizeof(Globals) == sizeof(AbGlobals), "Globals in shade.inc");
 static uint32_t W, H;
@@ -102,7 +105,17 @@ void ab_mesh(uint32_t id, const AbVert *v, size_t nv, const uint32_t *ix, size_t
     free(m->v); free(m->ix);
     m->v = malloc(nv * sizeof *v); m->ix = malloc(ni * sizeof *ix);
     memcpy(m->v, v, nv * sizeof *v); memcpy(m->ix, ix, ni * sizeof *ix);
-    m->nv = nv; m->ni = ni; m->ball = ab_ball(v, ix, ni);
+    m->nv = nv; m->ni = ni; m->ball = ab_ball(v, sizeof *v, ix, ni);
+}
+void ab_model(uint32_t id, uint32_t level, float until, const AbPoint *v, size_t nv, const uint32_t *ix, size_t ni) {
+    if (id >= MODELS || level >= LEVELS || (int)level > models[id].count || !nv || !ni) return;
+    Mesh *m = &models[id].levels[level];
+    free(m->p); free(m->ix);
+    m->p = malloc(nv * sizeof *v); m->ix = malloc(ni * sizeof *ix);
+    memcpy(m->p, v, nv * sizeof *v); memcpy(m->ix, ix, ni * sizeof *ix);
+    m->nv = nv; m->ni = ni; m->ball = ab_ball(v, sizeof *v, ix, ni);
+    models[id].until[level] = until;
+    if (models[id].count <= (int)level) models[id].count = (int)level + 1;
 }
 void ab_texture(uint32_t s, uint32_t w, uint32_t h, uint32_t ch, const uint8_t *d, size_t n) {
     if (s >= 4) return;
@@ -126,18 +139,39 @@ static float4 xf(const float4 *m, float3 p) { return project(m[0], m[1], m[2], m
 static float3 v3(const float *f) { return V3(f[0], f[1], f[2]); }
 static float4 v4(const float *f) { return V4(f[0], f[1], f[2], f[3]); }
 
-typedef struct { float4 clip; float3 world, normal, color; float2 uv; float3 local; int kind; } Vtx;
+typedef struct { float4 clip; float3 world, normal, color; float2 uv; float3 local, finish; int kind; } Vtx;
+
+// Places a vertex and its normal by the rows of a transform.
+static Vtx placed(const float *pos, float3 normal, float4 a, float4 b, float4 c) {
+    Vtx o;
+    float4 p = V4(pos[0], pos[1], pos[2], 1.0f);
+    float3 x = V3(a.x, b.x, c.x), y = V3(a.y, b.y, c.y), z = V3(a.z, b.z, c.z);
+    o.world = V3(dot(a, p), dot(b, p), dot(c, p));
+    o.normal = normalize(x * (normal.x / fmaxf(dot(x, x), 1e-6f)) + y * (normal.y / fmaxf(dot(y, y), 1e-6f)) + z * (normal.z / fmaxf(dot(z, z), 1e-6f)));
+    o.local = p.xyz * V3(length(x), length(y), length(z));
+    o.uv = p.xy;
+    return o;
+}
+
+static Vtx point(const AbPoint *v, const AbBody *body, const AbBone *t, float time) {
+    float4 a = V4(0, 0, 0, 0), b = a, c = a;
+    for (int k = 0; k < 4 && (!k || v->weights[k]); k++) {
+        const AbBone *at = &t[body->bone + v->bones[k]];
+        float w = v->weights[k] / 255.0f;
+        a += v4(at->row0) * w; b += v4(at->row1) * w; c += v4(at->row2) * w;
+    }
+    Vtx o = placed(v->pos, V3(v->normal[0], v->normal[1], v->normal[2]), a, b, c);
+    o.color = dyed(V3(v->color[0], v->color[1], v->color[2]) / 255.0f, v3(body->color), v->surface[1] / 255.0f);
+    o.finish = V3(v->color[3] / 255.0f, v->surface[2] / 256.0f, v->surface[3] / 255.0f);
+    o.kind = surface_of_point(v->surface[0]);
+    o.world += sway(o.kind, o.local, o.world, time);
+    return o;
+}
 
 static Vtx vertex(const AbVert *v, const AbInst *i, float time, bool solid) {
-    Vtx o;
-    float4 p = V4(v->pos[0], v->pos[1], v->pos[2], 1.0f);
-    float4 a = v4(i->row0), b = v4(i->row1), c = v4(i->row2);
-    o.world = V3(dot(a, p), dot(b, p), dot(c, p));
-    float3 x = V3(a.x, b.x, c.x), y = V3(a.y, b.y, c.y), z = V3(a.z, b.z, c.z);
-    o.normal = normalize(x * (v->normal[0] / fmaxf(dot(x, x), 1e-6f)) + y * (v->normal[1] / fmaxf(dot(y, y), 1e-6f)) + z * (v->normal[2] / fmaxf(dot(z, z), 1e-6f)));
+    Vtx o = placed(v->pos, v3(v->normal), v4(i->row0), v4(i->row1), v4(i->row2));
     o.color = is_painted(v->mat) ? v3(v->color) : v3(v->color) * v3(i->color);
-    o.uv = V2(v->pos[0], v->pos[1]);
-    o.local = v3(v->pos) * V3(length(x), length(y), length(z));
+    o.finish = V3(1, 0.5f, 0);
     o.kind = surface_of(v->mat, i->misc[2], v3(v->color));
     if (solid) o.world += sway(o.kind, o.local, o.world, time);
     return o;
@@ -147,7 +181,7 @@ static Pic scene, near_map, far_map, bed;  // the scene at SS times the size, co
 
 // Draws one clipped triangle. `mode`: 0 solid, 1 water, 2 effects, 3 shadow, 4 the depth of solids,
 // which goes first so that only what shows is shaded, 5 the wide shadow.
-static void raster(WORLD, const AbInst *in, const Vtx *a, const Vtx *b, const Vtx *c, int mode) {
+static void raster(WORLD, const float *color, const float *misc, const Vtx *a, const Vtx *b, const Vtx *c, int mode) {
     const Pic *to = mode == 3 ? &near_map : mode == 5 ? &far_map : &scene;
     int w = to->w, h = to->h;
     float *zb = to->z;
@@ -170,13 +204,13 @@ static void raster(WORLD, const AbInst *in, const Vtx *a, const Vtx *b, const Vt
         float z = u * a->clip.z * ia + v * b->clip.z * ib + t * c->clip.z * ic;
         int k = y * w + x;
         if (z > zb[k] || z < 0) continue;
-        if ((mode == 0 || mode == 4) && in->color[3] < 1 && in->color[3] < screen_door(V2(x / SS + 0.5f, y / SS + 0.5f))) continue;
+        if ((mode == 0 || mode == 4) && color[3] < 1 && color[3] < screen_door(V2(x / SS + 0.5f, y / SS + 0.5f))) continue;
         if (mode > 2) { zb[k] = z; continue; }
         float q = u * ia + v * ib + t * ic;
         float fa = u * ia / q, fb = v * ib / q, fc = t * ic / q;
         float3 wp = a->world * fa + b->world * fb + c->world * fc;
         if (mode == 2) {
-            float4 r = shade_fx(a->uv * fa + b->uv * fb + c->uv * fc, v4(in->color), v4(in->misc), AIR);
+            float4 r = shade_fx(a->uv * fa + b->uv * fb + c->uv * fc, v4(color), v4(misc), AIR);
             scene.c[k] = V4(r.xyz, 0) + scene.c[k] * (1 - r.w);
         } else if (mode == 1) {
             float4 r = shade_water(wp, sun_at(&near_map, &far_map, wp, V3(0, 1, 0), AIR), bed_depth(&bed, wp), AIR);
@@ -184,7 +218,7 @@ static void raster(WORLD, const AbInst *in, const Vtx *a, const Vtx *b, const Vt
         } else {
             float3 n = normalize(a->normal * fa + b->normal * fb + c->normal * fc);
             float3 col = a->color * fa + b->color * fb + c->color * fc;
-            scene.c[k] = shade_surface(a->kind, col, n, a->local * fa + b->local * fb + c->local * fc, wp, V3(in->misc[0], in->misc[1], in->misc[3]), sun_at(&near_map, &far_map, wp, n, AIR), AIR);
+            scene.c[k] = shade_surface(a->kind, col, n, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), a->finish * fa + b->finish * fb + c->finish * fc, sun_at(&near_map, &far_map, wp, n, AIR), AIR);
         }
     }
 }
@@ -194,13 +228,15 @@ static Vtx lerp_v(const Vtx *a, const Vtx *b, float t) {
     o.clip = a->clip + (b->clip - a->clip) * t; o.world = a->world + (b->world - a->world) * t;
     o.normal = a->normal + (b->normal - a->normal) * t; o.color = a->color + (b->color - a->color) * t;
     o.uv = a->uv + (b->uv - a->uv) * t; o.local = a->local + (b->local - a->local) * t;
+    o.finish = a->finish + (b->finish - a->finish) * t;
     return o;
 }
 
-static void draw(WORLD, const AbInst *in, const Mesh *m, int mode) {
+// Draws a mesh for an instance, or one of a model for a body.
+static void draw(WORLD, const AbInst *in, const AbBody *body, const AbBone *t, const Mesh *m, int mode) {
     const float4 *vp = mode == 3 ? G.light_vp : mode == 5 ? G.light_far : G.view_proj;
     Vtx *vs = malloc(m->nv * sizeof *vs);
-    for (size_t i = 0; i < m->nv; i++) { vs[i] = vertex(&m->v[i], in, G.eye.w, mode != 1 && mode != 2); vs[i].clip = xf(vp, vs[i].world); }
+    for (size_t i = 0; i < m->nv; i++) { vs[i] = body ? point(&m->p[i], body, t, G.eye.w) : vertex(&m->v[i], in, G.eye.w, mode != 1 && mode != 2); vs[i].clip = xf(vp, vs[i].world); }
     for (size_t i = 0; i + 2 < m->ni; i += 3) {
         Vtx t[3] = {vs[m->ix[i]], vs[m->ix[i + 1]], vs[m->ix[i + 2]]}, o[4];
         const float near = 0.05f;
@@ -211,7 +247,7 @@ static void draw(WORLD, const AbInst *in, const Mesh *m, int mode) {
             if (pi) o[n++] = *p;
             if (pi != qi) o[n++] = lerp_v(p, q, (near - p->clip.w) / (q->clip.w - p->clip.w));
         }
-        for (int k = 2; k < n; k++) raster(AIR, in, &o[0], &o[k - 1], &o[k], mode);
+        for (int k = 2; k < n; k++) raster(AIR, body ? body->color : in->color, body ? body->misc : in->misc, &o[0], &o[k - 1], &o[k], mode);
     }
     free(vs);
 }
@@ -280,18 +316,20 @@ static float3 *finish(WORLD) {
     return out;
 }
 
-int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq) {
+int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq,
+                   const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
     if (!shot[0]) return 0;
     Globals globals;
     WORLD = &globals;
     memcpy(&globals, g, sizeof globals);
-    const AbSides sharp = ab_sides(g->light_vp), wide = ab_sides(g->light_far), seen = ab_sides(g->view_proj);
+    const AbEyes eyes = ab_eyes(g);
     scene = blank(W * SS, H * SS, true, true);
     near_map = blank(SHADOW, SHADOW, false, true);
     far_map = blank(SHADOW, SHADOW, false, true);
     bed = blank(tex_u8[2].w ? tex_u8[2].w : 1, tex_u8[2].h ? tex_u8[2].h : 1, true, false);
     for (size_t i = 0; tex_u8[2].d && i < (size_t)bed.w * bed.h; i++) bed.c[i] = V4(tex_u8[2].d[i], 0, 0, 255) / 255;
-    static const struct { uint32_t pass; int mode; } order[] = {{0, 3}, {3, 3}, {0, 5}, {3, 5}, {0, 4}, {3, 4}, {0, 0}, {3, 0}, {1, 1}, {2, 2}};
+    static const struct { uint32_t pass; int mode; } order[] = {
+        {0, 3}, {3, 3}, {4, 3}, {5, 3}, {0, 5}, {3, 5}, {4, 5}, {5, 5}, {0, 4}, {3, 4}, {4, 4}, {5, 4}, {0, 0}, {3, 0}, {4, 0}, {5, 0}, {1, 1}, {2, 2}};
     for (size_t o = 0; o < sizeof order / sizeof *order; o++) {
         // The sky fills what the solids left open, before water and effects go over it.
         if (order[o].mode == 1) for (int k = 0; k < scene.w * scene.h; k++) if (scene.z[k] >= 1) {
@@ -299,11 +337,23 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
             scene.c[k] = V4(sky_color(normalize(view_ray(uv, AIR)), 1, AIR), 0);
         }
         for (size_t k = 0; k < nr; k++) {
-            if (r[k].pass != order[o].pass || r[k].mesh >= MESHES || r[k].first + r[k].count > ni) continue;
-            for (uint32_t i = r[k].first; i < r[k].first + r[k].count; i++) {
-                AbBall b = ab_placed(meshes[r[k].mesh].ball, &inst[i]);
-                if ((order[o].mode == 5 && b.r < AB_SMALL_CASTER) || !ab_in_view(order[o].mode == 3 ? &sharp : order[o].mode == 5 ? &wide : &seen, b)) continue;
-                draw(AIR, &inst[i], &meshes[r[k].mesh], order[o].mode);
+            int mode = order[o].mode, view = mode == 3 ? NEAR_SHADOW : mode == 5 ? FAR_SHADOW : CAMERA;
+            if ((r[k].pass & ~(uint32_t)AB_NO_SHADOW) != order[o].pass || (view != CAMERA && r[k].pass & AB_NO_SHADOW)) continue;
+            size_t end = (size_t)r[k].first + r[k].count;
+            if (order[o].pass >= 4) {
+                if (r[k].mesh >= MODELS || end > nb) continue;
+                const Model *m = &models[r[k].mesh];
+                for (size_t i = r[k].first; i < end; i++) {
+                    if (!b[i].bones || (size_t)b[i].bone + b[i].bones > nt) continue;
+                    int level = ab_level(&eyes, view, m->levels[0].ball, m->until, m->count, &b[i], &t[b[i].bone]);
+                    if (level >= 0) draw(AIR, NULL, &b[i], t, &m->levels[level], mode);
+                }
+                continue;
+            }
+            if (r[k].mesh >= MESHES || end > ni) continue;
+            const Mesh *m = &meshes[r[k].mesh];
+            for (size_t i = r[k].first; i < end; i++) {
+                if (ab_seen(&eyes, view, ab_placed(m->ball, inst[i].row0, inst[i].row1, inst[i].row2))) draw(AIR, &inst[i], NULL, NULL, m, mode);
             }
         }
     }

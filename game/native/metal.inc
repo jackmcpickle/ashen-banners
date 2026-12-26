@@ -3,6 +3,9 @@
 SHADE_SRC(
 struct Vert { packed_float3 pos; packed_float3 normal; packed_float3 color; float mat; };
 struct Inst { float4 row0, row1, row2, color, misc; };
+struct Point { packed_float3 pos; char4 normal; uchar4 color, surface, bones, weights; };
+struct Bone { float4 row0, row1, row2; };
+struct Body { float4 color, misc; uint bone, bones; uint2 spare; };
 struct Quad { float4 rect, uv, color, misc; };
 struct Solid {
     float4 clip [[position]];
@@ -13,6 +16,7 @@ struct Solid {
     int kind [[flat]];
     float opacity [[flat]];
     float3 misc [[flat]];  // glow, flash, champion rim
+    float3 finish;         // baked occlusion, gloss, glow
 };
 struct Fx {
     float4 clip [[position]];
@@ -49,10 +53,61 @@ static inline float3 stand(Vert v, Inst i, constant Globals &G) {
 
 static inline float4 seen(constant float4 *m, float3 p) { return project(m[0], m[1], m[2], m[3], p); }
 
+// A bone for one vertex: up to four of its body's, blended.
+static inline Bone bend(Point v, Body b, const device Bone *bones) {
+    Bone a = bones[b.bone + v.bones.x];
+    if (v.weights.x == 255) { return a; }
+    float4 w = float4(v.weights) / 255.0f;
+    Bone o = { a.row0 * w.x, a.row1 * w.x, a.row2 * w.x };
+    for (int k = 1; k < 4 && v.weights[k] > 0; k++) {
+        Bone c = bones[b.bone + v.bones[k]];
+        o.row0 += c.row0 * w[k];
+        o.row1 += c.row1 * w[k];
+        o.row2 += c.row2 * w[k];
+    }
+    return o;
+}
+
+// The world place of a model's vertex. `local` receives its place in the model, in metres.
+static inline float3 stand(Point v, Bone b, constant Globals &G, thread float3 &local) {
+    float4 p = float4(float3(v.pos), 1.0f);
+    float3 at = float3(dot(b.row0, p), dot(b.row1, p), dot(b.row2, p));
+    local = p.xyz * float3(length(float3(b.row0.x, b.row1.x, b.row2.x)), length(float3(b.row0.y, b.row1.y, b.row2.y)), length(float3(b.row0.z, b.row1.z, b.row2.z)));
+    return at + sway(surface_of_point(v.surface.x), local, at, G.eye.w);
+}
+
 vertex float4 shadow_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vert *vs [[buffer(0)]],
                        const device Inst *is [[buffer(1)]], constant Globals &G [[buffer(2)]], constant uint &wide [[buffer(3)]]) {
     float3 p = stand(vs[id], is[n], G);
     return wide ? seen(G.light_far, p) : seen(G.light_vp, p);
+}
+
+vertex float4 shadow_body_v(uint id [[vertex_id]], uint n [[instance_id]], const device Point *vs [[buffer(0)]], const device Body *is [[buffer(1)]],
+                            constant Globals &G [[buffer(2)]], constant uint &wide [[buffer(3)]], const device Bone *bones [[buffer(4)]]) {
+    float3 local;
+    float3 p = stand(vs[id], bend(vs[id], is[n], bones), G, local);
+    return wide ? seen(G.light_far, p) : seen(G.light_vp, p);
+}
+
+vertex Solid body_v(uint id [[vertex_id]], uint n [[instance_id]], const device Point *vs [[buffer(0)]], const device Body *is [[buffer(1)]],
+                    constant Globals &G [[buffer(2)]], const device Bone *bones [[buffer(4)]]) {
+    Point v = vs[id];
+    Body i = is[n];
+    Bone b = bend(v, i, bones);
+    Solid o;
+    o.world = stand(v, b, G, o.local);
+    o.clip = seen(G.view_proj, o.world);
+    float3 k = float3(v.normal.xyz);
+    float3 x = float3(b.row0.x, b.row1.x, b.row2.x);
+    float3 y = float3(b.row0.y, b.row1.y, b.row2.y);
+    float3 z = float3(b.row0.z, b.row1.z, b.row2.z);
+    o.normal = normalize(x * (k.x / max(dot(x, x), 1e-6f)) + y * (k.y / max(dot(y, y), 1e-6f)) + z * (k.z / max(dot(z, z), 1e-6f)));
+    o.color = dyed(float3(v.color.xyz) / 255.0f, i.color.xyz, float(v.surface.y) / 255.0f);
+    o.kind = surface_of_point(v.surface.x);
+    o.opacity = i.color.w;
+    o.misc = i.misc.xyw;
+    o.finish = float3(float(v.color.w) / 255.0f, float(v.surface.z) / 256.0f, float(v.surface.w) / 255.0f);
+    return o;
 }
 
 vertex Solid solid_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vert *vs [[buffer(0)]],
@@ -72,12 +127,13 @@ vertex Solid solid_v(uint id [[vertex_id]], uint n [[instance_id]], const device
     o.kind = surface_of(v.mat, i.misc.z, float3(v.color));
     o.opacity = i.color.w;
     o.misc = i.misc.xyw;
+    o.finish = float3(1.0f, 0.5f, 0.0f);
     return o;
 }
 
 static inline float4 lit(Solid v, SHADOWS near_map, SHADOWS far_map, WORLD) {
     float3 n = normalize(v.normal);
-    return shade_surface(v.kind, v.color, n, v.local, v.world, v.misc, sun_at(near_map, far_map, v.world, n, AIR), AIR);
+    return shade_surface(v.kind, v.color, n, v.local, v.world, v.misc, v.finish, sun_at(near_map, far_map, v.world, n, AIR), AIR);
 }
 
 fragment float4 solid_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) { return lit(v, a, b, AIR); }

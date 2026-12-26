@@ -56,6 +56,10 @@ FN int surface_of(float mat, float guess, float3 color) {
     return g == 12 ? 6 : g;
 }
 
+// The colour of a model's vertex, which was stored as square roots, `amount` of it dyed by its body.
+FN float3 dyed(float3 stored, float3 dye, float amount) { return stored * stored * mix(V3(1.0f, 1.0f, 1.0f), dye, amount); }
+FN int surface_of_point(int m) { return m >= 20 ? m - 20 : (m == 0 || m == 2 ? 11 : m); }
+
 // Wind. `q` is the place in the model, in metres from its root, and `p` the place in the world.
 FN float3 sway(int kind, float3 q, float3 p, float time) {
     if (kind == 8) {
@@ -269,12 +273,16 @@ FN float3 lamp_light(float3 p, float3 n, WORLD) {
 
 // Colour in linear light, with no upper limit. The alpha is the share of it that is ambient light,
 // which is what shade_final darkens in corners.
-FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, float3 misc, float shadow, WORLD) {
+// `finish` is baked occlusion, gloss (0.5 is usual) and glow.
+FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, float3 misc, float3 finish, float shadow, WORLD) {
     float far = length(G.eye.xyz - p);
     float3 v = (G.eye.xyz - p) / max(far, 0.001f);
     float3 sun = G.sun.xyz;
     float fog = fog_at(p, AIR);
     Look k = look_of(kind, albedo, n, q, p, smoothstep(55.0f, 12.0f, far), AIR);
+    k.gloss = k.gloss * exp((finish.y - 0.5f) * 2.8f);
+    k.shine = k.shine * finish.y * 2.0f;
+    k.mirror = min(k.mirror * (0.5f + finish.y), 1.0f);
     float ndl = dot(n, sun);
     float wrap = clamp((ndl + k.wrap) / (1.0f + k.wrap), 0.0f, 1.0f);
     float lit = wrap * mix(1.0f, shadow, clamp(ndl * 6.0f + 0.6f, 0.0f, 1.0f));
@@ -283,6 +291,7 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     if (kind == 4) { light = light * mix(V3(1.25f, 0.85f, 0.75f), V3(1.0f, 1.0f, 1.0f), clamp(ndl * 2.0f, 0.0f, 1.0f)); }
     // Shade is lit by the sky above, by sunny ground below, and a little from the sun's side.
     float3 amb = mix(G.ground.xyz, G.sky.xyz, n.y * 0.5f + 0.5f) + G.sun_color.xyz * (0.035f * (1.0f + dot(n, V3(sun.x, 0.0f, sun.z))));
+    amb = amb * finish.x;
     float3 body = k.albedo * (1.0f - 0.6f * k.mirror);
     float3 shade = body * amb;
     float3 c = shade + body * (light + lamp_light(p, n, AIR));
@@ -293,8 +302,8 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     float spec = pow(max(dot(n, normalize(sun + v)), 0.0f), k.gloss) * lit;
     c = c + mix(V3(1.0f, 1.0f, 1.0f), albedo * 1.8f, k.mirror) * G.sun_color.xyz * (spec * k.shine);
     float3 r = n * (2.0f * dot(n, v)) - v;
-    c = c + albedo * mix(G.ground.xyz * 1.5f, G.sky.xyz * 2.4f, smoothstep(-0.25f, 0.45f, r.y)) * k.mirror;
-    c = c + G.sky.xyz * (pow(1.0f - nv, 3.5f) * k.sheen * 0.6f);
+    c = c + albedo * mix(G.ground.xyz * 1.5f, G.sky.xyz * 2.4f, smoothstep(-0.25f, 0.45f, r.y)) * (k.mirror * finish.x);
+    c = c + G.sky.xyz * (pow(1.0f - nv, 3.5f) * k.sheen * 0.6f * finish.x);
     // Champions carry an edge of light in their side's colour, and never sink into the shade.
     int side = (int)(misc.z + 0.5f);
     if (side > 0) {
@@ -302,7 +311,7 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
         c = c + k.albedo * V3(0.12f, 0.12f, 0.14f) + edge * (pow(1.0f - nv, 3.2f) * (0.6f + 0.4f * n.y) * 0.9f);
     }
     if (kind == 1) { c = albedo * 2.6f; }
-    c = c + albedo * misc.x;
+    c = c + albedo * (misc.x + finish.z * 4.0f);
     c = mix(c, V3(1.7f, 1.45f, 1.15f), clamp(misc.y, 0.0f, 1.0f) * 0.42f);
     float share = kind == 1 ? 0.0f : clamp(brightness(shade) / max(brightness(c), 0.0001f), 0.0f, 1.0f);
     return V4(mix(c, haze_color(V3(0.0f, 0.0f, 0.0f) - v, AIR), fog), share * (1.0f - fog));
