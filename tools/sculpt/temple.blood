@@ -1,0 +1,111 @@
+/// `blood run --release tools.sculpt.temple.main`: sculpts the Last Bell, whole and broken, into
+/// assets/temple. Give any argument to write pictures of it too.
+namespace tools.sculpt
+
+const BELL_H: f32 = 2.55
+
+/// The bell's outer radius at height `y` above its mouth: flared lip, straight waist, round shoulder.
+priv fn bell_wall(y: f32) -> f32 {
+    let t = sat(y / BELL_H)
+    let shoulder = std.f32.sqrt(hi(1.0 - step(0.80, 1.06, t), 0.0))
+    (0.80 - 0.10 * t + 0.24 * step(0.34, 0.0, t) * step(0.34, 0.0, t)) * (0.42 + 0.58 * shoulder)
+}
+
+/// A crane in flight, in a flat place: x along its body, y up, z out of the wall. About 1.5 m from wing
+/// tip to toe.
+priv fn crane_relief(p: scene.V3, neck: Curve) -> f32 {
+    let d = egg(p.sub(v(0.0, 0.0, 0.0)), v(0.24, 0.10, 0.055))
+    d = blend(d, neck.tube(p), 0.02)
+    d = join(d, limb(p, v(0.455, 0.245, 0.0), v(0.60, 0.215, 0.0), 0.016, 0.005))
+    // Legs trail behind, and the tail between them.
+    d = join(d, limb(p, v(-0.18, -0.03, 0.0), v(-0.62, -0.13, 0.0), 0.014, 0.008))
+    d = join(d, limb(p, v(-0.16, -0.06, 0.0), v(-0.56, -0.19, 0.0), 0.014, 0.008))
+    for k in 0..4u64 {
+        let t = k.to_f32() / 3.0
+        d = join(d, limb(p, v(-0.18, 0.02, 0.0), v(-0.40, 0.09 - t * 0.12, 0.0), 0.030, 0.014))
+    }
+    // Two wings of long feathers, the far one behind and higher.
+    for w in 0..2u64 {
+        let root = if w == 0 { v(0.06, 0.05, 0.012) } else { v(0.12, 0.06, -0.004) }
+        for k in 0..9u64 {
+            let t = k.to_f32() / 8.0
+            let a = if w == 0 { 1.72 + t * 1.18 } else { 1.42 - t * 0.62 }
+            let l = (if w == 0 { 0.78 } else { 0.62 }) * (1.0 - t * t * 0.52)
+            let (s, c) = std.f32.sin_cos(a)
+            let from = root.add(v(c * 0.10 * (1.0 + t), s * 0.10, 0.0))
+            d = join(d, limb(p, from, root.add(v(c * l, s * l, 0.0)), 0.034, 0.016))
+        }
+    }
+    d
+}
+
+/// The bell with its mouth at y 0 and its loop at the top. `broken` has a split up one side, a bite out
+/// of the lip, and lesser cracks.
+priv fn last_bell(broken: bool) -> Raw {
+    let neck = curve([Knot { p: v(0.18, 0.03, 0.0), r: 0.058, q: 0.05 }, Knot { p: v(0.32, 0.07, 0.0), r: 0.036, q: 0.03 }, Knot { p: v(0.37, 0.17, 0.0), r: 0.028, q: 0.03 }, Knot { p: v(0.45, 0.24, 0.0), r: 0.034, q: 0.03 }], 6)
+    let clouds: Vec<Curve> = []
+    for (x, y, r, turn) in [(-0.34f32, -0.36f32, 0.12f32, 1.5f32), (-0.12, -0.40, 0.09, -1.4), (0.16, -0.37, 0.13, 1.5), (0.42, -0.33, 0.09, -1.4)] { clouds.push(polyline(scroll(v(x, y, 0.0), r, 0.018, 0.5, turn, 0.020, 0.009, 0.024))) }
+    let room = Room { lo: v(-1.18, -0.10, -1.18), hi: v(1.18, 3.25, 1.18), cell: 0.0185, slack: 2.4 }
+    let m = solid(room, { p =>
+        let r = len2(p.x, p.z)
+        let wall = bell_wall(p.y)
+        let around = std.f32.atan2(p.z, p.x)
+        // Eight shallow lobes round the lip.
+        let foot = 0.035 + 0.045 * ab(std.f32.cos(around * 4.0))
+        let outer = blend_meet(blend_meet((r - wall) * 0.88, p.y - BELL_H, 0.05), foot - p.y, 0.02)
+        let d = cut(outer, blend_meet((r - wall + 0.095) * 0.88, p.y - BELL_H + 0.13, 0.05))
+        for y in [0.30f32, 0.46, 1.86, 2.02] { d = blend(d, len2(r - bell_wall(y), p.y - y) - 0.026, 0.015) }
+        // Studs between the upper bands.
+        let (_, q) = sector(p, 28.0)
+        d = join(d, ball(v(q.x - bell_wall(1.94), p.y - 1.94, q.z), 0.032))
+        // Two cranes, one on each side, over clouds.
+        let far = around - std.f32.round(around / sim.PI) * sim.PI
+        let flat = v(far * wall, p.y - 1.14, r - wall)
+        if ab(flat.x) < 0.98 && ab(flat.z) < 0.25 {
+            let relief = crane_relief(v(flat.x + 0.02, flat.y, flat.z), neck)
+            for c in clouds { relief = join(relief, c.oval(flat)) }
+            d = blend(d, relief, 0.010)
+        }
+        // The loop it hangs by: two arches, crossed.
+        for turn in 0..2u64 {
+            let (a, b) = if turn == 0 { (p.x, p.z) } else { (p.z, p.x) }
+            let arch = len2(len2(a, p.y - BELL_H + 0.02) - 0.26, b) - 0.070
+            d = blend(d, hi(arch, BELL_H - 0.10 - p.y), 0.05)
+        }
+        if broken {
+            // The split starts wide at the lip and wanders as it climbs.
+            let wander = (rough(v(p.y * 2.6, 3.0, 7.0), 3) - 0.5) * 0.55 + (rough(v(p.y * 9.0, 1.0, 2.0), 2) - 0.5) * 0.10
+            let side = (sim.wrap_angle(around - 0.78 - wander)) * r
+            d = cut(d, hi(ab(side) - 0.060 * sat(1.0 - p.y / 1.95) - 0.004, p.y - 1.95))
+            d = cut(d, ball(p.sub(v(0.72, 0.02, 0.74)), 0.52) + (rough(p.mul(5.0), 3) - 0.5) * 0.34)
+            let (seam, _) = cells(p.mul(1.5).add(v(4.0, 2.0, 6.0)))
+            d += hi(0.012 - seam, 0.0) * 1.4 * step(1.7, 0.4, p.y)
+        }
+        d
+    })
+    m.paint({ s =>
+        let g = rough(s.p.mul(5.0), 3)
+        let bronze = v(0.300, 0.205, 0.088).mul(0.70 + g * 0.50).mul(1.0 + 0.95 * s.edge)
+        // Raised work has been rubbed to gold; hollows have gone green.
+        let proud = step(0.012, 0.030, len2(s.p.x, s.p.z) - bell_wall(s.p.y)) * step(0.55, 0.62, s.p.y) * step(1.78, 1.70, s.p.y)
+        let col = bronze.mix(v(0.560, 0.375, 0.135), proud * 0.85).mix(v(0.055, 0.105, 0.080), sat(s.dent * 1.1 + step(0.58, 0.76, g) * 0.45 * (1.0 - proud)))
+        Paint { col, mat: scene.METAL, gloss: 0.62 }
+    })
+    m.bind(0)
+    move m
+}
+
+fn temple(show: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
+    for name in ["bell", "bell_broken"] {
+        let a = make(name, [ready(last_bell(name == "bell_broken"), 1.6)], Plan { counts: [15000, 3600, 700, 0], unit: 1.6 })?
+        std.sys.Fs.write("assets/temple/$name.abm", pack(a))?
+        if !show { continue }
+        for l in 0..2u64 { std.sys.Fs.write("build/sculpt/$name$l.png", image.png_encode(picture(a.levels[l], [], View { eye: v(5.2, 2.0, 2.6), at: v(0.0, 1.4, 0.0), fov: 0.56, w: 640, h: 640 }))?)? }
+    }
+}
+
+namespace tools.sculpt.temple
+
+pub fn main() fails { std.sys.IoError, image.Error } {
+    provide { std.sys.Host, std.tasks.PoolTasks } { tools.sculpt.temple(!std.os.args().is_empty())? }
+}

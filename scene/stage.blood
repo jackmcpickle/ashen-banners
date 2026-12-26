@@ -22,6 +22,9 @@ pub struct Stage {
     shown: Vec<f32>
     /// The same for units, by slot.
     bodies: Vec<f32>
+    /// When the bell broke, below 0 until then. The match stands still from that moment, so the fall
+    /// has to keep its own time.
+    fell: f32 = -1.0
 }
 
 pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
@@ -179,13 +182,14 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
     let focus = v3(s.focus.x, 0.0, s.focus.z)
     let me = w.units[w.heroes[seat].unit.ix.to_u64()]
     let marks: Vec<u64> = []
+    let fallen = false
     for i in 0..sim.MAX_UNITS {
         let u = w.units[i]
         if !u.alive { continue }
         let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
         let h = s.height(w, p)
         let at = lift(p, h + u.z)
-        let big: f32 = if u.kind is .Citadel { 15.0 } else if u.kind is .Tower { 9.0 } else if u.kind.boss() { 6.0 } else { 1.8 }
+        let big: f32 = if u.kind is .Citadel { 10.5 } else if u.kind is .Tower { 9.0 } else if u.kind.boss() { 6.0 } else { 1.8 }
         if !u.kind.fixed() {
             let o = s.motions[i]
             o.follow(w, u, s.time, s.dt)
@@ -197,11 +201,16 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         let show: f32 = 1.0
         if !mine {
             let blocks = match u.kind {
-                .Tower => s.hides(at, 2.6, 9.0), .Citadel => s.hides(at, 5.0, 15.0), .Wall => s.hides(at, 2.0, 3.2), .Sleeper | .Serpent => s.hides(at, 1.6, 5.0)
+                .Tower => s.hides(at, 2.6, 9.0), .Citadel => s.hides(at, 3.8, 10.2), .Wall => s.hides(at, 2.0, 3.2), .Sleeper | .Serpent => s.hides(at, 1.6, 5.0)
                 _ => at.add(v3(0.0, 1.0, 0.0)).sub(c.eye).length() < 2.6
             }
             show = s.ease_to(s.bodies[i], if blocks { 0.0 } else { 1.0 })
             s.bodies[i] = show
+        }
+        if u.kind is .Citadel && u.act is .Dead {
+            if s.fell < 0.0 { s.fell = s.time - (if s.dt <= 0.0 { 8.0 } else { 0.0 }) }
+            u.dead_t = s.time - s.fell
+            fallen = true
         }
         if show < 1.0 {
             marks.clear()
@@ -225,10 +234,10 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
             // Show the reach of a tower you're about to walk under.
             if u.team != me.team && me.pos.dist(u.pos) < u.reach + 7.0 { reach_line(mut s.frame, s.ground, w, u.pos, u.reach + 2.2, v3(1.0, 0.16, 0.06), 1.0, s.time) }
         }
-        if u.kind is .Citadel && !(u.act is .Dead) { halo(mut s.frame, c, at.add(v3(0.0, 14.7, 0.0)), 3.0, team_ui(u.team), 0.7 * show) }
         if u.burn_t > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 0.7, 0.0)), 0.7, v3(1.0, 0.35, 0.08), 0.35) }
     }
     mist(mut s.frame, c, s.time)
+    if !fallen { s.fell = -1.0 }
     draw_shots(mut s.frame, w, s.ground, c, alpha)
     s.fx.draw(mut s.frame, c)
 }
@@ -243,7 +252,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
         if !hero && !hurt { continue }
         if u.kind is .Wall | .Seal && u.since_hit > 6.0 { continue }
         let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
-        let top: f32 = match u.kind { .Hero => 2.55, .Captain => 2.75, .Clay => 3.2, .Sleeper => 6.4, .Serpent => 5.2, .Tower => 10.2, .Citadel => 16.0, .Wall => 3.6, .Seal => 3.0, _ => 2.15 }
+        let top: f32 = match u.kind { .Hero => 2.55, .Captain => 2.75, .Clay => 3.2, .Sleeper => 6.4, .Serpent => 5.2, .Tower => 10.2, .Citadel => 11.0, .Wall => 3.6, .Seal => 3.0, _ => 2.15 }
         let at = lift(p, s.ground.at(p) + u.z + top)
         if at.sub(s.cam.eye).length() > (if hero || u.kind.fixed() { 62.0 } else { 34.0 }) { continue }
         if s.cam.project(at, sw, sh) is .Some(q) {

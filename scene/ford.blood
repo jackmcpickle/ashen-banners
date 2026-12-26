@@ -61,7 +61,19 @@ pub const K_HANGING: u64 = 48
 pub const K_MASK: u64 = 50
 /// Old paving stones sunk in a road.
 pub const K_SETTS: u64 = 51
-pub const KIT: u64 = 52
+/// The temple: see `temple.blood`.
+pub const K_DAIS: u64 = 52
+pub const K_PAVILION: u64 = 53
+pub const K_BELL: u64 = 54
+pub const K_BELL_BROKEN: u64 = 55
+pub const K_WRECK: u64 = 56
+pub const K_COURT_LAMP: u64 = 57
+pub const K_RED_MAPLE: u64 = 58
+pub const K_LEAVES: u64 = 59
+pub const K_HALL: u64 = 60
+pub const K_COURT_STAIR: u64 = 61
+pub const K_BUD: u64 = 62
+pub const KIT: u64 = 63
 
 /// The bridge runs along x, `BRIDGE_L` to each side of the middle, and its road is `BRIDGE_W` to
 /// each side of the centre line.
@@ -80,7 +92,9 @@ const BRONZE: V3 = V3 { x: 0.560, y: 0.360, z: 0.120 }
 pub fn kit_levels(id: u64) -> Vec<f32> {
     match id {
         K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 31 | 32 | 33 => [0.62, 0.0], 28 | 29 => [0.62, 0.26, 0.0], K_TOWER_FOOT => [0.30, 0.0], K_PENNANT_C => [0.30, 0.0], K_CURTAIN => [0.24, 0.0], K_BASTION | K_BASTION_WIDE => [0.42, 0.0], K_GATE_STONE => [0.50, 0.0]
-        K_GATE_HALL => [0.55, 0.0], K_DOOR => [0.24, 0.0], K_FIRE_BOWL => [0.12, 0.0], K_BARRIER => [0.12, 0.0], 48 | 49 => [0.10, 0.0], K_MASK => [0.14, 0.045, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.13, 0.0], K_PENNANT => [0.30, 0.0], K_DOCK => [0.34, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
+        K_GATE_HALL => [0.55, 0.0], K_DOOR => [0.10, 0.0], K_FIRE_BOWL => [0.12, 0.0], K_BARRIER => [0.12, 0.0], 48 | 49 => [0.10, 0.0], K_MASK => [0.14, 0.045, 0.0]
+        K_DAIS => [0.34, 0.0], K_PAVILION => [0.50, 0.0], K_BELL | K_BELL_BROKEN => [0.22, 0.075, 0.0], K_WRECK => [0.40, 0.0], K_COURT_LAMP => [0.11, 0.0], K_RED_MAPLE => [0.60, 0.24, 0.0]
+        K_HALL => [0.45, 0.0], K_COURT_STAIR => [0.25, 0.0], K_BUD => [0.07, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.13, 0.0], K_PENNANT => [0.30, 0.0], K_DOCK => [0.34, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
         8 | 9 => [0.80, 0.42, 0.17, 0.0], K_PLUMES => [0.22, 0.0], K_QUAY => [0.60, 0.0], K_SAMPAN => [0.30, 0.0], K_JUNK => [0.50, 0.0], K_CLOUD_PINE => [0.40, 0.0]
         K_MAPLE => [0.85, 0.48, 0.20, 0.0], K_WILLOW => [0.70, 0.34, 0.0], K_PINE => [0.85, 0.50, 0.0], K_BUSH => [0.34, 0.17, 0.0], K_GROVE => [0.72, 0.40, 0.0], _ => [0.0]
     }
@@ -90,7 +104,7 @@ pub fn kit_levels(id: u64) -> Vec<f32> {
 pub fn kit_wear(id: u64) -> Option<Wear> {
     match id {
         K_ROAD | K_QUAY => .Some(Wear { tile: T_PAVING }), K_WHARF | K_WALLS | K_TOWER_FOOT | K_CURTAIN | K_BASTION | K_BASTION_WIDE | K_GATE_STONE => .Some(Wear { tile: T_ASHLAR }), K_HULL => .Some(Wear { tile: T_TIMBER })
-        K_BRIDGE | K_PILLAR | K_RAIL | K_FOOT => .Some(Wear { tile: T_DRESSED }), K_DOCK | K_BOLLARD | K_SAMPAN => .Some(Wear { tile: T_GRAIN })
+        K_BRIDGE | K_PILLAR | K_RAIL | K_FOOT | K_DAIS | K_COURT_STAIR => .Some(Wear { tile: T_DRESSED }), K_DOCK | K_BOLLARD | K_SAMPAN => .Some(Wear { tile: T_GRAIN })
         1 | 2 | 3 => .Some(Wear { tile: T_ROCK, scale: 0.7 }), 14 | 15 | 16 | 31 | 32 | 33 => .Some(Wear { tile: T_ROCK, scale: 9.0 }), _ => .None
     }
 }
@@ -98,7 +112,7 @@ pub fn kit_wear(id: u64) -> Option<Wear> {
 /// The sculpted model that a piece is loaded from, in assets, or "" for one built here.
 pub fn kit_file(id: u64) -> str {
     match id {
-        1 => "ford/boulder1", 2 => "ford/boulder2", 3 => "ford/boulder3", 14 => "ford/peak1", 15 => "ford/peak2", 16 => "ford/peak3", 31 => "ford/spire1", 32 => "ford/spire2", 33 => "ford/spire3", K_MASK => "pass/mask"
+        1 => "ford/boulder1", 2 => "ford/boulder2", 3 => "ford/boulder3", 14 => "ford/peak1", 15 => "ford/peak2", 16 => "ford/peak3", 31 => "ford/spire1", 32 => "ford/spire2", 33 => "ford/spire3", K_MASK => "pass/mask", K_BELL => "temple/bell", K_BELL_BROKEN => "temple/bell_broken"
         K_PILLAR => "ford/pillar", K_RAIL => "ford/rail", K_FOOT => "ford/pier", _ => ""
     }
 }
@@ -120,6 +134,8 @@ pub fn kit_part(id: u64, level: u64) -> Mesh {
         K_TOWER_FOOT => tower_foot(mut m, close), K_CURTAIN => curtain(mut m, close), K_BASTION => bastion(mut m, TOWER_R, close), K_BASTION_WIDE => bastion(mut m, 2.50, close)
         K_SLITS => bastion_trim(mut m), K_GATE_STONE => gate_stone(mut m, close), K_GATE_HALL => gate_hall(mut m, close), K_DOOR => gate_door(mut m, close)
         K_FIRE_BOWL => fire_bowl(mut m, close), K_BARRIER => barrier(mut m, close), 48 | 49 => hanging(mut m, id == 49, close), K_SETTS => setts(mut m)
+        K_DAIS => dais(mut m, close), K_PAVILION => pavilion(mut m, close), K_WRECK => wreck(mut m, close), K_COURT_LAMP => court_lamp(mut m, close), K_RED_MAPLE => red_maple(mut m, level)
+        K_LEAVES => fallen_leaves(mut m), K_HALL => hall(mut m, close), K_COURT_STAIR => court_stair(mut m, close), K_BUD => bud_post(mut m, close)
         K_BUSH => bush(mut m, level), K_GROVE => grove(mut m, level)
         28 | 29 => { if level < 2 { watchtower(mut m, close, id == 29) } else { tower_far(mut m) } }
         _ => {}

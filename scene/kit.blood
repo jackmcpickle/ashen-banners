@@ -87,7 +87,7 @@ priv fn Mesh.at(m: Mesh, i: u32) -> V3 {
 /// have crags in front of them that cast the shadow instead.
 pub fn Frame.flatten_small(mut f: Frame) {
     for m in [M_TERRAIN, M_GRASS, M_FLOWERS, M_FERN, M_LILIES, M_REEDS, M_RANGE] { f.mesh_flat[m] = true }
-    for k in [K_PEBBLES, K_PLUMES, K_SEDGE, K_ROAD, K_QUAY, K_SETTS, K_SLITS, K_MASK, K_PEAK, K_PEAK + 1, K_PEAK + 2, K_FALLS, K_SPIRE, K_SPIRE + 1, K_SPIRE + 2] { f.model_flat[KIT_BASE + k] = true }
+    for k in [K_PEBBLES, K_PLUMES, K_SEDGE, K_ROAD, K_QUAY, K_SETTS, K_SLITS, K_MASK, K_LEAVES, K_PEAK, K_PEAK + 1, K_PEAK + 2, K_FALLS, K_SPIRE, K_SPIRE + 1, K_SPIRE + 2] { f.model_flat[KIT_BASE + k] = true }
 }
 
 /// Which cell of a grid that starts at `lo`, with one to spare all round, holds `p`.

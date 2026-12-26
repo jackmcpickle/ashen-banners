@@ -80,7 +80,6 @@ pub const PAINTED: f32 = 20.0
 pub fn surface_guess(mesh: u64) -> f32 {
     if mesh == M_PINE || mesh == M_MAPLE || mesh == M_BUSH || mesh == M_BAMBOO { return LEAF }
     if mesh == M_ROCK || mesh == M_LANTERN || mesh == M_WALL || mesh == M_STELE || mesh == M_WELL || mesh == M_RUIN { return STONE }
-    if mesh == M_CITADEL { return ROOF }
     if mesh == M_GLAIVE || mesh == M_SABRE || mesh == M_MAUL || mesh == M_STAFF || mesh == M_SCYTHE || mesh == M_SPEAR { return METAL }
     if mesh == M_CAPE || mesh == M_HEM { return CLOTH }
     if mesh == M_BOW { return WOODEN }

@@ -15,7 +15,6 @@ pub const M_SPEAR: u64 = 12
 pub const M_PINE: u64 = 13
 pub const M_MAPLE: u64 = 14
 pub const M_ROCK: u64 = 15
-pub const M_CITADEL: u64 = 17
 pub const M_BUSH: u64 = 18
 pub const M_LANTERN: u64 = 19
 pub const M_BANNER: u64 = 20
@@ -94,7 +93,7 @@ pub fn build_mesh(id: u64) -> Mesh {
             m.drum(Mat.id().rot_x(sim.PI), 0.5, 0.36, 0.0, 1.0, 9, true)
         }
         6 | 7 | 8 | 9 | 10 | 11 | 12 | 33 => weapon(mut m, id)
-        15 => rock(mut m), 17 => citadel(mut m)
+        15 => rock(mut m), 
         19 => lantern(mut m), 20 => banner(mut m), 21 => cloth(mut m, false), 22 => cloth(mut m, true)
         23 => snag(mut m), 24 => fern(mut m), 25 => square(mut m), 26 => lake(mut m)
         28 => cracked_wall(mut m), 29 => seal_stone(mut m), 30 => well(mut m), 32 => ruin(mut m)
