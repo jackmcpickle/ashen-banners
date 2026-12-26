@@ -25,6 +25,7 @@ pub struct Stage {
     /// When the bell broke, below 0 until then. The match stands still from that moment, so the fall
     /// has to keep its own time.
     fell: f32 = -1.0
+    cast: Cast
 }
 
 pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
@@ -33,6 +34,7 @@ pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
         ground: move ground, fonts: move fonts, frame: Frame.new(), fx: Effects.new(), notes: [],
         cam: Camera.look(v3(0.0, 10.0, 0.0), v3(1.0, 9.0, 0.0), 1.0), focus: v3(0.0, 0.0, 0.0), time: 0.0,
         motions: Vec.filled<Motion>(sim.MAX_UNITS, Motion {}), shown: Vec.filled<f32>(n, 1.0), bodies: Vec.filled<f32>(sim.MAX_UNITS, 1.0),
+        cast: Cast.new(),
     }
 }
 
@@ -43,6 +45,11 @@ pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
     listen_news(mut s.notes, w, w.heroes[seat.to_u64()].team, seat)
     for n in mut s.notes { n.t += sim.DT }
     s.notes.drop_front(s.notes.find_index(|n| n.t <= 4.2) ?? s.notes.len())
+    for k in 0..sim.HEROES {
+        if !sculpted(w.heroes[k].id.to_u64()) { continue }
+        let u = w.units[w.heroes[k].unit.ix.to_u64()]
+        s.cast.step(k, u, Mat.at(lift(u.pos, s.height(w, u.pos) + u.z)).rot_y(u.facing), w.time, sim.DT)
+    }
 }
 
 priv fn Stage.height(s: Stage, w: sim.World, p: sim.V2) -> f32 { s.ground.at(p) }
@@ -219,7 +226,11 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         }
         let sink: f32 = if u.act is .Dead && !u.kind.fixed() && !(u.kind is .Hero) { sim.fmax(u.dead_t - 1.1, 0.0) * 0.8 } else { 0.0 }
         s.frame.rim = if !(u.kind is .Hero) { 0.0 } else if mine { 3.0 } else if u.team is .Jade { 1.0 } else { 2.0 }
-        draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, s.motions[i])
+        let seat_of = u.hero.to_u64()
+        if u.kind is .Hero && sculpted(w.heroes[seat_of].id.to_u64()) {
+            s.cast.draw(mut s.frame, seat_of, w.heroes[seat_of].id.to_u64(), wei_stance(u, w.time), Mat.at(at).rot_y(u.facing), team_color(u.team), alpha, if u.flash > 0.0 { 0.30 } else { 0.0 })
+        } else { draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, s.motions[i])
+ }
         s.frame.rim = 0.0
         if show < 1.0 { thin(mut s.frame, marks, show) }
         let ground_at = lift(p, h + 0.07)
@@ -298,8 +309,17 @@ pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
     mist(mut s.frame, s.cam, s.time)
     let still = Motion {}
     for u in w.units { if u.alive && u.kind is .Tower | .Citadel { draw_unit(mut s.frame, w, u, Mat.at(lift(u.pos, s.ground.at(u.pos))).rot_y(u.facing), s.time, still) } }
-    let k = hero_kit(id, team_color(team))
-    let r = draw_body(mut s.frame, Mat.at(at).rot_y(face + 0.18), idle_pose(id, s.time, 0.4), k, 0.0)
-    dress_hero(mut s.frame, id, r, k, Wind { drag: fwd.mul(1.1).add(side.mul(0.7)), swing: 0.0, time: s.time, size: k.size, limp: 0.0 }, 0.0)
+    if sculpted(id) {
+        let base = Mat.at(at).rot_y(face + 0.12)
+        let u = sim.Unit {}
+        s.cast.step(0, u, base, s.time, sim.DT)
+        s.frame.rim = if jade { 1.0 } else { 2.0 }
+        s.cast.draw(mut s.frame, 0, id, wei_stance(u, s.time), base, team_color(team), 1.0, 0.0)
+        s.frame.rim = 0.0
+    } else {
+        let k = hero_kit(id, team_color(team))
+        let r = draw_body(mut s.frame, Mat.at(at).rot_y(face + 0.18), idle_pose(id, s.time, 0.4), k, 0.0)
+        dress_hero(mut s.frame, id, r, k, Wind { drag: fwd.mul(1.1).add(side.mul(0.7)), swing: 0.0, time: s.time, size: k.size, limp: 0.0 }, 0.0)
+    }
     foot_ring(mut s.frame, at.add(v3(0.0, 0.06, 0.0)), 1.2, hero_glow(id), 0.45)
 }

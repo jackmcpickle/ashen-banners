@@ -271,7 +271,7 @@ fn ford(names: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fa
         std.sys.Fs.write("assets/ford/${all[k]}.abm", pack(a))?
         if names.is_empty() { continue }
         let (eye, at) = if far { (v(210.0, 80.0, 60.0), v(0.0, 50.0, 0.0)) } else { (v(2.6, 1.7, 1.9), v(0.0, 0.25, 0.0)) }
-        for l in 0..a.levels.len() { std.sys.Fs.write("build/sculpt/${all[k]}$l.png", image.png_encode(picture(a.levels[l], [], View { eye, at, fov: 0.60, w: 640, h: 540 }))?)? }
+        for l in 0..a.levels.len() { std.sys.Fs.write("build/sculpt/${all[k]}$l.png", image.png_encode(picture(a.levels[l], a.maps, [], View { eye, at, fov: 0.60, w: 640, h: 540 }))?)? }
     }
 }
 

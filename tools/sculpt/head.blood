@@ -1,0 +1,174 @@
+/// Heads, for all champions: a face whose features are numbers, so that each can have their own.
+/// Heads are sculpted round their own centre, between the ears, facing +X.
+namespace tools.sculpt
+
+@derive(Copy)
+pub struct Face {
+    skin: scene.V3
+    lips: scene.V3
+    iris: scene.V3
+    hair: scene.V3
+    /// 1 is a man's heavy jaw and brow, 0 a woman's.
+    heavy: f32 = 1.0
+    /// How far the brows come down in the middle, in metres.
+    scowl: f32 = 0.006
+    /// How open the eyes are.
+    open: f32 = 1.0
+}
+
+const EYE: scene.V3 = scene.V3 { x: 0.0615, y: 0.0030, z: 0.0305 }
+const EYE_R: f32 = 0.0180
+const MOUTH: f32 = -0.0660
+
+fn half(p: scene.V3) -> scene.V3 { v(p.x, p.y, ab(p.z)) }
+fn seg(p: scene.V3, a: scene.V3, b: scene.V3, ra: f32, rb: f32) -> f32 { limb(p, a, b, ra, rb) }
+
+priv fn lids(q: scene.V3, k: Face) -> f32 {
+    // From the inner corner (0) to the outer (1), which sits a little higher.
+    let t = (q.z - 0.0140) / 0.0350
+    let s = hi(4.0 * t * (1.0 - t), 0.0)
+    let axis = EYE.y - 0.0026 + 0.0046 * t
+    let top = axis + (0.0048 * std.f32.pow(s, 0.6) - 0.0006 * t) * k.open
+    let low = axis - 0.0040 * std.f32.pow(s, 0.8) * k.open
+    hi(hi(q.y - top, low - q.y), hi(0.0140 - q.z, q.z - 0.0490))
+}
+
+pub fn skull(p: scene.V3, k: Face) -> f32 {
+    let q = half(p)
+    let m = k.heavy
+    let d = egg(q.sub(v(-0.014, 0.036, 0.0)), v(0.100, 0.096, 0.077))
+    d = blend(d, egg(q.sub(v(0.034, 0.044, 0.0)), v(0.056, 0.054, 0.062)), 0.03)
+    // The mask of the face, and a jaw that turns a hard corner under the ear.
+    d = blend(d, egg(q.sub(v(0.030, -0.034, 0.0)), v(0.062, 0.078, mix(0.053, 0.0575, m))), 0.030)
+    let corner = v(-0.002, mix(-0.058, -0.070, m), mix(0.050, 0.0605, m))
+    let jaw = blend(seg(q, corner, v(0.066, -0.104, 0.020), 0.0165, 0.0175), seg(q, corner, v(-0.012, -0.010, 0.066), 0.0165, 0.010), 0.02)
+    d = blend(d, jaw, 0.028)
+    // A square chin.
+    d = blend(d, block(q.sub(v(0.070, -0.105, 0.0)), v(0.0165, 0.0140, 0.012 + 0.010 * m), 0.011), 0.018)
+    // The cheekbone runs back to the ear as one plane; below it the face falls in.
+    d = blend(d, seg(q, v(0.066, -0.014, 0.034), v(0.006, -0.004, 0.0645), 0.0140, 0.0080), 0.022)
+    d = carve(d, egg(q.sub(v(0.054, -0.052, 0.070)), v(0.030, 0.020, 0.0125)), 0.030)
+    // The brow, heavy over the sockets.
+    let dip = k.scowl
+    let brow = seg(q, v(0.0880, 0.0235 - dip * 0.7, 0.012), v(0.0670, 0.0265, 0.052), 0.0100 + 0.0025 * m, 0.0090)
+    d = blend(d, brow, 0.012)
+    d = carve(d, egg(q.sub(v(0.095, 0.0020, 0.031)), v(0.0200, 0.0120, 0.0225)), 0.010)
+    // Lids wrapped over the eye, and the slit between them.
+    let ball_ = q.sub(EYE).length() - EYE_R
+    d = blend(d, ball_ - 0.0018, 0.005)
+    // The upper lid is a thick fold that shades the eye.
+    let slit = lids(q, k)
+    let t = sat((q.z - 0.0140) / 0.0350)
+    let rim_y = EYE.y - 0.0026 + 0.0046 * t + (0.0048 * std.f32.pow(4.0 * t * (1.0 - t), 0.6) - 0.0006 * t) * k.open
+    let fold = std.f32.sqrt((ball_ - 0.0022) * (ball_ - 0.0022) + (q.y - rim_y - 0.0022) * (q.y - rim_y - 0.0022)) - 0.0024
+    d = blend(d, hi(fold, hi(0.0135 - q.z, q.z - 0.0500)), 0.0025)
+    d = cut(d, hi(slit, 0.050 - q.x))
+    // A pouch under the eye.
+    d = carve(d, seg(q, v(0.0800, -0.0100, 0.0200), v(0.0730, -0.0110, 0.0430), 0.0010, 0.0008), 0.004)
+    // The nose: a straight narrow bridge, flat sides, a small firm tip.
+    let nose = seg(q, v(0.0850, 0.016, 0.0), v(0.1050, -0.024, 0.0), 0.0072, 0.0078)
+    d = blend(d, nose, 0.012)
+    d = blend(d, egg(q.sub(v(0.1050, -0.0275, 0.0)), v(0.0100, 0.0082, 0.0088)), 0.007)
+    d = blend(d, egg(q.sub(v(0.0955, -0.0315, 0.0112)), v(0.0100, 0.0066, 0.0058)), 0.005)
+    d = carve(d, egg(q.sub(v(0.0990, -0.0385, 0.0062)), v(0.0055, 0.0032, 0.0030)), 0.003)
+    // The mouth: a rise, two lips and the line between them, turned down at the ends.
+    d = blend(d, egg(q.sub(v(0.069, -0.064, 0.0)), v(0.030, 0.024, 0.034)), 0.016)
+    d = carve(d, seg(q, v(0.0930, -0.034, 0.018), v(0.080, -0.064, 0.036), 0.0010, 0.0014), 0.007)
+    let upper = seg(q, v(0.0985, -0.0620, 0.004), v(0.0845, -0.0670, 0.0265), 0.0044, 0.0018)
+    let lower = seg(q, v(0.0970, -0.0718, 0.0), v(0.0835, -0.0690, 0.0240), 0.0058, 0.0020)
+    d = blend(blend(d, upper, 0.004), lower, 0.004)
+    d = carve(d, seg(q, v(0.0970, -0.0825, 0.0), v(0.088, -0.0820, 0.014), 0.0030, 0.0020), 0.007)
+    d = cut(d, mouth(q))
+    // Two lines of a frown.
+    if dip > 0.0 { d = carve(d, seg(q, v(0.0995, 0.010, 0.0042), v(0.0975, 0.030, 0.0066), 0.0010, 0.0007), 0.004) }
+    // Ears.
+    let e = into(scene.Mat.at(v(-0.010, -0.002, 0.079)).rot_y(0.35).rot_z(0.18), q)
+    let ear = blend(egg(e, v(0.0175, 0.0310, 0.0070)), egg(e.sub(v(0.003, -0.022, 0.0)), v(0.010, 0.013, 0.006)), 0.006)
+    ear = carve(ear, egg(e.sub(v(0.002, 0.003, 0.008)), v(0.0105, 0.0200, 0.0060)), 0.004)
+    d = blend(d, ear, 0.006)
+    // A bull's neck, the two cords in front and the throat.
+    let neck = seg(q, v(-0.030, -0.040, 0.0), v(-0.036, -0.260, 0.0), 0.052 + 0.018 * m, 0.058 + 0.030 * m)
+    neck = blend(neck, seg(q, v(-0.022, -0.055, 0.062), v(0.040, -0.195, 0.016), 0.013, 0.011), 0.012)
+    neck = blend(neck, ball(q.sub(v(0.034, -0.135, 0.0)), 0.009 * m + 0.004), 0.016)
+    blend(d, neck, 0.022)
+}
+
+/// The slit of the lips and the hollow behind it, which opens when the jaw drops.
+priv fn mouth(q: scene.V3) -> f32 {
+    let line = MOUTH - 0.010 * (q.z * 30.0) * (q.z * 30.0) * 0.12
+    let slit = hi(ab(q.y - line) - 0.0007, hi(q.z - 0.0265, 0.060 - q.x))
+    join(slit, egg(q.sub(v(0.066, MOUTH, 0.0)), v(0.018, 0.010, 0.022)))
+}
+
+pub fn face(k: Face) -> Raw {
+    let m = solid(Room { lo: v(-0.13, -0.24, -0.10), hi: v(0.135, 0.145, 0.10), cell: 0.0017 }, { p => hi(skull(p, k), -0.232 - p.y) })
+    m.paint({ s =>
+        let q = half(s.p)
+        // Warm where blood runs close: cheeks, nose, ears; cooler round the jaw where he shaves.
+        let c = k.skin.mul(1.0 - 0.45 * s.dent)
+        let warm = hi(0.5 * step(0.020, 0.0, q.sub(v(0.106, -0.028, 0.0)).length()), step(0.030, 0.012, q.sub(v(-0.01, 0.0, 0.085)).length()))
+        c = v(c.x * (1.0 + 0.07 * warm), c.y * (1.0 - 0.09 * warm), c.z * (1.0 - 0.10 * warm))
+        c = c.mul(1.0 - 0.30 * step(0.024, 0.008, q.sub(v(0.080, 0.006, 0.030)).length()))
+        let red = lo(step(0.0070, 0.0035, ab(q.y - MOUTH + 0.0006)), step(0.0275, 0.0230, q.z)) * step(0.080, 0.086, q.x)
+        c = c.mix(k.lips, red)
+        let lash = step(0.0016, 0.0002, lids(q, k)) * step(0.060, 0.064, q.x) * step(0.010, 0.0135, q.z)
+        c = c.mix(k.hair, lash * (if q.y > EYE.y - 0.001 { 0.95 } else { 0.55 }))
+        if mouth(q) < 0.0012 && q.x < 0.088 { c = v(0.020, 0.004, 0.004) }
+        Paint { col: c, mat: scene.SKIN, gloss: 0.5 + 0.2 * red }
+    })
+    m.care = 2.0
+    m.afar = 1.5
+    m.fine = 2.3
+    move m
+}
+
+/// Both eyes: white, iris, pupil and a spark of light painted in.
+pub fn eyes(k: Face) -> Raw {
+    let m = solid(Room { lo: v(0.040, -0.020, -0.052), hi: v(0.084, 0.026, 0.052), cell: 0.0011 }, { p => half(p).sub(EYE).length() - EYE_R })
+    m.paint({ s =>
+        let q = half(s.p)
+        // Eyes look ahead and slightly in.
+        let d = std.f32.sqrt((q.z - EYE.z + 0.0012) * (q.z - EYE.z + 0.0012) + (q.y - EYE.y + 0.0004) * (q.y - EYE.y + 0.0004))
+        let white = v(0.30, 0.27, 0.25).mul(step(0.0075, 0.0, q.y - EYE.y + 0.004) * 0.6 + 0.4)
+        let c = white.mix(k.iris.mul(0.6 + 90.0 * hi(EYE.y - q.y, 0.0)), step(0.0084, 0.0077, d))
+        c = c.mix(v(0.002, 0.002, 0.002), hi(step(0.0040, 0.0033, d), bump(0.0080, 0.0010, d)))
+        let spark = std.f32.sqrt((s.p.z - (if s.p.z > 0.0 { EYE.z } else { 0.0 - EYE.z }) - 0.0020) * (s.p.z - (if s.p.z > 0.0 { EYE.z } else { 0.0 - EYE.z }) - 0.0020) + (q.y - EYE.y - 0.0022) * (q.y - EYE.y - 0.0022))
+        let lit = step(0.0017, 0.0011, spark)
+        Paint { col: c.mix(v(0.9, 0.9, 0.9), lit), mat: scene.SKIN, gloss: 0.95, glow: 0.10 * lit }
+    })
+    m.care = 3.0
+    m.fine = 3.0
+    m.last = 1
+    move m
+}
+
+pub fn teeth() -> Raw {
+    let m = solid(Room { lo: v(0.05, -0.095, -0.030), hi: v(0.105, -0.045, 0.030), cell: 0.0016 }, { p =>
+        let bow = std.f32.sqrt((p.x - 0.064) * (p.x - 0.064) + p.z * p.z) - 0.0245
+        let d = hi(ab(bow) - 0.003, hi(ab(ab(p.y - MOUTH) - 0.0048) - 0.0042, 0.066 - p.x))
+        let (_, x) = every(p.z, 0.0068)
+        d + hi(0.0012 - ab(ab(x) - 0.0034), 0.0) * 0.6
+    })
+    m.paint({ s => Paint { col: v(0.30, 0.27, 0.22).mul(1.0 - 0.7 * s.dent), mat: scene.SKIN, gloss: 0.8 } })
+    m.last = 0
+    move m
+}
+
+/// Thick brows, drawn down in the middle.
+pub fn brows(k: Face) -> Raw {
+    let c = curve([
+        Knot { p: v(0.1035, 0.0190 - k.scowl, 0.0085), r: 0.0034, q: 0.0026, up: v(1.0, 0.1, 0.0) }
+        Knot { p: v(0.1010, 0.0285 - k.scowl * 0.6, 0.0240), r: 0.0042, q: 0.0032, up: v(1.0, 0.1, 0.3) }
+        Knot { p: v(0.0905, 0.0385, 0.0410), r: 0.0034, q: 0.0028, up: v(0.8, 0.1, 0.6) }
+        Knot { p: v(0.0745, 0.0310, 0.0575), r: 0.0006, q: 0.0008, up: v(0.6, 0.1, 0.8) }
+    ], 6)
+    let m = solid(Room { lo: v(0.060, 0.0, -0.062), hi: v(0.112, 0.050, 0.062), cell: 0.0013 }, { p =>
+        let n = c.near(half(p))
+        c.oval(half(p)) + std.f32.sin(n.t * 26.0 + n.side * 1500.0) * 0.00035
+    })
+    m.paint({ s => Paint { col: k.hair.mul(1.0 + s.edge - 0.5 * s.dent), mat: scene.PLAIN, gloss: 0.2 } })
+    m.fine = 2.0
+    m.care = 2.0
+    m.afar = 1.6
+    move m
+}

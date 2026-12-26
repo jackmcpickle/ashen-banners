@@ -172,7 +172,7 @@ test "depth runs from 0 at the near plane to 1 at the far one" {
 
 test "every mesh is whole: triangles, real corners, unit normals" {
     // Numbers that nothing uses any more.
-    let spare: Vec<u64> = [0, 16, 17, 31, 1, 2, 4, 13, 14, 18, 34, 110, 111, 115, 127]
+    let spare: Vec<u64> = [35, 36, 37, 38, 39, 40, 41, 0, 16, 17, 31, 1, 2, 4, 13, 14, 18, 34, 110, 111, 115, 127]
     for id in 0..128u64 {
         if id == M_TERRAIN || spare.contains(id) { continue }
         let m = build_mesh(id)
@@ -406,7 +406,7 @@ test "every scenery piece is whole at every level, and gets simpler with distanc
             assert idx.len() > 0 && idx.len() % 3 == 0 && idx.len() < last
             last = idx.len()
             for i in idx { assert i.to_u64() < verts.len() }
-            for v in verts { assert v.surface[0] >= 1 && v.surface[0] <= 13 && v.color[3] > 40 }
+            for v in verts { assert v.surface[0] >= 1 && v.surface[0] <= 15 && v.color[3] > 40 }
         }
     }
 }
@@ -523,4 +523,23 @@ test "a broken bell falls in its own time, though the match has stopped" {
     s.follow(w, 0, 0.8, 0.4, 10.0, 1.0, false)
     s.world(w, 0, 1.0)
     assert s.pieces(K_BELL_BROKEN) == 1 && s.pieces(K_WRECK) == 1
+}
+
+test "a champion pressed against the lens thins out, sculpted or not" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    for (other, id) in [(0u64, 0u64), (1, 1)] {
+        let s = stage_for(w)
+        let i = w.heroes[2].unit.ix.to_u64()
+        s.time = 1.0
+        s.follow(w, 2, 0.785, 0.4, 10.0, 1.0, true)
+        // Put the other champion where the camera is.
+        let e = s.cam.eye
+        let j = w.heroes[other].unit.ix.to_u64()
+        w.units[j].pos = sim.v2(e.x, -e.z)
+        w.units[j].prev = w.units[j].pos
+        w.units[j].z = sim.fmax(e.y - 1.0 - s.ground.at(w.units[j].pos), 0.0)
+        s.world(w, 2, 1.0)
+        assert w.units[i].alive && s.bodies[j] == 0.0
+        if sculpted(id) { for b in s.frame.waiting[id] { assert b.color[3] == 0.0 } }
+    }
 }

@@ -1,0 +1,53 @@
+/// Reads what tools/sculpt/pack.blood squeezed: an adaptive binary range coder, as in LZMA. Bytes come a
+/// bit at a time, each guessed from the bits before it and from which column it belongs to.
+namespace scene
+
+pub const GUESS_BITS: u32 = 11
+pub const GUESS_PACE: u32 = 5
+
+pub struct Unpacker { range: u32, code: u32, at: u64, guess: Vec<u16> }
+
+/// Starts at `at` in the data, with room for `columns` kinds of byte.
+pub fn Unpacker.new(d: [u8], at: u64, columns: u64) -> Unpacker {
+    let u = Unpacker { range: 0xffffffff, code: 0, at, guess: Vec.filled<u16>(columns * 256, 1024) }
+    for _ in 0..4u64 { u.code = u.code << 8 | u.next(d) }
+    move u
+}
+
+/// Past the end come zeros; the caller checks that what it read makes sense.
+priv fn Unpacker.next(mut u: Unpacker, d: [u8]) -> u32 {
+    u.at += 1
+    if u.at <= d.len() { d[u.at - 1].to_u32() } else { 0 }
+}
+
+pub fn Unpacker.byte(mut u: Unpacker, d: [u8], column: u64) -> u8 {
+    let node: u64 = 1
+    let base = column * 256
+    while node < 256 {
+        let p = u.guess[base + node].to_u32()
+        let bound = (u.range >> GUESS_BITS) * p
+        if u.code < bound {
+            u.range = bound
+            u.guess[base + node] = (p + ((2048 - p) >> GUESS_PACE)).to_u16()
+            node = node * 2
+        } else {
+            u.range -= bound
+            u.code -= bound
+            u.guess[base + node] = (p - (p >> GUESS_PACE)).to_u16()
+            node = node * 2 + 1
+        }
+        while u.range < 0x1000000 {
+            u.range = u.range << 8
+            u.code = u.code << 8 | u.next(d)
+        }
+    }
+    (node - 256).to_u8()
+}
+
+/// The next value of a 16-bit column, which was stored as its step from the last. Uses 5 columns.
+pub fn Unpacker.word(mut u: Unpacker, d: [u8], column: u64, last: u32) -> u32 {
+    let high = u.byte(d, column).to_u32()
+    let z = high << 8 | u.byte(d, column + 1 + std.num.min(high, 3).to_u64()).to_u32()
+    // Even steps go up, odd ones down.
+    if z % 2 == 0 { (last + z / 2) & 0xffff } else { (last + 0x10000 - (z + 1) / 2) & 0xffff }
+}

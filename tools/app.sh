@@ -8,7 +8,7 @@ rm -rf "build/Ashen Banners.app"
 mkdir -p "$app/MacOS" "$app/Resources/assets"
 blood pkg fetch
 blood build --release game.main -o "$app/MacOS/ashen"
-cp assets/font.txt assets/font.r8 assets/OFL-*.txt "$app/Resources/assets/"
+cp assets/*.abm assets/font.txt assets/font.r8 assets/OFL-*.txt "$app/Resources/assets/"
 cp -R assets/ford assets/pass assets/temple assets/tiles "$app/Resources/assets/"
 cat > "$app/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>

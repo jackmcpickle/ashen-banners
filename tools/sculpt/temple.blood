@@ -100,7 +100,7 @@ fn temple(show: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails
         let a = make(name, [ready(last_bell(name == "bell_broken"), 1.6)], Plan { counts: [15000, 3600, 700, 0], unit: 1.6 })?
         std.sys.Fs.write("assets/temple/$name.abm", pack(a))?
         if !show { continue }
-        for l in 0..2u64 { std.sys.Fs.write("build/sculpt/$name$l.png", image.png_encode(picture(a.levels[l], [], View { eye: v(5.2, 2.0, 2.6), at: v(0.0, 1.4, 0.0), fov: 0.56, w: 640, h: 640 }))?)? }
+        for l in 0..2u64 { std.sys.Fs.write("build/sculpt/$name$l.png", image.png_encode(picture(a.levels[l], a.maps, [], View { eye: v(5.2, 2.0, 2.6), at: v(0.0, 1.4, 0.0), fov: 0.56, w: 640, h: 640 }))?)? }
     }
 }
 

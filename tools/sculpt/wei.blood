@@ -1,0 +1,163 @@
+/// Wei Shan, the River Warden.
+namespace tools.sculpt
+
+const WEI_HEAD: scene.V3 = scene.V3 { x: 0.024, y: 1.772, z: 0.0 }
+/// Heads are a little larger than life too, so that faces read.
+const WEI_SIZE: f32 = 1.16
+
+fn wei_face() -> Face { Face { skin: v(0.345, 0.190, 0.120), lips: v(0.240, 0.100, 0.074), iris: v(0.070, 0.030, 0.012), hair: v(0.0160, 0.0145, 0.0170), scowl: 0.009, open: 0.90 } }
+
+priv fn hairline(q: scene.V3) -> f32 {
+    // It starts under the headband and runs round behind the ear to ragged points at the nape.
+    let above = (band_mid(q) - 0.004 - q.y) * 0.95
+    let a = std.f32.atan2(q.z, 0.0 - q.x - 0.01)
+    let points = 0.026 * std.f32.pow(ab(std.f32.sin(a * 5.0)), 0.8)
+    let behind = hi((q.x + 0.022 - 0.35 * lo(q.y + 0.02, 0.0)) * 0.94, (-0.118 + points - q.y) * 0.8)
+    // Before the ear it narrows as it comes down into the beard.
+    let burn = hi(hi((q.x - 0.030 - 0.22 * (q.y + 0.03)) * 0.97, -0.060 - q.y), (0.004 - 0.10 * (q.y + 0.03) - q.x) * 0.99)
+    lo(lo(above, behind), burn)
+}
+
+const KNOT: scene.V3 = scene.V3 { x: -0.050, y: 0.128, z: 0.0 }
+
+fn wei_hair() -> Raw {
+    let k = wei_face()
+    let locks: Vec<Curve> = []
+    // The knot: a few fat locks that climb out of the ring, roll over each other and tuck in.
+    for i in 0..5u64 {
+        let a = i.to_f32() / 5.0 * sim.TAU + 0.5
+        let (s, c) = std.f32.sin_cos(a)
+        let (s2, c2) = std.f32.sin_cos(a + 0.9)
+        let big: f32 = 0.037 + 0.005 * dice(i.to_i32(), 9, 2)
+        locks.push(curve([
+            Knot { p: KNOT.add(v(c * 0.010, 0.006, s * 0.010)), r: 0.010, q: 0.008, up: v(c, 0.0, s) }
+            Knot { p: KNOT.add(v(c * big - 0.004, 0.040, s * big)), r: 0.0265, q: 0.0165, up: v(c, 0.2, s) }
+            Knot { p: KNOT.add(v(c2 * big * 0.8 - 0.012, 0.080, s2 * big * 0.8)), r: 0.0250, q: 0.0165, up: v(c2, 0.8, s2) }
+            Knot { p: KNOT.add(v(c2 * 0.006 - 0.022, 0.096, s2 * 0.006)), r: 0.0100, q: 0.0080, up: v(0.0, 1.0, 0.2) }
+        ], 7))
+    }
+    // Loose ends flick out behind it.
+    for i in 0..4u64 {
+        let z = (i.to_f32() - 1.5) * 0.013
+        let up: f32 = 0.034 * dice(i.to_i32(), 1, 1)
+        locks.push(curve([
+            Knot { p: KNOT.add(v(-0.022, 0.070, z)), r: 0.009, q: 0.006, up: v(0.0, 1.0, 0.0) }
+            Knot { p: KNOT.add(v(-0.056, 0.086 + up * 0.5, z * 1.6)), r: 0.007, q: 0.005, up: v(0.3, 1.0, 0.0) }
+            Knot { p: KNOT.add(v(-0.090, 0.074 + up, z * 2.4)), r: 0.0006, q: 0.0006, up: v(0.5, 1.0, 0.0) }
+        ], 7))
+    }
+    let m = solid(Room { lo: v(-0.165, -0.145, -0.110), hi: v(0.110, 0.255, 0.110), cell: 0.0021, slack: 1.9 }, { p =>
+        let q = half(p)
+        let grow = hairline(q)
+        // One smooth swept-back form, with a few shallow furrows between broad locks.
+        let w = p.sub(KNOT)
+        let round = if p.y > band_mid(p) - 0.01 { std.f32.atan2(w.z, w.x) * 5.5 } else { std.f32.atan2(p.z, 0.0 - p.x - 0.01) * 5.0 }
+        let furrow = 1.0 - std.f32.pow(ab(std.f32.sin(round)), 0.45)
+        let burn = step(0.0, 0.012, q.x) * step(0.045, 0.030, q.y)
+        let thick = mix(0.0130, 0.0045, burn) * step(0.001, -0.020, grow) - 0.0036 * furrow * (1.0 - burn)
+        let d = hi(skull(p, k) - thick, grow)
+        for c in locks {
+            let at = c.near(p)
+            d = crease(d, c.oval(p) + 0.0003 * std.f32.sin(at.side * 760.0 + at.t * 4.0), 0.0009)
+        }
+        d
+    })
+    // Strands, as fine lines of light and dark that run toward the knot.
+    m.paint({ s =>
+        let w = s.p.sub(KNOT)
+        let a = if s.p.y > band_mid(s.p) - 0.01 { std.f32.atan2(w.z, w.x) } else { std.f32.atan2(s.p.z, 0.0 - s.p.x - 0.01) }
+        hair(k, s, noise(v(a * 34.0, s.p.y * 9.0, 0.0)), 0.36)
+    })
+    m.care = 1.2
+    m.fine = 1.2
+    move m
+}
+
+fn wei_beard() -> Raw {
+    let k = wei_face()
+    let tips: Vec<Curve> = []
+    for side in [1.0f32, -1.0] {
+        // The moustache, down round the corners of the mouth into the beard.
+        tips.push(curve([
+            Knot { p: v(0.1000, -0.0485, 0.0015 * side), r: 0.0040, q: 0.0030, up: v(1.0, 0.0, 0.0) }
+            Knot { p: v(0.0965, -0.0525, 0.0170 * side), r: 0.0066, q: 0.0042, up: v(1.0, 0.1, 0.4 * side) }
+            Knot { p: v(0.0860, -0.0640, 0.0325 * side), r: 0.0066, q: 0.0042, up: v(0.8, 0.0, 0.6 * side) }
+            Knot { p: v(0.0800, -0.0880, 0.0350 * side), r: 0.0060, q: 0.0040, up: v(0.8, 0.0, 0.6 * side) }
+        ], 8))
+        // Under the lip.
+        tips.push(curve([
+            Knot { p: v(0.0925, -0.0800, 0.0030 * side), r: 0.0034, q: 0.0030, up: v(1.0, 0.0, 0.0) }
+            Knot { p: v(0.0900, -0.0990, 0.0060 * side), r: 0.0070, q: 0.0045, up: v(1.0, 0.0, 0.0) }
+        ], 6))
+    }
+    // Three short points under the chin.
+    for i in 0..3u64 {
+        let z = (i.to_f32() - 1.0) * 0.0150
+        tips.push(curve([
+            Knot { p: v(0.0790, -0.1050, z * 1.2), r: 0.0125, q: 0.0080, up: v(1.0, 0.0, z * 20.0) }
+            Knot { p: v(0.0800, -0.1240, z), r: 0.0090, q: 0.0070, up: v(1.0, -0.2, z * 20.0) }
+            Knot { p: v(0.0770, -0.1420 + 0.006 * ab(i.to_f32() - 1.0), z * 0.7), r: 0.0010, q: 0.0010, up: v(1.0, -0.4, z * 20.0) }
+        ], 7))
+    }
+    let m = solid(Room { lo: v(-0.034, -0.160, -0.096), hi: v(0.120, -0.010, 0.096), cell: 0.0018, slack: 1.7 }, { p =>
+        let q = half(p)
+        // Close over the jaw: below a line from the ear to the corner of the mouth, and ragged there.
+        let ragged = 0.0022 * std.f32.sin(q.x * 620.0 + q.y * 260.0) + 0.0015 * std.f32.sin(q.x * 1130.0)
+        let line = mix(-0.040, -0.072, step(0.0, 0.075, q.x)) + ragged
+        let grow = hi(hi(hi(q.y - line, (-0.004 - q.x) * 0.9), -0.125 - q.y), 0.0 - egg(q.sub(v(0.098, -0.0680, 0.0)), v(0.030, 0.0145, 0.0300)))
+        let d = hi(skull(p, k) - 0.0070 * step(0.001, -0.020, grow), grow)
+        for c in tips {
+            let at = c.near(p)
+            d = blend(d, c.oval(p) + 0.0006 * std.f32.sin(at.side * 900.0), 0.005)
+        }
+        // Strands sweep down and forward.
+        d + 0.0007 * std.f32.sin((q.x + q.z * 0.6) * 700.0 + q.y * 330.0 + 2.0 * noise(q.mul(40.0)))
+    })
+    m.paint({ s => hair(k, s, noise(v(s.p.x * 420.0 + s.p.y * 160.0, s.p.y * 60.0, ab(s.p.z) * 420.0)), 0.14) })
+    m.care = 1.4
+    m.afar = 1.5
+    m.fine = 1.6
+    move m
+}
+
+const TEAL: scene.V3 = scene.V3 { x: 0.0085, y: 0.1050, z: 0.1000 }
+const GOLD: scene.V3 = scene.V3 { x: 0.300, y: 0.170, z: 0.056 }
+
+fn gold(s: Spot) -> Paint {
+    // Worn bright on the edges, dark brown in the carving.
+    let c = GOLD.mul(0.85 + 0.35 * noise(s.p.mul(38.0)) + 1.1 * s.edge).mix(v(0.022, 0.010, 0.004), sat(s.dent * 1.6))
+    Paint { col: c, mat: scene.METAL, gloss: 0.55 + 0.2 * s.edge }
+}
+
+fn wei_band() -> Raw {
+    let k = wei_face()
+    let m = solid(Room { lo: v(-0.150, 0.000, -0.115), hi: v(0.125, 0.110, 0.115), cell: 0.0020 }, { p =>
+        let mid = band_mid(p)
+        let flat = ab(p.y - mid) - 0.0125
+        let fold = 0.0008 * std.f32.sin((p.y - mid) * 520.0 + p.x * 40.0)
+        let d = rim(skull(p, k) - 0.0165 - fold, flat, 0.003)
+        // Tied behind.
+        let knot = egg(p.sub(v(-0.119, 0.040, 0.0)), v(0.012, 0.014, 0.016))
+        blend(hi(d, 0.0 - skull(p, k) - 0.004), knot, 0.006)
+    })
+    m.paint({ s => Paint { col: TEAL.mul(1.0 + 0.5 * s.edge - 0.6 * s.dent), mat: scene.PLAIN, gloss: 0.05 } })
+    m.afar = 1.5
+    move m
+}
+
+fn wei_ring() -> Raw {
+    let at = frame(KNOT.add(v(0.0, 0.010, 0.0)), v(-0.15, 1.0, 0.0), v(1.0, 0.0, 0.0))
+    let m = solid(Room { lo: KNOT.sub(v(0.045, 0.030, 0.045)), hi: KNOT.add(v(0.045, 0.050, 0.045)), cell: 0.0016 }, { p =>
+        let q = into(at, p)
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let band = rim(ab(r - 0.0235) - 0.0035, ab(q.y) - 0.0100, 0.002)
+        let d = join(band, join(ring(q.sub(v(0.0, 0.0095, 0.0)), 0.0255, 0.0032), ring(q.add(v(0.0, 0.0095, 0.0)), 0.0255, 0.0032)))
+        blend(d, egg(q.sub(v(0.027, 0.0, 0.0)), v(0.005, 0.0075, 0.0065)), 0.002)
+    })
+    m.paint({ s => gold(s) })
+    move m
+}
+
+priv fn band_mid(q: scene.V3) -> f32 { 0.0560 - 0.08 * (0.09 - q.x) }
+
+fn hair(k: Face, s: Spot, strand: f32, gloss: f32) -> Paint { Paint { col: k.hair.mul(0.45 + 1.5 * strand * strand + 0.6 * s.edge - 0.4 * s.dent), mat: scene.HAIR, gloss } }

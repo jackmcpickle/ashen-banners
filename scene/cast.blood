@@ -1,0 +1,43 @@
+/// The sculpted champions in a match: their skeletons, and the cloth that swings from them.
+namespace scene
+
+/// Whether champion `id` has a sculpted model yet. Its model and texture set have the same number.
+pub fn sculpted(id: u64) -> bool { id == 0 }
+
+/// The file of its model.
+pub fn model_file(id: u64) -> str { match id { _ => "assets/wei.abm" } }
+
+/// The smallest share of the picture's half height that each level of a champion serves.
+pub const HERO_UNTIL: [f32; 4] = [0.30, 0.10, 0.0, 0.0]
+
+const WEI_BONES: u64 = 50
+
+pub struct Cast { strands: Vec<Strand>, swing: Vec<Swing> }
+
+pub fn Cast.new() -> Cast {
+    let swing: Vec<Swing> = []
+    for _ in 0..sim.HEROES { swing.push(Swing.new()) }
+    Cast { strands: wei_strands(), swing: move swing }
+}
+
+/// Every bone's way from its first place to its place in the world, but for the ones on springs.
+priv fn stand(s: Stance, base: Mat) -> [Mat; 60] {
+    let bones = s.solve()
+    for k in 0..60u64 { bones[k] = base.after(bones[k]) }
+    bones
+}
+
+/// Moves the cloth of the champion in `seat` on by one step. `base` is where they stand and face.
+pub fn Cast.step(mut c: Cast, seat: u64, u: sim.Unit, base: Mat, time: f32, dt: f32) {
+    let bones = stand(wei_stance(u, time), base)
+    let gust = 1.0 + 0.6 * std.f32.sin(time * 1.3 + u.home.x)
+    c.swing[seat].step(c.strands, mut bones, v3(0.0 - 0.9 * gust, 0.0, 0.7 * gust), base.t.y, dt)
+}
+
+pub fn Cast.draw(c: Cast, mut f: Frame, seat: u64, id: u64, s: Stance, base: Mat, team: V3, alpha: f32, flash: f32) {
+    let bones = stand(s, base)
+    c.swing[seat].bend(c.strands, mut bones, alpha)
+    let out: Vec<Bone> = Vec.with_capacity<Bone>(WEI_BONES)
+    for k in 0..WEI_BONES { out.push(bone(bones[k])) }
+    f.put_model(id, out, team, 1.0, 0.0, flash)
+}

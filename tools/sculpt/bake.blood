@@ -36,12 +36,12 @@ pub fn make(name: str, parts: [Part], plan: Plan) -> scene.Asset needs { std.sys
 
 /// Works out how to thin a mesh. Do it where the mesh is made, in parallel: it takes most of the time.
 pub fn ready(move m: Raw, unit: f32) -> Part {
-    let f = folds(m, unit)
+    let f = folds(m, unit, false)
     Part { raw: move m, folds: move f }
 }
 
 /// The largest error that brings all parts under `count` triangles at this level.
-priv fn allowed(parts: [Part], level: u64, count: u64) -> f32 {
+fn allowed(parts: [Part], level: u64, count: u64) -> f32 {
     let all: Vec<(f32, u32)> = []
     let total: u64 = 0
     for p in parts {
@@ -146,15 +146,31 @@ priv fn level_of(p: Part, err: f32, level: u64, mut out: Rough) {
 
 @derive(Copy)
 struct Node { lo: scene.V3, hi: scene.V3, first: u32, count: u32 }
-struct Tree { nodes: Vec<Node>, tri: Vec<[scene.V3; 3]> }
+pub struct Tree { nodes: Vec<Node>, tri: Vec<[scene.V3; 3]>, name: Vec<u32> }
 
-priv fn min3(a: scene.V3, b: scene.V3) -> scene.V3 { v(lo(a.x, b.x), lo(a.y, b.y), lo(a.z, b.z)) }
-priv fn max3(a: scene.V3, b: scene.V3) -> scene.V3 { v(hi(a.x, b.x), hi(a.y, b.y), hi(a.z, b.z)) }
+/// Where a ray struck: how far, which triangle, and where in it.
+@derive(Copy)
+pub struct Strike { far: f32, tri: u32, u: f32, v: f32 }
+
+fn min3(a: scene.V3, b: scene.V3) -> scene.V3 { v(lo(a.x, b.x), lo(a.y, b.y), lo(a.z, b.z)) }
+fn max3(a: scene.V3, b: scene.V3) -> scene.V3 { v(hi(a.x, b.x), hi(a.y, b.y), hi(a.z, b.z)) }
 priv fn axis_of(p: scene.V3, k: u64) -> f32 { if k == 0 { p.x } else if k == 1 { p.y } else { p.z } }
 
-priv fn Tree.build(m: Rough) -> Tree {
-    let t = Tree { nodes: [], tri: [] }
+fn Tree.build(m: Rough) -> Tree {
+    let t = Tree { nodes: [], tri: [], name: [] }
     for k in 0..m.idx.len() / 3 { t.tri.push([m.verts[m.idx[k * 3].to_u64()].p, m.verts[m.idx[k * 3 + 1].to_u64()].p, m.verts[m.idx[k * 3 + 2].to_u64()].p]) }
+    t.grow()
+    move t
+}
+fn Tree.of(m: Raw) -> Tree {
+    let t = Tree { nodes: [], tri: [], name: [] }
+    for k in 0..m.tri.len() / 3 { t.tri.push([m.spot[m.tri[k * 3].to_u64()].p, m.spot[m.tri[k * 3 + 1].to_u64()].p, m.spot[m.tri[k * 3 + 2].to_u64()].p]) }
+    t.grow()
+    move t
+}
+/// Sorts the triangles into nested boxes.
+priv fn Tree.grow(mut t: Tree) {
+    t.name = [k.to_u32() for k in 0..t.tri.len()]
     t.nodes.push(Node { lo: v(0.0, 0.0, 0.0), hi: v(0.0, 0.0, 0.0), first: 0, count: t.tri.len().to_u32() })
     let todo: Vec<u64> = [0]
     while !todo.is_empty() {
@@ -177,6 +193,7 @@ priv fn Tree.build(m: Rough) -> Tree {
             let q = t.tri[k]
             if (axis_of(q[0], axis) + axis_of(q[1], axis) + axis_of(q[2], axis)) / 3.0 < mid {
                 t.tri.swap(k, split)
+                t.name.swap(k, split)
                 split += 1
             }
         }
@@ -189,13 +206,14 @@ priv fn Tree.build(m: Rough) -> Tree {
         todo.push(kid)
         todo.push(kid + 1)
     }
-    move t
 }
 
 /// How far a ray gets before it hits something, up to `far`.
-priv fn Tree.shoot(t: Tree, from: scene.V3, way: scene.V3, far: f32) -> f32 {
+fn Tree.shoot(t: Tree, from: scene.V3, way: scene.V3, far: f32) -> f32 { t.strike(from, way, far).far }
+
+fn Tree.strike(t: Tree, from: scene.V3, way: scene.V3, far: f32) -> Strike {
     let inv = v(1.0 / (if ab(way.x) < 1.0e-8 { 1.0e-8 } else { way.x }), 1.0 / (if ab(way.y) < 1.0e-8 { 1.0e-8 } else { way.y }), 1.0 / (if ab(way.z) < 1.0e-8 { 1.0e-8 } else { way.z }))
-    let best = far
+    let best = Strike { far, tri: NONE, u: 0.0, v: 0.0 }
     let stack: [u32; 64] = [0; 64]
     let n: u64 = 1
     while n > 0 {
@@ -205,7 +223,7 @@ priv fn Tree.shoot(t: Tree, from: scene.V3, way: scene.V3, far: f32) -> f32 {
         let (y0, y1) = ((q.lo.y - from.y) * inv.y, (q.hi.y - from.y) * inv.y)
         let (z0, z1) = ((q.lo.z - from.z) * inv.z, (q.hi.z - from.z) * inv.z)
         let a = hi(hi(lo(x0, x1), lo(y0, y1)), hi(lo(z0, z1), 0.0))
-        let b = lo(lo(hi(x0, x1), hi(y0, y1)), lo(hi(z0, z1), best))
+        let b = lo(lo(hi(x0, x1), hi(y0, y1)), lo(hi(z0, z1), best.far))
         if a > b { continue }
         if q.count == 0 {
             if n + 2 > 64 { continue }
@@ -227,14 +245,14 @@ priv fn Tree.shoot(t: Tree, from: scene.V3, way: scene.V3, far: f32) -> f32 {
             let w = way.dot(r) / det
             if w < 0.0 || u + w > 1.0 { continue }
             let d = e2.dot(r) / det
-            if d > 0.0 && d < best { best = d }
+            if d > 0.0 && d < best.far { best = Strike { far: d, tri: t.name[k], u, v: w } }
         }
     }
     best
 }
 
 /// The share of light from all round that reaches a place, and whether anything reaches it from outside.
-priv fn Tree.open(t: Tree, p: scene.V3, n: scene.V3, plan: Plan) -> (f32, bool) {
+fn Tree.open(t: Tree, p: scene.V3, n: scene.V3, plan: Plan) -> (f32, bool) {
     let f = frame(p, n, if ab(n.y) < 0.8 { v(0.0, 1.0, 0.0) } else { v(1.0, 0.0, 0.0) })
     let from = p.add(n.mul(0.0025 * plan.unit))
     let (sum, seen) = (0.0f32, false)
@@ -251,12 +269,12 @@ priv fn Tree.open(t: Tree, p: scene.V3, n: scene.V3, plan: Plan) -> (f32, bool) 
     (sum / plan.rays.to_f32(), seen)
 }
 
-priv fn Tree.middle_open(t: Tree, m: Rough, q: [u32; 3], plan: Plan) -> bool {
+fn Tree.middle_open(t: Tree, m: Rough, q: [u32; 3], plan: Plan) -> bool {
     let (a, b, c) = (m.verts[q[0].to_u64()], m.verts[q[1].to_u64()], m.verts[q[2].to_u64()])
     t.open(a.p.add(b.p).add(c.p).mul(1.0 / 3.0), b.p.sub(a.p).cross(c.p.sub(a.p)).norm(), plan).1
 }
 
-priv fn byte(x: f32) -> u8 { (sat(x) * 255.0 + 0.5).to_u8() }
+fn byte(x: f32) -> u8 { (sat(x) * 255.0 + 0.5).to_u8() }
 
 pub fn bake(parts: [Part], plan: Plan) -> scene.Asset needs { std.tasks.Tasks } {
     let out: Vec<scene.Level> = []
@@ -282,16 +300,16 @@ pub fn bake(parts: [Part], plan: Plan) -> scene.Asset needs { std.tasks.Tasks } 
                 extra *= lo(plan.counts[l].to_f32() / (idx.len() / 3).to_f32(), 0.99)
                 continue
             }
-            out.push(finish(m, look, idx))
+            out.push(finish(m, look, idx, false))
             break
         }
     }
-    scene.Asset { levels: move out }
+    scene.Asset { levels: move out, maps: [] }
 }
 
 /// Orders triangles so that neighbours follow each other, which the vertex cache and the file both like,
 /// numbers vertices as they are met, and drops the ones that aren't.
-priv fn finish(m: Rough, look: [(f32, bool)], idx: [u32]) -> scene.Level {
+fn finish(m: Rough, look: [(f32, bool)], idx: [u32], mapped: bool) -> scene.Level {
     let n = m.verts.len()
     let start = Vec.filled<u32>(n + 1, 0)
     for i in idx { start[i.to_u64() + 1] += 1 }
@@ -321,7 +339,7 @@ priv fn finish(m: Rough, look: [(f32, bool)], idx: [u32]) -> scene.Level {
                     let j = idx[t * 3 + e]
                     if name[j.to_u64()] == NONE {
                         name[j.to_u64()] = out.verts.len().to_u32()
-                        out.verts.push(corner(m.verts[j.to_u64()], look[j.to_u64()].0))
+                        out.verts.push(corner(m.verts[j.to_u64()], look[j.to_u64()].0, mapped))
                         queue.push(j)
                     }
                     out.idx.push(name[j.to_u64()])
@@ -332,9 +350,10 @@ priv fn finish(m: Rough, look: [(f32, bool)], idx: [u32]) -> scene.Level {
     move out
 }
 
-priv fn signed(x: f32) -> i8 { std.f32.round(x * 127.0).to_i8() }
+fn signed(x: f32) -> i8 { std.f32.round(x * 127.0).to_i8() }
 
-priv fn corner(q: Loose, open: f32) -> scene.Point {
+/// Packs a vertex. If the model is `mapped`, its colour is a texture place, X and Y in 0..1.
+fn corner(q: Loose, open: f32, mapped: bool) -> scene.Point {
     let c = q.coat
     let sum = hi(q.skin.pull[0] + q.skin.pull[1] + q.skin.pull[2] + q.skin.pull[3], 0.0001)
     let pull: [u8; 4] = [0; 4]
@@ -353,6 +372,8 @@ priv fn corner(q: Loose, open: f32) -> scene.Point {
         pull[b + 1] = x
         bones[b + 1] = y
     } } }
+    let look = scene.Coat { col: c.col, surface: c.mat, dye: c.dye, open, gloss: c.gloss, glow: c.glow }
+    if mapped { return scene.textured_point(q.p, q.n, c.col.x, c.col.y, look, bones, [pull[0].to_f32(), pull[1].to_f32(), pull[2].to_f32(), pull[3].to_f32()]) }
     scene.Point {
         x: q.p.x, y: q.p.y, z: q.p.z, normal: [signed(q.n.x), signed(q.n.y), signed(q.n.z), 0]
         color: [byte(std.f32.sqrt(hi(c.col.x, 0.0))), byte(std.f32.sqrt(hi(c.col.y, 0.0))), byte(std.f32.sqrt(hi(c.col.z, 0.0))), byte(open)]
@@ -360,41 +381,3 @@ priv fn corner(q: Loose, open: f32) -> scene.Point {
     }
 }
 
-/// The bytes of a model's file. See scene/asset.blood for their order.
-pub fn pack(a: scene.Asset) -> Vec<u8> {
-    let (low, high) = (v(1.0e9, 1.0e9, 1.0e9), v(-1.0e9, -1.0e9, -1.0e9))
-    for l in a.levels { for q in l.verts {
-        low = min3(low, v(q.x, q.y, q.z))
-        high = max3(high, v(q.x, q.y, q.z))
-    } }
-    let o = std.bytes.Bytes.new()
-    o.push_str("ABM1")
-    o.push_u32_le(a.levels.len().to_u32())
-    for x in [low.x, low.y, low.z, high.x, high.y, high.z] { o.push_u32_le(x.to_bits()) }
-    let size = max3(high.sub(low), v(0.0001, 0.0001, 0.0001))
-    for l in a.levels {
-        o.push_u32_le(l.verts.len().to_u32())
-        o.push_u32_le(l.idx.len().to_u32())
-        for q in l.verts {
-            let p = v(q.x, q.y, q.z).sub(low)
-            for x in [p.x / size.x, p.y / size.y, p.z / size.z] { o.push_u16_le((sat(x) * 65535.0 + 0.5).to_u16()) }
-        }
-        for q in l.verts { for k in 0..3u64 { o.push_byte(q.normal[k].to_u8()) } }
-        for q in l.verts { for x in q.color { o.push_byte(x) } }
-        for q in l.verts { for x in q.surface { o.push_byte(x) } }
-        for q in l.verts { for x in q.bones { o.push_byte(x) } }
-        for q in l.verts { for x in q.weights { o.push_byte(x) } }
-        let last: i64 = 0
-        for i in l.idx {
-            let d = i.to_i64() - last
-            last = i.to_i64()
-            let z: u64 = if d < 0 { (-d).to_u64() * 2 - 1 } else { d.to_u64() * 2 }
-            while z > 127 {
-                o.push_byte((z % 128 + 128).to_u8())
-                z = z / 128
-            }
-            o.push_byte(z.to_u8())
-        }
-    }
-    std.bytes.Bytes.into_vec(move o)
-}

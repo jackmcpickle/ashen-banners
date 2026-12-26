@@ -72,7 +72,7 @@ fn sample(dir: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails {
     let a = make("sample", parts, Plan { counts: [16000, 4000, 900, 0] })?
     std.sys.Fs.write("$dir/sample.abm", pack(a))?
     for k in 0..a.levels.len() {
-        let pic = picture(a.levels[k], [], View { eye: v(5.2, 2.0, 0.6), at: v(0.0, 0.7, 0.0), fov: 0.42, w: 1200, h: 640 })
+        let pic = picture(a.levels[k], a.maps, [], View { eye: v(5.2, 2.0, 0.6), at: v(0.0, 0.7, 0.0), fov: 0.42, w: 1200, h: 640 })
         std.sys.Fs.write("$dir/sample$k.png", image.png_encode(pic)?)?
     }
 }

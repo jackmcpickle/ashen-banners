@@ -58,10 +58,22 @@ pub struct Raw {
     norm: Vec<scene.V3>
     /// How much finer than the rest to keep it, for faces and hands.
     care: f32 = 1.0
+    /// How much finer still to keep it at coarse levels: faces, and things that must stay straight.
+    afar: f32 = 1.0
     /// The last level of detail that has it. Rivets aren't worth drawing from afar.
     last: u64 = 9
     /// How far coarse levels push it out, in errors: thin cloth would else let its back show through.
     puff: f32 = 0.0
+    /// Triangles from this one on are decoration: a textured model shows them in its maps, not its mesh.
+    decor: u64 = 0xffffffff
+    /// How many times more texture than its size deserves.
+    fine: f32 = 1.0
+    /// A sheet's width and length, which lay it out flat in the texture. 0 for solids.
+    sheet: sim.V2 = sim.V2 { x: 0.0, y: 0.0 }
+    /// The model has its mirror image too, sharing its texture.
+    twin: bool = false
+    /// How much higher the numbers of the mirror image's spring bones are.
+    swap: u64 = 0
 }
 
 pub fn Raw.new() -> Raw { Raw { spot: [], coat: [], skin: [], tri: [], norm: [] } }
@@ -71,7 +83,7 @@ const SIDE: u64 = 8
 const EDGE: u64 = 9
 
 /// The way out from the surface at `p`, felt for over `h` metres.
-priv fn slope(p: scene.V3, h: f32, f: scene.V3 -> f32) -> scene.V3 {
+fn slope(p: scene.V3, h: f32, f: scene.V3 -> f32) -> scene.V3 {
     let a = f(v(p.x + h, p.y - h, p.z - h))
     let b = f(v(p.x - h, p.y - h, p.z + h))
     let c = f(v(p.x - h, p.y + h, p.z - h))
@@ -294,6 +306,27 @@ pub fn Raw.place(mut m: Raw, at: scene.Mat) {
     }
     for n in mut m.norm { n = turn.dir(n).norm() }
 }
+/// Keeps it as one half of a pair: the bake makes the other half.
+pub fn Raw.pair(mut m: Raw) { m.twin = true }
+/// Keeps the right half of something symmetrical, cut clean along Z = 0, and pairs it. `cell` is the size
+/// of the cells it was meshed with.
+pub fn Raw.halve(mut m: Raw, cell: f32) {
+    for s in mut m.spot { if ab(s.p.z) < cell * 0.75 { s.p.z = 0.0 } }
+    let tri: Vec<u32> = []
+    let norm: Vec<scene.V3> = []
+    let decor: u64 = 0xffffffff
+    for t in 0..m.tri.len() / 3 {
+        if t == m.decor { decor = norm.len() }
+        let z = [m.spot[m.tri[t * 3].to_u64()].p.z, m.spot[m.tri[t * 3 + 1].to_u64()].p.z, m.spot[m.tri[t * 3 + 2].to_u64()].p.z]
+        if hi(z[0], hi(z[1], z[2])) <= 0.0 || (t < m.decor && lo(z[0], lo(z[1], z[2])) < 0.0) { continue }
+        for e in 0..3u64 { tri.push(m.tri[t * 3 + e]) }
+        norm.push(m.norm[t])
+    }
+    m.tri = move tri
+    m.norm = move norm
+    m.decor = decor
+    m.twin = true
+}
 /// Its reflection in the plane Z = 0. `other` gives the bone on the far side of each bone.
 pub fn Raw.mirrored(m: Raw, other: u64 -> u64) -> Raw {
     let o = m.clone()
@@ -313,6 +346,11 @@ pub fn Raw.add(mut m: Raw, move o: Raw) {
     for s in o.skin { m.skin.push(s) }
     for t in o.tri { m.tri.push(t + first) }
     for n in o.norm { m.norm.push(n) }
+}
+/// Adds rivets, stitches and the like, which are too small to be worth triangles in a textured model.
+pub fn Raw.adorn(mut m: Raw, move o: Raw) {
+    m.decor = std.num.min(m.decor, m.tri.len() / 3)
+    m.add(move o)
 }
 
 /// `n` + 1 even steps from 0 to 1, and a pair of lines close either side of each place in `hems`, so
@@ -377,9 +415,14 @@ pub fn cloth(us: [f32], vs: [f32], thick: f32, at: (f32, f32) -> scene.V3) -> Ra
     }
     m.face_normals()
     m.puff = 0.8
+    // Its size along the middle.
+    let (wide, long) = (0.0f32, 0.0f32)
+    for i in 0..nu - 1 { wide += at(us[i + 1], 0.5).sub(at(us[i], 0.5)).length() }
+    for j in 0..nv - 1 { long += at(0.5, vs[j + 1]).sub(at(0.5, vs[j])).length() }
+    m.sheet = sim.v2(wide, long)
     move m
 }
-priv fn sheet_way(a: f32, b: f32, at: (f32, f32) -> scene.V3) -> scene.V3 {
+fn sheet_way(a: f32, b: f32, at: (f32, f32) -> scene.V3) -> scene.V3 {
     let h: f32 = 0.002
     at(a + h, b).sub(at(a - h, b)).cross(at(a, b + h).sub(at(a, b - h))).norm()
 }
@@ -405,9 +448,13 @@ pub fn strokes(line: [Knot], lift: f32, at: (f32, f32) -> scene.V3) -> Raw {
     for i in 0..n {
         let way = spots[std.num.min(i + 1, n - 1)].0.sub(spots[if i == 0 { 0 } else { i - 1 }].0)
         let side = spots[i].1.cross(way).norm().mul(line[i].r)
-        let t = i.to_f32() / (n - 1).to_f32()
-        m.spot.push(Spot { p: spots[i].0.add(side), n: spots[i].1, u: line[i].p.x, v: line[i].p.y, edge: t })
-        m.spot.push(Spot { p: spots[i].0.sub(side), n: spots[i].1, u: line[i].p.x, v: line[i].p.y, edge: t })
+        // The same step across in the sheet's own u and v.
+        let (u, w, h) = (line[i].p.x, line[i].p.y, 0.002f32)
+        let (du, dv) = (at(u + h, w).sub(at(u - h, w)).mul(0.5 / h), at(u, w + h).sub(at(u, w - h)).mul(0.5 / h))
+        let (su, sv) = (side.dot(du) / du.dot(du), side.dot(dv) / dv.dot(dv))
+        let face: f32 = if lift < 0.0 { -1.0 } else { 1.0 }
+        m.spot.push(Spot { p: spots[i].0.add(side), n: spots[i].1, u: u + su, v: w + sv, face })
+        m.spot.push(Spot { p: spots[i].0.sub(side), n: spots[i].1, u: u - su, v: w - sv, face })
     }
     for i in 0..(n - 1).to_u32() { m.quad([i * 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]) }
     m.face_normals()

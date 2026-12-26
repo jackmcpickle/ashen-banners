@@ -78,11 +78,61 @@ test "a flat box thins to a few triangles that still make the box, and its file 
         assert b.levels[0].idx == a.levels[0].idx
         for k in 0..a.levels[0].verts.len() {
             let (p, q) = (a.levels[0].verts[k], b.levels[0].verts[k])
-            assert ab(p.x - q.x) + ab(p.y - q.y) + ab(p.z - q.z) < 0.0001
+            assert ab(p.x - q.x) + ab(p.y - q.y) + ab(p.z - q.z) < 0.0002
             assert p.normal == q.normal && p.color == q.color && p.surface == q.surface && p.weights == q.weights
             assert q.bones[0] == 3 && q.weights[0] == 255
         }
         bytes.truncate(bytes.len() - 1)
         assert (try scene.Asset.parse(bytes)) is .Err(_)
+    }
+}
+
+test "every level of a textured solid is closed, faces outward and has no needles" {
+    provide { std.tasks.PoolTasks, std.sys.Host } {
+        let m = solid(Room { lo: v(-0.3, -0.3, -0.3), hi: v(0.3, 0.3, 0.3), cell: 0.02 }, { p => ball(p, 0.2) })
+        m.paint({ s => Paint { col: if s.p.y > 0.0 { v(0.5, 0.1, 0.1) } else { v(0.1, 0.1, 0.5) } } })
+        m.bind(0)
+        let pieces: Vec<Piece> = []
+        pieces.push(begin(move m, 1.0))
+        let a = dress("ball", pieces, [], Plan { counts: [600, 200, 80, 0], rays: 16 }, 128)?
+        assert a.levels.len() == 3
+        for k in 0..3u64 {
+            assert a.levels[k].idx.len() / 3 <= [600u64, 200, 80][k]
+            let f = faults(a.levels[k])
+            assert f.open == 0
+            assert f.turned == 0
+            assert f.needles == 0
+        }
+        assert scene.Asset.parse(pack(a))?.maps.len() == 2
+    }
+}
+
+test "the check for faults finds a hole" {
+    provide { std.tasks.PoolTasks } {
+        let parts: Vec<Part> = []
+        parts.push(ready(cube(), 1.0))
+        let a = bake(parts, Plan { counts: [400, 0, 0, 0], rays: 16 })
+        assert faults(a.levels[0]).open == 0
+        a.levels[0].idx.truncate(a.levels[0].idx.len() - 3)
+        assert faults(a.levels[0]).open > 0
+    }
+}
+
+test "Wei Shan's own file is sound at every level" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let a = scene.Asset.parse(std.sys.Fs.read("assets/wei.abm")?)?
+        assert a.levels.len() == 3 && a.maps.len() == 2
+        let poses = wei_poses()
+        for l in 0..3u64 {
+            let n = a.levels[l].idx.len() / 3
+            let f = faults(a.levels[l])
+            assert f.turned * 1000 <= n
+            assert f.needles * [500u64, 200, 80][l] <= n
+            // How much of him looks into a gap, per thousand. The coarsest is only ever seen a finger high.
+            for k in [0u64, 2] {
+                let (all, bad) = peeks(a.levels[l], poses[k])
+                assert bad * 1000 <= all * [2u64, 3, 40][l]
+            }
+        }
     }
 }

@@ -58,7 +58,7 @@ fn pass(show: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails {
     let a = make("mask", [ready(lion_mask(), 0.8)], Plan { counts: [6500, 1300, 260, 0], unit: 0.8 })?
     std.sys.Fs.write("assets/pass/mask.abm", pack(a))?
     if !show { return }
-    for l in 0..a.levels.len() { std.sys.Fs.write("build/sculpt/mask$l.png", image.png_encode(picture(a.levels[l], [], View { eye: v(3.2, 0.5, 1.1), at: v(0.1, -0.05, 0.0), fov: 0.62, w: 640, h: 540 }))?)? }
+    for l in 0..a.levels.len() { std.sys.Fs.write("build/sculpt/mask$l.png", image.png_encode(picture(a.levels[l], a.maps, [], View { eye: v(3.2, 0.5, 1.1), at: v(0.1, -0.05, 0.0), fov: 0.62, w: 640, h: 540 }))?)? }
 }
 
 namespace tools.sculpt.pass
