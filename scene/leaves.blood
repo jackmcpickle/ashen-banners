@@ -286,16 +286,20 @@ priv fn soft_bush(level: u64) -> Leafy {
     move l
 }
 
-/// One smooth lump of a far crown, about 70 triangles, lit like the cards it stands in for.
+/// A number in 0..1 that jumps about with `k`.
+priv fn dapple(k: u64) -> f32 { (k * 37 % 17).to_f32() / 16.0 }
+
+/// One ragged lump of a far crown, 56 triangles, lit like the cards it stands in for.
 priv fn Leafy.lump(mut l: Leafy, c: V3, r: V3, crown: V3) {
     let first = l.pts.len().to_u32()
     let soft = c.mix(crown, 0.30).sub(v3(0.0, r.y * 0.35, 0.0))
     for j in 0..5u64 { for i in 0..7u64 {
-        let (sy, cy) = std.f32.sin_cos([-1.35f32, -0.55, 0.15, 0.80, 1.40][j])
+        let (sy, cy) = std.f32.sin_cos([-1.5708f32, -0.55, 0.15, 0.80, 1.5708][j])
         let (s, co) = std.f32.sin_cos((i.to_f32() + (j % 2).to_f32() * 0.5) / 7.0 * sim.TAU)
-        let ragged = 0.84 + noise(co * 2.3 + c.x * 3.0 + 20.0 + sy * 3.0, s * 2.3 + c.z * 3.0 + 20.0) * 0.36
+        let fleck = dapple(i * 5 + j * 11 + (c.x * 7.0 + 40.0).to_u64())
+        let ragged = if j == 0 || j == 4 { 1.0 } else { 0.80 + fleck * 0.42 }
         let p = c.add(v3(co * cy * r.x, sy * r.y, s * cy * r.z).mul(ragged))
-        let tone = 0.52 + 0.24 * (sy * 0.5 + 0.5)
+        let tone = (0.50 + 0.24 * (sy * 0.5 + 0.5)) * (if j == 0 || j == 4 { 1.0 } else { 0.74 + fleck * 0.52 })
         l.pts.push(point(p, p.sub(soft).norm().add(v3(0.0, 0.22, 0.0)).norm(), Coat { col: v3(tone, tone, tone), surface: LEAF, dye: 1.0, open: 0.74 + 0.26 * (sy * 0.5 + 0.5), gloss: 0.3, glow: FILL }, [0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]))
     } }
     for j in 0..4u32 { for i in 0..7u32 {

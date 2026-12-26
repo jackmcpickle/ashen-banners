@@ -81,7 +81,9 @@ pub const K_CRANE: u64 = 65
 pub const K_TERRACE: u64 = 66
 /// What a broadleaf, a grove, a willow, a fir and a bush look like from far off: see `leaves.blood`.
 pub const K_FAR_CROWN: u64 = 67
-pub const KIT: u64 = 72
+/// Bare roots that hang down a bank.
+pub const K_ROOTS: u64 = 72
+pub const KIT: u64 = 73
 
 /// The bridge runs along x, `BRIDGE_L` to each side of the middle, and its road is `BRIDGE_W` to
 /// each side of the centre line.
@@ -135,7 +137,7 @@ pub fn kit_part(id: u64, level: u64) -> Mesh {
         8 | 9 => bamboo_stand(mut m, id + 5, [6u64, 6, 5, 4][level], [8u64, 7, 6, 4][level], 3 - level)
         K_PLUMES => plume_grass(mut m, if close { 26 } else { 9 }, if close { 7 } else { 3 }), K_PENNANT | K_PENNANT_C => { if level < 2 { pennant(mut m, id == K_PENNANT_C, close) } else { pennant_far(mut m, id == K_PENNANT_C) } }, K_DOCK => dock(mut m, close)
         K_JUNK | K_JUNK_C => { if level < 2 { junk(mut m, close, id == K_JUNK_C) } else { junk_far(mut m) } }, K_FALLS => falls(mut m)
-        K_BOLLARD => bollard(mut m), K_SEDGE => sedge(mut m)
+        K_BOLLARD => bollard(mut m), K_ROOTS => bank_roots(mut m), K_SEDGE => sedge(mut m)
         K_QUAY => quay_road(mut m, close), K_WHARF => wharf(mut m), K_SAMPAN => sampan(mut m, close)
         K_TOWER_FOOT => tower_foot(mut m, close), K_CURTAIN => curtain(mut m, close), K_BASTION => bastion(mut m, TOWER_R, close), K_BASTION_WIDE => { bastion(mut m, WEDGE_R, close); m.splay(WEDGE) }
         K_SLITS => bastion_trim(mut m), K_GATE_STONE => gate_stone(mut m, close), K_GATE_HALL => gate_hall(mut m, close), K_DOOR => gate_door(mut m, close)
@@ -714,6 +716,18 @@ priv fn hull_points(stations: u64, ribs: u64) -> Vec<V3> {
     move hull
 }
 
+/// Roots that have come out of a bank, crawl down it along +x, and go in again.
+priv fn bank_roots(mut m: Mesh) {
+    let rng = sim.Rng.new(557)
+    for k in 0..6u64 {
+        let z = (k.to_f32() - 2.5) * 0.34
+        let long = rng.span(0.8, 1.5)
+        let r = rng.span(0.018, 0.048)
+        m.own(v3(0.105, 0.082, 0.060).mul(rng.span(0.7, 1.2)), WOODEN)
+        m.tube(Mat.id(), [v3(-0.75, -0.10, z * 0.35), v3(-0.35, 0.07, z * 0.7 + rng.span(-0.1, 0.1)), v3(long * 0.3, 0.05, z + rng.span(-0.18, 0.18)), v3(long * 0.7, 0.06, z * 1.25 + rng.span(-0.2, 0.2)), v3(long, -0.12, z * 1.5)], [r * 0.8, r, r * 0.8, r * 0.55, r * 0.2], 4)
+    }
+}
+
 /// The same flag from far off: a pole, a bar, and cloth cut to the side's shape.
 priv fn pennant_far(mut m: Mesh, cinder: bool) {
     let o = Mat.id()
@@ -858,9 +872,7 @@ priv fn sail(mut m: Mesh, at: Mat, tall: f32, wide: f32, close: bool, cinder: bo
             }
             continue
         }
-        m.tube(at, [sewn(tall, wide, z, -0.75, -0.95), sewn(tall, wide, z, 0.10, -0.80), sewn(tall, wide, z, 0.70, -0.30), sewn(tall, wide, z, 0.62, 0.45), sewn(tall, wide, z, 0.05, 0.85), sewn(tall, wide, z, -0.45, 0.60), sewn(tall, wide, z, -0.40, 0.15), sewn(tall, wide, z, -0.05, 0.20)], [0.03 * wide, 0.10 * wide, 0.14 * wide, 0.13 * wide, 0.10 * wide, 0.075 * wide, 0.05 * wide, 0.015 * wide], 6)
-        m.tube(at, [sewn(tall, wide, z, -0.95, -0.35), sewn(tall, wide, z, -0.50, -0.25), sewn(tall, wide, z, -0.05, -0.38)], [0.015 * wide, 0.065 * wide, 0.015 * wide], 5)
-        m.tube(at, [sewn(tall, wide, z, -0.30, 1.15), sewn(tall, wide, z, 0.25, 1.22), sewn(tall, wide, z, 0.80, 0.90)], [0.015 * wide, 0.055 * wide, 0.015 * wide], 5)
+        for (line, w) in wave_crest() { m.sewn_line(at, tall, wide, z, line, w) }
     }
 }
 
@@ -920,6 +932,41 @@ priv fn sail_spot(tall: f32, wide: f32, u: f32, v: f32) -> V3 {
     let scallop = sim.fabs(std.f32.sin(v * sim.PI * 7.0)) * 0.05
     v3(u * w - 0.18 * wide - (if u < -0.9 { scallop } else { 0.0 }), y, 0.10 + 0.24 * wide * (1.0 - u * u) * (0.35 + v * 0.65))
 }
+
+/// Jade's crest for a sail, as lines across it and how wide each is: a wave rearing over, foam breaking
+/// from its back, and the swell it comes out of.
+priv fn wave_crest() -> [([(f32, f32); 6], f32); 8] {
+    [
+        ([(-0.95, -0.98), (0.05, -0.92), (0.74, -0.42), (0.72, 0.30), (0.22, 0.78), (-0.42, 0.62)], 0.150), ([(-0.36, 0.70), (-0.62, 0.42), (-0.50, 0.10), (-0.20, 0.06), (-0.10, 0.26), (-0.24, 0.32)], 0.062)
+        ([(-0.72, -0.62), (0.00, -0.60), (0.40, -0.26), (0.40, 0.14), (0.18, 0.40), (-0.06, 0.46)], 0.060), ([(0.70, 0.34), (0.86, 0.58), (0.84, 0.86), (0.66, 1.02), (0.60, 0.90), (0.68, 0.84)], 0.060)
+        ([(0.40, 0.74), (0.46, 0.98), (0.34, 1.22), (0.10, 1.30), (0.08, 1.18), (0.18, 1.14)], 0.058), ([(0.02, 0.86), (-0.08, 1.06), (-0.30, 1.18), (-0.54, 1.12), (-0.50, 1.00), (-0.38, 1.02)], 0.050)
+        ([(0.78, -0.30), (0.98, -0.12), (1.06, 0.14), (0.98, 0.36), (0.90, 0.28), (0.95, 0.18)], 0.050), ([(-1.05, -0.40), (-0.86, -0.28), (-0.66, -0.26), (-0.46, -0.34), (-0.28, -0.36), (-0.12, -0.30)], 0.045)
+    ]
+}
+
+/// Sews one line of a crest to a sail, `w` of its width at the thickest, tapering to both ends and flat.
+priv fn Mesh.sewn_line(mut m: Mesh, at: Mat, tall: f32, wide: f32, z: f32, line: [(f32, f32); 6], w: f32) {
+    let flat: f32 = 0.22
+    let path: Vec<V3> = []
+    let r: Vec<f32> = []
+    for i in 0..16u64 {
+        let t = i.to_f32() / 15.0
+        let x = t * 4.999
+        let k = x.to_u64()
+        let f = x - k.to_f32()
+        // Through every point, rounded.
+        let (a, b, c, d) = (line[if k > 0 { k - 1 } else { 0 }], line[k], line[k + 1], line[std.num.min(k + 2, 5)])
+        let u = spline(a.0, b.0, c.0, d.0, f)
+        let v = spline(a.1, b.1, c.1, d.1, f)
+        let p = sewn(tall, wide, z, u, v)
+        path.push(v3(p.x, p.y, p.z / flat))
+        r.push(wide * w * (0.10 + 0.90 * std.f32.sin(sim.PI * std.f32.exp(std.f32.ln(sim.fmax(t, 0.001)) * 0.85))))
+    }
+    m.tube(at.scale(1.0, 1.0, flat), path, r, 6)
+}
+
+/// A smooth curve from `b` to `c`, `f` of the way, with `a` before and `d` after.
+priv fn spline(a: f32, b: f32, c: f32, d: f32, f: f32) -> f32 { b + 0.5 * f * (c - a + f * (2.0 * a - 5.0 * b + 4.0 * c - d + f * (3.0 * (b - c) + d - a))) }
 
 /// A place on the crest, `z` off the cloth.
 priv fn sewn(tall: f32, wide: f32, z: f32, u: f32, v: f32) -> V3 { sail_spot(tall, wide, u * 0.62 - 0.02, 0.46 + v * 0.30).add(v3(0.0, 0.0, z)) }

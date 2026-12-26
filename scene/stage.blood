@@ -193,8 +193,18 @@ pub fn Stage.scenery(mut s: Stage) {
                 // Small things grow in over the last stretch instead of popping.
                 let grown = sim.fmin((p.far - d) / (p.far * 0.18), 1.0)
                 let m = if grown < 1.0 && p.far < 90.0 { p.m.scale(grown, grown, grown) } else { p.m }
-                let mesh = if p.distant != 0 && d > DISTANT_M { p.distant } else { p.mesh }
-                s.frame.put_prop(mesh, m, p.col, show, p.glow)
+                // Ferns against the lens thin out.
+                if p.mesh == M_FERN && d < 5.5 { show = std.f32.smoothstep(3.0, 5.5, d) }
+                if p.distant == 0 || d < DISTANT_M - FADE_M { s.frame.put_prop(p.mesh, m, p.col, show, p.glow) }
+                else if d > DISTANT_M + FADE_M { s.frame.put_prop(p.distant, m, p.col, show, p.glow) }
+                else {
+                    // One takes over from the other: first the leaves come in over the far shape, which then
+                    // thins out behind them, so that nothing ever shows through.
+                    let near = sim.clampf((DISTANT_M + FADE_M - d) / FADE_M, 0.0, 1.0)
+                    let far = sim.clampf((d - DISTANT_M + FADE_M) / FADE_M, 0.0, 1.0)
+                    s.frame.put_prop(p.mesh, m, p.col, show * near, p.glow)
+                    s.frame.put_prop(p.distant, m, p.col, show * far, p.glow)
+                }
                 if p.halo > 0.0 && d < 70.0 { halo(mut s.frame, c, p.m.point(v3(0.0, p.lamp, 0.0)), p.halo, p.col, 0.40 * show) }
             }
         }

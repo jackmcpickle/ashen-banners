@@ -6,8 +6,9 @@ pub const GRID: u64 = 321
 /// Props are kept by square of `CELL_M` metres, so that whole squares out of sight cost nothing.
 pub const CELLS: u64 = 20
 pub const CELL_M: f32 = 8.0
-/// Beyond this many metres a prop with a simpler `distant` mesh uses it.
-pub const DISTANT_M: f32 = 36.0
+/// About this many metres off, a prop with a simpler `distant` mesh changes to it, over `FADE_M` to each side.
+pub const DISTANT_M: f32 = 33.0
+pub const FADE_M: f32 = 2.5
 
 /// Something planted once and drawn every frame it's in sight.
 @derive(Copy)
@@ -404,7 +405,9 @@ priv fn Ground.plant(mut g: Ground, mesh: u64, m: Mat, s: f32, shade: V3) {
         M_FERN => Prop { mesh, m, col, r: 1.0, far: 46.0 }
         _ => Prop { mesh, m, col, r: 1.8 * s, far: 80.0 }
     }
-    if p.mesh >= KIT_MESH && far_crown(p.mesh - KIT_MESH) > 0 { p.distant = KIT_MESH + far_crown(p.mesh - KIT_MESH) }
+    // Blossom would show as a pink ball, and there's little of it, so it keeps its leaves.
+    let blossom = col.x > col.y
+    if !blossom && p.mesh >= KIT_MESH && far_crown(p.mesh - KIT_MESH) > 0 { p.distant = KIT_MESH + far_crown(p.mesh - KIT_MESH) }
     g.props.push(p)
 }
 
@@ -436,6 +439,21 @@ priv fn old_paving(map: sim.Map, mut g: Ground, taken: Vec<bool>) {
     }
 }
 
+/// Covers a bare slope above the water: stones that jut from it, and roots that hang down it.
+priv fn Ground.bank(mut g: Ground, p: sim.V2, pick: f32, size: f32, hue: f32) {
+    let fall = sim.v2(g.at(sim.v2(p.x - 0.7, p.y)) - g.at(sim.v2(p.x + 0.7, p.y)), g.at(sim.v2(p.x, p.y - 0.7)) - g.at(sim.v2(p.x, p.y + 0.7))).mul(1.0 / 1.4)
+    let steep = fall.length()
+    if steep < 0.42 { return }
+    // Local +x points downhill, and the piece leans with the ground.
+    let m = Mat.at(lift(p, g.at(p))).rot_y(fall.angle()).rot_z(0.0 - std.f32.atan(steep))
+    if pick < 0.46 {
+        let k = size * 0.80
+        g.props.push(Prop { mesh: KIT_MESH + K_BOULDER + (pick * 100.0).to_u64() % 3, m: m.move_by(0.0, -0.30 * k, 0.0).rot_y(pick * 40.0).scale(k * 1.25, k * 0.72, k), col: v3(0.84, 0.84, 0.80).mul(hue), r: 1.6 * k, far: 85.0 })
+    } else if pick < 0.72 {
+        g.props.push(Prop { mesh: KIT_MESH + K_ROOTS, m: m.scale(size, 1.0, size), col: v3(1.0, 1.0, 1.0), r: 1.4, far: 55.0 })
+    } else if pick < 0.90 { g.plant(M_FERN, m.scale(size, size, size), size, v3(0.062, 0.130, 0.042).mul(hue)) }
+}
+
 /// Everything that grows. Species keep to their own patches, sizes vary, and undergrowth is
 /// thickest along the edge, where solid ground begins.
 priv fn scatter(map: sim.Map, mut g: Ground, taken: Vec<bool>, solid: Vec<u8>, wet: Vec<u8>, dry: Vec<u8>) {
@@ -454,6 +472,7 @@ priv fn scatter(map: sim.Map, mut g: Ground, taken: Vec<bool>, solid: Vec<u8>, w
         let grove = noise(p.x * 0.085 + 31.0, p.y * 0.085)
         let patch = noise(p.x * 0.24, p.y * 0.24 + 11.0)
         let base = g.mat(p, turn, 0.06)
+        if dry[c] > 0 && dry[c] <= 4 && map.tiles[c].solid() && p.dist(sim.v2(80.0, 80.0)) > 13.0 { g.bank(p, pick, size, hue) }
         let sized = base.scale(size, size * r.span(0.92, 1.12), size)
         // Greens drift from blue to yellow across a wood; embers from gold to blood.
         let green = v3(0.036, 0.105, 0.042).mix(v3(0.120, 0.165, 0.032), patch).mul(hue)
