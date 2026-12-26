@@ -21,7 +21,7 @@ priv fn pad(mut m: Mesh, c: V3, r: f32, tall: f32, n: u64, leaf: f32, mut rng: s
     }
     m.tint(1.0, LEAF)
     m.sheet(pts, sides, true, c)
-    m.grade(from, c.y - tall * 0.42, c.y + tall * 0.80, 0.30, 0.98)
+    m.grade(from, c.y - tall * 0.42, c.y + tall * 0.80, 0.40, 0.98)
     for k in 0..n {
         let t = (k.to_f32() + 0.5) / n.to_f32()
         let a = k.to_f32() * 2.39996 + rng.span(-0.3, 0.3)
@@ -42,7 +42,24 @@ priv fn pad(mut m: Mesh, c: V3, r: f32, tall: f32, n: u64, leaf: f32, mut rng: s
             let along = v3(std.f32.cos(b), 0.28 - d * 0.62 + rng.span(-0.18, 0.18), std.f32.sin(b)).norm()
             let side = along.cross(n_soft).norm().mul(fine * 0.25)
             m.tint(light * (if j == 1 { 1.06 } else { 0.92 }), LEAF)
-            m.leaf(p.sub(out.mul(fine * 0.30)), along.mul(fine * rng.span(0.80, 1.20)), side, n_soft, d > 0.80)
+            m.leaf(p.sub(out.mul(fine * 0.30)), along.mul(fine * rng.span(0.80, 1.20)), side, n_soft, false)
+        }
+    }
+    // Underneath: leaves that hang from the rim inward, dim but not black, so that a crown seen from the
+    // road is still leaves.
+    let below = n / 4
+    for k in 0..below {
+        let d = 0.42 + 0.62 * std.f32.sqrt((k.to_f32() + 0.5) / below.to_f32())
+        let a = k.to_f32() * 2.39996 + 1.1 + rng.span(-0.3, 0.3)
+        let (s, co) = std.f32.sin_cos(a)
+        let lump = 0.78 + noise(co * 1.7 + c.x * 3.0 + 20.0, s * 1.7 + c.z * 3.0 + 20.0) * 0.40
+        let p = c.add(v3(co * d * r * lump, (-0.46 + d * d * 0.24) * tall, s * d * r * lump))
+        let n_soft = v3(co * 0.55, -0.55, s * 0.55).norm()
+        for j in 0..2u64 {
+            let b = a + (j.to_f32() - 0.5) * 1.3 + rng.span(-0.3, 0.3)
+            let along = v3(std.f32.cos(b), rng.span(-0.40, -0.02), std.f32.sin(b)).norm()
+            m.tint((0.40 + d * 0.38) * rng.span(0.80, 1.25), LEAF)
+            m.leaf(p, along.mul(leaf * rng.span(0.95, 1.40)), along.cross(n_soft).norm().mul(leaf * 0.29), n_soft, false)
         }
     }
 }
@@ -117,7 +134,7 @@ pub fn grove(mut m: Mesh, level: u64) {
         let a = k.to_f32() * (if k < 7 { 0.898 } else { 1.257 }) + (if k < 7 { 0.0 } else { 0.5 })
         let p = v3(std.f32.cos(a) * ring_, y + (k * 5 % 4).to_f32() * 0.28 - 0.4, std.f32.sin(a) * ring_)
         let r = 1.62 + (k * 3 % 4).to_f32() * 0.16 + (if level == 2 { 0.35 } else { 0.0 })
-        pad(mut m, p, r, r * 0.62, [96u64, 22, 0][level], [0.27f32, 0.50, 0.0][level], mut rng)
+        pad(mut m, p, r, r * 0.62, [54u64, 14, 0][level], [0.36f32, 0.62, 0.0][level], mut rng)
     }
 }
 
