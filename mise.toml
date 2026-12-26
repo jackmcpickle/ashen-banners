@@ -34,6 +34,8 @@ run = "sh tools/dmg.sh"
 
 [tasks."lint:blood"]
 description = "Strict Blood lint: no advice and no dead code"
+# Side by side on a cold cache, one Blood command can evict the other.
+wait_for = ["check"]
 # `blood lint` exits 0 when it only has advice, so nothing but its all-clear line passes.
 run = '''
 out=$(blood lint --dead --format=compact 2>&1) && printf '%s\n' "$out" | grep -qx 'ok: 0 lint findings' ||
