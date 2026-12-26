@@ -20,6 +20,7 @@ struct Solid {
 };
 struct Fx {
     float4 clip [[position]];
+    float3 world;
     float2 uv;
     float4 color [[flat]];
     float4 misc [[flat]];
@@ -144,23 +145,32 @@ fragment float4 fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], 
     return lit(v, a, b, AIR);
 }
 
-fragment float4 water_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX bed [[texture(2)]]) {
+// Water and effects go over the finished solids, so they can see how far behind them those lie, and
+// compare depths themselves. `size` starts with the width and height of the scene.
+fragment float4 water_f(Solid v [[stage_in]], float4 under [[color(0)]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], constant float4 &size [[buffer(3)]],
+                        SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX heights [[texture(2)]], DEPTH d [[texture(3)]]) {
+    float2 uv = v.clip.xy / size.xy;
+    float z = view_depth(d, uv, AIR);
+    if (dot(v.world - G.eye.xyz, G.fwd.xyz) > z) { return under; }
     float s = sun_at(a, b, v.world, float3(0.0f, 1.0f, 0.0f), AIR);
-    float4 c = shade_water(v.world, s, bed_depth(bed, v.world), AIR);
-    return float4(c.xyz * c.w, c.w);
+    return shade_water(v.world, under, G.eye.xyz + view_ray(uv, AIR) * z, bed_depth(heights, v.world), s, AIR);
 }
 
 vertex Fx fx_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vert *vs [[buffer(0)]],
                const device Inst *is [[buffer(1)]], constant Globals &G [[buffer(2)]]) {
     Fx o;
-    o.clip = seen(G.view_proj, place(vs[id], is[n]));
+    o.world = place(vs[id], is[n]);
+    o.clip = seen(G.view_proj, o.world);
     o.uv = float3(vs[id].pos).xy;
     o.color = is[n].color;
     o.misc = is[n].misc;
     return o;
 }
 
-fragment float4 fx_f(Fx v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]]) { return shade_fx(v.uv, v.color, v.misc, AIR); }
+fragment float4 fx_f(Fx v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], constant float4 &size [[buffer(3)]], DEPTH d [[texture(3)]]) {
+    float gap = view_depth(d, v.clip.xy / size.xy, AIR) - dot(v.world - G.eye.xyz, G.fwd.xyz);
+    return gap < 0.0f ? float4(0.0f) : shade_fx(v.uv, v.color, v.misc, gap, AIR);
+}
 
 vertex Flat quad_v(uint id [[vertex_id]], uint n [[instance_id]], const device Quad *qs [[buffer(0)]], constant Globals &G [[buffer(2)]]) {
     Quad q = qs[n];

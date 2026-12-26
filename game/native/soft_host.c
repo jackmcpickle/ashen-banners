@@ -209,12 +209,13 @@ static void raster(WORLD, const float *color, const float *misc, const Vtx *a, c
         float q = u * ia + v * ib + t * ic;
         float fa = u * ia / q, fb = v * ib / q, fc = t * ic / q;
         float3 wp = a->world * fa + b->world * fb + c->world * fc;
+        float behind = G.screen.z * G.screen.w / (G.screen.w - scene.z[k] * (G.screen.w - G.screen.z));
         if (mode == 2) {
-            float4 r = shade_fx(a->uv * fa + b->uv * fb + c->uv * fc, v4(color), v4(misc), AIR);
+            float4 r = shade_fx(a->uv * fa + b->uv * fb + c->uv * fc, v4(color), v4(misc), behind - dot(wp - G.eye.xyz, G.fwd.xyz), AIR);
             scene.c[k] = V4(r.xyz, 0) + scene.c[k] * (1 - r.w);
         } else if (mode == 1) {
-            float4 r = shade_water(wp, sun_at(&near_map, &far_map, wp, V3(0, 1, 0), AIR), bed_depth(&bed, wp), AIR);
-            scene.c[k] = V4(r.xyz * r.w, 0) + scene.c[k] * (1 - r.w);
+            float3 bed_at = G.eye.xyz + view_ray(V2(px / w, py / h), AIR) * behind;
+            scene.c[k] = shade_water(wp, scene.c[k], bed_at, bed_depth(&bed, wp), sun_at(&near_map, &far_map, wp, V3(0, 1, 0), AIR), AIR);
         } else {
             float3 n = normalize(a->normal * fa + b->normal * fb + c->normal * fc);
             float3 col = a->color * fa + b->color * fb + c->color * fc;
