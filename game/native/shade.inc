@@ -42,7 +42,7 @@ FN float screen_door(float2 px) { return bayer2(px * 0.5f) * 0.25f + bayer2(px) 
 
 // What a vertex is made of. Its mat value is the surface, plus 20 when its colour is painted rather
 // than tinted by the instance: 1 glow, 3 cloth, 4 skin, 5 metal, 6 stone, 7 wood, 8 leaf, 9 ground,
-// 10 flag, 11 plain, 12 roof, 13 falling water, 14 hair. The older 0 (tinted) and 2 (painted) name no surface, so the guess that
+// 10 flag, 11 plain, 12 roof, 13 falling water, 14 hair, 15 path: earth or stone that snow never lies on. The older 0 (tinted) and 2 (painted) name no surface, so the guess that
 // scene/frame.blood makes for the whole mesh stands in; 0 is no guess.
 FN bool is_painted(float mat) { return mat > 19.5f || (mat > 1.5f && mat < 2.5f); }
 FN int surface_of(float mat, float guess, float3 color) {
@@ -125,7 +125,7 @@ FN Look look_of(int kind) {
         k.through = 0.55f;
         k.sheen = 0.15f;
     }
-    else if (kind == 9) {
+    else if (kind == 9 || kind == 15) {
         k.shine = 0.03f;
         k.sheen = 0.10f;
     }
@@ -177,7 +177,7 @@ FN float3 detail_of(int kind, float3 albedo, float3 n, float3 q, float3 p, float
         c = albedo * (0.74f + 0.52f * smoothstep(0.15f, 0.85f, clump));
         c = c * mix(V3(0.92f, 1.0f, 1.06f), V3(1.14f, 1.04f, 0.78f), clump);
     }
-    else if (place && kind == 9) {
+    else if (place && (kind == 9 || kind == 15)) {
         float steep = smoothstep(0.86f, 0.62f, n.y);
         float2 g = V2(p.x, p.z);
         float broad = vnoise(g * 0.45f, AIR);
@@ -432,14 +432,17 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     if (bare > 0.5f) { albedo = detail_of(kind, albedo, n, q, p, smoothstep(38.0f, 10.0f, far), person, place, AIR); }
     Look k = look_of(kind);
     // Snow lies on what faces up, and rain on what's flat. Not on bodies, flags or falling water.
-    float2 cover = !place || kind == 3 || kind == 4 || kind == 5 || kind == 14 || kind == 10 || kind == 13 || kind == 1 || misc.z > 0.5f ? V2(0.0f, 0.0f) : ground_cover(p);
+    float2 cover = !place || kind == 3 || kind == 4 || kind == 5 || kind == 14 || kind == 10 || kind == 13 || kind == 15 || kind == 1 || misc.z > 0.5f ? V2(0.0f, 0.0f) : ground_cover(p);
     float wet = 0.0f;
     float3 mirror_n = n;
     if (cover.x > 0.0f) {
         float drift = vnoise(V2(p.x, p.z) * 0.32f, AIR) * 0.65f + vnoise(V2(p.x, p.z) * 1.7f, AIR) * 0.35f;
-        // Trodden earth stays mostly bare.
-        float path = kind == 9 ? smoothstep(1.12f, 1.30f, albedo.x / max(albedo.y, 0.001f)) * 0.45f : 0.0f;
-        float lie = smoothstep(0.50f, 0.78f, n.y + (drift - 0.5f) * 0.45f) * smoothstep(0.34f + path, 0.46f + path, drift + (kind == 9 ? 0.0f : 0.22f)) * smoothstep(0.02f, 0.45f, cover.x) * finish.x;
+        // The edge is torn at the size of a foot and of a finger, so that grass and dirt show through.
+        float torn = (vnoise(V2(p.x, p.z) * 3.3f, AIR) - 0.5f) * 0.30f + (vnoise(V2(p.x, p.z) * 10.0f, AIR) - 0.5f) * 0.18f;
+        // Trodden brown earth stays mostly bare.
+        float need = kind == 9 ? 0.36f + smoothstep(1.08f, 1.25f, albedo.x / max(albedo.y, 0.001f)) * 0.36f : 0.18f;
+        need = need + (1.0f - smoothstep(0.02f, 0.55f, cover.x)) * 0.5f + (1.0f - smoothstep(0.50f, 0.80f, n.y)) * 0.8f;
+        float lie = smoothstep(need, need + 0.06f, drift + torn) * finish.x;
         albedo = mix(albedo, V3(0.56f, 0.61f, 0.70f) * (0.86f + 0.20f * drift), lie);
         k.shine = mix(k.shine, 0.12f, lie);
         k.mirror = k.mirror * (1.0f - lie);
@@ -505,7 +508,11 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     int side = (int)(misc.z + 0.5f);
     if (person && side > 0) {
         float3 edge = side == 1 ? V3(0.25f, 1.0f, 0.70f) : (side == 2 ? V3(1.0f, 0.30f, 0.12f) : V3(1.0f, 0.80f, 0.42f));
-        c = c + albedo * V3(0.12f, 0.12f, 0.14f) + edge * (pow(1.0f - nv, 3.2f) * (0.6f + 0.4f * n.y) * 0.9f);
+        // Broad and soft, on the side away from the sun. Close up the model speaks for itself, so it fades.
+        float away = 0.25f + 0.75f * smoothstep(0.55f, -0.45f, ndl);
+        float seen_from = 0.08f + 0.62f * smoothstep(3.5f, 12.0f, far);
+        float take = kind == 14 ? 0.3f : 1.0f;
+        c = c + albedo * V3(0.12f, 0.12f, 0.14f) + edge * (pow(1.0f - nv, 1.9f) * away * seen_from * take * finish.x);
     }
     if (kind == 1) { c = albedo * 2.6f; }
     c = c + albedo * (misc.x + finish.z * 4.0f);

@@ -279,11 +279,9 @@ pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
     // The champion stands right of centre, clear of the panel.
     let fwd = lift(sim.from_angle(face), 0.0)
     let side = v3(-fwd.z, 0.0, fwd.x)
-    let eye = at.add(fwd.mul(4.9)).add(side.mul(0.9)).add(v3(0.0, 1.30, 0.0))
-    s.focus = at
+    s.portrait(at, fwd, 1.95 * hero_kit(id, team_color(team)).size)
     s.dt = 0.0
     s.last = s.time
-    s.cam = Camera.look(eye, at.add(side.mul(-0.60)).add(v3(0.0, 0.93, 0.0)), 0.74)
     // Units other than buildings stay out of the picture.
     s.frame.put(M_TERRAIN, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
     s.frame.put(M_RANGE, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
@@ -295,7 +293,4 @@ pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
     let r = draw_body(mut s.frame, Mat.at(at).rot_y(face + 0.18), idle_pose(id, s.time, 0.4), k, 0.0)
     dress_hero(mut s.frame, id, r, k, Wind { drag: fwd.mul(1.1).add(side.mul(0.7)), swing: 0.0, time: s.time, size: k.size, limp: 0.0 }, 0.0)
     foot_ring(mut s.frame, at.add(v3(0.0, 0.06, 0.0)), 1.2, hero_glow(id), 0.45)
-    // A warm key light by the camera's left shoulder and a cool one behind, as a lantern and the moon would.
-    s.frame.light(eye.add(side.mul(0.0 - 2.6)).add(v3(0.0, 1.3, 0.0)), 2.6, v3(2.5, 1.65, 0.95))
-    s.frame.light(at.sub(fwd.mul(2.2)).add(side.mul(1.6)).add(v3(0.0, 2.8, 0.0)), 1.6, v3(0.9, 1.4, 2.4))
 }
