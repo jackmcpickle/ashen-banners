@@ -294,12 +294,13 @@ priv fn claim(mut taken: Vec<bool>, p: sim.V2, r: f32) {
 
 priv fn Ground.mat(g: Ground, p: sim.V2, turn: f32, sink: f32) -> Mat { Mat.at(lift(p, g.at(p) - sink)).rot_y(turn) }
 
-/// The light of whoever's half a lamp stands in.
-priv fn lamp_color(p: sim.V2) -> V3 { if p.x + p.y < 160.0 { v3(0.35, 1.0, 0.62) } else { v3(1.0, 0.42, 0.14) } }
+/// Lamps burn amber on both sides, and coals a deeper orange. Only flags, doors, roofs and the towers'
+/// own fires show whose ground it is.
+priv fn lamp_color(kind: u64) -> V3 { if kind == M_BRAZIER { v3(1.0, 0.36, 0.09) } else { v3(1.0, 0.52, 0.17) } }
 
 priv fn Ground.lamp(mut g: Ground, kind: u64, p: sim.V2, turn: f32) {
     let high: f32 = if kind == M_POST_LAMP { 2.22 } else if kind == M_BRAZIER { 1.25 } else { 1.42 }
-    g.props.push(Prop { mesh: kind, m: g.mat(p, turn, 0.0), col: lamp_color(p), r: 2.6, girth: 0.25, top: 2.4, far: 95.0, halo: if kind == M_BRAZIER { 1.5 } else { 1.2 }, lamp: high })
+    g.props.push(Prop { mesh: kind, m: g.mat(p, turn, 0.0), col: lamp_color(kind), r: 2.6, girth: 0.25, top: 2.4, far: 95.0, halo: if kind == M_BRAZIER { 1.5 } else { 1.2 }, lamp: high })
 }
 
 /// What stands along the roads. Each lane has its own trade: the western one is a pilgrims' way of
@@ -331,7 +332,7 @@ priv fn roadside(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
                 if !open {
                     let faces = n.angle() + side * sim.PI * 0.5
                     let what: u64 = match lane { 0 => [M_SHRINE, M_GUARDIAN, M_SHRINE, M_RUIN][run / 2 % 4], 1 => [M_STAKES, M_RELICS, M_CART, M_STAKES, M_BANNER][run / 2 % 5], _ => [M_RICK, M_CART, M_LOG, M_RICK][run / 2 % 4] }
-                    let col = if what == M_SHRINE { lamp_color(q) } else if what == M_BANNER { v3(0.16, 0.13, 0.10) } else if what == M_LOG { v3(0.075, 0.130, 0.040) } else { v3(0.24, 0.235, 0.225) }
+                    let col = if what == M_SHRINE { lamp_color(what) } else if what == M_BANNER { v3(0.16, 0.13, 0.10) } else if what == M_LOG { v3(0.075, 0.130, 0.040) } else { v3(0.24, 0.235, 0.225) }
                     let size: f32 = if what == M_GUARDIAN { 0.85 } else if what == M_RUIN { 0.8 } else { 1.0 }
                     let turn: f32 = if what == M_CART || what == M_LOG { faces + 1.9 } else { faces }
                     g.props.push(Prop { mesh: what, m: g.mat(q, turn, 0.10).scale(size, size, size), col, r: 3.5, far: 85.0, girth: if what == M_BANNER { 0.4 } else { 1.0 }, top: if what == M_BANNER { 5.2 } else { 2.4 }, halo: if what == M_SHRINE { 0.9 } else { 0.0 }, lamp: 1.1 })
@@ -575,10 +576,6 @@ priv fn scatter(map: sim.Map, mut g: Ground, taken: Vec<bool>, solid: Vec<u8>, w
     }
 }
 
-pub fn team_color(t: sim.Team) -> V3 {
-    match t { .Jade => v3(0.045, 0.30, 0.19), .Cinder => v3(0.46, 0.075, 0.030), .Wild => v3(0.35, 0.30, 0.18) }
-}
-
 /// The battlefield as a picture for the minimap. Hidden places stay dark until found.
 pub fn map_picture(map: sim.Map, found: u32) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity<u8>(sim.SIZE * sim.SIZE * 4)
@@ -647,7 +644,7 @@ priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
     for k in 0..23u64 { claim(mut taken, mid.add(n.mul(k.to_f32() - 11.0)), 3.7) }
     for t in 0..2u64 {
         let k: f32 = if t == 0 { -1.0 } else { 1.0 }
-        let flag = if t == 0 { v3(0.012, 0.300, 0.270) } else { v3(0.420, 0.024, 0.020) }
+        let flag = team_color(if t == 0 { .Jade } else { .Cinder })
         for i in 0..16u64 { claim(mut taken, mid.add(n.mul(k * (11.0 + i.to_f32()))), 3.3) }
         for (s, out) in [(11.9f32, 4.5f32), (11.9, -4.5), (19.0, 5.9), (19.0, -5.9), (25.5, 6.1), (25.5, -6.1)] {
             let p = mid.add(n.mul(k * s)).add(across.mul(out))
@@ -729,8 +726,8 @@ priv fn on_quay(x: f32, y: f32) -> bool {
 priv fn quays(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
     let r = sim.Rng.new(6161)
     let plain = v3(1.0, 1.0, 1.0)
-    let green = v3(0.012, 0.300, 0.270)
-    let red = v3(0.420, 0.024, 0.020)
+    let green = team_color(.Jade)
+    let red = team_color(.Cinder)
     for t in 0..2u64 {
         let turn: f32 = if t == 0 { 0.0 } else { sim.PI }
         g.props.push(Prop { mesh: KIT_MESH + K_QUAY, m: Mat.at(lift(turned(BEND, t), 0.0)).rot_y(turn), col: plain, r: 20.0 })

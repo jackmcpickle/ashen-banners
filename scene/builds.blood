@@ -105,12 +105,36 @@ priv fn beacon(mut m: Mesh, at: Mat, y: f32, k: f32) {
     }
 }
 
+/// The stone foot of either side's watchtower, for the squared-stone tile: pale for Jade, dark for Cinder.
+pub fn tower_foot(mut m: Mesh, cinder: bool, close: bool) {
+    let o = Mat.id()
+    let tone: f32 = if cinder { 0.46 } else { 1.05 }
+    let top: f32 = if cinder { 4.55 } else { 2.90 }
+    let w1: f32 = if cinder { 1.30 } else { 1.36 }
+    m.own(v3(tone, tone * 0.99, tone * (if cinder { 1.04 } else { 0.97 })), STONE)
+    m.block(o, 1.84, 1.84, 0.26, top, w1 / 1.84, w1 / 1.84)
+    m.own(v3(tone, tone, tone).mul(1.10), STONE)
+    if close {
+        m.slab(o, 2.08, 2.08, -0.4, 0.30, 0.09)
+        // Long and short stones up the corners.
+        for k in 0..4u64 {
+            let f = o.rot_y(k.to_f32() * sim.PI * 0.5)
+            let n: u64 = if cinder { 8 } else { 5 }
+            for j in 0..n {
+                let y0 = 0.30 + (top - 0.34) * j.to_f32() / n.to_f32()
+                let y1 = 0.30 + (top - 0.34) * (j + 1).to_f32() / n.to_f32() - 0.025
+                let w = sim.mix(1.84, w1, (y1 - 0.26) / (top - 0.26)) + 0.055
+                let (a, b): (f32, f32) = if j % 2 == 0 { (0.40, 0.24) } else { (0.24, 0.40) }
+                m.slab(f.move_by(w - a, 0.0, w - b), a, b, y0, y1, 0.030)
+            }
+        }
+        m.slab(o, w1 + 0.13, w1 + 0.13, top - 0.14, top + 0.02, 0.04)
+    } else { m.block(o, 2.08, 2.08, -0.4, 0.30, 1.0, 1.0) }
+}
+
 /// Jade's watchtower: pale stone, red posts, two swept roofs.
 pub fn tower_jade(mut m: Mesh, close: bool) {
     let o = Mat.id()
-    m.own(MASONRY, STONE)
-    m.slab(o, 2.05, 2.05, -0.4, 0.28, 0.08)
-    battered(mut m, o, 1.82, 1.36, 0.28, 2.90, 6, MASONRY)
     m.own(TIMBER, WOODEN)
     m.slab(o, 1.66, 1.66, 2.86, 3.04, 0.05)
     m.block(o, 1.12, 1.12, 3.0, 5.2, 1.0, 1.0)
@@ -136,9 +160,6 @@ pub fn tower_jade(mut m: Mesh, close: bool) {
 /// Cinder's: black basalt, iron straps, a jutting fighting deck and horns round the fire.
 pub fn tower_cinder(mut m: Mesh, close: bool) {
     let o = Mat.id()
-    m.own(BASALT, STONE)
-    m.slab(o, 2.10, 2.10, -0.4, 0.34, 0.12)
-    battered(mut m, o, 1.80, 1.30, 0.34, 4.55, 7, BASALT)
     for k in 0..4u64 {
         let f = o.rot_y(k.to_f32() * sim.PI * 0.5)
         // Buttresses at the corners, tipped with iron.
@@ -301,7 +322,7 @@ pub fn gate(mut m: Mesh) {
         // A paper lantern hangs inside each post.
         m.own(TIMBER, WOODEN)
         m.block(o.move_by(0.0, 4.55, z * 0.86), 0.02, 0.02, -0.55, 0.0, 1.0, 1.0)
-        m.tint(1.0, GLOW)
+        m.lamp(v3(0.80, 0.42, 0.14))
         m.loft(o.move_by(0.0, 3.62, z * 0.86), [ring(-0.32, 0.10, 0.10), ring(-0.22, 0.22, 0.22), ring(0.0, 0.29, 0.29), ring(0.24, 0.22, 0.22), ring(0.34, 0.10, 0.10)], 10)
         m.own(TIMBER.mul(0.5), WOODEN)
         for y in [3.29f32, 3.92] { m.drum(o.move_by(0.0, 0.0, z * 0.86), 0.12, 0.12, y, y + 0.06, 10, true) }
@@ -744,8 +765,6 @@ pub fn great_bell(mut m: Mesh) {
 /// Either side's watchtower from far off: the same outline in a few dozen faces.
 pub fn tower_far(mut m: Mesh, cinder: bool) {
     let o = Mat.id()
-    m.own(if cinder { BASALT } else { MASONRY }, STONE)
-    m.block(o, 1.95, 1.95, -0.4, if cinder { 4.5 } else { 2.9 }, 0.70, 0.70)
     m.own(TIMBER.mul(if cinder { 0.55 } else { 1.0 }), WOODEN)
     if cinder { m.block(o, 1.90, 1.90, 4.5, 5.45, 1.05, 1.05) }
     m.block(o, 1.10, 1.10, if cinder { 5.4 } else { 2.9 }, 6.4, 1.0, 1.0)

@@ -271,7 +271,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
 /// The champion on show on the title screen, standing before the gate or the keep of their side.
 pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
     let jade = team is .Jade
-    let spot = if jade { sim.v2(28.0, 27.4) } else { sim.mirror(sim.v2(31.0, 30.0)) }
+    let spot = if jade { sim.v2(31.2, 30.6) } else { sim.mirror(sim.v2(35.5, 34.0)) }
     let h = s.ground.at(spot)
     // Turned to the low sun, which stands in the south-west.
     let face: f32 = 0.785 - sim.PI

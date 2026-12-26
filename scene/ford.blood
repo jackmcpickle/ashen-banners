@@ -42,7 +42,9 @@ pub const K_SPIRE: u64 = 31
 pub const K_QUAY: u64 = 34
 pub const K_WHARF: u64 = 35
 pub const K_SAMPAN: u64 = 36
-pub const KIT: u64 = 37
+/// The masonry under the watchtowers: Jade's, then Cinder's.
+pub const K_TOWER_FOOT: u64 = 37
+pub const KIT: u64 = 39
 
 /// The bridge runs along x, `BRIDGE_L` to each side of the middle, and its road is `BRIDGE_W` to
 /// each side of the centre line.
@@ -60,7 +62,7 @@ const BRONZE: V3 = V3 { x: 0.560, y: 0.360, z: 0.120 }
 /// down to which each one serves.
 pub fn kit_levels(id: u64) -> Vec<f32> {
     match id {
-        K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 31 | 32 | 33 => [0.62, 0.0], 28 | 29 => [0.62, 0.26, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.13, 0.0], K_PENNANT => [0.30, 0.0], K_DOCK => [0.34, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
+        K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 31 | 32 | 33 => [0.62, 0.0], 28 | 29 => [0.62, 0.26, 0.0], 37 | 38 => [0.30, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.13, 0.0], K_PENNANT => [0.30, 0.0], K_DOCK => [0.34, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
         8 | 9 => [0.80, 0.42, 0.17, 0.0], K_PLUMES => [0.22, 0.0], K_QUAY => [0.60, 0.0], K_SAMPAN => [0.30, 0.0], K_JUNK => [0.50, 0.0], K_CLOUD_PINE => [0.40, 0.0]
         K_MAPLE => [0.85, 0.48, 0.20, 0.0], K_WILLOW => [0.70, 0.34, 0.0], K_PINE => [0.85, 0.50, 0.0], K_BUSH => [0.34, 0.17, 0.0], K_GROVE => [0.72, 0.40, 0.0], _ => [0.0]
     }
@@ -69,7 +71,7 @@ pub fn kit_levels(id: u64) -> Vec<f32> {
 /// The tile a piece wears, if any.
 pub fn kit_wear(id: u64) -> Option<Wear> {
     match id {
-        K_ROAD | K_QUAY => .Some(Wear { tile: T_PAVING }), K_WHARF | K_WALLS => .Some(Wear { tile: T_ASHLAR }), K_HULL => .Some(Wear { tile: T_TIMBER })
+        K_ROAD | K_QUAY => .Some(Wear { tile: T_PAVING }), K_WHARF | K_WALLS | 37 | 38 => .Some(Wear { tile: T_ASHLAR }), K_HULL => .Some(Wear { tile: T_TIMBER })
         K_BRIDGE | K_PILLAR | K_RAIL | K_FOOT => .Some(Wear { tile: T_DRESSED }), K_DOCK | K_BOLLARD | K_SAMPAN => .Some(Wear { tile: T_GRAIN })
         1 | 2 | 3 => .Some(Wear { tile: T_ROCK, scale: 0.7 }), 14 | 15 | 16 | 31 | 32 | 33 => .Some(Wear { tile: T_ROCK, scale: 9.0 }), _ => .None
     }
@@ -97,6 +99,7 @@ pub fn kit_part(id: u64, level: u64) -> Mesh {
         K_MAPLE => broadleaf(mut m, level), K_WILLOW => willow(mut m, level)
         K_PINE => { if level < 2 { pine(mut m, close) } else { pine_far(mut m) } }
         K_QUAY => quay_road(mut m, close), K_WHARF => wharf(mut m), K_SAMPAN => sampan(mut m, close)
+        37 => tower_foot(mut m, false, close), 38 => tower_foot(mut m, true, close)
         K_BUSH => bush(mut m, level), K_GROVE => grove(mut m, level)
         28 => { if level < 2 { tower_jade(mut m, close) } else { tower_far(mut m, false) } }
         29 => { if level < 2 { tower_cinder(mut m, close) } else { tower_far(mut m, true) } }
