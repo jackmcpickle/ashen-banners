@@ -7,6 +7,7 @@
 ///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then
 ///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..3 casts that skill just before
 ///   ASHEN_PIXELS=2560x1600 the size to draw a capture at   ASHEN_TIME=n  draw it n times and print the time each stage takes
+///   ASHEN_STEP=0..4   draw the scene with fewer pixels, as the game does when the GPU can't keep up
 ///   ASHEN_SMOKE=secs  open the window, start a match, play itself for that long, then exit
 namespace game
 
@@ -225,6 +226,7 @@ priv fn upload_still(stage: scene.Stage, w: sim.World) needs { Host } {
 }
 
 priv fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } {
+    stage.frame.snow(stage.cam, stage.time)
     stage.frame.seal()
     let g = scene.globals(stage.cam, stage.time, sw, sh, stage.focus, 1.0)
     g.lamps = stage.frame.lamps(stage.focus)
@@ -250,6 +252,10 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         let pictures = scene.plate_pictures()
         for kind in 0..3u64 { let _ = Host.paint(scene.STAND_IN_SET, kind.to_u32(), scene.STAND_IN_TEXELS, scene.STAND_IN_TEXELS, scene.STAND_IN_LEVELS, pictures[kind]) }
         Host.dress(scene.STAND_IN_TROOP.to_u32(), scene.STAND_IN_SET, 1.0)
+        let (post, post_idx) = scene.pillar()
+        Host.model(scene.STAND_IN_PILLAR.to_u32(), 0, 0.0, post, post_idx)
+        Host.dress(scene.STAND_IN_PILLAR.to_u32(), scene.STAND_IN_SET, 1.0)
+        Host.painted(scene.STAND_IN_PILLAR.to_u32())
     }
     if what == "crowd" {
         stage.parade(env_num("ASHEN_DIST", 9.0).to_f32())

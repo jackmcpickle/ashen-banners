@@ -37,6 +37,7 @@ pub struct Globals {
     up: [f32; 4]
     fwd: [f32; 4]
     screen: [f32; 4]
+    weather: [f32; 4]
     lamps: [f32; 256]
 }
 
@@ -124,6 +125,15 @@ pub fn textured_point(p: V3, n: V3, u: f32, v: f32, c: Coat, bones: [u8; 4], wei
     q
 }
 
+/// Packs a vertex of a rigid textured model that `Host.painted` was told of. `paint` multiplies the
+/// texture, and `moss` runs from 0 to 1.
+pub fn painted_point(p: V3, n: V3, u: f32, v: f32, c: Coat, paint: V3, moss: f32) -> Point {
+    let q = textured_point(p, n, u, v, c, [0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])
+    q.bones = [0, byte(std.f32.sqrt(sim.fmax(paint.x, 0.0))), byte(std.f32.sqrt(sim.fmax(paint.y, 0.0))), byte(std.f32.sqrt(sim.fmax(paint.z, 0.0)))]
+    q.weights[1] = byte(moss)
+    q
+}
+
 priv fn short(x: f32) -> u32 { (sim.clampf(x, 0.0, 1.0) * 65535.0 + 0.5).to_u32() }
 priv fn byte(x: f32) -> u8 { (sim.clampf(x, 0.0, 1.0) * 255.0 + 0.5).to_u8() }
 priv fn signed(x: f32) -> i8 { std.f32.round(sim.clampf(x, 0.0 - 1.0, 1.0) * 127.0).to_i8() }
@@ -143,6 +153,8 @@ pub struct Frame {
     waiting: Vec<Vec<Body>>
     bodies: Vec<Body>
     bones: Vec<Bone>
+    /// Lights without an effect of their own, such as a room's fire or a title screen's key light.
+    lights: Vec<Lamp>
     /// By mesh and by model: true for grass, pebbles and the like, which are too small to be worth a
     /// shadow. Set once at the start; `clear` leaves them be.
     mesh_flat: Vec<bool>
@@ -157,7 +169,7 @@ pub fn Frame.new() -> Frame {
     for _ in 0..MESHES { solid.push([]) }
     let waiting: Vec<Vec<Body>> = []
     for _ in 0..MODELS { waiting.push([]) }
-    Frame { solid: move solid, fx: [], insts: [], ranges: [], quads: [], waiting: move waiting, bodies: [], bones: [], mesh_flat: Vec.filled<bool>(MESHES, false), model_flat: Vec.filled<bool>(MODELS, false), rim: 0.0 }
+    Frame { solid: move solid, fx: [], insts: [], ranges: [], quads: [], waiting: move waiting, bodies: [], bones: [], lights: [], mesh_flat: Vec.filled<bool>(MESHES, false), model_flat: Vec.filled<bool>(MODELS, false), rim: 0.0 }
 }
 
 pub fn Frame.clear(mut f: Frame) {
@@ -165,6 +177,7 @@ pub fn Frame.clear(mut f: Frame) {
     for k in 0..MODELS { f.waiting[k].clear() }
     f.bodies.clear()
     f.bones.clear()
+    f.lights.clear()
     f.fx.clear()
     f.insts.clear()
     f.ranges.clear()
@@ -241,26 +254,51 @@ priv fn sun_box(at: V3, sun: V3, half: f32, depth: f32) -> [f32; 16] {
     ortho(lr.mul(a).add(lu.mul(b)).add(lf.mul(at.dot(lf))), lr, lu, lf, half, depth)
 }
 
+/// The light of one area. Colours are linear, and `haze` is how thick the air is.
+@derive(Copy)
+priv struct Mood { sun: V3, sky: V3, ground: V3, fog: V3, haze: f32 }
+
+/// A clear, misty afternoon on the river.
+const FORD: Mood = Mood { sun: V3 { x: 3.05, y: 2.30, z: 1.45 }, sky: V3 { x: 0.200, y: 0.335, z: 0.520 }, ground: V3 { x: 0.130, y: 0.120, z: 0.090 }, fog: V3 { x: 0.310, y: 0.410, z: 0.480 }, haze: 0.0066 }
+/// Sunset on the snow of the pass.
+const PASS: Mood = Mood { sun: V3 { x: 3.30, y: 1.42, z: 0.55 }, sky: V3 { x: 0.265, y: 0.245, z: 0.430 }, ground: V3 { x: 0.150, y: 0.105, z: 0.100 }, fog: V3 { x: 0.460, y: 0.290, z: 0.330 }, haze: 0.0072 }
+/// Moonlight in the temple court.
+const TEMPLE: Mood = Mood { sun: V3 { x: 0.98, y: 1.22, z: 1.72 }, sky: V3 { x: 0.150, y: 0.200, z: 0.355 }, ground: V3 { x: 0.105, y: 0.095, z: 0.105 }, fog: V3 { x: 0.085, y: 0.125, z: 0.235 }, haze: 0.0070 }
+
+priv fn Mood.mix(a: Mood, b: Mood, t: f32) -> Mood {
+    Mood { sun: a.sun.mix(b.sun, t), sky: a.sky.mix(b.sky, t), ground: a.ground.mix(b.ground, t), fog: a.fog.mix(b.fog, t), haze: sim.mix(a.haze, b.haze, t) }
+}
+
+/// How far it is from sunset, and from night, where the hero stands: 0 to 1 each. `ground_cover` in
+/// game/native/shade.inc lays snow and rain round the same two centres.
+pub fn hour(at: V3) -> (f32, f32) {
+    let r = sim.fmin(v3(at.x - 22.0, 0.0, at.z + 22.0).length(), v3(at.x - 138.0, 0.0, at.z + 138.0).length())
+    (std.f32.smoothstep(62.0, 34.0, r), std.f32.smoothstep(28.0, 8.0, r))
+}
+
 pub fn globals(c: Camera, time: f32, w: f32, h: f32, focus: V3, day: f32) -> Globals {
     let tall = std.f32.tan(c.fov * 0.5)
     let wide = tall * w / h
     // Late sun, low over the river mouth.
     let sun = v3(0.0 - 0.60, 0.56, 0.48).norm()
     let ahead = v3(c.fwd.x, 0.0, c.fwd.z).norm()
+    let (dusk, night) = hour(focus)
+    let m = FORD.mix(PASS, dusk).mix(TEMPLE, night)
     Globals {
         view_proj: view_proj(c.eye, c.right, c.up, c.fwd, 1.0 / wide, 1.0 / tall, NEAR, FAR),
         light_vp: sun_box(focus.add(ahead.mul(6.0)), sun, 27.0, 130.0),
         light_far: whole_field(sun),
         eye: [c.eye.x, c.eye.y, c.eye.z, time],
         sun: [sun.x, sun.y, sun.z, 1.0],
-        sun_color: [3.15 * day, 2.10 * day, 1.12 * day, 1.0],
-        sky: [0.195, 0.315, 0.500, 1.0],
-        ground: [0.130, 0.115, 0.090, 1.0],
-        fog: [0.270, 0.350, 0.430, 0.0062],
+        sun_color: [m.sun.x * day, m.sun.y * day, m.sun.z * day, 1.0],
+        sky: [m.sky.x, m.sky.y, m.sky.z, 1.0],
+        ground: [m.ground.x, m.ground.y, m.ground.z, 1.0],
+        fog: [m.fog.x, m.fog.y, m.fog.z, m.haze],
         right: [c.right.x, c.right.y, c.right.z, wide],
         up: [c.up.x, c.up.y, c.up.z, tall],
         fwd: [c.fwd.x, c.fwd.y, c.fwd.z, 0.0],
         screen: [w, h, NEAR, FAR],
+        weather: [night, dusk * (1.0 - night), 0.0, 0.0],
         lamps: [0.0; 256],
     }
 }
@@ -269,15 +307,19 @@ const LAMPS: u64 = 32
 
 /// A light found among a frame's effects.
 @derive(Copy)
-priv struct Lamp { at: V3, size: f32, col: V3, score: f32 }
+pub struct Lamp { at: V3, size: f32, col: V3, score: f32 }
 
 priv fn V3.brightest(c: V3) -> f32 { sim.fmax(c.x, sim.fmax(c.y, c.z)) }
+
+/// Lights a place without drawing anything there. The light reaches a bit over three times `size`.
+pub fn Frame.light(mut f: Frame, at: V3, size: f32, col: V3) { f.lights.push(Lamp { at, size, col, score: 9.0 }) }
 
 /// Light from the glowing effects of a frame, brightest near `focus` first: a place and a reach, then a
 /// colour. A spell is many effects in one place, which count as one lamp. A lamp about to lose its seat
 /// to another dims first, so that none of them pop.
 pub fn Frame.lamps(f: Frame, focus: V3) -> [f32; 256] {
     let found: Vec<Lamp> = []
+    for l in f.lights { found.push(l) }
     for i in f.fx {
         // Dust, rings underfoot and blots of shade give no light, and sparks are too many and too small.
         let shape = i.misc[0]
@@ -313,6 +355,30 @@ pub fn Frame.lamps(f: Frame, focus: V3) -> [f32; 256] {
     }
     out
 }
+
+const FLAKES: u64 = 420
+
+/// Drifting snow over the pass, in a box of air that moves with the camera. Each flake keeps its place in
+/// the world, so walking passes them by.
+pub fn Frame.snow(mut f: Frame, c: Camera, time: f32) {
+    if hour(c.eye).0 <= 0.0 { return }
+    let r = sim.Rng.new(77)
+    let box: f32 = 26.0
+    for _ in 0..FLAKES {
+        let seed = v3(r.unit() * box, r.unit() * box, r.unit() * box)
+        let wind = v3(time * 0.9 + std.f32.sin(time * 0.8 + seed.y) * 0.5, time * (0.0 - 1.1 - seed.x * 0.02), time * 0.5 + std.f32.sin(time * 0.6 + seed.x) * 0.5)
+        let mid = c.eye.add(c.fwd.mul(box * 0.45))
+        let p = v3(wrapped(seed.x + wind.x, mid.x, box), wrapped(seed.y + wind.y, mid.y, box), wrapped(seed.z + wind.z, mid.z, box))
+        let (dusk, night) = hour(p)
+        let a = dusk * (1.0 - night) * 0.75
+        let near = p.sub(c.eye).dot(c.fwd)
+        if a < 0.05 || near < 1.5 || p.y < 0.0 { continue }
+        f.fx.push(inst(board(c, p, 0.035, 0.035), v3(0.85, 0.88, 0.95), a, [STREAK, 0.0, 0.0, 0.0]))
+    }
+}
+
+/// `x` moved by whole boxes to within half a box of `mid`.
+priv fn wrapped(x: f32, mid: f32, box: f32) -> f32 { x - std.f32.floor((x - mid) / box + 0.5) * box }
 
 priv fn lamp_place(i: Inst) -> V3 { v3(i.row0[3], i.row1[3], i.row2[3]) }
 priv fn lamp_size(i: Inst) -> f32 { sim.fmin(v3(i.row0[0], i.row1[0], i.row2[0]).length(), 3.6) }

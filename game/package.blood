@@ -10,7 +10,7 @@ Package {
         macos: Link {
             c_sources: ["native/metal_host.m"]
             c_flags: ["-std=gnu11", "-fobjc-arc"]
-            frameworks: ["AppKit", "Metal", "QuartzCore", "ImageIO", "CoreGraphics", "UniformTypeIdentifiers"]
+            frameworks: ["AppKit", "Metal", "QuartzCore", "IOKit", "ImageIO", "CoreGraphics", "UniformTypeIdentifiers"]
         }
         linux: Link {
             c_sources: ["native/soft_host.c"]

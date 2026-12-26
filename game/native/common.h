@@ -175,6 +175,35 @@ static inline AbShade ab_shade(const AbGlobals *g) {
     return s;
 }
 
+// The most pixels the scene is drawn with, a step at a time; anything larger is scaled up from that.
+// The HUD is always drawn at full size. The first step is a whole 2560 by 1600 window.
+enum { AB_STEPS = 5 };
+static const double ab_most_pixels[AB_STEPS] = {4.2e6, 3.4e6, 2.7e6, 2.1e6, 1.6e6};
+
+typedef struct { int step, frames, calm, patience; double sum; } AbPace;
+
+// Call once a frame with the GPU's milliseconds for the last one. A second and a half too slow for 60
+// frames a second steps down. Stepping up takes much longer, with room to spare, and longer again each
+// time it turned out wrong, so the picture doesn't waver between two steps.
+static inline void ab_keep_pace(AbPace *p, double ms) {
+    p->sum += ms;
+    if (++p->frames < 90) return;
+    double mean = p->sum / p->frames;
+    p->sum = 0;
+    p->frames = 0;
+    if (!p->patience) p->patience = 6;
+    if (mean > 14.5) {
+        if (p->step < AB_STEPS - 1) p->step++;
+        if (p->patience < 100) p->patience *= 2;
+        p->calm = 0;
+    } else if (p->step > 0 && mean * ab_most_pixels[p->step - 1] / ab_most_pixels[p->step] < 11) {
+        if (++p->calm >= p->patience) {
+            p->step--;
+            p->calm = 0;
+        }
+    } else p->calm = 0;
+}
+
 enum { GRAIN = 256 };
 
 // A square of random bytes, the same on every machine. vnoise in shade.inc blends between them.
