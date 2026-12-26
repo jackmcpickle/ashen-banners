@@ -7,6 +7,7 @@ namespace tools.sculpt
 const WORTH_NORMAL: f64 = 0.006
 const WORTH_COLOR: f64 = 0.020
 const WORTH_MAT: f64 = 0.030
+const WORTH_SKIN: f64 = 0.030
 const KINDS: u64 = 9
 
 /// `from` folds into `to`, costing `err` metres and losing `gone` triangles.
@@ -92,15 +93,26 @@ priv fn pull(mut heap: Vec<Try>) -> Try {
 pub fn folds(m: Raw, unit: f32, textured: bool) -> Vec<Fold> {
     let n = m.spot.len()
     let u = unit.to_f64()
-    // A texture keeps colour and shading, so only shape and material count.
-    let tone: f64 = if textured { 0.0 } else { WORTH_COLOR }
+    // A texture keeps colour and shading, so shape and material count, and the bones.
+    let tone: f64 = if textured { WORTH_SKIN } else { WORTH_COLOR }
     let bend: f64 = if textured { WORTH_NORMAL * 0.35 } else { WORTH_NORMAL }
     let marks: Vec<[f64; 9]> = Vec.with_capacity<[f64; 9]>(n)
     for i in 0..n {
         let (s, c) = (m.spot[i], m.coat[i])
+        // In place of colour, a textured mesh keeps how it follows the bones, so that joints bend smoothly.
+        let hue = [std.f32.sqrt(hi(c.col.x, 0.0)), std.f32.sqrt(hi(c.col.y, 0.0)), std.f32.sqrt(hi(c.col.z, 0.0))]
+        if textured {
+            hue = [0.0, 0.0, 0.0]
+            for k in 0..4u64 {
+                let (sn, cs) = std.f32.sin_cos(m.skin[i].bone[k].to_f32() * 2.4)
+                hue[0] += m.skin[i].pull[k] * cs
+                hue[1] += m.skin[i].pull[k] * sn
+                hue[2] += m.skin[i].pull[k] * (m.skin[i].bone[k] % 2).to_f32()
+            }
+        }
         marks.push([
             s.n.x.to_f64() * bend * u, s.n.y.to_f64() * bend * u, s.n.z.to_f64() * bend * u
-            std.f32.sqrt(hi(c.col.x, 0.0)).to_f64() * tone * u, std.f32.sqrt(hi(c.col.y, 0.0)).to_f64() * tone * u, std.f32.sqrt(hi(c.col.z, 0.0)).to_f64() * tone * u
+            hue[0].to_f64() * tone * u, hue[1].to_f64() * tone * u, hue[2].to_f64() * tone * u
             (c.mat * 0.37 - std.f32.floor(c.mat * 0.37)).to_f64() * WORTH_MAT * u, c.dye.to_f64() * WORTH_COLOR * u, (c.glow + c.gloss * 0.3).to_f64() * WORTH_COLOR * u
         ])
     }

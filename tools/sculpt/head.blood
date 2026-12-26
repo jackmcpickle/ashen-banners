@@ -117,7 +117,7 @@ pub fn face(k: Face) -> Raw {
         Paint { col: c, mat: scene.SKIN, gloss: 0.5 + 0.2 * red }
     })
     m.care = 2.0
-    m.afar = 1.8
+    m.afar = 1.5
     m.fine = 2.3
     move m
 }

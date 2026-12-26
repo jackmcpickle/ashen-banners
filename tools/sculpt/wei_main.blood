@@ -30,6 +30,11 @@ priv fn on_head(move m: Raw) -> Raw {
     })
     move m
 }
+/// Trinkets that can't be made out in the coarsest level.
+priv fn near_only(move m: Raw) -> Raw {
+    m.last = 1
+    move m
+}
 priv fn half_of(move m: Raw, cell: f32) -> Raw {
     m.halve(cell)
     move m
@@ -45,29 +50,29 @@ fn wei_part(k: u64) -> Raw {
         0 => half_of(on_head(face(f)), 0.0020)
         1 => on_head(eyes(f))
         2 => half_of(on_head(teeth()), 0.0019)
-        3 => half_of(on_head(brows(f)), 0.0015)
+        3 => near_only(half_of(on_head(brows(f)), 0.0015))
         4 => on_head(wei_hair())
         5 => half_of(on_head(wei_beard()), 0.0021)
         6 => on_head(wei_band())
-        7 => on_head(wei_ring())
+        7 => near_only(on_head(wei_ring()))
         8 => half_of(wei_chest(), 0.0030)
         9 => half_of(wei_robe(), 0.0044)
         10 => half_of(wei_collar(), 0.0026)
         11 => half_of(wei_cuirass(), 0.0027)
-        12 => half_of(wei_straps(), 0.0024)
+        12 => near_only(half_of(wei_straps(), 0.0024))
         13 => both(wei_pauldron())
         14 => both(wei_arm_guard())
         15 => both(wei_bracer())
         16 => both(arm_and_fist(f.skin))
         17 => wei_sash()
-        18 => wei_disc()
+        18 => near_only(wei_disc())
         19 => half_of(wei_trousers(), 0.0044)
         20 => both(wei_boot())
         21 => glaive_shaft()
         22 => glaive_blade()
         23 => glaive_socket()
-        24 => glaive_tassel()
-        25 | 26 => wei_ends(k - 25)
+        24 => near_only(glaive_tassel())
+        25 | 26 => near_only(wei_ends(k - 25))
         27 => {
             let m = wei_tail(0)
             m.pair()
@@ -122,7 +127,7 @@ fn wei_check(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
 fn wei_bake(path: str, texels: u64) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let which: Vec<u64> = [k for k in 0..WEI_PARTS + 1]
     let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(wei_raw(k), 1.0) })
-    let a = dress("wei", pieces, wei_poses(), Plan { counts: [45000, 12000, 3000, 0] }, texels)?
+    let a = dress("wei", pieces, wei_poses(), Plan { counts: [45000, 12000, 3600, 0] }, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
     std.sys.Fs.write(path, bytes)?

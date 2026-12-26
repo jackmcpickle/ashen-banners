@@ -37,13 +37,16 @@ priv fn gather(n: u64, folds: [Fold], err: f32) -> Vec<u32> {
     move map
 }
 
+/// No part is let go further from its shape than this, in metres: past it only rags are left.
+const RAGS: f32 = 0.050
+
 /// The error that leaves `count` triangles in all. Each part is its triangles, folds, care and copies.
 priv fn budget(parts: [(u64, Vec<Fold>, f32, u64)], count: u64) -> f32 {
     let all: Vec<(f32, u32)> = []
     let total: u64 = 0
     for p in parts {
         total += p.0 * p.3
-        for f in p.1 { all.push((f.err * p.2, f.gone * p.3.to_u32())) }
+        for f in p.1 { if f.err <= RAGS { all.push((f.err * p.2, f.gone * p.3.to_u32())) } }
     }
     all.sort_by({ (a: (f32, u32), b: (f32, u32)) -> Ordering => a.0.cmp(b.0) })
     let err: f32 = 0.0
@@ -55,9 +58,9 @@ priv fn budget(parts: [(u64, Vec<Fold>, f32, u64)], count: u64) -> f32 {
     err
 }
 
-priv fn thinned(p: Piece, err: f32, level: u64) -> Raw {
+priv fn thinned(p: Piece, err: f32, crumb: f32, level: u64) -> Raw {
     if err < 0.0 { return Raw { twin: p.full.twin, sheet: p.full.sheet, last: p.full.last, ..Raw.new() } }
-    let map = gather(p.full.spot.len(), p.folds, err / care_at(p.full, level))
+    let map = gather(p.full.spot.len(), p.folds, lo(err / care_at(p.full, level), RAGS))
     let out = Raw { spot: [], coat: [], skin: [], tri: [], norm: [], care: ab(p.full.care), afar: p.full.afar, last: p.full.last, fine: p.full.fine, sheet: p.full.sheet, twin: p.full.twin, swap: p.full.swap }
     let name = Vec.filled<u32>(map.len(), NONE)
     for t in 0..std.num.min(p.full.decor, p.full.tri.len() / 3) {
@@ -78,7 +81,7 @@ priv fn thinned(p: Piece, err: f32, level: u64) -> Raw {
     if level > 0 {
         let size = sizes(out)
         let tri: Vec<u32> = []
-        for t in 0..size.len() { if size[t] > err * 2.0 { for e in 0..3u64 { tri.push(out.tri[t * 3 + e]) } } }
+        for t in 0..size.len() { if size[t] > crumb { for e in 0..3u64 { tri.push(out.tri[t * 3 + e]) } } }
         out.tri = move tri
     }
     move out
@@ -227,32 +230,46 @@ priv fn whittle(pieces: [Piece], level: u64, count: u64, poses: [Vec<scene.Mat>]
         parts.push((n, if n > 0 { p.folds.clone() } else { [] }, care_at(p.full, level), copies(p.full)))
     }
     let extra: f32 = if level == 0 { 1.3 } else { 1.0 }
+    let crumb: f32 = 0.0
     while true {
         let err = budget(parts, (count.to_f32() * extra).to_u64())
+        crumb = hi(crumb, lo(err * 2.0, 0.05 * plan.unit))
         let raws: Vec<Raw> = []
         let total: u64 = 0
         for p in pieces {
-            let m = thinned(p, if p.full.last >= level { err } else { -1.0 }, level)
+            let m = thinned(p, if p.full.last >= level { err } else { -1.0 }, crumb, level)
             mend(mut m)
             total += m.tri.len() / 3 * copies(m)
             raws.push(move m)
         }
         if level == 0 {
             let all = Rough { verts: [], idx: [] }
-            for m in raws { spread(backed(m), mut all) }
+            let from: Vec<u64> = []
+            for m in raws {
+                from.push(all.idx.len() / 3)
+                spread(backed(m), mut all)
+            }
             let seen = in_sight(all, poses, plan)
-            let at: u64 = 0
             total = 0
-            for m in mut raws {
+            for k in 0..raws.len() {
+                let m = std.mem.replace(mut raws[k], Raw.new())
+                let at = from[k]
                 let n = m.tri.len() / 3
                 let tri: Vec<u32> = []
-                for t in 0..n { if m.sheet.x > 0.0 || seen[at + t] || (m.twin && seen[at + n + t]) { for e in 0..3u64 { tri.push(m.tri[t * 3 + e]) } } }
-                at += n * copies(m)
+                let mine: Vec<bool> = [m.sheet.x > 0.0 || seen[at + t] || (m.twin && seen[at + n + t]) for t in 0..n]
+                let keep = kept(m, mine)
+                for t in 0..n { if keep[t] { for e in 0..3u64 { tri.push(m.tri[t * 3 + e]) } } }
                 total += tri.len() / 3 * copies(m)
                 m.tri = move tri
+                raws[k] = move m
             }
         }
-        if total <= count || extra < 0.3 { return (move raws, err) }
+        if total <= count || extra < 0.3 || crumb > 0.10 * plan.unit { return (move raws, err) }
+        // Where folding alone can't get there, loose pieces go, smallest first.
+        if level > 0 && extra < 0.6 {
+            crumb *= 1.15
+            continue
+        }
         extra *= lo(count.to_f32() / total.to_f32(), 0.99) * 0.995
     }
     ([], 0.0)
@@ -277,7 +294,7 @@ pub fn dress(name: str, pieces: [Piece], poses: [Vec<scene.Mat>], plan: Plan, te
         errs.push(err)
         if l == 0 {
             for k in 0..pieces.len() {
-                let n = cracks(thinned(pieces[k], err, 0))
+                let n = cracks(thinned(pieces[k], err, 0.0, 0))
                 if n > 0 { std.sys.Stdio.write_out("$name: part $k has $n cracks\n")? }
             }
         }
@@ -344,7 +361,7 @@ pub fn faults(l: scene.Level) -> Faults {
         let sum = v(0.0, 0.0, 0.0)
         for p in q { sum = sum.add(v(p.normal[0].to_f32(), p.normal[1].to_f32(), p.normal[2].to_f32())) }
         if k.dot(sum) < 0.0 { out.turned += 1 }
-        if thin(a, b, c) { out.needles += 1 }
+        if thin(a, b, c, 0.02) { out.needles += 1 }
         for e in 0..3u64 {
             let (i, j) = (name[l.idx[t * 3 + e].to_u64()], name[l.idx[t * 3 + (e + 1) % 3].to_u64()])
             let (key, way): ((u32, u32), i64) = if i < j { ((i, j), 1) } else { ((j, i), -1) }
@@ -393,19 +410,29 @@ priv fn top_of(mut root: Vec<u32>, i: u32) -> u32 {
 priv fn backed(m: Raw) -> Raw {
     let o = m.clone()
     if m.sheet.x == 0.0 { return move o }
-    let rim_ = Vec.filled<bool>(m.spot.len(), false)
-    for e in open_edges(m) {
-        rim_[e.0.to_u64()] = true
-        rim_[e.1.to_u64()] = true
+    // The way each place faces, by the triangles it has now.
+    let way = Vec.filled<scene.V3>(m.spot.len(), v(0.0, 0.0, 0.0))
+    for t in 0..m.tri.len() / 3 {
+        let q = [m.tri[t * 3].to_u64(), m.tri[t * 3 + 1].to_u64(), m.tri[t * 3 + 2].to_u64()]
+        let k = m.spot[q[1]].p.sub(m.spot[q[0]].p).cross(m.spot[q[2]].p.sub(m.spot[q[0]].p)).norm()
+        for i in q { way[i] = way[i].add(k) }
     }
     let first = m.spot.len().to_u32()
     for k in 0..m.spot.len() {
         let s = m.spot[k]
-        o.spot.push(Spot { p: if rim_[k] { s.p } else { s.p.sub(s.n.mul(0.0035)) }, n: s.n.mul(-1.0), face: -1.0, ..s })
+        o.spot.push(Spot { p: s.p.sub(way[k].norm().mul(0.0040)), n: way[k].norm().mul(-1.0), face: -1.0, ..s })
         o.coat.push(m.coat[k])
         o.skin.push(m.skin[k])
     }
     for t in 0..m.tri.len() / 3 { for e in [0u64, 2, 1] { o.tri.push(first + m.tri[t * 3 + e]) } }
+    let border = open_edges(m)
+    for t in 0..m.tri.len() / 3 {
+        for e in 0..3u64 {
+            let (a, b) = (m.tri[t * 3 + e], m.tri[t * 3 + (e + 1) % 3])
+            if !border.contains(if a < b { (a, b) } else { (b, a) }) { continue }
+            for i in [a, first + a, b, b, first + a, first + b] { o.tri.push(i) }
+        }
+    }
     move o
 }
 
@@ -428,4 +455,28 @@ priv fn cracks(m: Raw) -> u64 {
     let n: u64 = 0
     for e in open_edges(m) { if !(m.twin && m.spot[e.0.to_u64()].p.z == 0.0 && m.spot[e.1.to_u64()].p.z == 0.0) { n += 1 } }
     n
+}
+
+priv fn kept(m: Raw, seen: [bool]) -> Vec<bool> {
+    let n = seen.len()
+    let keep: Vec<bool> = [s for s in seen]
+    for _ in 0..2u64 {
+        let near = Vec.filled<bool>(m.spot.len(), false)
+        for t in 0..n { if keep[t] { for e in 0..3u64 { near[m.tri[t * 3 + e].to_u64()] = true } } }
+        for t in 0..n { if near[m.tri[t * 3].to_u64()] || near[m.tri[t * 3 + 1].to_u64()] || near[m.tri[t * 3 + 2].to_u64()] { keep[t] = true } }
+    }
+    // Patches of hidden triangles, by the vertices they share.
+    let root: Vec<u32> = [i.to_u32() for i in 0..m.spot.len()]
+    for t in 0..n {
+        if keep[t] { continue }
+        let a = top_of(mut root, m.tri[t * 3])
+        for e in 1..3u64 {
+            let b = top_of(mut root, m.tri[t * 3 + e])
+            if a != b { root[b.to_u64()] = a }
+        }
+    }
+    let many = Vec.filled<u32>(m.spot.len(), 0)
+    for t in 0..n { if !keep[t] { many[top_of(mut root, m.tri[t * 3]).to_u64()] += 1 } }
+    for t in 0..n { if !keep[t] && many[top_of(mut root, m.tri[t * 3]).to_u64()] < 40 { keep[t] = true } }
+    move keep
 }

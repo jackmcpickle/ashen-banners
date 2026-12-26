@@ -98,7 +98,7 @@ fn wei_cuirass() -> Raw {
         let base = trunk(p) - 0.0180
         // The relief dies away under the trim, so that the trim lies even.
         let d = base - out * step(-0.014, -0.022, top)
-        let plate = hi(hi(d, 0.0 - base - 0.008), hi(top, 1.10 - p.y))
+        let plate = hi(hi(d, 0.0 - base - 0.0130), hi(top, 1.10 - p.y))
         join(plate, trim(base - 0.0030, top, 0.0190, 0.0085))
     })
     m.paint({ s =>
@@ -195,7 +195,7 @@ fn wei_pauldron() -> Raw {
         let e = egg(q.sub(v(0.0, 0.020, 0.016)), v(0.158, 0.200, 0.146))
         // Only the outer half, down to an even band; open toward the neck.
         let cover = hi(hi((-0.122 - q.y - q.x * q.x * 1.3) * 0.92, 0.002 - q.z - 0.20 * hi(q.y, 0.0)), q.y - 0.176)
-        let d = hi(shell(e + 0.002, 0.0055), cover)
+        let d = hi(shell(e + 0.005, 0.0085), cover)
         d = join(d, trim(e - 0.0015, cover, 0.0200, 0.0085))
         for c in lines { d = join(d, hi(c.ridge(q), hi(0.0 - e - 0.004, cover - 0.004))) }
         d
@@ -216,7 +216,7 @@ fn wei_arm_guard() -> Raw {
         let cover = guard_edge(q)
         let (out, _, _) = plates(a * 0.140, t - 0.050, 0.0480, 0.0580)
         let base = r - 0.132 - 0.12 * (t - 0.08)
-        let d = hi(hi(base - out * step(-0.012, -0.019, cover), 0.0 - base - 0.006), cover)
+        let d = hi(hi(base - out * step(-0.012, -0.019, cover), 0.0 - base - 0.0130), cover)
         join(d, hi(trim(base - 0.0020, cover, 0.0170, 0.0078), 0.10 - t))
     })
     m.paint({ s =>
@@ -255,7 +255,7 @@ fn wei_bracer() -> Raw {
         let base = std.f32.sqrt(q.x * q.x + (q.z - 0.004) * (q.z - 0.004)) - bracer_wide(t)
         let (relief, _) = bracer_relief(t, a)
         let ends = bracer_ends(t, a)
-        let d = hi(hi(base - relief * step(-0.012, -0.018, ends), 0.0 - base - 0.007), ends)
+        let d = hi(hi(base - relief * step(-0.012, -0.018, ends), 0.0 - base - 0.0130), ends)
         join(d, trim(base - 0.0020, ends, 0.0160, 0.0080))
     })
     m.paint({ s =>
@@ -324,11 +324,11 @@ fn wei_disc() -> Raw {
 fn tasset(mid: f32, wide: f32, long: f32, bone: u64, cell: f32) -> Raw {
     let pw = (long - 0.010) / 4.0
     // The shape is worked out flat, X across and Y down, then bent round the body.
-    let m = solid(Room { lo: v(-0.220, -0.012, -0.022), hi: v(0.220, long + 0.050, 0.034), cell, slack: 1.6 }, { q =>
+    let m = solid(Room { lo: v(-0.220, -0.012, -0.028), hi: v(0.220, long + 0.050, 0.034), cell, slack: 1.6 }, { q =>
         let (w, edge) = tasset_edge(q, wide, long)
         let (out, _, _) = plates(q.x, q.y, w * 2.0 / 5.0, pw)
         let d = q.z - out * step(-0.014, -0.022, edge)
-        join(hi(hi(d, 0.0 - q.z - 0.007), edge), trim(q.z - 0.0020, edge, 0.0190, 0.0085))
+        join(hi(hi(d, 0.0 - q.z - 0.0130), edge), trim(q.z - 0.0020, edge, 0.0190, 0.0085))
     })
     m.paint({ s =>
         let (w, edge) = tasset_edge(s.p, wide, long)
@@ -412,7 +412,7 @@ fn panel(mid: f32, wide: f32, long: f32, seed: f32, bone: u64) -> Raw {
     let b = bone.to_u8()
     m.weigh({ s =>
         let low = step(0.35, 0.70, s.v)
-        let top = step(0.12, 0.0, s.v)
+        let top = step(0.22, 0.0, s.v)
         Skin { bone: [b, b + 1, 0, 0], pull: [(1.0 - low) * (1.0 - top), low, top, 0.0] }
     })
     m.care = 2.6
@@ -433,7 +433,10 @@ fn wei_ends(k: u64) -> Raw {
     // This is the side's colour: painted light, for the team to dye.
     m.paint({ s =>
         let hem = s.u < 0.10 || s.u > 0.90 || s.v > 0.94 || s.face == 0.0
-        if hem { Paint { col: v(0.200, 0.145, 0.070), mat: scene.PLAIN, gloss: 0.2 } } else { Paint { col: v(0.62, 0.62, 0.62), mat: scene.PLAIN, gloss: 0.03, dye: 1.0 } }
+        // Dye goes by the vertex, so the hem is dyed too, only paler. Folds are painted in, as crimson is
+        // too dark to show much shade.
+        let fold = 0.5 + 0.5 * std.f32.sin(s.u * 9.0 + s.v * 3.0)
+        Paint { col: v(1.0, 1.0, 1.0).mul(if hem { 0.98 } else { 0.34 + 0.36 * fold }), mat: scene.PLAIN, gloss: 0.03, dye: 1.0 }
     })
     let b = (scene.WEI_ENDS + k).to_u8()
     m.weigh({ s =>

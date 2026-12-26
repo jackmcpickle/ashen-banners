@@ -1,12 +1,17 @@
 /// Sculpted models, as `tools/sculpt` writes them to assets/*.abm. All numbers are little-endian:
 ///
-///   "ABM2", the number of levels and of maps, then the box that holds the model: 6 f32
-///   for each level: vertices, triangle corners; then, one column after another,
-///     places 3 u16 across the box, normals 4 i8, colours 4 u8, surfaces 4 u8, bones 4 u8, weights 4 u8,
-///     and corners, each as the zigzag varint of its step from the one before
+///   "ABM3", the number of levels and of maps, then the box that holds the model: 6 f32
+///   for each level: vertices, triangle corners, bytes, then those bytes, packed as unpack.blood has it.
+///     A vertex is its place in `STEPS` steps across the box, colour, normal, surface, bones and weights,
+///     each as its change from the vertex before. A corner is how far back from the newest vertex it lies.
 ///   for each map: kind, width, height, levels and bytes, then the blocks as `Host.paint` takes them.
 /// A model with maps has texture coordinates in place of colours. See `textured_point`.
 namespace scene
+
+/// How finely places are kept, across the model's box.
+pub const STEPS: f32 = 16383.0
+/// Kinds of byte that the packer tells apart.
+pub const COLUMNS: u64 = 56
 
 pub struct Level { verts: Vec<Point>, idx: Vec<u32> }
 
@@ -27,48 +32,52 @@ priv fn next_u32(d: [u8], mut at: u64) -> u32 fails { std.Malformed } {
     x
 }
 priv fn next_f32(d: [u8], mut at: u64) -> f32 fails { std.Malformed } { std.f32.from_bits(next_u32(d, mut at)?) }
-priv fn next_four(d: [u8], mut at: u64) -> [u8; 4] fails { std.Malformed } { [next(d, mut at)?, next(d, mut at)?, next(d, mut at)?, next(d, mut at)?] }
-
 pub fn Asset.parse(data: [u8]) -> Asset fails { std.Malformed } {
     let at: u64 = 0
-    if next_u32(data, mut at)? != 0x324d4241 { fail std.Malformed { at: 0 } }
+    if next_u32(data, mut at)? != 0x334d4241 { fail std.Malformed { at: 0 } }
     let count = next_u32(data, mut at)?
     let pictures = next_u32(data, mut at)?
     let low = v3(next_f32(data, mut at)?, next_f32(data, mut at)?, next_f32(data, mut at)?)
-    let size = v3(next_f32(data, mut at)?, next_f32(data, mut at)?, next_f32(data, mut at)?).sub(low).mul(1.0 / 65535.0)
+    let size = v3(next_f32(data, mut at)?, next_f32(data, mut at)?, next_f32(data, mut at)?).sub(low).mul(1.0 / STEPS)
     let levels: Vec<Level> = []
     for _ in 0..count {
-        let (nv, ni) = (next_u32(data, mut at)?.to_u64(), next_u32(data, mut at)?.to_u64())
-        // A vertex takes 26 bytes and a corner at least one.
-        if nv * 26 + ni > data.len() - at { fail std.Malformed { at } }
-        let blank = Point { x: 0.0, y: 0.0, z: 0.0, normal: [0; 4], color: [0; 4], surface: [0; 4], bones: [0; 4], weights: [0; 4] }
-        let verts = Vec.filled<Point>(nv, blank)
-        for v in mut verts {
-            let q = [0.0f32, 0.0, 0.0]
-            for k in 0..3u64 { q[k] = (next(data, mut at)?.to_u32() | next(data, mut at)?.to_u32() << 8).to_f32() }
-            v.x = low.x + q[0] * size.x
-            v.y = low.y + q[1] * size.y
-            v.z = low.z + q[2] * size.z
-        }
-        for v in mut verts { for k in 0..4u64 { v.normal[k] = next(data, mut at)?.to_i8() } }
-        for v in mut verts { v.color = next_four(data, mut at)? }
-        for v in mut verts { v.surface = next_four(data, mut at)? }
-        for v in mut verts { v.bones = next_four(data, mut at)? }
-        for v in mut verts { v.weights = next_four(data, mut at)? }
-        let idx: Vec<u32> = Vec.with_capacity<u32>(ni)
-        let last: i64 = 0
-        for _ in 0..ni {
-            let (z, shift) = (0u64, 0u64)
-            while true {
-                let b = next(data, mut at)?.to_u64()
-                z |= (b & 127) << shift
-                shift += 7
-                if b < 128 || shift > 35 { break }
+        let (nv, ni, bytes) = (next_u32(data, mut at)?.to_u64(), next_u32(data, mut at)?.to_u64(), next_u32(data, mut at)?.to_u64())
+        // Nothing packs smaller than this, so a damaged file can't ask for the world.
+        if bytes > data.len() - at || nv > bytes * 40 || ni > bytes * 400 { fail std.Malformed { at } }
+        let u = Unpacker.new(data[at..at + bytes], 0, COLUMNS)
+        let d = data[at..at + bytes]
+        let was: [u32; 5] = [0; 5]
+        let q = Point { x: 0.0, y: 0.0, z: 0.0, normal: [0; 4], color: [0; 4], surface: [0; 4], bones: [0; 4], weights: [0; 4] }
+        let verts: Vec<Point> = Vec.with_capacity<Point>(nv)
+        for _ in 0..nv {
+            for k in 0..3u64 { was[k] = u.word(d, k * 5, was[k]) }
+            q.x = low.x + was[0].to_f32() * size.x
+            q.y = low.y + was[1].to_f32() * size.y
+            q.z = low.z + was[2].to_f32() * size.z
+            for k in 0..2u64 {
+                if pictures > 0 {
+                    was[3 + k] = u.word(d, 15 + k * 5, was[3 + k])
+                    q.color[k * 2] = (was[3 + k] & 255).to_u8()
+                    q.color[k * 2 + 1] = (was[3 + k] >> 8).to_u8()
+                } else { for j in 0..2u64 { q.color[k * 2 + j] = u.byte(d, 15 + k * 2 + j) } }
             }
-            last += if z % 2 == 0 { (z / 2).to_i64() } else { -((z / 2).to_i64()) - 1 }
-            if last < 0 || last >= nv.to_i64() { fail std.Malformed { at } }
-            idx.push(last.to_u32())
+            for k in 0..4u64 {
+                q.normal[k] = ((q.normal[k].to_i32() + u.byte(d, 25 + k).to_i32()) & 255).to_i8()
+                q.surface[k] = q.surface[k] ^ u.byte(d, 29 + k)
+                q.bones[k] = q.bones[k] ^ u.byte(d, 33 + k)
+                q.weights[k] = ((q.weights[k].to_i32() + u.byte(d, 37 + k).to_i32()) & 255).to_u8()
+            }
+            verts.push(q)
         }
+        let idx: Vec<u32> = Vec.with_capacity<u32>(ni)
+        let next: u32 = 0
+        for k in 0..ni {
+            let back = u.word(d, 41 + k % 3 * 5, 0)
+            if back > next || next - back >= nv.to_u32() { fail std.Malformed { at } }
+            idx.push(next - back)
+            if back == 0 { next += 1 }
+        }
+        at += bytes
         levels.push(Level { verts: move verts, idx: move idx })
     }
     let maps: Vec<Picture> = []

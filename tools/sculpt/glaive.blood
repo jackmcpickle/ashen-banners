@@ -30,7 +30,7 @@ fn glaive_shaft() -> Raw {
     })
     m.bind(scene.B_WEAPON)
     m.care = 1.5
-    m.afar = 4.0
+    m.afar = 2.5
     move m
 }
 
@@ -95,7 +95,7 @@ fn glaive_blade() -> Raw {
     })
     m.bind(scene.B_WEAPON)
     m.care = 1.4
-    m.afar = 1.6
+    m.afar = 2.2
     move m
 }
 
