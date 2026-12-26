@@ -26,7 +26,7 @@ pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
     s.fx.step(sim.DT)
     listen_news(mut s.notes, w, w.heroes[seat.to_u64()].team, seat)
     for n in mut s.notes { n.t += sim.DT }
-    while s.notes.len() > 0 && s.notes[0].t > 4.2 { let _ = try s.notes.remove(0) }
+    s.notes.drop_front(s.notes.find_index(|n| n.t <= 4.2) ?? s.notes.len())
 }
 
 priv fn Stage.height(s: Stage, w: sim.World, p: sim.V2) -> f32 { s.ground.at(p) + (if w.map.tile_at(p) is .Water { 0.12 } else { 0.0 }) }
