@@ -108,9 +108,9 @@ FN Look look_of(int kind) {
     }
     else if (kind == 5) {
         k.wrap = 0.08f;
-        k.gloss = 60.0f;
-        k.shine = 1.4f;
-        k.mirror = 0.75f;
+        k.gloss = 72.0f;
+        k.shine = 2.2f;
+        k.mirror = 0.85f;
     }
     else if (kind == 6) {
         k.shine = 0.05f;
@@ -471,7 +471,7 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     float3 look = mirror_n * (2.0f * dot(mirror_n, v)) - v;
     bool polished = k.mirror > 0.3f;
     Glow glow = lamp_light(cells, ways, p, n, look, wet > 0.0f ? 40.0f : (polished ? k.gloss * 0.5f : 0.0f), person || polished || wet > 0.0f, AIR);
-    float3 body = albedo * (1.0f - 0.6f * k.mirror);
+    float3 body = albedo * (1.0f - 0.8f * k.mirror);
     float3 shade = body * amb;
     float3 c = shade + body * (light + glow.light);
     // Leaves and flags glow when the sun is behind them.
@@ -495,8 +495,16 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
         c = c + albedo * V3(0.55f, 0.20f, 0.12f) * amb * (1.0f - finish.x) + albedo * V3(1.0f, 0.55f, 0.42f) * (pow(1.0f - nv, 3.0f) * 0.35f) * (light + amb);
     }
     float3 r = n * (2.0f * dot(n, v)) - v;
-    c = c + albedo * mix(G.ground.xyz * 1.5f, G.sky.xyz * 2.4f, smoothstep(-0.25f, 0.45f, r.y)) * (k.mirror * finish.x);
-    c = c + G.sky.xyz * (pow(1.0f - nv, 3.5f) * k.sheen * 0.6f * finish.x);
+    if (k.mirror > 0.0f) {
+        // Metal is mostly what it mirrors: dark ground, a bright band of haze along the horizon, warm toward
+        // the sun, and open sky. Carved hollows mirror little.
+        float toward = max(dot(r, sun), 0.0f);
+        float3 horizon = G.fog.xyz * 1.5f + G.sun_color.xyz * (0.10f + 0.55f * toward * toward * toward);
+        float3 seen = mix(horizon, r.y < 0.0f ? G.ground.xyz * 0.55f : G.sky.xyz * 1.5f, smoothstep(0.02f, 0.42f, fabs(r.y + 0.04f)));
+        float edge = pow(1.0f - nv, 5.0f);
+        c = c + mix(albedo * 1.55f, V3(1.0f, 1.0f, 1.0f), edge * 0.6f) * seen * (k.mirror * finish.x * finish.x);
+    }
+    c = c + mix(G.sky.xyz, albedo * 2.0f * brightness(G.sky.xyz + light * 0.4f), kind == 3 ? 0.6f : 0.0f) * (pow(1.0f - nv, 3.0f) * k.sheen * 0.7f * finish.x);
     if (wet > 0.01f) {
         float fres = 0.16f + 0.74f * pow(1.0f - max(dot(mirror_n, v), 0.0f), 3.0f);
         float3 seen = mix(haze_color(look, AIR), G.sky.xyz * V3(0.8f, 0.95f, 1.15f), smoothstep(0.0f, 0.5f, look.y));
