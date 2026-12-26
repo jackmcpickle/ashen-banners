@@ -6,7 +6,6 @@
 typedef float float2 __attribute__((ext_vector_type(2)));
 typedef float float3 __attribute__((ext_vector_type(3)));
 typedef float float4 __attribute__((ext_vector_type(4)));
-typedef unsigned uint;
 #define OV static inline __attribute__((overloadable, unused))
 #define FN static inline __attribute__((overloadable, unused))
 #define V2(a, b) ((float2){(a), (b)})
@@ -42,13 +41,14 @@ OV float step(float e, float x) { return x < e ? 0.0f : 1.0f; }
 #define cos cosf
 #define sqrt sqrtf
 #define log2 log2f
-#define low_bit __builtin_ctz
+#define exp2 exp2f
 
 // A picture of colours or of depths, and what shade.inc needs to read one.
 typedef struct { int w, h; float4 *c; float *z; } Pic;
 #define TEX const Pic *
 #define DEPTH const Pic *
 #define SHADOWS const Pic *
+#define CELLS const float4 *
 #define WORLD const Globals *world
 #define AIR world
 #define G (*world)
@@ -60,6 +60,17 @@ static float4 tex(TEX t, float2 uv) {
     const float4 *a = t->c + (size_t)within(yi, t->h) * t->w, *b = t->c + (size_t)within(yi + 1, t->h) * t->w;
     int l = within(xi, t->w), r = within(xi + 1, t->w);
     return (a[l] * (1 - fx) + a[r] * fx) * (1 - fy) + (b[l] * (1 - fx) + b[r] * fx) * fy;
+}
+static float4 cell_at(CELLS t, float3 at) {
+    float x = at.x * CELLS_X - 0.5f, y = at.y * CELLS_Y - 0.5f, z = at.z * CELLS_Z - 0.5f;
+    int xi = (int)floorf(x), yi = (int)floorf(y), zi = (int)floorf(z);
+    float4 sum = V4(0, 0, 0, 0);
+    for (int k = 0; k < 8; k++) {
+        int i = k & 1, j = k >> 1 & 1, l = k >> 2;
+        float w = (i ? x - xi : 1 - x + xi) * (j ? y - yi : 1 - y + yi) * (l ? z - zi : 1 - z + zi);
+        sum += t[(within(zi + l, CELLS_Z) * CELLS_Y + within(yi + j, CELLS_Y)) * CELLS_X + within(xi + i, CELLS_X)] * w;
+    }
+    return sum;
 }
 static float depth_at(DEPTH t, float2 uv) { return t->z[(size_t)within((int)floorf(uv.y * t->h), t->h) * t->w + within((int)floorf(uv.x * t->w), t->w)]; }
 // Compares four texels and blends the answers, as Metal's comparison sampler does.
@@ -94,7 +105,7 @@ static Mesh meshes[MESHES];
 static Model models[MODELS];
 static Picture sets[SETS][3];
 static struct { uint32_t w, h, ch; uint8_t *d; } tex_u8[4];
-_Static_assert(sizeof(Globals) == sizeof(AbShade), "Globals in shade.inc");
+_Static_assert(sizeof(Globals) == sizeof(AbGlobals), "Globals in shade.inc");
 static uint32_t W, H;
 static char shot[1024];
 
@@ -280,11 +291,12 @@ static Vtx vertex(const AbVert *v, const AbInst *i, float time, bool solid) {
     return o;
 }
 
+static float4 cells[CELLS_X * CELLS_Y * CELLS_Z], ways[CELLS_X * CELLS_Y * CELLS_Z];
 static Pic scene, near_map, far_map, bed;  // the scene at SS times the size, colour and depth
 
 // Draws one clipped triangle. `mode`: 0 solid, 1 water, 2 effects, 3 shadow, 4 the depth of solids,
 // which goes first so that only what shows is shaded, 5 the wide shadow.
-static void raster(WORLD, const float *color, const float *misc, const Picture *set, const Vtx *a, const Vtx *b, const Vtx *c, int mode) {
+static void raster(WORLD, const float *color, const float *misc, const Model *model, const Picture *set, const Vtx *a, const Vtx *b, const Vtx *c, int mode) {
     const Pic *to = mode == 3 ? &near_map : mode == 5 ? &far_map : &scene;
     int w = to->w, h = to->h;
     float *zb = to->z;
@@ -318,7 +330,7 @@ static void raster(WORLD, const float *color, const float *misc, const Picture *
             scene.c[k] = V4(r.xyz, 0) + scene.c[k] * (1 - r.w);
         } else if (mode == 1) {
             float3 bed_at = G.eye.xyz + view_ray(V2(px / w, py / h), AIR) * behind;
-            scene.c[k] = shade_water(wp, scene.c[k], bed_at, bed_depth(&bed, wp), sun_at(&near_map, &far_map, wp, V3(0, 1, 0), false, AIR), AIR);
+            scene.c[k] = V4(shade_water(wp, scene.c[k].xyz, bed_at, bed_depth(&bed, wp), sun_at(&near_map, &far_map, wp, V3(0, 1, 0), false, AIR), cells, ways, AIR), 1);
         } else {
             float3 n = normalize(a->normal * fa + b->normal * fb + c->normal * fc);
             float3 col = a->color * fa + b->color * fb + c->color * fc, bent = n, finish = a->finish * fa + b->finish * fb + c->finish * fc;
@@ -337,7 +349,7 @@ static void raster(WORLD, const float *color, const float *misc, const Picture *
                 col = mossy(col, a->moss * fa + b->moss * fb + c->moss * fc);
                 finish.x *= painted(&set[AB_OPEN], uv, step[0], step[1], V4(1, 1, 1, 1)).x;
             }
-            scene.c[k] = shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, meets_sun(a->kind, n, AIR) ? sun_at(&near_map, &far_map, wp, n, is_close(wp, AIR), AIR) : 1, AIR);
+            scene.c[k] = V4(shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, !model || ab_is_person((uint32_t)(model - models)), !model || !ab_is_person((uint32_t)(model - models)), meets_sun(a->kind, n, AIR) ? sun_at(&near_map, &far_map, wp, n, is_close(wp, AIR), AIR) : 1, cells, ways, AIR), 1);
         }
     }
 }
@@ -367,7 +379,7 @@ static void draw(WORLD, const AbInst *in, const AbBody *body, const AbBone *t, c
             if (pi) o[n++] = *p;
             if (pi != qi) o[n++] = lerp_v(p, q, (near - p->clip.w) / (q->clip.w - p->clip.w));
         }
-        for (int k = 2; k < n; k++) raster(AIR, body ? body->color : in->color, body ? body->misc : in->misc, set, &o[0], &o[k - 1], &o[k], mode);
+        for (int k = 2; k < n; k++) raster(AIR, body ? body->color : in->color, body ? body->misc : in->misc, model, set, &o[0], &o[k - 1], &o[k], mode);
     }
     free(vs);
 }
@@ -464,8 +476,7 @@ static void draw_ranges(WORLD, const AbEyes *eyes, uint32_t pass, int mode, cons
 void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
     Globals globals;
     WORLD = &globals;
-    const AbShade shade = ab_shade(g);
-    memcpy(&globals, &shade, sizeof globals);
+    memcpy(&globals, g, sizeof globals);
     const AbEyes eyes = ab_eyes(g);
     drop(&far_map);
     far_map = blank(WIDE_SHADOW, WIDE_SHADOW, false, true);
@@ -478,9 +489,13 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
     if (!shot[0]) return 0;
     Globals globals;
     WORLD = &globals;
-    const AbShade shade = ab_shade(g);
-    memcpy(&globals, &shade, sizeof globals);
+    memcpy(&globals, g, sizeof globals);
     const AbEyes eyes = ab_eyes(g);
+    for (int i = 0; i < CELLS_X * CELLS_Y * CELLS_Z; i++) {
+        Cell c = shade_cell(V3((i % CELLS_X + 0.5f) / CELLS_X, (i / CELLS_X % CELLS_Y + 0.5f) / CELLS_Y, (i / (CELLS_X * CELLS_Y) + 0.5f) / CELLS_Z), AIR);
+        cells[i] = c.light;
+        ways[i] = c.way;
+    }
     scene = blank(W * SS, H * SS, true, true);
     near_map = blank(SHADOW, SHADOW, false, true);
     if (!far_map.z) far_map = blank(WIDE_SHADOW, WIDE_SHADOW, false, true);

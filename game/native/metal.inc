@@ -157,46 +157,50 @@ vertex Solid solid_v(uint id [[vertex_id]], uint n [[instance_id]], const device
     return o;
 }
 
-static inline float4 lit(Solid v, SHADOWS near_map, SHADOWS far_map, WORLD) {
+// Set when a pipeline is built. See shade_surface.
+constant bool FOR_PERSON [[function_constant(0)]];
+constant bool FOR_PLACE [[function_constant(1)]];
+
+static inline float3 lit(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, WORLD) {
     float3 n = normalize(v.normal);
-    return shade_surface(v.kind, v.color, n, v.local, v.world, v.misc, v.finish, 1.0f, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, AIR);
+    return shade_surface(v.kind, v.color, n, v.local, v.world, v.misc, v.finish, 1.0f, FOR_PERSON, FOR_PLACE, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, cells, ways, AIR);
 }
 
-fragment float4 solid_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) { return lit(v, a, b, AIR); }
+fragment float4 solid_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) { return float4(lit(v, a, b, cells, ways, AIR), 1.0f); }
 
 // On its own because a shader that can discard costs the GPU its hidden surface removal.
-fragment float4 fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) {
+fragment float4 fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) {
     if (v.opacity < screen_door(v.clip.xy)) { discard_fragment(); }
-    return lit(v, a, b, AIR);
+    return float4(lit(v, a, b, cells, ways, AIR), 1.0f);
 }
 
-static inline float4 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, TEX paint, TEX bumps, TEX open, WORLD) {
+static inline float3 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, TEX paint, TEX bumps, TEX open, WORLD) {
     constexpr sampler s(coord::normalized, filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
     float3 n = normalize(v.normal);
     float2 tilt = bumps.sample(s, v.uv).xy * 2.0f - 1.0f;
     float3 bent = tilted(n, tilt, dfdx(v.world), dfdy(v.world), dfdx(v.uv), dfdy(v.uv));
     v.finish.x *= open.sample(s, v.uv).x;
-    return shade_surface(v.kind, mossy(v.color * paint.sample(s, v.uv).xyz, v.moss), bent, v.local, v.world, v.misc, v.finish, 0.0f, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, AIR);
+    return shade_surface(v.kind, mossy(v.color * paint.sample(s, v.uv).xyz, v.moss), bent, v.local, v.world, v.misc, v.finish, 0.0f, FOR_PERSON, FOR_PLACE, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, cells, ways, AIR);
 }
 
-fragment float4 dressed_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
-                          TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) { return dressed(v, a, b, paint, bumps, open, AIR); }
+fragment float4 dressed_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
+                          TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) { return float4(dressed(v, a, b, cells, ways, paint, bumps, open, AIR), 1.0f); }
 
-fragment float4 dressed_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
+fragment float4 dressed_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
                                TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) {
     if (v.opacity < screen_door(v.clip.xy)) { discard_fragment(); }
-    return dressed(v, a, b, paint, bumps, open, AIR);
+    return float4(dressed(v, a, b, cells, ways, paint, bumps, open, AIR), 1.0f);
 }
 
 // Water and effects go over the finished solids, so they can see how far behind them those lie, and
 // compare depths themselves. `size` starts with the width and height of the scene.
-fragment float4 water_f(Solid v [[stage_in]], float4 under [[color(0)]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], constant float4 &size [[buffer(3)]],
+fragment float4 water_f(Solid v [[stage_in]], float4 under [[color(0)]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], constant float4 &size [[buffer(3)]],
                         SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX heights [[texture(2)]], DEPTH d [[texture(3)]]) {
     float2 uv = v.clip.xy / size.xy;
     float z = view_depth(d, uv, AIR);
     if (dot(v.world - G.eye.xyz, G.fwd.xyz) > z) { return under; }
     float s = sun_at(a, b, v.world, float3(0.0f, 1.0f, 0.0f), false, AIR);
-    return shade_water(v.world, under, G.eye.xyz + view_ray(uv, AIR) * z, bed_depth(heights, v.world), s, AIR);
+    return float4(shade_water(v.world, under.xyz, G.eye.xyz + view_ray(uv, AIR) * z, bed_depth(heights, v.world), s, cells, ways, AIR), 1.0f);
 }
 
 vertex Fx fx_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vert *vs [[buffer(0)]],
@@ -235,6 +239,14 @@ fragment float4 quad_f(Flat v [[stage_in]], texture2d<float> font [[texture(0)]]
     float4 c = shade_quad(v.px, v.size, v.color, v.misc, t);
     float a = saturate(c.w);
     return float4(c.xyz * a, a);
+}
+
+// Fills the grid of lamp light.
+kernel void cells_k(uint3 id [[thread_position_in_grid]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]],
+                    texture3d<float, access::write> light [[texture(0)]], texture3d<float, access::write> ways [[texture(1)]]) {
+    Cell c = shade_cell((float3(id) + 0.5f) / float3(light.get_width(), light.get_height(), light.get_depth()), AIR);
+    light.write(c.light, id);
+    ways.write(c.way, id);
 }
 
 vertex float4 full_v(uint id [[vertex_id]]) { return float4(id == 1 ? 3.0f : -1.0f, id == 2 ? 3.0f : -1.0f, 1.0f, 1.0f); }

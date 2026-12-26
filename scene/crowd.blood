@@ -12,7 +12,7 @@ pub const STAND_IN_PILLAR: u64 = 509
 pub const HERO_CUTS: [u64; 3] = [48, 24, 12]
 pub const TROOP_CUTS: [u64; 3] = [20, 10, 5]
 /// The smallest share of the picture each level serves.
-pub const CUT_UNTIL: [f32; 3] = [0.14, 0.055, 0.0]
+pub const CUT_UNTIL: [f32; 3] = [0.30, 0.10, 0.0]
 
 /// The soldiers' texture set, clear of the ones in use, and its size.
 pub const STAND_IN_SET: u32 = 255
@@ -145,8 +145,7 @@ pub fn Stage.parade(mut s: Stage, dist: f32) {
     let foot = s.focus.sub(ahead.mul(1.5)).add(v3(0.0 - ahead.z, 0.0, ahead.x).mul(0.0 - 3.4))
     let post = Mat.at(lift(sim.v2(foot.x, 0.0 - foot.z), s.ground.at(sim.v2(foot.x, 0.0 - foot.z))))
     s.frame.put_model(STAND_IN_PILLAR, [bone(post)], v3(1.0, 1.0, 1.0), 1.0, 0.0, 0.0)
-    let c = s.cam
-    for p in s.ground.props { if c.sees(p.m.t, p.r, 105.0) { s.frame.put(p.mesh, p.m, p.col, p.glow, 0.0) } }
+    s.scenery()
 }
 
 /// `n` figures in ranks of ten, marching at the camera from around its focus. The first six are champions,

@@ -74,6 +74,8 @@ pub const ROOF: f32 = 12.0
 pub const FALLS: f32 = 13.0
 /// Combed along the model's height, with bands of light across it.
 pub const HAIR: f32 = 14.0
+/// Like SOIL, but snow never lies on it: road stones and trodden ways.
+pub const PATH: f32 = 15.0
 pub const PAINTED: f32 = 20.0
 
 /// The surface of vertices that are only TINT or PAINT. Any mesh number is safe; 0 is no guess.
@@ -262,7 +264,7 @@ priv struct Mood { sun: V3, sky: V3, ground: V3, fog: V3, haze: f32 }
 /// A clear, misty afternoon on the river.
 const FORD: Mood = Mood { sun: V3 { x: 3.05, y: 2.30, z: 1.45 }, sky: V3 { x: 0.200, y: 0.335, z: 0.520 }, ground: V3 { x: 0.130, y: 0.120, z: 0.090 }, fog: V3 { x: 0.310, y: 0.410, z: 0.480 }, haze: 0.0066 }
 /// Sunset on the snow of the pass.
-const PASS: Mood = Mood { sun: V3 { x: 3.30, y: 1.42, z: 0.55 }, sky: V3 { x: 0.265, y: 0.245, z: 0.430 }, ground: V3 { x: 0.150, y: 0.105, z: 0.100 }, fog: V3 { x: 0.460, y: 0.290, z: 0.330 }, haze: 0.0072 }
+const PASS: Mood = Mood { sun: V3 { x: 3.75, y: 1.52, z: 0.46 }, sky: V3 { x: 0.200, y: 0.262, z: 0.430 }, ground: V3 { x: 0.135, y: 0.105, z: 0.105 }, fog: V3 { x: 0.300, y: 0.285, z: 0.365 }, haze: 0.0058 }
 /// Moonlight in the temple court.
 const TEMPLE: Mood = Mood { sun: V3 { x: 0.98, y: 1.22, z: 1.72 }, sky: V3 { x: 0.150, y: 0.200, z: 0.355 }, ground: V3 { x: 0.105, y: 0.095, z: 0.105 }, fog: V3 { x: 0.085, y: 0.125, z: 0.235 }, haze: 0.0070 }
 
