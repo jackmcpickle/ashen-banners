@@ -84,6 +84,45 @@ test "the GPU matrix and the label projection agree" {
     assert z / w > 0.0 && z / w < 1.0
 }
 
+test "both shadow maps hold the hero, and the wide one reaches further" {
+    let at = v3(80.0, 1.0, 0.0 - 70.0)
+    let g = globals(Camera.look(v3(72.0, 6.0, 0.0 - 70.0), at, 0.98), 0.0, SW, SH, at, 1.0)
+    let far = v3(150.0, 0.0, 0.0 - 70.0)
+    assert in_map(g.light_vp, at) && in_map(g.light_far, at)
+    assert !in_map(g.light_vp, far) && in_map(g.light_far, far)
+}
+
+priv fn in_map(m: [f32; 16], p: V3) -> bool {
+    let x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]
+    let y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]
+    let z = m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]
+    sim.fabs(x) < 0.97 && sim.fabs(y) < 0.97 && z > 0.0 && z < 1.0
+}
+
+test "the lamps nearest the hero shine, brightest first, and the rest stay dark" {
+    let c = Camera.look(v3(0.0, 5.0, 0.0), v3(10.0, 0.0, 0.0), 1.0)
+    let f = Frame.new()
+    let here = v3(0.0, 0.0, 0.0)
+    assert f.lamps(here)[3] == 0.0
+    // Shade and rings underfoot are effects too, but give no light.
+    shade(mut f, here, 1.0)
+    foot_ring(mut f, here, 1.0, v3(1.0, 1.0, 1.0), 1.0)
+    assert f.lamps(here)[3] == 0.0
+    halo(mut f, c, v3(5.0, 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5)
+    let one = f.lamps(here)
+    assert close(one[0], 5.0) && one[3] > 1.0 && one[5] > one[4] && one[11] == 0.0
+    for k in 0..12u64 { halo(mut f, c, v3(8.0 + k.to_f32(), 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5) }
+    let full = f.lamps(here)
+    assert close(full[0], 5.0) && close(full[8], 8.0)
+    for k in 0..LAMPS { assert full[k * 8 + 3] > 0.0 }
+}
+
+test "the height texture tells the river bed from the bank" {
+    let g = Ground { h: [0.0 - 0.75, 0.0, 0.5, 9.0], props: [] }
+    let px = height_picture(g)
+    assert px[0] == 64 && px[1] == 128 && px[2] == 170 && px[3] == 255
+}
+
 test "depth runs from 0 at the near plane to 1 at the far one" {
     let m = view_proj(v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 1.0, 0.0), v3(1.0, 0.0, 0.0), 1.0, 1.0, 0.5, 200.0)
     let near = m[2] * 0.5 + m[14]

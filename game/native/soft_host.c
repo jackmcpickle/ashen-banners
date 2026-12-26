@@ -1,11 +1,7 @@
 // A small software renderer behind the same interface as metal_host.m. It has no window: time
 // advances 1/60 s per frame, and only a frame that has been asked for with ab_capture is drawn.
-#include "host.h"
-#include <math.h>
-#include <stdbool.h>
+#include "common.h"
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 
 typedef float float2 __attribute__((ext_vector_type(2)));
 typedef float float3 __attribute__((ext_vector_type(3)));
@@ -22,6 +18,7 @@ OV float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 OV float dot(float4 a, float4 b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
 OV float length(float2 a) { return sqrtf(dot(a, a)); }
 OV float length(float3 a) { return sqrtf(dot(a, a)); }
+OV float3 cross(float3 a, float3 b) { return V3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
 OV float3 normalize(float3 a) { return a / fmaxf(length(a), 1e-8f); }
 OV float ab_floor(float a) { return floorf(a); }
 OV float2 ab_floor(float2 a) { return V2(floorf(a.x), floorf(a.y)); }
@@ -41,19 +38,62 @@ OV float step(float e, float x) { return x < e ? 0.0f : 1.0f; }
 #define sin sinf
 #define atan2 atan2f
 #define fabs fabsf
+#define cos cosf
+#define sqrt sqrtf
+
+// A picture of colours or of depths, and what shade.inc needs to read one.
+typedef struct { int w, h; float4 *c; float *z; } Pic;
+#define TEX const Pic *
+#define DEPTH const Pic *
+#define SHADOWS const Pic *
+#define WORLD const Globals *world
+#define AIR world
+#define G (*world)
+static int within(int v, int n) { return v < 0 ? 0 : v >= n ? n - 1 : v; }
+static float4 tex(TEX t, float2 uv) {
+    float x = uv.x * t->w - 0.5f, y = uv.y * t->h - 0.5f;
+    int xi = (int)floorf(x), yi = (int)floorf(y);
+    float fx = x - xi, fy = y - yi;
+    const float4 *a = t->c + (size_t)within(yi, t->h) * t->w, *b = t->c + (size_t)within(yi + 1, t->h) * t->w;
+    int l = within(xi, t->w), r = within(xi + 1, t->w);
+    return (a[l] * (1 - fx) + a[r] * fx) * (1 - fy) + (b[l] * (1 - fx) + b[r] * fx) * fy;
+}
+static float depth_at(DEPTH t, float2 uv) { return t->z[(size_t)within((int)floorf(uv.y * t->h), t->h) * t->w + within((int)floorf(uv.x * t->w), t->w)]; }
+// Compares four texels and blends the answers, as Metal's comparison sampler does.
+static float shadow_tap(SHADOWS t, float2 uv, float z) {
+    float x = uv.x * t->w - 0.5f, y = uv.y * t->h - 0.5f;
+    int xi = (int)floorf(x), yi = (int)floorf(y);
+    float fx = x - xi, fy = y - yi;
+    const float *a = t->z + (size_t)within(yi, t->h) * t->w, *b = t->z + (size_t)within(yi + 1, t->h) * t->w;
+    int l = within(xi, t->w), r = within(xi + 1, t->w);
+    return ((z <= a[l]) * (1 - fx) + (z <= a[r]) * fx) * (1 - fy) + ((z <= b[l]) * (1 - fx) + (z <= b[r]) * fx) * fy;
+}
+
+static uint8_t grain[GRAIN * GRAIN];
+static float grain_read(float2 p) {
+    int xi = (int)floorf(p.x), yi = (int)floorf(p.y);
+    float fx = p.x - xi, fy = p.y - yi;
+    const uint8_t *a = grain + (yi & (GRAIN - 1)) * GRAIN, *b = grain + ((yi + 1) & (GRAIN - 1)) * GRAIN;
+    int l = xi & (GRAIN - 1), r = (xi + 1) & (GRAIN - 1);
+    return ((a[l] * (1 - fx) + a[r] * fx) * (1 - fy) + (b[l] * (1 - fx) + b[r] * fx) * fy) / 255;
+}
+#define grain_at(p, ...) ((void)(__VA_ARGS__), grain_read(p))
+
 #define SHADE_SRC(...) __VA_ARGS__
 #include "shade.inc"
 
-enum { MESHES = 128, SS = 2, SHADOW = 2048 };
-typedef struct { AbVert *v; uint32_t *ix; size_t nv, ni; } Mesh;
+enum { MESHES = 128, SS = 2, SHADOW = 2048, GLOWS = 8 };
+typedef struct { AbVert *v; uint32_t *ix; size_t nv, ni; AbBall ball; } Mesh;
 static Mesh meshes[MESHES];
-static struct { uint32_t w, h, ch; uint8_t *d; } tex[4];
+static struct { uint32_t w, h, ch; uint8_t *d; } tex_u8[4];
+_Static_assert(sizeof(Globals) == sizeof(AbGlobals), "Globals in shade.inc");
 static uint32_t W, H;
 static char shot[1024];
 
 int32_t ab_open(uint32_t w, uint32_t h, uint32_t is_shot) {
     (void)is_shot;
     W = w; H = h;
+    ab_grain(grain);
     return 0;
 }
 void ab_mesh(uint32_t id, const AbVert *v, size_t nv, const uint32_t *ix, size_t ni) {
@@ -62,13 +102,13 @@ void ab_mesh(uint32_t id, const AbVert *v, size_t nv, const uint32_t *ix, size_t
     free(m->v); free(m->ix);
     m->v = malloc(nv * sizeof *v); m->ix = malloc(ni * sizeof *ix);
     memcpy(m->v, v, nv * sizeof *v); memcpy(m->ix, ix, ni * sizeof *ix);
-    m->nv = nv; m->ni = ni;
+    m->nv = nv; m->ni = ni; m->ball = ab_ball(v, ix, ni);
 }
 void ab_texture(uint32_t s, uint32_t w, uint32_t h, uint32_t ch, const uint8_t *d, size_t n) {
     if (s >= 4) return;
-    free(tex[s].d);
-    tex[s].d = malloc(n); memcpy(tex[s].d, d, n);
-    tex[s].w = w; tex[s].h = h; tex[s].ch = ch;
+    free(tex_u8[s].d);
+    tex_u8[s].d = malloc(n); memcpy(tex_u8[s].d, d, n);
+    tex_u8[s].w = w; tex_u8[s].h = h; tex_u8[s].ch = ch;
 }
 void ab_poll(AbInput *in) {
     memset(in, 0, sizeof *in);
@@ -82,10 +122,7 @@ int32_t ab_capture(const uint8_t *p, size_t n) {
     return 0;
 }
 
-static float4 xf(const float *m, float3 p) {
-    return V4(m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
-              m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14], m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15]);
-}
+static float4 xf(const float4 *m, float3 p) { return project(m[0], m[1], m[2], m[3], p); }
 static float3 v3(const float *f) { return V3(f[0], f[1], f[2]); }
 static float4 v4(const float *f) { return V4(f[0], f[1], f[2], f[3]); }
 
@@ -106,28 +143,14 @@ static Vtx vertex(const AbVert *v, const AbInst *i, float time, bool solid) {
     return o;
 }
 
-static float *zbuf, *shmap;
-static float3 *cbuf;
-
-static float shadow_at(const AbGlobals *g, float3 p, float3 n) {
-    float4 l = xf(g->light_vp, p + n * 0.06f);
-    float x = (l.x * 0.5f + 0.5f) * SHADOW, y = (0.5f - l.y * 0.5f) * SHADOW;
-    if (x < 3 || y < 3 || x >= SHADOW - 3 || y >= SHADOW - 3 || l.z >= 1) return 1;
-    // 3 by 3 taps, each blended between its four texels, as Metal's comparison sampler does.
-    float s = 0, fx = fract(x - 0.5f), fy = fract(y - 0.5f);
-    int xi = (int)(x - 0.5f), yi = (int)(y - 0.5f);
-    for (int j = -1; j <= 2; j++) for (int i = -1; i <= 2; i++) {
-        float kx = i == -1 ? 1 - fx : i == 2 ? fx : 1, ky = j == -1 ? 1 - fy : j == 2 ? fy : 1;
-        if (l.z - 0.0010f <= shmap[(yi + j) * SHADOW + xi + i]) s += kx * ky;
-    }
-    return s / 9;
-}
+static Pic scene, near_map, far_map, bed;  // the scene at SS times the size, colour and depth
 
 // Draws one clipped triangle. `mode`: 0 solid, 1 water, 2 effects, 3 shadow, 4 the depth of solids,
-// which goes first so that only what shows is shaded.
-static void raster(const AbGlobals *g, const AbInst *in, const Vtx *a, const Vtx *b, const Vtx *c, int mode) {
-    int w = mode == 3 ? SHADOW : (int)W * SS, h = mode == 3 ? SHADOW : (int)H * SS;
-    float *zb = mode == 3 ? shmap : zbuf;
+// which goes first so that only what shows is shaded, 5 the wide shadow.
+static void raster(WORLD, const AbInst *in, const Vtx *a, const Vtx *b, const Vtx *c, int mode) {
+    const Pic *to = mode == 3 ? &near_map : mode == 5 ? &far_map : &scene;
+    int w = to->w, h = to->h;
+    float *zb = to->z;
     float ia = 1 / a->clip.w, ib = 1 / b->clip.w, ic = 1 / c->clip.w;
     float ax = (a->clip.x * ia * 0.5f + 0.5f) * w, ay = (0.5f - a->clip.y * ia * 0.5f) * h;
     float bx = (b->clip.x * ib * 0.5f + 0.5f) * w, by = (0.5f - b->clip.y * ib * 0.5f) * h;
@@ -138,7 +161,6 @@ static void raster(const AbGlobals *g, const AbInst *in, const Vtx *a, const Vtx
     if ((mode == 0 || mode == 4) && area > 0) return;
     int x0 = (int)fmaxf(0, floorf(fminf(ax, fminf(bx, cx)))), x1 = (int)fminf(w - 1, ceilf(fmaxf(ax, fmaxf(bx, cx))));
     int y0 = (int)fmaxf(0, floorf(fminf(ay, fminf(by, cy)))), y1 = (int)fminf(h - 1, ceilf(fmaxf(ay, fmaxf(by, cy))));
-    Air air = {v3(g->eye), v3(g->sun), v3(g->sun_color), v3(g->sky), v3(g->ground), v4(g->fog), g->eye[3]};
     for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
         float px = x + 0.5f, py = y + 0.5f;
         float u = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / area;
@@ -154,15 +176,15 @@ static void raster(const AbGlobals *g, const AbInst *in, const Vtx *a, const Vtx
         float fa = u * ia / q, fb = v * ib / q, fc = t * ic / q;
         float3 wp = a->world * fa + b->world * fb + c->world * fc;
         if (mode == 2) {
-            float4 r = shade_fx(a->uv * fa + b->uv * fb + c->uv * fc, v4(in->color), v4(in->misc), g->eye[3]);
-            cbuf[k] = r.xyz + cbuf[k] * (1 - r.w);
+            float4 r = shade_fx(a->uv * fa + b->uv * fb + c->uv * fc, v4(in->color), v4(in->misc), AIR);
+            scene.c[k] = V4(r.xyz, 0) + scene.c[k] * (1 - r.w);
         } else if (mode == 1) {
-            float4 r = shade_water(wp, shadow_at(g, wp, V3(0, 1, 0)), air);
-            cbuf[k] = mix(cbuf[k], r.xyz, r.w);
+            float4 r = shade_water(wp, sun_at(&near_map, &far_map, wp, V3(0, 1, 0), AIR), bed_depth(&bed, wp), AIR);
+            scene.c[k] = V4(r.xyz * r.w, 0) + scene.c[k] * (1 - r.w);
         } else {
             float3 n = normalize(a->normal * fa + b->normal * fb + c->normal * fc);
             float3 col = a->color * fa + b->color * fb + c->color * fc;
-            cbuf[k] = shade_surface(a->kind, col, n, a->local * fa + b->local * fb + c->local * fc, wp, in->misc[0], in->misc[1], shadow_at(g, wp, n), air);
+            scene.c[k] = shade_surface(a->kind, col, n, a->local * fa + b->local * fb + c->local * fc, wp, V3(in->misc[0], in->misc[1], in->misc[3]), sun_at(&near_map, &far_map, wp, n, AIR), AIR);
         }
     }
 }
@@ -175,10 +197,10 @@ static Vtx lerp_v(const Vtx *a, const Vtx *b, float t) {
     return o;
 }
 
-static void draw(const AbGlobals *g, const AbInst *in, const Mesh *m, int mode) {
-    const float *vp = mode == 3 ? g->light_vp : g->view_proj;
+static void draw(WORLD, const AbInst *in, const Mesh *m, int mode) {
+    const float4 *vp = mode == 3 ? G.light_vp : mode == 5 ? G.light_far : G.view_proj;
     Vtx *vs = malloc(m->nv * sizeof *vs);
-    for (size_t i = 0; i < m->nv; i++) { vs[i] = vertex(&m->v[i], in, g->eye[3], mode != 1 && mode != 2); vs[i].clip = xf(vp, vs[i].world); }
+    for (size_t i = 0; i < m->nv; i++) { vs[i] = vertex(&m->v[i], in, G.eye.w, mode != 1 && mode != 2); vs[i].clip = xf(vp, vs[i].world); }
     for (size_t i = 0; i + 2 < m->ni; i += 3) {
         Vtx t[3] = {vs[m->ix[i]], vs[m->ix[i + 1]], vs[m->ix[i + 2]]}, o[4];
         const float near = 0.05f;
@@ -189,48 +211,103 @@ static void draw(const AbGlobals *g, const AbInst *in, const Mesh *m, int mode) 
             if (pi) o[n++] = *p;
             if (pi != qi) o[n++] = lerp_v(p, q, (near - p->clip.w) / (q->clip.w - p->clip.w));
         }
-        for (int k = 2; k < n; k++) raster(g, in, &o[0], &o[k - 1], &o[k], mode);
+        for (int k = 2; k < n; k++) raster(AIR, in, &o[0], &o[k - 1], &o[k], mode);
     }
     free(vs);
 }
 
 static float4 sample(uint32_t s, float2 uv) {
-    if (!tex[s].d) return V4(0, 0, 0, 0);
-    float x = uv.x * tex[s].w - 0.5f, y = uv.y * tex[s].h - 0.5f;
+    if (!tex_u8[s].d) return V4(0, 0, 0, 0);
+    float x = uv.x * tex_u8[s].w - 0.5f, y = uv.y * tex_u8[s].h - 0.5f;
     int xi = (int)floorf(x), yi = (int)floorf(y);
     float4 r = V4(0, 0, 0, 0);
     for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
         int cx = xi + i, cy = yi + j;
-        cx = cx < 0 ? 0 : cx >= (int)tex[s].w ? (int)tex[s].w - 1 : cx;
-        cy = cy < 0 ? 0 : cy >= (int)tex[s].h ? (int)tex[s].h - 1 : cy;
+        cx = cx < 0 ? 0 : cx >= (int)tex_u8[s].w ? (int)tex_u8[s].w - 1 : cx;
+        cy = cy < 0 ? 0 : cy >= (int)tex_u8[s].h ? (int)tex_u8[s].h - 1 : cy;
         float k = (i ? x - xi : 1 - x + xi) * (j ? y - yi : 1 - y + yi);
-        const uint8_t *d = tex[s].d + ((size_t)cy * tex[s].w + cx) * tex[s].ch;
-        r += (tex[s].ch == 1 ? V4(d[0], d[0], d[0], 255) : V4(d[0], d[1], d[2], d[3])) * (k / 255);
+        const uint8_t *d = tex_u8[s].d + ((size_t)cy * tex_u8[s].w + cx) * tex_u8[s].ch;
+        r += (tex_u8[s].ch == 1 ? V4(d[0], d[0], d[0], 255) : V4(d[0], d[1], d[2], d[3])) * (k / 255);
     }
     return r;
 }
 
-int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq) {
-    if (!shot[0]) return 0;
-    int w = W * SS, h = H * SS;
-    zbuf = malloc(sizeof(float) * w * h); cbuf = malloc(sizeof(float3) * w * h); shmap = malloc(sizeof(float) * SHADOW * SHADOW);
-    for (int i = 0; i < w * h; i++) {
-        zbuf[i] = 1;
-        float t = (float)(i / w) / h;
-        cbuf[i] = tonemap(mix(v3(g->sky) * 1.3f, v3(g->fog), clamp(t * 2.0f, 0.0f, 1.0f)));
+static Pic blank(int w, int h, bool color, bool depth) {
+    Pic p = {w, h, color ? calloc((size_t)w * h, sizeof(float4)) : NULL, depth ? malloc(sizeof(float) * w * h) : NULL};
+    for (int i = 0; depth && i < w * h; i++) p.z[i] = 1;
+    return p;
+}
+static void drop(Pic *p) { free(p->c); free(p->z); }
+
+// Runs EXPR for every pixel of a new W by H picture named NAME; `uv` is the pixel's place in 0..1.
+#define PASS(NAME, PW, PH, EXPR) \
+    Pic NAME = blank(PW, PH, true, false); \
+    for (int y = 0; y < NAME.h; y++) for (int x = 0; x < NAME.w; x++) { \
+        float2 px = V2(x + 0.5f, y + 0.5f), uv = px / V2(NAME.w, NAME.h); \
+        (void)px; \
+        NAME.c[(size_t)y * NAME.w + x] = EXPR; \
     }
-    for (int i = 0; i < SHADOW * SHADOW; i++) shmap[i] = 1;
-    static const struct { uint32_t pass; int mode; } order[] = {{0, 3}, {3, 3}, {0, 4}, {3, 4}, {0, 0}, {3, 0}, {1, 1}, {2, 2}};
-    for (size_t o = 0; o < sizeof order / sizeof *order; o++) for (size_t k = 0; k < nr; k++) {
-        if (r[k].pass != order[o].pass || r[k].mesh >= MESHES || r[k].first + r[k].count > ni) continue;
-        for (uint32_t i = 0; i < r[k].count; i++) draw(g, &inst[r[k].first + i], &meshes[r[k].mesh], order[o].mode);
+
+// The screen passes, in the order metal_host.m runs them. Returns the finished picture without the HUD.
+static float3 *finish(WORLD) {
+    Pic full = blank(W, H, true, true);
+    for (int y = 0; y < full.h; y++) for (int x = 0; x < full.w; x++) {
+        float4 s = V4(0, 0, 0, 0);
+        for (int j = 0; j < SS; j++) for (int i = 0; i < SS; i++) s += scene.c[(size_t)(y * SS + j) * scene.w + x * SS + i];
+        full.c[(size_t)y * W + x] = s / (SS * SS);
+        full.z[(size_t)y * W + x] = scene.z[(size_t)y * SS * scene.w + x * SS];
+    }
+    float2 one = 1 / V2(W, H);
+    int hw = ((int)W + 1) / 2, hh = ((int)H + 1) / 2;
+    PASS(raw, hw, hh, shade_air(&full, &far_map, uv - 0.5f * one, px, one, AIR))
+    PASS(half, hw, hh, shade_smooth(&raw, uv, V2(1.0f / hw, 0)))
+    PASS(air, hw, hh, shade_smooth(&half, uv, V2(0, 1.0f / hh)))
+    Pic glow[GLOWS];
+    int n = 0;
+    for (const Pic *from = &full; n < GLOWS && (n == 0 || from->h > 20); from = &glow[n++]) {
+        PASS(small, (from->w + 1) / 2, (from->h + 1) / 2, shade_shrink(from, uv, 1 / V2(from->w, from->h), n == 0))
+        glow[n] = small;
+    }
+    for (int i = n - 2; i >= 0; i--) {
+        PASS(wide, glow[i].w, glow[i].h, shade_spread(&glow[i + 1], &glow[i], uv, 1 / V2(glow[i + 1].w, glow[i + 1].h)))
+        drop(&glow[i]);
+        glow[i] = wide;
     }
     float3 *out = malloc(sizeof(float3) * W * H);
-    for (int y = 0; y < (int)H; y++) for (int x = 0; x < (int)W; x++) {
-        float3 s = V3(0, 0, 0);
-        for (int j = 0; j < SS; j++) for (int i = 0; i < SS; i++) s += cbuf[(y * SS + j) * w + x * SS + i];
-        out[y * W + x] = s / (SS * SS);
+    for (uint32_t y = 0; y < H; y++) for (uint32_t x = 0; x < W; x++) out[y * W + x] = shade_final(&full, &air, &glow[0], &full, V2(x + 0.5f, y + 0.5f) * one, one, AIR);
+    for (int i = 0; i < n; i++) drop(&glow[i]);
+    drop(&full); drop(&raw); drop(&half); drop(&air);
+    return out;
+}
+
+int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq) {
+    if (!shot[0]) return 0;
+    Globals globals;
+    WORLD = &globals;
+    memcpy(&globals, g, sizeof globals);
+    const AbSides sharp = ab_sides(g->light_vp), wide = ab_sides(g->light_far), seen = ab_sides(g->view_proj);
+    scene = blank(W * SS, H * SS, true, true);
+    near_map = blank(SHADOW, SHADOW, false, true);
+    far_map = blank(SHADOW, SHADOW, false, true);
+    bed = blank(tex_u8[2].w ? tex_u8[2].w : 1, tex_u8[2].h ? tex_u8[2].h : 1, true, false);
+    for (size_t i = 0; tex_u8[2].d && i < (size_t)bed.w * bed.h; i++) bed.c[i] = V4(tex_u8[2].d[i], 0, 0, 255) / 255;
+    static const struct { uint32_t pass; int mode; } order[] = {{0, 3}, {3, 3}, {0, 5}, {3, 5}, {0, 4}, {3, 4}, {0, 0}, {3, 0}, {1, 1}, {2, 2}};
+    for (size_t o = 0; o < sizeof order / sizeof *order; o++) {
+        // The sky fills what the solids left open, before water and effects go over it.
+        if (order[o].mode == 1) for (int k = 0; k < scene.w * scene.h; k++) if (scene.z[k] >= 1) {
+            float2 uv = V2(k % scene.w + 0.5f, k / scene.w + 0.5f) / V2(scene.w, scene.h);
+            scene.c[k] = V4(sky_color(normalize(view_ray(uv, AIR)), 1, AIR), 0);
+        }
+        for (size_t k = 0; k < nr; k++) {
+            if (r[k].pass != order[o].pass || r[k].mesh >= MESHES || r[k].first + r[k].count > ni) continue;
+            for (uint32_t i = r[k].first; i < r[k].first + r[k].count; i++) {
+                AbBall b = ab_placed(meshes[r[k].mesh].ball, &inst[i]);
+                if ((order[o].mode == 5 && b.r < AB_SMALL_CASTER) || !ab_in_view(order[o].mode == 3 ? &sharp : order[o].mode == 5 ? &wide : &seen, b)) continue;
+                draw(AIR, &inst[i], &meshes[r[k].mesh], order[o].mode);
+            }
+        }
     }
+    float3 *out = finish(AIR);
     for (size_t i = 0; i < nq; i++) {
         const AbQuad *a = &q[i];
         float qx = a->rect[0], qy = a->rect[1], qw = a->rect[2], qh = a->rect[3];
@@ -253,7 +330,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         }
         ok = fclose(f) == 0;
     }
-    free(zbuf); free(cbuf); free(shmap); free(out);
+    drop(&scene); drop(&near_map); drop(&far_map); drop(&bed); free(out);
     shot[0] = 0;
     return ok ? 1 : -1;
 }
