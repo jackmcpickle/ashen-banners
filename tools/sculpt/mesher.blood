@@ -58,6 +58,8 @@ pub struct Raw {
     norm: Vec<scene.V3>
     /// How much finer than the rest to keep it, for faces and hands.
     care: f32 = 1.0
+    /// How much finer still to keep it at coarse levels: faces, and things that must stay straight.
+    afar: f32 = 1.0
     /// The last level of detail that has it. Rivets aren't worth drawing from afar.
     last: u64 = 9
     /// How far coarse levels push it out, in errors: thin cloth would else let its back show through.

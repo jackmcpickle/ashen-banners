@@ -24,7 +24,7 @@ priv fn one_side(mut m: Raw) {
     for t in 0..m.tri.len() / 3 { if front_of(m, t) { for e in 0..3u64 { tri.push(m.tri[t * 3 + e]) } } }
     m.tri = move tri
 }
-priv fn front_of(m: Raw, t: u64) -> bool { m.spot[m.tri[t * 3].to_u64()].face + m.spot[m.tri[t * 3 + 1].to_u64()].face + m.spot[m.tri[t * 3 + 2].to_u64()].face > 2.5 }
+fn front_of(m: Raw, t: u64) -> bool { m.spot[m.tri[t * 3].to_u64()].face + m.spot[m.tri[t * 3 + 1].to_u64()].face + m.spot[m.tri[t * 3 + 2].to_u64()].face > 2.5 }
 /// How many of the thinned part's triangles the model has for each one.
 priv fn copies(m: Raw) -> u64 { (if m.twin { 2 } else { 1u64 }) * (if m.sheet.x > 0.0 { 2 } else { 1u64 }) }
 
@@ -55,11 +55,10 @@ priv fn budget(parts: [(u64, Vec<Fold>, f32, u64)], count: u64) -> f32 {
     err
 }
 
-/// The part with its folds applied and nothing left over.
-priv fn thinned(p: Piece, err: f32) -> Raw {
-    let map = gather(p.full.spot.len(), p.folds, err / ab(p.full.care))
-    if err < 0.0 { return Raw { twin: p.full.twin, sheet: p.full.sheet, ..Raw.new() } }
-    let out = Raw { spot: [], coat: [], skin: [], tri: [], norm: [], care: ab(p.full.care), last: p.full.last, fine: p.full.fine, sheet: p.full.sheet, twin: p.full.twin, swap: p.full.swap }
+priv fn thinned(p: Piece, err: f32, level: u64) -> Raw {
+    if err < 0.0 { return Raw { twin: p.full.twin, sheet: p.full.sheet, last: p.full.last, ..Raw.new() } }
+    let map = gather(p.full.spot.len(), p.folds, err / care_at(p.full, level))
+    let out = Raw { spot: [], coat: [], skin: [], tri: [], norm: [], care: ab(p.full.care), afar: p.full.afar, last: p.full.last, fine: p.full.fine, sheet: p.full.sheet, twin: p.full.twin, swap: p.full.swap }
     let name = Vec.filled<u32>(map.len(), NONE)
     for t in 0..std.num.min(p.full.decor, p.full.tri.len() / 3) {
         if p.full.sheet.x > 0.0 && !front_of(p.full, t) { continue }
@@ -75,6 +74,12 @@ priv fn thinned(p: Piece, err: f32) -> Raw {
             }
             out.tri.push(name[k])
         }
+    }
+    if level > 0 {
+        let size = sizes(out)
+        let tri: Vec<u32> = []
+        for t in 0..size.len() { if size[t] > err * 2.0 { for e in 0..3u64 { tri.push(out.tri[t * 3 + e]) } } }
+        out.tri = move tri
     }
     move out
 }
@@ -126,14 +131,12 @@ priv fn spread(m: Raw, mut out: Rough) {
     }
 }
 
-/// Adds one part to `out`, with its mirror image if it is half of a pair and its back if it is a sheet.
-/// A texture place goes in the colour, which textured models don't need.
+/// Adds one part to `out`, with its mirror image if it is half of a pair. A texture place goes in the
+/// colour, which textured models don't need.
 priv fn put_part(low: Low, charts: [Chart], scale: f32, size: f32, mut out: Rough) {
     let m = low.raw
-    for copy in 0..copies(m) {
-        // First the mirror image, if there is one, then the backs of sheets.
-        let far = m.twin && copy % 2 == 1
-        let back = m.sheet.x > 0.0 && copy >= copies(m) / 2
+    for copy in 0..(if m.twin { 2 } else { 1u64 }) {
+        let far = copy == 1
         let made: Map<(u32, u32, i32), u32> = Map.new<(u32, u32, i32), u32>()
         for t in 0..m.tri.len() / 3 {
             let c = low.chart[t]
@@ -141,7 +144,7 @@ priv fn put_part(low: Low, charts: [Chart], scale: f32, size: f32, mut out: Roug
             let mats = [m.coat[m.tri[t * 3].to_u64()].mat, m.coat[m.tri[t * 3 + 1].to_u64()].mat, m.coat[m.tri[t * 3 + 2].to_u64()].mat]
             let turn: u64 = if mats[0] != mats[1] && mats[0] != mats[2] && mats[1] == mats[2] { 1 } else { 0 }
             for e0 in 0..3u64 {
-                let e = t * 3 + (if far == back { (e0 + turn) % 3 } else { (turn + 3 - e0) % 3 })
+                let e = t * 3 + (if far { (turn + 3 - e0) % 3 } else { (e0 + turn) % 3 })
                 let i = m.tri[e]
                 let n = low.soft[e]
                 let key = std.f32.round(n.x * 60.0).to_i32() * 40000 + std.f32.round(n.y * 60.0).to_i32() * 200 + std.f32.round(n.z * 60.0).to_i32()
@@ -155,10 +158,6 @@ priv fn put_part(low: Low, charts: [Chart], scale: f32, size: f32, mut out: Roug
                         coat.col = v((chart.u + x * chart.dense * scale) / size, (chart.v + y * chart.dense * scale) / size, 0.0)
                         let skin = m.skin[i.to_u64()]
                         let p = s.p
-                        if back {
-                            p = p.sub(s.n.mul(0.0035))
-                            n = n.mul(-1.0)
-                        }
                         if far {
                             p.z = 0.0 - p.z
                             n.z = 0.0 - n.z
@@ -176,36 +175,85 @@ priv fn put_part(low: Low, charts: [Chart], scale: f32, size: f32, mut out: Roug
     }
 }
 
-/// Every part thinned to one level of at most `count` triangles, less what can't be seen from anywhere,
-/// and the error that took.
-priv fn whittle(pieces: [Piece], level: u64, count: u64, plan: Plan) -> (Vec<Raw>, f32) needs { std.tasks.Tasks } {
-    let extra: f32 = 1.3
-    while true {
-        let parts: Vec<(u64, Vec<Fold>, f32, u64)> = []
-        for p in pieces {
-            let n: u64 = 0
-            if p.full.last >= level { for t in 0..std.num.min(p.full.decor, p.full.tri.len() / 3) { if p.full.sheet.x == 0.0 || front_of(p.full, t) { n += 1 } } }
-            parts.push((n, if n > 0 { p.folds.clone() } else { [] }, ab(p.full.care), copies(p.full)))
+/// `m` as it stands in a pose. See `picture` in look.blood for poses.
+priv fn stood(m: Rough, pose: [scene.Mat]) -> Rough {
+    let o = Rough { verts: m.verts.clone(), idx: m.idx.clone() }
+    for q in mut o.verts {
+        let (p, n, all) = (v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.0), 0.0f32)
+        for k in 0..4u64 {
+            let w = q.skin.pull[k]
+            if w <= 0.0 { continue }
+            p = p.add(pose[q.skin.bone[k].to_u64()].point(q.p).mul(w))
+            n = n.add(pose[q.skin.bone[k].to_u64()].dir(q.n).mul(w))
+            all += w
         }
+        q.p = p.mul(1.0 / all)
+        q.n = n.norm()
+    }
+    move o
+}
+
+/// Which triangles of `m` can be seen from somewhere outside, in the first pose or any of `poses`.
+priv fn in_sight(m: Rough, poses: [Vec<scene.Mat>], plan: Plan) -> Vec<bool> needs { std.tasks.Tasks } {
+    let n = m.idx.len() / 3
+    let seen = Vec.filled<bool>(n, false)
+    let few = Plan { rays: 40, ..plan }
+    for k in 0..poses.len() + 1 {
+        let now = if k == 0 { Rough { verts: m.verts.clone(), idx: m.idx.clone() } } else { stood(m, poses[k - 1]) }
+        let tree = Tree.build(now)
+        let left: Vec<u32> = []
+        for t in 0..n { if !seen[t] { left.push(t.to_u32()) } }
+        let found = std.tasks.par_map_dynamic(left, 256, { t =>
+            let q = [now.idx[t.to_u64() * 3], now.idx[t.to_u64() * 3 + 1], now.idx[t.to_u64() * 3 + 2]]
+            let (a, b, c) = (now.verts[q[0].to_u64()].p, now.verts[q[1].to_u64()].p, now.verts[q[2].to_u64()].p)
+            let way = b.sub(a).cross(c.sub(a)).norm()
+            let mid = a.add(b).add(c).mul(1.0 / 3.0)
+            // The middle, then a place near each corner.
+            tree.open(mid, way, few).1 || tree.open(mid.mix(a, 0.85), way, few).1 || tree.open(mid.mix(b, 0.85), way, few).1 || tree.open(mid.mix(c, 0.85), way, few).1
+        })
+        for j in 0..left.len() { if found[j] { seen[left[j].to_u64()] = true } }
+    }
+    move seen
+}
+
+/// Every part thinned to `count` triangles in all, less what can't be seen in any pose, and the error
+/// that took. The finest level is cut from the sculpt, each other from the one before, so that what is
+/// hidden goes once and for all: thin shells keep only their outsides, whose two sides would else cross.
+priv fn whittle(pieces: [Piece], level: u64, count: u64, poses: [Vec<scene.Mat>], plan: Plan) -> (Vec<Raw>, f32) needs { std.tasks.Tasks } {
+    let parts: Vec<(u64, Vec<Fold>, f32, u64)> = []
+    for p in pieces {
+        let n: u64 = 0
+        if p.full.last >= level { for t in 0..std.num.min(p.full.decor, p.full.tri.len() / 3) { if p.full.sheet.x == 0.0 || front_of(p.full, t) { n += 1 } } }
+        parts.push((n, if n > 0 { p.folds.clone() } else { [] }, care_at(p.full, level), copies(p.full)))
+    }
+    let extra: f32 = if level == 0 { 1.3 } else { 1.0 }
+    while true {
         let err = budget(parts, (count.to_f32() * extra).to_u64())
-        let raws: Vec<Raw> = [thinned(p, if p.full.last >= level { err } else { -1.0 }) for p in pieces]
-        let all = Rough { verts: [], idx: [] }
-        for m in raws { spread(m, mut all) }
-        let tree = Tree.build(all)
-        let look = std.tasks.par_map_dynamic(all.verts, 512, { q => tree.open(q.p, q.n, plan).1 })
-        let (at, total) = (0u64, 0u64)
-        for m in mut raws {
-            let tri: Vec<u32> = []
-            for t in 0..m.tri.len() / 3 {
-                let q = [at + m.tri[t * 3].to_u64(), at + m.tri[t * 3 + 1].to_u64(), at + m.tri[t * 3 + 2].to_u64()]
-                if m.sheet.x > 0.0 || look[q[0]] || look[q[1]] || look[q[2]] || tree.middle_open(all, [q[0].to_u32(), q[1].to_u32(), q[2].to_u32()], plan) { for e in 0..3u64 { tri.push(m.tri[t * 3 + e]) } }
+        let raws: Vec<Raw> = []
+        let total: u64 = 0
+        for p in pieces {
+            let m = thinned(p, if p.full.last >= level { err } else { -1.0 }, level)
+            mend(mut m)
+            total += m.tri.len() / 3 * copies(m)
+            raws.push(move m)
+        }
+        if level == 0 {
+            let all = Rough { verts: [], idx: [] }
+            for m in raws { spread(backed(m), mut all) }
+            let seen = in_sight(all, poses, plan)
+            let at: u64 = 0
+            total = 0
+            for m in mut raws {
+                let n = m.tri.len() / 3
+                let tri: Vec<u32> = []
+                for t in 0..n { if m.sheet.x > 0.0 || seen[at + t] || (m.twin && seen[at + n + t]) { for e in 0..3u64 { tri.push(m.tri[t * 3 + e]) } } }
+                at += n * copies(m)
+                total += tri.len() / 3 * copies(m)
+                m.tri = move tri
             }
-            at += m.spot.len() * (if m.twin { 2 } else { 1 })
-            total += tri.len() / 3 * copies(m)
-            m.tri = move tri
         }
         if total <= count || extra < 0.3 { return (move raws, err) }
-        extra *= lo(count.to_f32() / total.to_f32(), 0.99)
+        extra *= lo(count.to_f32() / total.to_f32(), 0.99) * 0.995
     }
     ([], 0.0)
 }
@@ -214,23 +262,33 @@ priv fn whittle(pieces: [Piece], level: u64, count: u64, plan: Plan) -> (Vec<Raw
 /// own, so that they needn't keep the seams of finer ones.
 const SHARE: [f32; 4] = [1.0, 0.42, 0.20, 0.12]
 
-/// Bakes a textured model whose maps are `texels` square.
-pub fn dress(name: str, pieces: [Piece], plan: Plan, texels: u64) -> scene.Asset needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+/// Bakes a textured model whose maps are `texels` square. Give it `poses` that between them bend the
+/// model every way it will bend: faces that none of them brings into sight are left out.
+pub fn dress(name: str, pieces: [Piece], poses: [Vec<scene.Mat>], plan: Plan, texels: u64) -> scene.Asset needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let t0 = std.perf.now_ns()
     for k in 0..pieces.len() { if pieces[k].full.care < 0.0 { std.sys.Stdio.write_out("$name: part $k has holes. Give it a larger room or more slack.\n")? } }
     let charts: Vec<Chart> = []
     let lows: Vec<Low> = []
     let errs: Vec<f32> = []
+    let next: Vec<Piece> = []
     for l in 0..4u64 {
         if plan.counts[l] == 0 { break }
-        let (raws, err) = whittle(pieces, l, plan.counts[l], plan)
+        let (raws, err) = if l == 0 { whittle(pieces, 0, plan.counts[0], poses, plan) } else { whittle(next, l, plan.counts[l], poses, plan) }
         errs.push(err)
-        for m in move raws {
+        if l == 0 {
+            for k in 0..pieces.len() {
+                let n = cracks(thinned(pieces[k], err, 0))
+                if n > 0 { std.sys.Stdio.write_out("$name: part $k has $n cracks\n")? }
+            }
+        }
+        next = std.tasks.par_map_dynamic(raws, 1, { m => begin(m.clone(), plan.unit) })
+        for m in raws {
+            let whole = backed(m)
             let first = charts.len()
-            let chart = cut_out(m, lows.len(), mut charts)
+            let chart = cut_out(whole, lows.len(), mut charts)
             for c in first..charts.len() { charts[c].dense *= SHARE[l] }
-            let soft = soften(m)
-            lows.push(Low { raw: move m, chart: move chart, soft: move soft })
+            let soft = soften(whole)
+            lows.push(Low { raw: move whole, chart: move chart, soft: move soft })
         }
     }
     // Baked at twice the size and shrunk, which smooths every edge.
@@ -251,15 +309,23 @@ pub fn dress(name: str, pieces: [Piece], plan: Plan, texels: u64) -> scene.Asset
         let tree = Tree.build(all)
         let look = std.tasks.par_map_dynamic(all.verts, 512, { q => tree.open(q.p, q.n, plan) })
         levels.push(finish(all, look, all.idx, true))
-        let (cracks, turned, needles) = faults(levels[l])
-        std.sys.Stdio.write_out("  level $l: ${levels[l].idx.len() / 3} triangles, ${levels[l].verts.len()} vertices, within ${tools.hundredths((errs[l] * 1000.0).to_f64())} mm; $cracks open edges, $turned facing away, $needles needles\n")?
+        let f = faults(levels[l])
+        std.sys.Stdio.write_out("  level $l: ${levels[l].idx.len() / 3} triangles, ${levels[l].verts.len()} vertices, within ${tools.hundredths((errs[l] * 1000.0).to_f64())} mm; ${f.turned} facing away, ${f.needles} needles\n")?
     }
     scene.Asset { levels: move levels, maps: move maps }
 }
 
-/// What could go wrong in a level: edges with a triangle on one side only, triangles that face away from
-/// their own normals, and triangles 50 times longer than they are high.
-pub fn faults(l: scene.Level) -> (u64, u64, u64) {
+@derive(Copy)
+pub struct Faults {
+    /// Edges with a triangle on one side only: cracks, or where a hidden face was left out.
+    open: u64 = 0
+    /// Triangles that face away from their own normals.
+    turned: u64 = 0
+    /// Triangles 50 times longer than they are high.
+    needles: u64 = 0
+}
+
+pub fn faults(l: scene.Level) -> Faults {
     // Vertices that a seam parts are one place.
     let place: Map<(i32, i32, i32), u32> = Map.new<(i32, i32, i32), u32>()
     let name: Vec<u32> = []
@@ -270,24 +336,96 @@ pub fn faults(l: scene.Level) -> (u64, u64, u64) {
         name.push(k)
     }
     let edges: Map<(u32, u32), i64> = Map.new<(u32, u32), i64>()
-    let (turned, needles) = (0u64, 0u64)
+    let out = Faults {}
     for t in 0..l.idx.len() / 3 {
         let q = [l.verts[l.idx[t * 3].to_u64()], l.verts[l.idx[t * 3 + 1].to_u64()], l.verts[l.idx[t * 3 + 2].to_u64()]]
         let (a, b, c) = (v(q[0].x, q[0].y, q[0].z), v(q[1].x, q[1].y, q[1].z), v(q[2].x, q[2].y, q[2].z))
         let k = b.sub(a).cross(c.sub(a))
         let sum = v(0.0, 0.0, 0.0)
         for p in q { sum = sum.add(v(p.normal[0].to_f32(), p.normal[1].to_f32(), p.normal[2].to_f32())) }
-        if k.dot(sum) < 0.0 { turned += 1 }
-        let long = hi(b.sub(a).length(), hi(c.sub(b).length(), a.sub(c).length()))
-        if k.length() < long * long * 0.02 { needles += 1 }
+        if k.dot(sum) < 0.0 { out.turned += 1 }
+        if thin(a, b, c) { out.needles += 1 }
         for e in 0..3u64 {
             let (i, j) = (name[l.idx[t * 3 + e].to_u64()], name[l.idx[t * 3 + (e + 1) % 3].to_u64()])
             let (key, way): ((u32, u32), i64) = if i < j { ((i, j), 1) } else { ((j, i), -1) }
             edges.insert(key, (edges.lookup(key) ?? 0) + way)
         }
     }
-    let cracks: u64 = 0
-    for w in edges.values_view() { if w != 0 { cracks += 1 } }
-    (cracks, turned, needles)
+    for w in edges.values_view() { if w != 0 { out.open += 1 } }
+    out
 }
 
+priv fn care_at(m: Raw, level: u64) -> f32 { ab(m.care) * (if level > 0 { m.afar } else { 1.0 }) }
+
+priv fn sizes(m: Raw) -> Vec<f32> {
+    let root: Vec<u32> = [i.to_u32() for i in 0..m.spot.len()]
+    for t in 0..m.tri.len() / 3 {
+        let a = top_of(mut root, m.tri[t * 3])
+        for e in 1..3u64 {
+            let b = top_of(mut root, m.tri[t * 3 + e])
+            if a != b { root[b.to_u64()] = a }
+        }
+    }
+    let low = Vec.filled<scene.V3>(root.len(), v(1.0e9, 1.0e9, 1.0e9))
+    let high = Vec.filled<scene.V3>(root.len(), v(-1.0e9, -1.0e9, -1.0e9))
+    for i in 0..m.spot.len() {
+        let r = top_of(mut root, i.to_u32()).to_u64()
+        low[r] = min3(low[r], m.spot[i].p)
+        high[r] = max3(high[r], m.spot[i].p)
+    }
+    let out: Vec<f32> = []
+    for t in 0..m.tri.len() / 3 {
+        let r = top_of(mut root, m.tri[t * 3]).to_u64()
+        out.push(high[r].sub(low[r]).length())
+    }
+    move out
+}
+
+priv fn top_of(mut root: Vec<u32>, i: u32) -> u32 {
+    let k = i
+    while root[k.to_u64()] != k {
+        root[k.to_u64()] = root[root[k.to_u64()].to_u64()]
+        k = root[k.to_u64()]
+    }
+    k
+}
+
+priv fn backed(m: Raw) -> Raw {
+    let o = m.clone()
+    if m.sheet.x == 0.0 { return move o }
+    let rim_ = Vec.filled<bool>(m.spot.len(), false)
+    for e in open_edges(m) {
+        rim_[e.0.to_u64()] = true
+        rim_[e.1.to_u64()] = true
+    }
+    let first = m.spot.len().to_u32()
+    for k in 0..m.spot.len() {
+        let s = m.spot[k]
+        o.spot.push(Spot { p: if rim_[k] { s.p } else { s.p.sub(s.n.mul(0.0035)) }, n: s.n.mul(-1.0), face: -1.0, ..s })
+        o.coat.push(m.coat[k])
+        o.skin.push(m.skin[k])
+    }
+    for t in 0..m.tri.len() / 3 { for e in [0u64, 2, 1] { o.tri.push(first + m.tri[t * 3 + e]) } }
+    move o
+}
+
+fn open_edges(m: Raw) -> Vec<(u32, u32)> {
+    let edges: Map<(u32, u32), i64> = Map.new<(u32, u32), i64>()
+    for t in 0..m.tri.len() / 3 {
+        for e in 0..3u64 {
+            let (i, j) = (m.tri[t * 3 + e], m.tri[t * 3 + (e + 1) % 3])
+            let (key, way): ((u32, u32), i64) = if i < j { ((i, j), 1) } else { ((j, i), -1) }
+            edges.insert(key, (edges.lookup(key) ?? 0) + way)
+        }
+    }
+    let out: Vec<(u32, u32)> = []
+    edges.for_each({ k, n => if n != 0 { out.push(k) } })
+    move out
+}
+
+priv fn cracks(m: Raw) -> u64 {
+    if m.sheet.x > 0.0 { return 0 }
+    let n: u64 = 0
+    for e in open_edges(m) { if !(m.twin && m.spot[e.0.to_u64()].p.z == 0.0 && m.spot[e.1.to_u64()].p.z == 0.0) { n += 1 } }
+    n
+}

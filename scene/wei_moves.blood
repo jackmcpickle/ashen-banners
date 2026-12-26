@@ -24,17 +24,17 @@ pub fn wei_strands() -> Vec<Strand> {
     let none = v3(0.0, 0.0, 0.0)
     for k in 0..2u64 {
         let side: f32 = if k == 0 { 1.0 } else { -1.0 }
-        out.push(Strand { bone: WEI_TAIL + k * 3, from: B_HEAD, joint: [wei_tail(0.0, side), wei_tail(0.33, side), wei_tail(0.67, side), wei_tail(1.0, side)], n: 3, pace: 1.5 - 0.15 * k.to_f32(), hang: 0.9 })
+        out.push(Strand { bone: WEI_TAIL + k * 3, from: B_HEAD, joint: [wei_tail(0.0, side), wei_tail(0.33, side), wei_tail(0.67, side), wei_tail(1.0, side)], n: 3, pace: 1.5 - 0.15 * k.to_f32(), hang: 0.9, air: 1.0 })
     }
     for k in 0..2u64 {
         let long: f32 = if k == 0 { 0.36 } else { 0.27 }
         let z: f32 = if k == 0 { 1.0 } else { -1.0 }
-        out.push(Strand { bone: WEI_ENDS + k, from: B_HIPS, joint: [v3(0.190, 1.060, z * 0.010), v3(0.275, 1.060 - long, z * 0.050), none, none], n: 1, pace: 1.8, hang: 0.85, clear: 0.075, wide: 0.05 })
+        out.push(Strand { bone: WEI_ENDS + k, from: B_HIPS, joint: [v3(0.190, 1.060, z * 0.010), v3(0.275, 1.060 - long, z * 0.050), none, none], n: 1, pace: 1.8, hang: 0.95 })
     }
     for k in 0..5u64 {
         let (mid, wide, long) = wei_panel(k)
         out.push(Strand {
-            bone: WEI_PANEL + k * 2, from: B_HIPS, n: 2, pace: 1.7, hang: 0.75, clear: 0.045, wide: wide * 0.13
+            bone: WEI_PANEL + k * 2, from: B_HIPS, n: 2, pace: 1.7, hang: if k == 0 { 0.95 } else { 0.75 }, clear: if k == 0 { 0.0 } else { 0.045 }, wide: wide * 0.13
             joint: [skirt(mid, 1.050, 0.034), skirt(mid, 1.050 - long * 0.52, 0.034), skirt(mid, 1.050 - long, 0.024), none]
         })
     }
@@ -93,4 +93,11 @@ pub fn wei_stance(u: sim.Unit, time: f32) -> Stance {
         .Light | .Heavy | .Skill => wei_idle(time).mix(wei_undertow(), std.f32.smoothstep(0.0, 0.14, u.act_t))
         _ => wei_idle(time)
     }
+}
+
+/// A sample of all his stances, for the sculptor to learn what can be seen of him.
+pub fn wei_stances() -> Vec<Stance> {
+    let out: Vec<Stance> = [wei_idle(0.0), wei_undertow()]
+    for k in 0..4u64 { out.push(wei_run(k.to_f32() * sim.PI * 0.5 + 0.4)) }
+    move out
 }

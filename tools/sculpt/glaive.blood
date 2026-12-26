@@ -29,6 +29,8 @@ fn glaive_shaft() -> Raw {
         if metal { gold(s) } else { dull(v(0.024, 0.030, 0.062), s) }
     })
     m.bind(scene.B_WEAPON)
+    m.care = 1.5
+    m.afar = 4.0
     move m
 }
 
@@ -93,6 +95,7 @@ fn glaive_blade() -> Raw {
     })
     m.bind(scene.B_WEAPON)
     m.care = 1.4
+    m.afar = 1.6
     move m
 }
 

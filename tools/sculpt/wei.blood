@@ -115,6 +115,7 @@ fn wei_beard() -> Raw {
     })
     m.paint({ s => hair(k, s, noise(v(s.p.x * 420.0 + s.p.y * 160.0, s.p.y * 60.0, ab(s.p.z) * 420.0)), 0.14) })
     m.care = 1.4
+    m.afar = 1.8
     m.fine = 1.6
     move m
 }
@@ -139,7 +140,8 @@ fn wei_band() -> Raw {
         let knot = egg(p.sub(v(-0.119, 0.040, 0.0)), v(0.012, 0.014, 0.016))
         blend(hi(d, 0.0 - skull(p, k) - 0.004), knot, 0.006)
     })
-    m.paint({ s => Paint { col: TEAL.mul(1.0 + 0.5 * s.edge - 0.6 * s.dent), mat: scene.CLOTH } })
+    m.paint({ s => Paint { col: TEAL.mul(1.0 + 0.5 * s.edge - 0.6 * s.dent), mat: scene.PLAIN, gloss: 0.05 } })
+    m.afar = 1.8
     move m
 }
 
@@ -158,4 +160,4 @@ fn wei_ring() -> Raw {
 
 priv fn band_mid(q: scene.V3) -> f32 { 0.0560 - 0.08 * (0.09 - q.x) }
 
-fn hair(k: Face, s: Spot, strand: f32, gloss: f32) -> Paint { Paint { col: k.hair.mul(0.45 + 1.5 * strand * strand + 0.6 * s.edge - 0.4 * s.dent), mat: scene.PLAIN, gloss } }
+fn hair(k: Face, s: Spot, strand: f32, gloss: f32) -> Paint { Paint { col: k.hair.mul(0.45 + 1.5 * strand * strand + 0.6 * s.edge - 0.4 * s.dent), mat: scene.HAIR, gloss } }

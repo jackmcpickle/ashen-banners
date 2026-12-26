@@ -33,8 +33,10 @@ pub fn Chart.lay(c: Chart, s: Spot, sheet: sim.V2) -> (f32, f32) {
 pub fn cut_out(m: Raw, part: u64, mut out: Vec<Chart>) -> Vec<u32> {
     let n = m.tri.len() / 3
     if m.sheet.x > 0.0 {
-        out.push(Chart { part, at: scene.Mat.id(), x: 0.0, y: 0.0, w: m.sheet.x, h: m.sheet.y, dense: m.fine })
-        return Vec.filled<u32>(n, (out.len() - 1).to_u32())
+        // The back is seen less, so it gets half as fine a picture.
+        let first = out.len().to_u32()
+        for k in [1.0f32, 0.5] { out.push(Chart { part, at: scene.Mat.id(), x: 0.0, y: 0.0, w: m.sheet.x, h: m.sheet.y, dense: m.fine * k }) }
+        return [if front_of(m, t) { first } else { first + 1 } for t in 0..n]
     }
     let ways: Vec<scene.V3> = []
     let size: Vec<f32> = []

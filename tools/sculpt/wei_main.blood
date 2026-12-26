@@ -93,11 +93,36 @@ fn wei_raw(k: u64) -> Raw {
     move m
 }
 
+/// Stances that between them bend him every way he bends, with his cloth at rest and blown about.
+fn wei_poses() -> Vec<Vec<scene.Mat>> {
+    let out: Vec<Vec<scene.Mat>> = []
+    for s in scene.wei_stances() {
+        out.push(settled(s, v(0.0, 0.0, 0.0)))
+        out.push(settled(s, v(-5.0, 1.0, 3.0)))
+    }
+    move out
+}
+
+/// How much of each level's picture looks into a gap, over all his poses, in thousandths.
+fn wei_check(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let a = scene.Asset.parse(std.sys.Fs.read(path)?)?
+    let poses = wei_poses()
+    for l in 0..a.levels.len() {
+        let f = faults(a.levels[l])
+        std.sys.Stdio.write_out("level $l: ${f.turned} turned, ${f.needles} needles; pixels that see inside, per thousand:")?
+        for p in poses {
+            let (all, bad) = peeks(a.levels[l], p)
+            std.sys.Stdio.write_out(" ${tools.hundredths(bad.to_f64() * 1000.0 / all.to_f64())}")?
+        }
+        std.sys.Stdio.write_out("\n")?
+    }
+}
+
 /// Bakes him in full: the file the game loads.
 fn wei_bake(path: str, texels: u64) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let which: Vec<u64> = [k for k in 0..WEI_PARTS + 1]
     let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(wei_raw(k), 1.0) })
-    let a = dress("wei", pieces, Plan { counts: [45000, 12000, 3000, 0] }, texels)?
+    let a = dress("wei", pieces, wei_poses(), Plan { counts: [45000, 12000, 3000, 0] }, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
     std.sys.Fs.write(path, bytes)?
@@ -158,7 +183,8 @@ fn wei_show(model: str, path: str, what: str, level: u64, reference: str) needs 
         View { eye: v(0.0, 1.35, 5.2), at: v(0.0, 1.05, 0.0) }, View { eye: v(-5.2, 1.35, 0.0), at: v(0.0, 1.05, 0.0) }
     ] }
     let clay = what.contains("clay")
-    let team = if what.contains("cinder") { v(0.46, 0.075, 0.030) } else { v(0.045, 0.30, 0.19) }
+    let gaps = what.contains("gaps")
+    let team = if what.contains("cinder") { v(0.360, 0.030, 0.022) } else { v(0.070, 0.400, 0.270) }
     if what == "levels" {
         for one in a.levels { pics.push(picture(one, a.maps, settled(scene.wei_undertow(), v(-0.5, 0.0, 0.8)), View { eye: v(5.4, 1.30, -0.9), at: v(0.25, 0.80, 0.0), fov: 0.34, w: size, h: size, team })) }
     } else if what.contains("undertow") {
@@ -166,9 +192,9 @@ fn wei_show(model: str, path: str, what: str, level: u64, reference: str) needs 
         let sheet = tools.open_picture(std.sys.Fs.read(reference)?)?
         pics.push(crop(sheet, 0, 300, 520, size)?)
         for eye in [v(5.4, 1.30, -0.9), v(3.0, 1.6, 4.4), v(-4.2, 1.8, 3.2)] {
-            pics.push(picture(l, a.maps, pose, View { eye, at: v(0.25, 0.80, 0.0), fov: 0.34, clay, w: size, h: size, team }))
+            pics.push(picture(l, a.maps, pose, View { eye, at: v(0.25, 0.80, 0.0), fov: 0.34, clay, gaps, w: size, h: size, team }))
         }
-    } else { for c in see { pics.push(picture(l, a.maps, [], View { clay, w: size, h: size, team, fov: 0.42, ..c })) } }
+    } else { for c in see { pics.push(picture(l, a.maps, [], View { clay, gaps, w: size, h: size, team, fov: 0.42, ..c })) } }
     std.sys.Fs.write(path, image.png_encode(strip(pics, 2))?)?
 }
 
@@ -192,6 +218,7 @@ pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow 
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         if args[0] == "bake" { tools.sculpt.wei_bake(args[1], std.num.parse_u64(args[2])?)? }
+        if args[0] == "check" { tools.sculpt.wei_check(args[1])? }
         if args[0] == "draft" { tools.sculpt.wei_draft(args[1])? }
         if args[0] == "show" { tools.sculpt.wei_show(args[1], args[2], args[3], std.num.parse_u64(args[4])?, args[5])? }
     }

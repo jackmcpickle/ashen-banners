@@ -8,7 +8,7 @@ const WAIST: f32 = 1.095
 /// How far forward the jade disc sits.
 const DISC: f32 = 0.184
 
-fn dull(c: scene.V3, s: Spot) -> Paint { Paint { col: c.mul(1.0 + 0.8 * s.edge - 0.6 * s.dent), mat: scene.PLAIN, gloss: 0.16 } }
+fn dull(c: scene.V3, s: Spot) -> Paint { Paint { col: c.mul(1.0 + 0.8 * s.edge - 0.6 * s.dent), mat: scene.PLAIN, gloss: 0.03 } }
 fn lacquer(c: scene.V3, s: Spot) -> Paint { Paint { col: c.mul(1.0 + 1.6 * s.edge - 0.75 * s.dent), mat: scene.PLAIN, gloss: 0.56 } }
 
 // The robe: a crossed collar, a bare throat and wide short sleeves.
@@ -372,14 +372,14 @@ priv fn bend_way(n: scene.V3, a: f32) -> scene.V3 {
 }
 
 fn panel(mid: f32, wide: f32, long: f32, seed: f32, bone: u64) -> Raw {
-    let m = cloth(steps(40, [0.045, 0.955]), steps(34, [0.965]), 0.0050, { u, w => hang_panel(u, w, mid, wide, long, seed) })
+    let m = cloth(steps(56, [0.045, 0.955]), steps(40, [0.965]), 0.0050, { u, w => hang_panel(u, w, mid, wide, long, seed) })
     m.paint({ s =>
         let hem = s.u < 0.045 || s.u > 0.955 || s.v > 0.965
         let fade = TEAL.mix(v(0.0140, 0.150, 0.132), s.v)
         // Darker in the depths of the folds.
         let deep = (0.5 - 0.5 * pleat(s.u, wide, seed)) * s.v
-        if hem || s.face == 0.0 { Paint { col: v(0.270, 0.185, 0.080), mat: scene.CLOTH, gloss: 0.7 } }
-        else { Paint { col: fade.mul((if s.face > 0.0 { 1.15 } else { 0.7 }) * (1.0 - 0.45 * deep)), mat: scene.CLOTH } }
+        if hem || s.face == 0.0 { Paint { col: v(0.270, 0.185, 0.080), mat: scene.PLAIN, gloss: 0.2 } }
+        else { Paint { col: fade.mul((if s.face > 0.0 { 1.15 } else { 0.7 }) * (1.0 - 0.45 * deep)), mat: scene.PLAIN, gloss: 0.03 } }
     })
     let width = wide * 0.27
     let n = std.num.max(std.f32.round(width / 0.075).to_u64(), 2)
@@ -403,7 +403,7 @@ fn panel(mid: f32, wide: f32, long: f32, seed: f32, bone: u64) -> Raw {
                     if flat.len() < 3 { continue }
                     let one = strokes(flat, side, { u, w => hang_panel(u, w, mid, wide, long, seed) })
                     let pale = 1.0 - 0.22 * row.to_f32()
-                    one.paint({ _ => Paint { col: thread.mul(pale), mat: scene.CLOTH, gloss: 0.7 } })
+                    one.paint({ _ => Paint { col: thread.mul(pale), mat: scene.PLAIN, gloss: 0.2 } })
                     m.adorn(move one)
                 }
             }
@@ -415,13 +415,14 @@ fn panel(mid: f32, wide: f32, long: f32, seed: f32, bone: u64) -> Raw {
         let top = step(0.12, 0.0, s.v)
         Skin { bone: [b, b + 1, 0, 0], pull: [(1.0 - low) * (1.0 - top), low, top, 0.0] }
     })
+    m.care = 2.6
     move m
 }
 priv fn hang_panel(u: f32, w: f32, mid: f32, wide: f32, long: f32, seed: f32) -> scene.V3 {
     let a = mid - (u - 0.5) * wide * (1.0 + 0.14 * w)
-    let fold = pleat(u, wide, seed) * 0.028 * step(0.0, 0.85, w) + std.f32.sin(u * wide * 23.0 + seed * 2.0 + w * 3.0) * 0.004 * w
+    let fold = pleat(u, wide, seed) * 0.024 * step(0.0, 0.85, w) + std.f32.sin(u * wide * 9.0 + seed * 2.0 + w * 2.0) * 0.004 * w
     // The foot hangs lower in the middle.
-    scene.skirt(a, 1.050 - long * w * (1.0 - 0.16 * (u - 0.5) * (u - 0.5) * 4.0 + 0.016 * std.f32.sin(u * 11.0 + seed)), 0.036 + fold - 0.006 * w)
+    scene.skirt(a, 1.050 - long * w * (1.0 - 0.16 * (u - 0.5) * (u - 0.5) * 4.0 + 0.012 * std.f32.sin(u * 7.0 + seed)), 0.036 + fold - 0.006 * w)
 }
 
 /// The loose ends of the sash in front, below the disc, and the knot they hang from.
@@ -432,7 +433,7 @@ fn wei_ends(k: u64) -> Raw {
     // This is the side's colour: painted light, for the team to dye.
     m.paint({ s =>
         let hem = s.u < 0.10 || s.u > 0.90 || s.v > 0.94 || s.face == 0.0
-        if hem { Paint { col: v(0.200, 0.145, 0.070), mat: scene.CLOTH, gloss: 0.7 } } else { Paint { col: v(0.62, 0.62, 0.62), mat: scene.CLOTH, dye: 1.0 } }
+        if hem { Paint { col: v(0.200, 0.145, 0.070), mat: scene.PLAIN, gloss: 0.2 } } else { Paint { col: v(0.62, 0.62, 0.62), mat: scene.PLAIN, gloss: 0.03, dye: 1.0 } }
     })
     let b = (scene.WEI_ENDS + k).to_u8()
     m.weigh({ s =>
@@ -458,9 +459,9 @@ fn wei_trousers() -> Raw {
         let drift = noise(half(p).mul(9.0)) * 2.4
         // Slack rings pile up above the boot and round the back of the knee; long folds fall from the hip.
         let ring_ = 1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(t * 27.0 + std.f32.cos(a + 0.6) * 1.3 + drift)), 0.75)
-        let sag = 0.0150 * ring_ * step(0.24, 0.40, t) * step(0.550, 0.50, t)
+        let sag = 0.0200 * ring_ * step(0.24, 0.40, t) * step(0.550, 0.50, t)
         let fall = 1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(a * 2.5 + t * 3.0 + drift * 0.8)), 0.7)
-        let long = 0.0100 * fall * step(0.04, 0.18, t) * step(0.44, 0.30, t) + 0.0060 * std.f32.sin(a * 13.0) * step(0.46, 0.52, t)
+        let long = 0.0150 * fall * step(0.04, 0.18, t) * step(0.48, 0.34, t) + 0.0060 * std.f32.sin(a * 13.0) * step(0.46, 0.52, t)
         let x = q.x - 0.014 * bump(0.32, 0.3, t)
         let leg = rim(std.f32.sqrt(x * x + q.z * q.z) - wide - sag - long, ab(t - 0.21) - 0.340, 0.02)
         // The legs part below the crotch, so that they can move apart.
@@ -479,8 +480,10 @@ fn wei_boot() -> Raw {
         let t = 0.0 - s.y
         let a = std.f32.atan2(s.z, s.x)
         let base = std.f32.sqrt((s.x + 0.004) * (s.x + 0.004) + s.z * s.z) - greave(t, a)
+        // The leather sags in rings at the ankle.
+        let sag = 0.0045 * std.f32.sin(t * 120.0 + std.f32.cos(a) * 2.2) * step(0.30, 0.34, t) * step(0.43, 0.39, t)
         let seam = step(0.0026, 0.0010, ab(ab(a) - 0.80) * 0.08)
-        let leg = rim(base + 0.0030 * seam, ab(t - 0.225) - 0.190, 0.006)
+        let leg = rim(base - sag + 0.0030 * seam, ab(t - 0.225) - 0.190, 0.006)
         // Straps round the calf, a gold band at the ankle, and the knee guard.
         leg = join(leg, trim(base - 0.0010, ab(t - 0.205) - 0.0120, 0.0240, 0.0065))
         leg = join(leg, trim(base - 0.0010, ab(t - 0.305) - 0.0130, 0.0260, 0.0080))
@@ -502,7 +505,8 @@ fn wei_boot() -> Raw {
         if f.y < 0.024 { return dull(v(0.016, 0.011, 0.007), z) }
         // A gold cap runs round the toe above the sole.
         if f.x > 0.060 && f.y < 0.044 + 0.25 * hi(f.x - 0.120, 0.0) { return gold(z) }
-        lacquer(v(0.0190, 0.0215, 0.0340), z)
+        // Matt leather, creased.
+        Paint { gloss: 0.10, ..lacquer(v(0.0190, 0.0215, 0.0340), z) }
     })
     m.weigh({ z =>
         let t = 0.0 - on_bone(scene.B_LEG_R + 1, z.p).y
@@ -518,7 +522,7 @@ fn wei_boot() -> Raw {
 fn wei_tail(k: u64) -> Raw {
     let side: f32 = if k == 0 { 1.0 } else { -1.0 }
     let m = cloth(steps(4, []), steps(30, []), 0.0028, { u, w => hang_tail(u, w, side) })
-    m.paint({ s => Paint { col: TEAL.mul(if s.face == 0.0 { 1.3 } else { 1.0 }), mat: scene.CLOTH } })
+    m.paint({ s => Paint { col: TEAL.mul(if s.face == 0.0 { 1.3 } else { 1.0 }), mat: scene.PLAIN, gloss: 0.03 } })
     let first = scene.WEI_TAIL + k * 3
     m.weigh({ s =>
         let (a, b) = (step(0.22, 0.44, s.v), step(0.56, 0.78, s.v))
@@ -633,5 +637,5 @@ fn crest(at: sim.V2, size: f32, tail: f32, bend: f32, fat: f32, flip: f32) -> Ve
 
 priv fn pleat(u: f32, wide: f32, seed: f32) -> f32 {
     let n = std.f32.round(wide * 3.2)
-    1.0 - 2.0 * std.f32.pow(ab(std.f32.sin((u - 0.5) * n * sim.PI + seed)), 0.7)
+    std.f32.sin((u - 0.5 + 0.03 * std.f32.sin(u * 9.0 + seed)) * n * sim.TAU + seed)
 }

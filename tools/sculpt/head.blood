@@ -117,6 +117,7 @@ pub fn face(k: Face) -> Raw {
         Paint { col: c, mat: scene.SKIN, gloss: 0.5 + 0.2 * red }
     })
     m.care = 2.0
+    m.afar = 1.8
     m.fine = 2.3
     move m
 }
@@ -168,5 +169,6 @@ pub fn brows(k: Face) -> Raw {
     m.paint({ s => Paint { col: k.hair.mul(1.0 + s.edge - 0.5 * s.dent), mat: scene.PLAIN, gloss: 0.2 } })
     m.fine = 2.0
     m.care = 2.0
+    m.afar = 1.6
     move m
 }

@@ -94,14 +94,14 @@ test "every level of a textured solid is closed, faces outward and has no needle
         m.bind(0)
         let pieces: Vec<Piece> = []
         pieces.push(begin(move m, 1.0))
-        let a = dress("ball", pieces, Plan { counts: [600, 200, 80, 0], rays: 16 }, 128)?
+        let a = dress("ball", pieces, [], Plan { counts: [600, 200, 80, 0], rays: 16 }, 128)?
         assert a.levels.len() == 3
         for k in 0..3u64 {
             assert a.levels[k].idx.len() / 3 <= [600u64, 200, 80][k]
-            let (cracks, turned, needles) = faults(a.levels[k])
-            assert cracks == 0
-            assert turned == 0
-            assert needles == 0
+            let f = faults(a.levels[k])
+            assert f.open == 0
+            assert f.turned == 0
+            assert f.needles == 0
         }
         assert scene.Asset.parse(pack(a))?.maps.len() == 2
     }
@@ -112,8 +112,8 @@ test "the check for faults finds a hole" {
         let parts: Vec<Part> = []
         parts.push(ready(cube(), 1.0))
         let a = bake(parts, Plan { counts: [400, 0, 0, 0], rays: 16 })
-        assert faults(a.levels[0]).0 == 0
+        assert faults(a.levels[0]).open == 0
         a.levels[0].idx.truncate(a.levels[0].idx.len() - 3)
-        assert faults(a.levels[0]).0 > 0
+        assert faults(a.levels[0]).open > 0
     }
 }

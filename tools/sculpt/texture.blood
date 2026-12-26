@@ -19,12 +19,15 @@ pub fn print(low: Low, full: Raw, charts: [Chart], scale: f32, size: u64, apart:
     let out = Print { at: [], col: [], tilt: [] }
     let tree = Tree.of(full)
     let taken: Map<u32, f32> = Map.new<u32, f32>()
-    let flat = if low.raw.sheet.x > 0.0 && low.chart.len() > 0 { flatten(full, charts[low.chart[0].to_u64()], scale) } else { Flat { w: 0, h: 0, tri: [], b: [], g: [] } }
+    let flat: Vec<Flat> = []
+    if low.raw.sheet.x > 0.0 && low.chart.len() > 0 {
+        let first: u32 = NONE
+        for c in low.chart { first = std.num.min(first, c) }
+        for k in 0..2u64 { flat.push(flatten(full, charts[first.to_u64() + k], scale, if k == 0 { 1.0 } else { -1.0 })) }
+    }
     for t in 0..low.raw.tri.len() / 3 {
         let c = charts[low.chart[t].to_u64()]
         let s: [Spot; 3] = [low.raw.spot[low.raw.tri[t * 3].to_u64()], low.raw.spot[low.raw.tri[t * 3 + 1].to_u64()], low.raw.spot[low.raw.tri[t * 3 + 2].to_u64()]]
-        // A sheet's back shares its front's texels.
-        if low.raw.sheet.x > 0.0 && s[0].face + s[1].face + s[2].face < 2.5 { continue }
         let q: [sim.V2; 3] = [sim.v2(0.0, 0.0), sim.v2(0.0, 0.0), sim.v2(0.0, 0.0)]
         for e in 0..3u64 {
             let (x, y) = c.lay(s[e], low.raw.sheet)
@@ -53,7 +56,7 @@ pub fn print(low: Low, full: Raw, charts: [Chart], scale: f32, size: u64, apart:
                 let a2 = hi(1.0 - b2 - g2, 0.0)
                 let from = s[0].p.mul(a2).add(s[1].p.mul(b2)).add(s[2].p.mul(g2)).mul(1.0 / (a2 + b2 + g2))
                 let n = low.soft[t * 3].mul(a2).add(low.soft[t * 3 + 1].mul(b2)).add(low.soft[t * 3 + 2].mul(g2)).norm()
-                let (col, way) = if flat.w > 0 { flat.see(full, x, y, charts[low.chart[t].to_u64()]) } else { tree.see(full, from, n, apart, unit) }
+                let (col, way) = if flat.len() > 0 { flat[if front_of(low.raw, t) { 0u64 } else { 1 }].see(full, x, y, charts[low.chart[t].to_u64()]) } else { tree.see(full, from, n, apart, unit) }
                 taken.insert(id, off)
                 out.at.push(id)
                 out.col.push(col)
@@ -64,17 +67,17 @@ pub fn print(low: Low, full: Raw, charts: [Chart], scale: f32, size: u64, apart:
     move out
 }
 
-/// A sheet laid out flat: the uppermost triangle on its front at each texel, and the place in it.
+/// One side of a sheet laid out flat: the uppermost triangle at each texel, and the place in it.
 struct Flat { w: u64, h: u64, tri: Vec<u32>, b: Vec<f32>, g: Vec<f32> }
 
 /// Sheets are baked through their own flat places, so that folds can't hide each other.
-priv fn flatten(m: Raw, c: Chart, scale: f32) -> Flat {
+priv fn flatten(m: Raw, c: Chart, scale: f32, face: f32) -> Flat {
     let k = c.dense * scale
     let (w, h) = ((c.w * k).to_u64() + 3, (c.h * k).to_u64() + 3)
     let f = Flat { w, h, tri: Vec.filled<u32>(w * h, NONE), b: Vec.filled<f32>(w * h, 0.0), g: Vec.filled<f32>(w * h, 0.0) }
     for t in 0..m.tri.len() / 3 {
         let s: [Spot; 3] = [m.spot[m.tri[t * 3].to_u64()], m.spot[m.tri[t * 3 + 1].to_u64()], m.spot[m.tri[t * 3 + 2].to_u64()]]
-        if s[0].face + s[1].face + s[2].face < 2.5 { continue }
+        if (s[0].face + s[1].face + s[2].face) * face < 2.5 { continue }
         let q: [sim.V2; 3] = [sim.v2(0.0, 0.0), sim.v2(0.0, 0.0), sim.v2(0.0, 0.0)]
         for e in 0..3u64 { q[e] = sim.v2(s[e].u * c.w * k + 1.0, s[e].v * c.h * k + 1.0) }
         let (d1, d2) = (q[1].sub(q[0]), q[2].sub(q[0]))
