@@ -105,7 +105,14 @@ priv fn Stage.hides(s: Stage, at: V3, girth: f32, top: f32) -> bool {
     let ahead = to.dot(dir)
     // Shoulders of the view in front of the lens, then the line to the hero.
     let near_lens = to.length() - girth
-    if near_lens < 5.0 { return top + at.y > e.y - 0.6 - sim.fmax(near_lens, 0.0) * 0.9 }
+    // Close to the lens, anything tall whose far side still rises well above the picture's lower edge.
+    if top < 1.8 && near_lens > 0.8 { return false }
+    if near_lens < 9.0 && (ahead > -girth || near_lens < 1.0) {
+        let (down, across) = (0.0 - s.cam.fwd.y, std.f32.sqrt(sim.fmax(1.0 - s.cam.fwd.y * s.cam.fwd.y, 0.01)))
+        let half = std.f32.tan(s.cam.fov * 0.5) * 0.62
+        let slope = (down + across * half) / sim.fmax(across - down * half, 0.15)
+        return top + at.y > e.y - 0.4 - (to.length() + girth) * slope
+    }
     if ahead < 0.0 || ahead > span - 0.5 { return false }
     let side = sim.fabs(to.dot(v3(-dir.z, 0.0, dir.x)))
     if side > girth + 0.55 { return false }
