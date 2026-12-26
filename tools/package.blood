@@ -2,6 +2,6 @@
 /// Run from the project folder. Never shipped with the game.
 Package {
     name: "tools"
-    caps: [.Fs, .Env, .Stdio]
-    deps: [Dep { name: "image", source: .Blood, caps: [] }]
+    caps: [.Fs, .Env, .Stdio, .Scheduler]
+    deps: [Dep { name: "sim" }, Dep { name: "scene" }, Dep { name: "image", source: .Blood, caps: [] }]
 }

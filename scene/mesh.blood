@@ -19,7 +19,8 @@ pub fn Mesh.paint(mut m: Mesh, r: f32, g: f32, b: f32, mat: f32) {
     m.mat = mat
 }
 
-pub fn Mesh.vert(mut m: Mesh, p: V3, n: V3) -> u32 {
+pub fn Mesh.vert(mut m: Mesh, p: V3, facing: V3) -> u32 {
+    let n = if facing.length() < 0.0001 { v3(0.0, 1.0, 0.0) } else { facing.norm() }
     m.verts.push(Vert { px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, r: m.col.x, g: m.col.y, b: m.col.z, mat: m.mat })
     (m.verts.len() - 1).to_u32()
 }
@@ -150,27 +151,211 @@ pub fn Mesh.blade(mut m: Mesh, at: Mat, edge: [V3], thick: f32) {
     }
 }
 
-/// A sweeping tiled roof: four sides that dip in the middle and lift at the corners.
-pub fn Mesh.eaves(mut m: Mesh, at: Mat, w: f32, y0: f32, y1: f32, top: f32) {
-    let up: f32 = (y1 - y0) * 0.35
-    let mid = at.point(v3(0.0, y0 - 1.0, 0.0))
-    for k in 0..4u64 {
-        let f = at.rot_y(k.to_f32() * sim.PI * 0.5)
-        let l = f.point(v3(w, y0 + up, 0.0 - w))
-        let c = f.point(v3(w * 0.92, y0, 0.0))
-        let r = f.point(v3(w, y0 + up, w))
-        let il = f.point(v3(w * 0.55, y0 + (y1 - y0) * 0.45, 0.0 - w * 0.55))
-        let ir = f.point(v3(w * 0.55, y0 + (y1 - y0) * 0.45, w * 0.55))
-        let tl = f.point(v3(top, y1, 0.0 - top))
-        let tr = f.point(v3(top, y1, top))
-        m.tri(l, c, il, mid)
-        m.tri(c, ir, il, mid)
-        m.tri(c, r, ir, mid)
-        m.quad(il, ir, tr, tl, mid)
-        // Underside, so that the eaves aren't open from below.
-        let hub = f.point(v3(0.0, y0 + 0.1, 0.0))
-        let above = f.point(v3(w * 0.5, y1 + 3.0, 0.0))
-        m.tri(l, c, hub, above)
-        m.tri(c, r, hub, above)
+
+/// One ring of a lofted solid: its height, half-widths across x and z, and how far its centre
+/// is off the axis. `sq` runs from 0, an ellipse, to 1, a rectangle.
+@derive(Copy)
+pub struct Ring { y: f32, rx: f32, rz: f32, x: f32 = 0.0, z: f32 = 0.0, sq: f32 = 0.0 }
+
+priv fn Ring.point(r: Ring, a: f32) -> V3 {
+    let (s, c) = std.f32.sin_cos(a)
+    let k = sim.mix(1.0, 1.0 / sim.fmax(sim.fabs(s), sim.fabs(c)), r.sq)
+    v3(r.x + c * k * r.rx, r.y, r.z + s * k * r.rz)
+}
+
+/// A smooth skin over a grid of points, `cols` to a row, facing away from `inside`. With `wrap`,
+/// the last column joins the first.
+pub fn Mesh.sheet(mut m: Mesh, pts: [V3], cols: u64, wrap: bool, inside: V3) {
+    let rows = pts.len() / cols
+    let ns: Vec<V3> = Vec.with_capacity<V3>(pts.len())
+    let vote: f32 = 0.0
+    for j in 0..rows {
+        for i in 0..cols {
+            let l = if i > 0 { i - 1 } else if wrap { cols - 1 } else { 0 }
+            let r = if i + 1 < cols { i + 1 } else if wrap { 0 } else { i }
+            let u = if j > 0 { j - 1 } else { 0 }
+            let d = if j + 1 < rows { j + 1 } else { j }
+            let across = pts[j * cols + r].sub(pts[j * cols + l])
+            // At a tip the row is a single point, so look across the next one.
+            if across.length() < 0.00001 {
+                let q = if j == 0 { 1 } else { j - 1 }
+                across = pts[q * cols + r].sub(pts[q * cols + l])
+            }
+            let n = across.cross(pts[d * cols + i].sub(pts[u * cols + i]))
+            ns.push(n)
+            vote += n.dot(pts[j * cols + i].sub(inside))
+        }
+    }
+    let k: f32 = if vote >= 0.0 { 1.0 } else { -1.0 }
+    let first = m.verts.len().to_u32()
+    for i in 0..pts.len() {
+        let n = ns[i].mul(k)
+        let out = if n.length() < 0.0000001 { pts[i].sub(inside).norm() } else { n.norm() }
+        let _ = m.vert(pts[i], if out.length() < 0.5 { v3(0.0, 1.0, 0.0) } else { out })
+    }
+    let w = cols.to_u32()
+    for j in 0..rows - 1 {
+        for i in 0..(if wrap { cols } else { cols - 1 }) {
+            let e = (i + 1) % cols
+            let a = first + j.to_u32() * w + i.to_u32()
+            let b = first + j.to_u32() * w + e.to_u32()
+            let flat_top = pts[j * cols + i].sub(pts[j * cols + e]).length() < 0.00001
+            let flat_end = pts[(j + 1) * cols + i].sub(pts[(j + 1) * cols + e]).length() < 0.00001
+            if !flat_top { m.face(a, b, b + w, k > 0.0) }
+            if !flat_end { m.face(a, b + w, a + w, k > 0.0) }
+        }
+    }
+}
+
+priv fn Mesh.face(mut m: Mesh, a: u32, b: u32, c: u32, keep: bool) {
+    m.idx.push(a)
+    m.idx.push(if keep { b } else { c })
+    m.idx.push(if keep { c } else { b })
+}
+
+/// A closed smooth solid through `rings`, bottom to top or top to bottom.
+pub fn Mesh.loft(mut m: Mesh, at: Mat, rings: [Ring], sides: u64) {
+    let pts: Vec<V3> = Vec.with_capacity<V3>(rings.len() * sides)
+    let mid = v3(0.0, 0.0, 0.0)
+    for r in rings {
+        for i in 0..sides { pts.push(at.point(r.point((i.to_f32() + 0.5) / sides.to_f32() * sim.TAU))) }
+        mid = mid.add(at.point(v3(r.x, r.y, r.z)))
+    }
+    mid = mid.mul(1.0 / rings.len().to_f32())
+    m.sheet(pts, sides, true, mid)
+    // Flat ends.
+    for e in 0..2u64 {
+        let j = if e == 0 { 0 } else { rings.len() - 1 }
+        if rings[j].rx < 0.002 || rings[j].rz < 0.002 { continue }
+        let c = at.point(v3(rings[j].x, rings[j].y, rings[j].z))
+        for i in 0..sides { m.tri(c, pts[j * sides + i], pts[j * sides + (i + 1) % sides], mid) }
+    }
+}
+
+/// A curved plate with thickness: the part of a loft between angles `a0` and `a1`, where 0 faces
+/// forward (+x) and a quarter turn is the right hand (+z).
+pub fn Mesh.plate(mut m: Mesh, at: Mat, rings: [Ring], a0: f32, a1: f32, cols: u64, thick: f32) {
+    let out: Vec<V3> = Vec.with_capacity<V3>(rings.len() * cols)
+    let back: Vec<V3> = Vec.with_capacity<V3>(rings.len() * cols)
+    let mid = v3(0.0, 0.0, 0.0)
+    for r in rings {
+        let slim = Ring { rx: r.rx - thick, rz: r.rz - thick, ..r }
+        for i in 0..cols {
+            let a = sim.mix(a0, a1, i.to_f32() / (cols - 1).to_f32())
+            out.push(at.point(r.point(a)))
+            back.push(at.point(slim.point(a)))
+        }
+        mid = mid.add(at.point(v3(r.x, r.y, r.z)))
+    }
+    m.skin_pair(out, back, cols, mid.mul(1.0 / rings.len().to_f32()))
+}
+
+/// Two facing sheets closed round the rim.
+pub fn Mesh.skin_pair(mut m: Mesh, out: [V3], back: [V3], cols: u64, inside: V3) {
+    m.sheet(out, cols, false, inside)
+    // Far out along the way the front faces, so that the back faces in.
+    let c = v3(0.0, 0.0, 0.0)
+    for k in 0..out.len() { c = c.add(out[k].sub(back[k])) }
+    m.sheet(back, cols, false, out[out.len() / 2].add(c.norm().mul(50.0)))
+    let rows = out.len() / cols
+    for i in 0..cols - 1 {
+        for j in [0u64, rows - 1] {
+            let near = if j == 0 { 1 } else { rows - 2 }
+            m.quad(out[j * cols + i], out[j * cols + i + 1], back[j * cols + i + 1], back[j * cols + i], out[near * cols + i])
+        }
+    }
+    for j in 0..rows - 1 {
+        for i in [0u64, cols - 1] {
+            let near = if i == 0 { 1 } else { cols - 2 }
+            m.quad(out[j * cols + i], out[(j + 1) * cols + i], back[(j + 1) * cols + i], back[j * cols + i], out[j * cols + near])
+        }
+    }
+}
+
+/// A round tube through `path`, as thick as `radii` says at each point.
+pub fn Mesh.tube(mut m: Mesh, at: Mat, path: [V3], radii: [f32], sides: u64) {
+    let pts: Vec<V3> = Vec.with_capacity<V3>((path.len() + 2) * sides)
+    let last = path.len() - 1
+    let side = v3(0.0, 0.0, 1.0)
+    let mid = at.point(path[path.len() / 2])
+    for j in 0..path.len() + 2 {
+        let k = if j == 0 { 0 } else { std.num.min(j - 1, last) }
+        let along = path[std.num.min(k + 1, last)].sub(path[if k > 0 { k - 1 } else { 0 }]).norm()
+        side = side.sub(along.mul(side.dot(along)))
+        if side.length() < 0.05 { side = along.cross(v3(0.3, 0.9, 0.2)) }
+        side = side.norm()
+        let up = along.cross(side)
+        // The ends close to a point.
+        let r: f32 = if j == 0 || j == last + 2 { 0.0 } else { radii[k] }
+        for i in 0..sides {
+            let (s, c) = std.f32.sin_cos(i.to_f32() / sides.to_f32() * sim.TAU)
+            pts.push(at.point(path[k].add(side.mul(c * r)).add(up.mul(s * r))))
+        }
+    }
+    m.sheet(pts, sides, true, mid)
+}
+
+/// A slab with its long edges cut, so that they catch the light.
+pub fn Mesh.slab(mut m: Mesh, at: Mat, hx: f32, hz: f32, y0: f32, y1: f32, cut: f32) {
+    let mid = at.point(v3(0.0, (y0 + y1) * 0.5, 0.0))
+    let low: [V3; 4] = [v3(-hx, y0, -hz), v3(hx, y0, -hz), v3(hx, y0, hz), v3(-hx, y0, hz)]
+    let x = hx - cut
+    let z = hz - cut
+    let edge: [V3; 4] = [v3(-hx, y1 - cut, -hz), v3(hx, y1 - cut, -hz), v3(hx, y1 - cut, hz), v3(-hx, y1 - cut, hz)]
+    let top: [V3; 4] = [v3(-x, y1, -z), v3(x, y1, -z), v3(x, y1, z), v3(-x, y1, z)]
+    for i in 0..4u64 {
+        let n = (i + 1) % 4
+        m.quad(at.point(low[i]), at.point(low[n]), at.point(edge[n]), at.point(edge[i]), mid)
+        m.quad(at.point(edge[i]), at.point(edge[n]), at.point(top[n]), at.point(top[i]), mid)
+    }
+    m.quad(at.point(top[0]), at.point(top[1]), at.point(top[2]), at.point(top[3]), mid)
+}
+
+/// A pointed leaf from `p` along `along`, both sides drawn, lit as if it faced `n`. Leaves on a
+/// crown borrow the crown's normals, so that a tree shades as one soft form.
+pub fn Mesh.leaf(mut m: Mesh, p: V3, along: V3, side: V3, n: V3, both: bool) {
+    let a = m.vert(p, n)
+    let b = m.vert(p.add(along.mul(0.45)).add(side), n)
+    let c = m.vert(p.add(along), n)
+    let d = m.vert(p.add(along.mul(0.45)).sub(side), n)
+    let out = side.cross(along).dot(n) >= 0.0
+    m.face(a, b, c, out)
+    m.face(a, c, d, out)
+    if both {
+        m.face(a, b, c, !out)
+        m.face(a, c, d, !out)
+    }
+}
+
+/// Shades everything built since vertex `from`: colour times `lo` at height y0, times `hi` at y1.
+pub fn Mesh.grade(mut m: Mesh, from: u64, y0: f32, y1: f32, lo: f32, hi: f32) {
+    for i in from..m.verts.len() {
+        let v = m.verts[i]
+        let k = sim.mix(lo, hi, sim.clampf((v.py - y0) / (y1 - y0), 0.0, 1.0))
+        m.verts[i] = Vert { r: v.r * k, g: v.g * k, b: v.b * k, ..v }
+    }
+}
+
+/// Tinted by the instance, in the shade `k`, on the given surface.
+pub fn Mesh.tint(mut m: Mesh, k: f32, mat: f32) { m.paint(k, k, k, mat) }
+/// In a colour of its own.
+pub fn Mesh.own(mut m: Mesh, c: V3, mat: f32) { m.paint(c.x, c.y, c.z, mat + PAINTED) }
+/// Self-lit, in a colour of its own.
+pub fn Mesh.lamp(mut m: Mesh, c: V3) { m.paint(c.x, c.y, c.z, GLOW + PAINTED) }
+
+/// The side of a drum without its ends.
+pub fn Mesh.pipe(mut m: Mesh, at: Mat, r0: f32, r1: f32, y0: f32, y1: f32, sides: u64) {
+    let first = m.verts.len().to_u32()
+    let n = sides.to_u32()
+    for i in 0..sides {
+        let (s, c) = std.f32.sin_cos(i.to_f32() / sides.to_f32() * sim.TAU)
+        let out = at.dir(v3(c, 0.0, s)).norm()
+        let _ = m.vert(at.point(v3(c * r0, y0, s * r0)), out)
+        let _ = m.vert(at.point(v3(c * r1, y1, s * r1)), out)
+    }
+    for i in 0..n {
+        let a = first + i * 2
+        let b = first + (i + 1) % n * 2
+        for k in [a, a + 1, b, b, a + 1, b + 1] { m.idx.push(k) }
     }
 }

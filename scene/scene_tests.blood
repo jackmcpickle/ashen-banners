@@ -134,7 +134,7 @@ test "the lamps nearest the hero shine, brightest first, and the rest stay dark"
 }
 
 test "the height texture tells the river bed from the bank" {
-    let g = Ground { h: [0.0 - 0.75, 0.0, 0.5, 9.0], props: [] }
+    let g = Ground { h: [0.0 - 0.75, 0.0, 0.5, 9.0], walk: [], vista: [], props: [], starts: [] }
     let px = height_picture(g)
     assert px[0] == 64 && px[1] == 128 && px[2] == 170 && px[3] == 255
 }
@@ -171,8 +171,10 @@ test "depth runs from 0 at the near plane to 1 at the far one" {
 }
 
 test "every mesh is whole: triangles, real corners, unit normals" {
-    for id in 0..MESHES {
-        if id == M_TERRAIN { continue }
+    // Numbers that nothing uses any more.
+    let spare: Vec<u64> = [1, 2, 4, 13, 14, 18, 34, 110, 111, 115, 127]
+    for id in 0..128u64 {
+        if id == M_TERRAIN || spare.contains(id) { continue }
         let m = build_mesh(id)
         assert m.idx.len() > 0 && m.idx.len() % 3 == 0
         for i in m.idx { assert i.to_u64() < m.verts.len() }
@@ -291,6 +293,9 @@ test "a match in full swing always makes a drawable frame" {
         draw_notes(mut s.frame, s.fonts, s.notes, SW, 1.0)
         s.frame.seal()
         assert s.frame.insts.len() > 100
+        // The land, and the whole body of the champion being followed, whatever else is in view.
+        let id = w.heroes[(t / 300) % 6].id.to_u64()
+        assert s.frame.solid[M_TERRAIN].len() == 1 && s.frame.solid[M_HERO + id * PARTS + PART_CHEST].len() > 0
         assert drawable(s.frame)
     }
 }
@@ -313,4 +318,156 @@ test "every champion can be shown, and every screen laid out" {
     draw_end(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
     assert paused > 0 && s.frame.quads.len() > paused
     assert drawable(s.frame)
+}
+
+test "the hero stays in sight: what stands in the way thins out, and comes back" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    // Seat 1's own watchtower, between the camera and the hero.
+    let t = sim.tower_pos(.Jade, 1)
+    let i = w.heroes[1].unit.ix.to_u64()
+    let place = t.add(sim.v2(3.0, 2.6))
+    w.units[i].pos = place
+    w.units[i].prev = place
+    let slot = w.units.find_index(|u| u.kind is .Tower && u.pos.dist(t) < 0.1) ?? 0
+    s.time = 1.0
+    s.follow(w, 1, 0.75, 0.42, 10.5, 1.0, true)
+    s.world(w, 1, 1.0)
+    assert s.bodies[slot] == 0.0
+    // Seen from the other side it's solid again, but only after a moment.
+    s.time = 1.016
+    s.follow(w, 1, 0.75 + sim.PI, 0.42, 10.5, 1.0, false)
+    s.world(w, 1, 1.0)
+    assert s.bodies[slot] > 0.0 && s.bodies[slot] < 1.0
+    for k in 0..90u64 {
+        s.time = 1.05 + k.to_f32() * 0.016
+        s.follow(w, 1, 0.75 + sim.PI, 0.42, 10.5, 1.0, false)
+        s.world(w, 1, 1.0)
+    }
+    assert s.bodies[slot] == 1.0
+}
+
+test "the camera never sinks into the ground, wherever a hero stands" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let i = w.heroes[0].unit.ix.to_u64()
+    for c in 0..sim.SIZE * sim.SIZE {
+        if c % 97 != 0 || w.map.tiles[c].solid() { continue }
+        w.units[i].pos = sim.cell_center(c)
+        w.units[i].prev = w.units[i].pos
+        for k in 0..6u64 {
+            s.follow(w, 0, k.to_f32() * 1.05, 0.10, 17.0, 1.0, true)
+            assert s.cam.eye.y >= s.ground.at(sim.v2(s.cam.eye.x, -s.cam.eye.z)) + 0.5
+        }
+    }
+}
+
+test "what looks solid stands on solid ground, so no prop invents a wall" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let walls: u64 = 0
+    let stray: u64 = 0
+    for p in g.props {
+        let k = if p.mesh >= KIT_MESH { p.mesh - KIT_MESH } else { KIT }
+        let kit = k == K_MAPLE || k == K_PINE || k == K_GROVE || k == K_PEAK || k == K_PEAK + 1 || k == K_PEAK + 2 || k == K_JUNK || k == K_CLOUD_PINE || k == K_DOCK
+        let wall = kit || k == K_WILLOW || p.mesh == M_SNAG || p.mesh == M_STAKES || p.mesh == M_GUARDIAN || p.mesh == M_SHRINE || p.mesh == M_CART || p.mesh == M_RICK
+        if !wall { continue }
+        walls += 1
+        if map.open_at(sim.v2(p.m.t.x, -p.m.t.z)) { stray += 1 }
+    }
+    assert walls > 500 && stray == 0
+}
+
+test "joints ease from one action to the next, and settle at once when told to" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let u = w.units[w.heroes[0].unit.ix.to_u64()]
+    let m = Motion {}
+    m.follow(w, u, 1.0, 0.0)
+    let stand = m.pose.lean
+    u.act = .Run
+    u.stride = 0.9
+    m.follow(w, u, 1.016, 0.016)
+    let run = pose_of(w, u, 1.016).lean
+    assert m.pose.lean < stand && m.pose.lean > run
+    m.follow(w, u, 1.016, 0.0)
+    assert close(m.pose.lean, run)
+}
+
+test "every scenery piece is whole at every level, and gets simpler with distance" {
+    for id in 0..KIT {
+        let until = kit_levels(id)
+        assert until.len() > 0 && until[until.len() - 1] == 0.0
+        if !kit_file(id).is_empty() { continue }
+        let last: u64 = 1000000
+        for level in 0..until.len() {
+            let (verts, idx) = to_model(kit_part(id, level))
+            assert idx.len() > 0 && idx.len() % 3 == 0 && idx.len() < last
+            last = idx.len()
+            for i in idx { assert i.to_u64() < verts.len() }
+            for v in verts { assert v.surface[0] >= 1 && v.surface[0] <= 13 && v.color[3] > 40 }
+        }
+    }
+}
+
+test "the bridge carries feet over the river, and wading never goes deep" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let mid = sim.v2(80.0, 80.0)
+    assert g.at(mid) > 0.9 && g.h[160 * GRID + 160] < RIVER
+    for c in 0..sim.SIZE * sim.SIZE { assert !(map.tiles[c] is .Water) || g.at(sim.cell_center(c)) >= RIVER - 0.37 }
+    // Each stone of the bridge sits on the road's rise.
+    let stones = bridge_stones()
+    assert stones.len() > 40
+    for (piece, m) in stones { assert piece == K_FOOT || sim.fabs(m.t.y - bridge_rise(m.t.x)) < 0.03 }
+}
+
+test "dressing a model doubles only the corners that two sides share, and keeps its shape" {
+    let m = Mesh.new()
+    m.own(v3(0.25, 0.25, 0.25), STONE)
+    m.block(Mat.id(), 1.0, 1.0, 0.0, 2.0, 1.0, 1.0)
+    let (verts, idx) = to_model(m)
+    let grey = v3(0.5, 0.5, 0.5)
+    let (out, order, span) = dress(verts, idx, Wear { tile: T_ROCK }, grey, 0.0)
+    assert order.len() == idx.len() && out.len() == verts.len() && span >= 2.0
+    for k in 0..idx.len() {
+        let (a, b) = (verts[idx[k].to_u64()], out[order[k].to_u64()])
+        assert a.x == b.x && a.y == b.y && a.z == b.z
+        // Half as bright as the tile's average, kept as a square root; whole weight on the one bone.
+        assert b.bones[0] == 0 && b.weights[0] == 255 && b.bones[1] > 176 && b.bones[1] < 184
+    }
+}
+
+test "a tile file is read whole or not at all" {
+    // Four texels square, one level: a white block, then flat normals.
+    let d: Vec<u8> = [0x41, 0x42, 0x54, 0x31, 4, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0]
+    for _ in 0..4u64 { d.push(0xff) }
+    for _ in 0..20u64 { d.push(0) }
+    let t = try Tile.parse(d)
+    let .Ok(good) = t else { return assert false }
+    assert good.colour.len() == 8 && good.normal.len() == 16 && close(good.mean.x, 1.0)
+    d.push(0)
+    assert (try Tile.parse(d)).is_err()
+}
+
+test "each quay is the other turned half round, and dry land where the lane runs" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    for k in 0..37u64 {
+        let (p, _) = bend_at(k.to_f32() - 18.0)
+        assert map.open_at(p) && sim.fabs(g.at(p)) < 0.2 && sim.fabs(g.at(sim.mirror(p))) < 0.2
+    }
+    let boats: u64 = 0
+    for p in g.props {
+        if p.mesh == KIT_MESH + K_SAMPAN {
+            boats += 1
+            assert !map.open_at(sim.v2(p.m.t.x, -p.m.t.z))
+        }
+    }
+    assert boats == 2
+}
+
+test "the sides differ by brightness as well as by hue" {
+    let eye = v3(0.2126, 0.7152, 0.0722)
+    let ratio = team_color(.Jade).dot(eye) / team_color(.Cinder).dot(eye)
+    assert ratio > 2.7 && ratio < 3.6
 }

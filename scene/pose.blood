@@ -2,12 +2,14 @@
 /// the unit's current action, so what you see is exactly when the hit lands.
 namespace scene
 
-/// Joint angles in radians. Arms hang at 0 and rise forward; `yaw` swings them outward.
+/// Joint angles in radians. Arms hang at 0 and rise forward; `ry` and `ly` swing them outward.
 @derive(Copy)
 pub struct Pose {
     crouch: f32 = 0.0
     lean: f32 = 0.0
     twist: f32 = 0.0
+    /// Sideways tilt of the hips, toward the right hand.
+    roll: f32 = 0.0
     spin: f32 = 0.0
     fall: f32 = 0.0
     hop: f32 = 0.0
@@ -21,385 +23,596 @@ pub struct Pose {
     ll: f32 = 0.0
     rk: f32 = 0.0
     lk: f32 = 0.0
+    /// How far the feet stand apart.
+    wide: f32 = 0.06
+    /// Head turn and nod on top of the chest's.
+    look: f32 = 0.0
+    nod: f32 = 0.0
     /// Weapon angle in the hand: 0 points it forward of the forearm, negative lays it along the arm.
     wp: f32 = 0.55
     wy: f32 = 0.0
+    /// Whether the left hand holds the shaft too, when it can reach.
+    both: f32 = 0.0
+}
+
+/// Part of the way from `a` to `b`. Spins aren't eased: a full turn is no turn.
+pub fn Pose.mix(a: Pose, b: Pose, t: f32) -> Pose {
+    Pose {
+        crouch: sim.mix(a.crouch, b.crouch, t), lean: sim.mix(a.lean, b.lean, t), twist: sim.mix(a.twist, b.twist, t), roll: sim.mix(a.roll, b.roll, t),
+        spin: b.spin, fall: sim.mix(a.fall, b.fall, t), hop: sim.mix(a.hop, b.hop, t),
+        ra: sim.mix(a.ra, b.ra, t), ry: sim.mix(a.ry, b.ry, t), re: sim.mix(a.re, b.re, t), la: sim.mix(a.la, b.la, t), ly: sim.mix(a.ly, b.ly, t), le: sim.mix(a.le, b.le, t),
+        rl: sim.mix(a.rl, b.rl, t), ll: sim.mix(a.ll, b.ll, t), rk: sim.mix(a.rk, b.rk, t), lk: sim.mix(a.lk, b.lk, t), wide: sim.mix(a.wide, b.wide, t),
+        look: sim.mix(a.look, b.look, t), nod: sim.mix(a.nod, b.nod, t), wp: sim.mix(a.wp, b.wp, t), wy: sim.mix(a.wy, b.wy, t), both: sim.mix(a.both, b.both, t),
+    }
+}
+
+/// What a body carries over from one frame to the next, so that joints ease and cloth trails.
+@derive(Copy)
+pub struct Motion {
+    gen: u32 = 0
+    pose: Pose = Pose {}
+    /// Velocity as the cloth feels it: late.
+    drag: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+    facing: f32 = 0.0
+    /// How far behind the last turn the cloth still hangs.
+    swing: f32 = 0.0
+}
+
+/// Moves `m` on by `dt`. A `dt` of 0 settles everything at once.
+pub fn Motion.follow(mut m: Motion, w: sim.World, u: sim.Unit, time: f32, dt: f32) {
+    let want = pose_of(w, u, time)
+    let v = lift(u.vel.add(u.push), u.vz * 0.6)
+    if dt <= 0.0 || m.gen != u.gen {
+        m.gen = u.gen
+        m.pose = want
+        m.drag = v
+        m.facing = u.facing
+        m.swing = 0.0
+        return
+    }
+    // Blows snap; steps and stances flow.
+    let rate: f32 = match u.act { .Idle | .Guard => 11.0, .Run => 18.0, .Stagger | .Launched | .Down | .Dead => 24.0, _ => 38.0 }
+    m.pose = m.pose.mix(want, 1.0 - std.f32.exp(-dt * rate))
+    m.drag = m.drag.mix(v, 1.0 - std.f32.exp(-dt * 7.0))
+    let turn = sim.wrap_angle(u.facing - m.facing)
+    m.facing = u.facing
+    m.swing = sim.clampf((m.swing + turn) * std.f32.exp(-dt * 6.0), -1.2, 1.2)
 }
 
 priv fn ease(t: f32) -> f32 { std.f32.smoothstep(0.0, 1.0, t) }
 
-/// Runs -1 (drawn back) to 1 (followed through), crossing 0 as the blow lands at `at`.
+/// Runs -1 (drawn back) to 1 (followed through), crossing 0 as the blow lands at `at`. The draw is
+/// slow and the cut is fast; afterwards the weight carries on a little before it settles.
 priv fn swing(t: f32, at: f32, dur: f32) -> f32 {
-    if t < at * 0.55 { 0.0 - ease(t / (at * 0.55)) }
-    else if t < at * 1.35 { 0.0 - 1.0 + 2.0 * ease((t - at * 0.55) / (at * 0.8)) }
-    else { 1.0 - 0.6 * ease((t - at * 1.35) / sim.fmax(dur - at * 1.35, 0.05)) }
+    if t < at * 0.62 { -ease(t / (at * 0.62)) * 1.12 }
+    else if t < at * 1.30 {
+        let k = (t - at * 0.62) / (at * 0.68)
+        -1.12 + 2.24 * k * k * (3.0 - 2.0 * k)
+    }
+    else { 1.12 - 0.85 * ease((t - at * 1.30) / sim.fmax(dur - at * 1.30, 0.05)) }
 }
 
-priv fn walk_pose(u: sim.Unit, time: f32, run: bool) -> Pose {
-    let s = u.stride * (if u.kind is .Hero { 1.75 } else { 2.3 })
-    let k: f32 = if run { 0.85 } else { 0.5 }
+/// Two steps to a cycle: the free leg folds as it passes, the body rises over the planted one, and
+/// hips and shoulders turn against each other.
+priv fn walk_pose(u: sim.Unit, id: u64) -> Pose {
+    let hero = id < 6
+    let heavy = id == 2 || u.kind is .Clay | .Sleeper
+    let s = u.stride * (if u.kind is .Sleeper { 0.8 } else if hero { 1.75 } else { 2.3 })
+    let k: f32 = if heavy { 0.62 } else if hero { 0.88 } else { 0.55 }
     let a = std.f32.sin(s)
     let b = std.f32.cos(s)
-    Pose {
-        lean: 0.0 - 0.18 * k * 1.6, hop: sim.fabs(b) * 0.07, twist: a * 0.16,
-        rl: a * k, ll: 0.0 - a * k, rk: sim.fmax(0.0 - b, 0.0) * 1.1 * k + 0.1, lk: sim.fmax(b, 0.0) * 1.1 * k + 0.1,
-        ra: 0.35 - a * 0.35, la: 0.15 + a * 0.7, re: 0.7, le: 0.9, wp: 0.35 + std.f32.sin(time) * 0.0,
+    let low = Pose {
+        lean: if heavy { -0.16 } else if hero { -0.30 } else { -0.16 }, hop: sim.fabs(b) * (if heavy { 0.045 } else { 0.075 }) - 0.02, twist: a * (if heavy { 0.24 } else { 0.18 }), roll: b * (if heavy { 0.09 } else { 0.035 }),
+        rl: a * k + 0.08, ll: -a * k + 0.08, rk: sim.fmax(b, 0.0) * 1.5 * k + 0.12, lk: sim.fmax(-b, 0.0) * 1.5 * k + 0.12, crouch: 0.05,
+        ra: 0.35 - a * 0.30, la: 0.15 + a * 0.75, re: 0.75, le: 1.0, ry: 0.15, ly: 0.10, wp: 0.35, nod: 0.10,
+    }
+    match id {
+        // Long weapons are carried low across the body in both hands, or trailed.
+        0 | 5 => Pose { ra: 0.10 - a * 0.12, re: 0.95, ry: 0.25, wp: -0.35, wy: 0.35, both: 1.0, la: 0.6, le: 0.9, ..low }
+        // The maul rides on the shoulder.
+        2 => Pose { ra: 0.75 - a * 0.10, re: 1.75, ry: -0.05, wp: 0.75, la: 0.2 + a * 0.6, le: 1.1, wide: 0.12, ..low }
+        // Blades swept back like tail feathers.
+        1 => Pose { lean: -0.46, ra: -0.55 - a * 0.12, la: -0.55 + a * 0.12, re: 0.12, le: 0.12, ry: 0.32, ly: 0.32, wp: -0.75, ..low }
+        3 => Pose { lean: -0.12, ra: 0.80 - a * 0.10, re: 0.80, ry: 0.10, wp: 0.10, la: 0.25 + a * 0.35, ..low }
+        _ => low
+    }
+}
+
+/// Standing easy. Weight shifts from foot to foot, and each champion waits in their own way.
+priv fn idle_pose(id: u64, time: f32, seed: f32) -> Pose {
+    let breath = std.f32.sin(time * 1.9 + seed) * 0.03
+    let shift = std.f32.sin(time * 0.55 + seed * 1.7)
+    let glance = std.f32.smoothstep(0.55, 0.95, std.f32.sin(time * 0.37 + seed * 2.3)) * 0.55
+    let base = Pose { lean: -0.03 + breath, crouch: 0.05, roll: shift * 0.03, twist: shift * 0.05, ra: 0.45 + breath, re: 0.7, la: 0.1 - breath, ly: 0.12, rl: 0.16, ll: -0.14, wp: 0.75, wide: 0.10, look: glance }
+    match id {
+        // Glaive grounded upright at his side.
+        0 => Pose { ra: 0.62 + breath, ry: 0.32, re: 0.52, wp: 0.42, la: 0.12, le: 0.35, ly: 0.20, rl: 0.10, ll: -0.12, ..base }
+        // Coiled and turned aside, one blade forward, one behind.
+        1 => Pose { crouch: 0.16, lean: -0.12 + breath, twist: 0.42 + shift * 0.05, ra: -0.25, re: 0.55, ry: 0.35, la: 1.05 + breath, le: 0.55, ly: -0.05, wp: -0.35, rl: -0.30, ll: 0.42, look: -0.30, ..base }
+        // Feet planted, the maul over a shoulder.
+        2 => Pose { crouch: 0.08, ra: 0.62 + breath, re: 1.72, ry: 0.10, wp: 0.98, la: 0.20, ly: 0.30, le: 0.55, wide: 0.20, nod: 0.05, ..base }
+        // Leaning on the staff, the other hand at his beard.
+        3 => Pose { lean: 0.02 + breath, ra: 0.70, ry: 0.22, re: 0.60, wp: 0.28, la: 0.55 + breath, ly: -0.25, le: 1.75, nod: 0.08, ..base }
+        // Bow low, weight on the back foot.
+        4 => Pose { twist: 0.28, la: 0.28 + breath, ly: 0.30, le: 0.18, ra: 0.10, re: 0.45, ry: 0.10, rl: -0.22, ll: 0.24, look: -0.15 + glance, ..base }
+        // Stooped over the scythe.
+        5 => Pose { lean: -0.20 + breath, crouch: 0.10, ra: 0.72 + breath, ry: 0.20, re: 0.62, wp: 0.42, la: 0.35, le: 0.55, both: 0.6, nod: -0.12, ..base }
+        _ => base
     }
 }
 
 pub fn pose_of(w: sim.World, u: sim.Unit, time: f32) -> Pose {
     let t = u.act_t
-    let breath = std.f32.sin(time * 1.9 + u.home.x) * 0.03
-    let idle = Pose { lean: 0.0 - 0.03 + breath, crouch: 0.05, ra: 0.45 + breath, re: 0.7, la: 0.1 - breath, rl: 0.16, ll: 0.0 - 0.14, wp: 0.75 }
     let id: u64 = if u.hero != sim.NO_HERO { w.heroes[u.hero.to_u64()].id.to_u64() } else { 9 }
+    let p = act_pose(w, u, id, time)
+    // Every hit shows as a jolt through the body, whatever it's doing.
+    let jolt: f32 = if u.act is .Dead | .Down | .Launched || u.since_hit > 0.3 { 0.0 } else { (1.0 - u.since_hit / 0.3) * (if u.act is .Idle | .Run | .Guard { 1.0 } else { 0.45 }) }
+    if jolt <= 0.0 { return p }
+    let side: f32 = if (u.hp * 7.0).to_i64() % 2 == 0 { 1.0 } else { -1.0 }
+    Pose { lean: p.lean + jolt * 0.24, twist: p.twist + side * jolt * 0.30, nod: p.nod + jolt * 0.25, crouch: p.crouch + jolt * 0.07, la: p.la - jolt * 0.35, look: p.look + side * jolt * 0.25 - t * 0.0, ..p }
+}
+
+priv fn act_pose(w: sim.World, u: sim.Unit, id: u64, time: f32) -> Pose {
+    let t = u.act_t
     let bow = id == 4 || u.kind is .Archer
+    let pole = id == 0 || id == 2 || id == 5 || u.kind is .Spear | .Captain
+    let grip: f32 = if pole { 1.0 } else { 0.0 }
     match u.act {
-        .Idle => idle
-        .Run => walk_pose(u, time, u.kind is .Hero)
-        .Dash => Pose { lean: 0.0 - 0.75, crouch: 0.25, rl: 0.9, ll: 0.0 - 0.8, rk: 0.7, lk: 0.5, ra: 0.0 - 0.7, la: 0.0 - 0.8, re: 0.2, le: 0.2, wp: 0.0 }
-        .Guard => Pose { crouch: 0.22, lean: 0.0 - 0.08, twist: 0.3, ra: 1.35, ry: 0.0 - 0.5, re: 0.9, la: 1.3, ly: 0.4, le: 0.9, rl: 0.35, ll: 0.0 - 0.35, wp: 0.55, wy: 1.2 }
-        .Stagger => Pose { lean: 0.42 - t * 0.3, crouch: 0.15, twist: std.f32.sin(t * 26.0) * 0.12, ra: 0.0 - 0.6, la: 0.0 - 0.5, ry: 0.7, ly: 0.7, rl: 0.4, ll: 0.0 - 0.2 }
-        .Launched => Pose { fall: 1.25, spin: t * 2.0, ra: 1.9, la: 1.7, ry: 0.8, ly: 0.8, rl: 0.6, ll: 0.2, rk: 0.7, lk: 0.4 }
-        .Down => Pose { fall: 1.52 * (1.0 - ease((t - u.act_dur + 0.28) / 0.28)), ra: 0.6, la: 0.5, ry: 0.9, ly: 0.9, rl: 0.3 }
-        .Dead => Pose { fall: 1.52 * ease(t / 0.32), ra: 1.2, la: 1.0, ry: 0.9, ly: 0.9, rl: 0.35, rk: 0.5 }
+        .Idle => idle_pose(id, time, u.home.x + u.home.y * 3.1 + u.gen.to_f32())
+        .Run => walk_pose(u, id)
+        .Dash => {
+            let k = ease(t / 0.08) * (1.0 - ease((t - 0.22) / 0.10))
+            Pose { lean: -0.35 - 0.60 * k, crouch: 0.12 + 0.24 * k, rl: 1.05 * k, ll: -0.95 * k, rk: 0.8 * k, lk: 0.35, ra: -0.3 - 0.6 * k, la: -0.3 - 0.7 * k, re: 0.2, le: 0.2, ry: 0.25, ly: 0.25, wp: -0.35, nod: 0.35 }
+        }
+        .Guard => Pose { crouch: 0.24, lean: -0.10, twist: 0.32, ra: 1.35, ry: -0.5, re: 0.9, la: 1.3, ly: 0.4, le: 0.9, rl: 0.40, ll: -0.42, wp: 0.55, wy: 1.2, wide: 0.14, look: -0.2 }
+        .Stagger => {
+            let k = sim.fmax(1.0 - t * 1.6, 0.0)
+            Pose { lean: 0.12 + k * 0.42, crouch: 0.18, twist: std.f32.sin(t * 17.0) * 0.32 * k, roll: std.f32.sin(t * 13.0) * 0.10 * k, ra: -0.5 * k, la: 0.9 * k, ry: 0.8, ly: 0.8, re: 0.5, le: 0.8, rl: -0.45, ll: 0.35, rk: 0.35, nod: 0.30 * k, look: 0.35 * k }
+        }
+        .Launched => Pose { fall: 1.25, spin: t * 2.0, ra: 1.9 + std.f32.sin(t * 14.0) * 0.4, la: 1.7 - std.f32.sin(t * 14.0) * 0.4, ry: 0.8, ly: 0.8, rl: 0.6, ll: 0.1, rk: 0.7, lk: 0.4, nod: 0.3 }
+        .Down => Pose { fall: 1.50 * (1.0 - ease((t - u.act_dur + 0.28) / 0.28)), ra: 0.6, la: 0.5, ry: 0.9, ly: 0.9, rl: 0.3 }
+        .Dead => {
+            // Knees go first, then the rest.
+            let k = ease(t / 0.42)
+            Pose { fall: 1.50 * k * k, crouch: 0.35 * ease(t / 0.18) * (1.0 - k), lean: 0.2 * (1.0 - k), ra: 1.2, la: 1.0, ry: 0.9, ly: 0.9, rl: 0.35 * k, rk: 0.5, lk: 0.2, wide: 0.10, nod: 0.2 }
+        }
         .Light | .Heavy | .Skill => {
             let m = w.move_of(u)
             if bow && m.shape is .Shots | .Zone {
-                let draw = ease(t / sim.fmax(m.at, 0.05))
-                let loose: f32 = if t > m.at { ease((t - m.at) / 0.08) } else { 0.0 }
+                let draw = ease(t / sim.fmax(m.at * 0.85, 0.05))
+                let loose: f32 = if t > m.at { ease((t - m.at) / 0.07) } else { 0.0 }
+                let hold = draw * (1.0 - loose)
                 let up: f32 = if m.shape is .Zone { 0.8 } else { 0.0 }
-                return Pose { twist: 0.0 - 1.15, la: 1.5 + up, ly: 1.05, le: 0.05, ra: 1.5 + up * 0.6, ry: 0.0 - 0.95 + draw * (1.0 - loose) * 0.5, re: 1.2 + draw * (1.0 - loose) * 1.1, rl: 0.0 - 0.3, ll: 0.35, crouch: 0.1, wp: 0.0 }
+                return Pose { twist: -1.15, lean: up * 0.25, la: 1.5 + up + loose * 0.06, ly: 1.05, le: 0.05, ra: 1.5 + up * 0.6 - loose * 0.25, ry: -0.95 + hold * 0.5 + loose * 0.9, re: 1.2 + hold * 1.1 - loose * 0.6, rl: -0.42, ll: 0.46, crouch: 0.14, wide: 0.10, wp: 0.0, look: 0.35 }
             }
             let s = swing(t, m.at, m.dur)
+            let sweep = sim.clampf(s, -1.0, 1.0)
             if m.shape is .Zone | .Ward {
-                return Pose { ra: 1.6 + s * 0.9, re: 0.25, la: 1.4 + s * 0.9, ly: 0.7, ry: 0.5, wp: 0.0 - 0.1, lean: 0.12 - s * 0.2, hop: (1.0 - s * s) * 0.12, rl: 0.25, ll: 0.0 - 0.25 }
+                // Raised high, then brought down hard.
+                if id == 2 { return Pose { lean: 0.10 - s * 0.20, crouch: 0.20 + s * 0.12, ra: 1.2 - s * 0.4, la: 1.2 - s * 0.4, re: 1.7, le: 1.7, ry: -0.35, ly: -0.35, wp: 0.6, rl: 0.45, ll: -0.40, wide: 0.22, nod: -0.15 } }
+                return Pose { ra: 1.6 - s * 0.9, re: 0.35, la: 1.5 - s * 0.7, ly: 0.7, ry: 0.35, wp: 0.95 + s * 0.35, lean: 0.10 - s * 0.24, hop: sim.fmax(1.0 - s * s, 0.0) * 0.14, rl: 0.30, ll: -0.30, nod: -s * 0.15 }
             }
             if m.shape is .Shots {
-                return Pose { twist: 0.0 - s * 0.7, ra: 1.55, re: 0.25 - s * 0.2, la: 1.0, ly: 0.8, wp: 0.0 - 1.1 + s * 0.35, rl: 0.35, ll: 0.0 - 0.35, crouch: 0.12 }
+                return Pose { twist: -sweep * 0.75, lean: -0.05 - s * 0.10, ra: 1.55, re: 0.30 - sweep * 0.25, la: 1.05 + sweep * 0.2, ly: 0.8, le: 0.3, wp: -1.05 + sweep * 0.40, rl: 0.42, ll: -0.42, crouch: 0.14, wide: 0.10 }
             }
             if m.shape is .Rush {
-                return Pose { lean: 0.0 - 0.75, crouch: 0.3, ra: 1.45, re: 0.05, wp: 0.0 - 1.4, la: 0.0 - 0.7, rl: 1.0, ll: 0.0 - 0.9, rk: 0.8, lk: 0.4, twist: 0.35, spin: if id == 1 { t / m.dur * sim.TAU * 2.0 } else { 0.0 } }
+                let k = ease(t / 0.07)
+                return Pose { lean: -0.80 * k, crouch: 0.30 * k, ra: 1.45, re: 0.05, wp: -1.45, la: if id == 1 { 1.45 } else { 1.0 }, ly: 0.1, le: 0.1, both: if id == 0 { 1.0 } else { 0.0 }, rl: 1.05 * k, ll: -1.0 * k, rk: 0.8, lk: 0.4, twist: 0.35, nod: 0.45, spin: if id == 1 { ease(t / m.dur) * sim.TAU * 2.0 } else { 0.0 } }
             }
             if m.shape is .Ring {
                 // The maul comes down overhead; everything else goes round.
                 if id == 2 || u.kind.boss() {
-                    return Pose { ra: 1.6 - s * 1.25, la: 1.6 - s * 1.25, re: 0.35, le: 0.35, ry: 0.0 - 0.28, ly: 0.0 - 0.28, wp: 0.0 - 0.9 - s * 0.5, lean: 0.25 - s * 0.55, crouch: sim.fmax(s, 0.0) * 0.42, hop: (1.0 - sim.fabs(s)) * 0.75, rl: 0.5, ll: 0.0 - 0.3, rk: 0.4, lk: 0.4 }
+                    return Pose { ra: 1.75 - s * 1.25, la: 1.75 - s * 1.25, re: 0.35, le: 0.35, ry: -0.28, ly: -0.28, wp: -0.75 - s * 0.55, both: grip, lean: 0.28 - s * 0.58, crouch: sim.fmax(s, 0.0) * 0.42, hop: sim.fmax(1.0 - s * s, 0.0) * 0.80, rl: 0.55, ll: -0.35, rk: 0.4, lk: 0.4, wide: 0.16, nod: -0.1 }
                 }
                 let turns: f32 = if m.hits > 1 { m.dur * 2.4 } else { 1.0 }
-                return Pose { spin: 0.0 - ease(t / m.dur) * sim.TAU * std.f32.floor(turns), ra: 1.4, ry: 0.5, re: 0.1, wp: 0.0 - 1.35, la: 1.2, ly: 1.1, crouch: 0.22, rl: 0.45, ll: 0.0 - 0.45, lean: 0.0 - 0.1 }
+                let k = if m.hits > 1 { t / m.dur } else { ease(t / m.dur) }
+                let bob = std.f32.sin(t * 9.0)
+                return Pose { spin: -k * sim.TAU * std.f32.floor(turns), ra: 1.42 + bob * 0.16, ry: 0.5, re: 0.1, wp: -1.40 + bob * 0.12, la: 1.2 - bob * 0.2, ly: 1.1, le: 0.2, crouch: 0.24 + bob * 0.05, rl: 0.45, ll: -0.45, lean: -0.12, wide: 0.12, hop: if m.hits > 1 { sim.fabs(bob) * 0.08 } else { ease(t / m.at) * (1.0 - ease((t - m.at) / 0.2)) * 0.18 } }
             }
             if m.hits > 1 {
                 let q = std.f32.sin((t - m.at) / m.dur * m.hits.to_f32() * sim.PI * 1.15)
-                return Pose { twist: q * 0.9, ra: 1.45, re: 0.15 + q * 0.1, ry: q * 0.4, wp: 0.0 - 1.2, la: 1.3, ly: 0.0 - q * 0.5, le: 0.3, lean: 0.0 - 0.22, crouch: 0.2, rl: 0.55, ll: 0.0 - 0.5 }
+                let r = std.f32.cos((t - m.at) / m.dur * m.hits.to_f32() * sim.PI * 1.15)
+                return Pose { twist: q * 0.9, ra: 1.45 + r * 0.25, re: 0.15 + q * 0.1, ry: q * 0.4, wp: -1.25, la: 1.3 - r * 0.25, ly: -q * 0.5, le: 0.2, lean: -0.24, crouch: 0.22, rl: 0.55 + q * 0.1, ll: -0.5 + q * 0.1, roll: q * 0.05, look: -q * 0.5 }
             }
             if u.act is .Heavy {
                 // Overhead cut, or a rising one for the launcher.
                 let rise = u.act_ix == 1
-                let a = if rise { 0.5 + (s + 1.0) * 1.05 } else { 2.5 - (s + 1.0) * 1.0 }
-                return Pose { ra: a, la: a - 0.2, re: 0.25, le: 0.4, ry: 0.0 - 0.2, ly: 0.0 - 0.2, wp: 0.0 - 1.15, lean: if rise { 0.0 - 0.3 + s * 0.35 } else { 0.2 - (s + 1.0) * 0.3 }, twist: s * 0.35, crouch: 0.18, hop: (1.0 - s * s) * 0.16, rl: 0.6, ll: 0.0 - 0.55 }
+                let a = if rise { 0.45 + (s + 1.0) * 1.10 } else { 2.55 - (s + 1.0) * 1.05 }
+                return Pose { ra: a, la: a - 0.2, re: 0.25, le: 0.4, ry: -0.2, ly: -0.2, wp: -1.15, both: grip, lean: if rise { -0.34 + s * 0.40 } else { 0.24 - (s + 1.0) * 0.34 }, twist: sweep * 0.40, crouch: if rise { 0.24 - s * 0.16 } else { 0.12 + sim.fmax(s, 0.0) * 0.16 }, hop: sim.fmax(1.0 - s * s, 0.0) * 0.20, rl: 0.65, ll: -0.60, rk: 0.2, lk: 0.3, wide: 0.12, nod: if rise { 0.25 } else { -0.10 } }
             }
             if u.kind.troop() && !(u.kind is .Captain) {
-                return Pose { ra: 1.0 + s * 0.35, re: 0.9 - (s + 1.0) * 0.42, wp: 0.0 - 1.0 + s * 0.1, twist: 0.3 + s * 0.3, lean: 0.0 - 0.1 - s * 0.12, la: 0.9, rl: 0.35, ll: 0.0 - 0.35 }
+                return Pose { ra: 1.0 + s * 0.35, re: 0.9 - (s + 1.0) * 0.42, wp: -1.0 + s * 0.1, twist: 0.3 + sweep * 0.40, lean: -0.08 - s * 0.18, la: 0.9, ly: 0.3, le: 0.9, rl: 0.20 + s * 0.28, ll: -0.40, rk: 0.15, crouch: 0.08 + sim.fmax(s, 0.0) * 0.06, look: -0.3 }
+            }
+            if u.kind is .Clay | .Sleeper {
+                return Pose { ra: 1.9 - (s + 1.0) * 0.75, re: 0.6 - s * 0.35, la: 0.5 + s * 0.3, le: 0.7, wp: -0.9, twist: -sweep * 0.55, lean: 0.12 - s * 0.32, crouch: 0.10 + sim.fmax(s, 0.0) * 0.14, rl: 0.35 + s * 0.1, ll: -0.35, wide: 0.16 }
             }
             // Light cuts alternate sides, dipping a little lower each time.
-            let side: f32 = if u.act_ix % 2 == 0 { 1.0 } else { 0.0 - 1.0 }
-            Pose { twist: 0.0 - s * side * 1.05, ra: 1.42 - u.act_ix.to_f32() * 0.05, ry: s * side * 0.0 + 0.15, re: 0.22, wp: 0.0 - 1.25, la: 1.0 + s * 0.3, ly: 0.35, le: 0.6, lean: 0.0 - 0.16, crouch: 0.15, rl: 0.5 * side, ll: 0.0 - 0.5 * side, wy: side * 0.2 }
+            let side: f32 = if u.act_ix % 2 == 0 { 1.0 } else { -1.0 }
+            let step = u.act_ix.to_f32()
+            Pose { twist: -s * side * 1.05, ra: 1.46 - step * 0.05 - s * side * 0.12, ry: 0.15, re: 0.22 + (1.0 - sim.fabs(sweep)) * 0.05, wp: -1.25, la: if id == 1 { 1.42 + s * side * 0.12 } else { 1.0 + s * 0.3 }, ly: if id == 1 { 0.15 } else { 0.35 }, le: if id == 1 { 0.22 } else { 0.6 }, both: grip * 0.9, lean: -0.10 - sim.fmax(s, 0.0) * 0.14, crouch: 0.15, rl: 0.5 * side * (0.6 + sweep * 0.4), ll: -0.5 * side * (0.6 + sweep * 0.4), roll: s * side * 0.05, wy: side * 0.2, look: s * side * 0.55, wide: 0.10 }
         }
     }
 }
 
-/// How a body is dressed.
+/// Which parts make up a body, and how it's put together.
 @derive(Copy)
-pub struct Look {
-    main: V3
-    trim: V3
-    skin: V3 = V3 { x: 0.42, y: 0.26, z: 0.17 }
-    team: V3
-    metal: V3 = V3 { x: 0.42, y: 0.44, z: 0.48 }
-    size: f32 = 1.0
-    wide: f32 = 1.0
-    weapon: u64
+pub struct Kit {
+    /// Meshes. 0 is no part.
+    chest: u64
+    hips: u64 = 0
+    head: u64
+    upper: u64 = M_ARM
+    fore: u64 = M_FORE
+    shin: u64 = M_SHIN
+    leg: u64 = M_THIGH
+    weapon: u64 = 0
     twin: bool = false
-    /// Fewer parts for the rank and file.
-    plain: bool = false
-    eyes: f32 = 0.0
+    shield: u64 = 0
+    /// The skirt: how many plates, how long, and how far from the axis they hang.
+    panel: u64 = 0
+    panels: u64 = 0
+    drop: f32 = 0.5
+    girth: f32 = 0.13
+    team: V3
+    /// For parts that take a colour but not the side's.
+    cloth: V3
+    size: f32 = 1.0
+    /// Shoulder and hip half-widths, and how thick the limbs are.
+    arms: f32 = 0.245
+    legs: f32 = 0.095
+    thick: f32 = 1.0
 }
 
 /// Where the parts that carry extras ended up.
 @derive(Copy)
-pub struct Rig { hips: Mat, chest: Mat, head: Mat, hand: Mat }
+pub struct Rig { hips: Mat, chest: Mat, head: Mat, hand: Mat, left: Mat }
 
-priv fn limb(mut f: Frame, m: Mat, w: f32, l: f32, c: V3, fl: f32) { f.put(M_LIMB, m.scale(w, l, w), c, 0.0, fl) }
+/// A bone's frame at `p` running along `dir`, with +x turned as near to `front` as it goes.
+priv fn limb_frame(p: V3, dir: V3, front: V3) -> Mat {
+    let y = dir.mul(-1.0)
+    let x = front.sub(y.mul(front.dot(y))).norm()
+    Mat { x, y, z: x.cross(y), t: p }
+}
 
-pub fn draw_body(mut f: Frame, base: Mat, p: Pose, k: Look, fl: f32) -> Rig {
-    let root = base.scale(k.size, k.size, k.size).move_by(0.0, p.hop, 0.0).rot_y(p.spin).move_by(0.0, if p.fall > 0.3 { 0.18 } else { 0.0 }, 0.0).rot_z(p.fall)
-    let hips = root.move_by(0.0, 0.92 - p.crouch * 0.6, 0.0)
+/// Upper arm and forearm that bring a hand from `from` toward `to`, elbow down and out.
+priv fn reach(from: V3, to: V3, out: f32) -> (Mat, Mat) {
+    let d = to.sub(from)
+    let l = sim.clampf(d.length(), 0.12, 0.60)
+    let dir = d.norm()
+    let h = std.f32.sqrt(sim.fmax(0.3025 * 0.3025 - l * l * 0.25, 0.0))
+    let pole = v3(-0.35, -1.0, out * 0.7)
+    let off = pole.sub(dir.mul(pole.dot(dir))).norm()
+    let elbow = from.add(dir.mul(l * 0.5)).add(off.mul(h))
+    let hand = from.add(dir.mul(l))
+    (limb_frame(from, elbow.sub(from).norm(), v3(1.0, 0.2, 0.0)), limb_frame(elbow, hand.sub(elbow).norm(), v3(0.6, 1.0, 0.0)))
+}
+
+pub fn draw_body(mut f: Frame, base: Mat, p: Pose, k: Kit, fl: f32) -> Rig {
+    let root = base.scale(k.size, k.size, k.size).move_by(0.0, p.hop, 0.0).rot_y(p.spin).move_by(0.0, sim.clampf(p.fall, 0.0, 1.0) * 0.16, 0.0).rot_z(p.fall)
+    let hips = root.move_by(0.0, 0.92 - p.crouch * 0.6, 0.0).rot_x(p.roll).rot_y(p.twist * 0.25)
+    let seat = hips.rot_z(p.lean * 0.25)
+    let thick = k.thick
     for s in 0..2u64 {
         let right = s == 0
-        let z: f32 = if right { 0.13 } else { 0.0 - 0.13 }
+        let z: f32 = if right { 1.0 } else { -1.0 }
         let a = (if right { p.rl } else { p.ll }) + p.crouch * 1.1
         let b = (if right { p.rk } else { p.lk }) + p.crouch * 2.0
-        let thigh = hips.move_by(0.0, 0.0, z * k.wide).rot_z(a)
-        if k.plain {
-            limb(mut f, thigh, 0.21, 0.90, k.main.mul(0.6), fl)
-        } else {
-            limb(mut f, thigh, 0.23, 0.47, k.main.mul(0.7), fl)
-            let shin = thigh.move_by(0.0, 0.0 - 0.45, 0.0).rot_z(0.0 - b)
-            limb(mut f, shin, 0.17, 0.44, k.trim, fl)
-            f.put(M_BOX, shin.move_by(0.06, 0.0 - 0.44, 0.0).scale(0.28, 0.09, 0.13), k.main.mul(0.35), 0.0, fl)
+        let t = hips.move_by(0.0, 0.0, z * k.legs).rot_x(-z * p.wide).rot_z(a)
+        f.put(k.leg, t.scale(thick, 1.0, thick), k.cloth, 0.0, fl)
+        f.put(k.shin, t.move_by(0.0, -0.45, 0.0).rot_z(-b), k.cloth, 0.0, fl)
+    }
+    if k.hips != 0 { f.put(k.hips, seat, k.team, 0.0, fl) }
+    // The skirt gives way to whichever thigh is under it.
+    for j in 0..k.panels {
+        let a = (j.to_f32() + 0.5) / k.panels.to_f32() * sim.TAU
+        let (sa, ca) = std.f32.sin_cos(a)
+        let leg = (if sa >= 0.0 { p.rl } else { p.ll }) + p.crouch * 1.1
+        let push = sim.fmax(leg * ca, 0.0) * 0.85 + sim.fabs(p.spin) * 0.0
+        let at = seat.move_by(ca * k.girth, 0.02, sa * k.girth * 1.22).rot_y(-a).rot_z(0.14 + push)
+        f.put(k.panel, at.scale(1.0, k.drop, 1.0), k.team, 0.0, fl)
+    }
+    let chest = hips.rot_y(p.twist * 0.75).rot_z(p.lean)
+    f.put(k.chest, chest, k.team, 0.0, fl)
+    // Right arm by its angles, then the left, which may have to find the shaft.
+    let r = chest.move_by(0.0, 0.485, k.arms).rot_y(-p.ry).rot_x(-0.12).rot_z(p.ra)
+    let rf = r.move_by(0.0, -0.30, 0.0).rot_z(p.re)
+    f.put(k.upper, r, k.team, 0.0, fl)
+    f.put(k.fore, rf, k.team, 0.0, fl)
+    let hand = rf.move_by(0.0, -0.305, 0.0).rot_y(p.wy).rot_z(p.wp)
+    let l = chest.move_by(0.0, 0.485, -k.arms).rot_y(p.ly).rot_x(0.12).rot_z(p.la)
+    let lf = l.move_by(0.0, -0.30, 0.0).rot_z(p.le)
+    if p.both > 0.05 {
+        let from = v3(0.0, 0.485, -k.arms)
+        // Far or near on the shaft, whichever is easier to hold.
+        let best = chest.local(hand.point(v3(0.42, 0.0, 0.0)))
+        for x in [-0.42f32, -0.25, 0.25] {
+            let q = chest.local(hand.point(v3(x, 0.0, 0.0)))
+            if q.sub(from).length() < best.sub(from).length() { best = q }
+        }
+        let far = best.sub(from).length()
+        let hold = p.both * std.f32.smoothstep(0.85, 0.62, far)
+        if hold > 0.05 {
+            let free = chest.local(lf.point(v3(0.0, -0.305, 0.0)))
+            let (a, b) = reach(from, free.mix(best, hold), -1.0)
+            l = chest.mul(a)
+            lf = chest.mul(b)
         }
     }
-    let chest = hips.rot_y(p.twist).rot_z(p.lean)
-    f.put(M_TORSO, chest.scale(0.50, 0.62, 0.74 * k.wide), k.main, 0.0, fl)
-    f.put(M_SKIRT, chest.move_by(0.0, 0.10, 0.0).scale(0.9, 0.85, 0.95 * k.wide), k.team, 0.0, fl)
-    if !k.plain {
-        // Sash and collar.
-        f.put(M_DRUM, chest.move_by(0.0, 0.10, 0.0).scale(0.36, 0.08, 0.50 * k.wide), k.trim, 0.0, fl)
-        // Breastplate, riding close to the torso.
-        f.put(M_BALL, chest.move_by(0.125, 0.38, 0.0).rot_z(0.0 - 0.16).scale(0.125, 0.17, 0.24 * k.wide), k.metal, 0.0, fl)
+    f.put(k.upper, l.rot_y(sim.PI), k.team, 0.0, fl)
+    f.put(k.fore, lf, k.team, 0.0, fl)
+    let left = lf.move_by(0.0, -0.305, 0.0).rot_y(-p.wy).rot_z(p.wp)
+    let plain = v3(1.0, 1.0, 1.0)
+    if k.weapon == M_BOW { f.put(M_BOW, lf.move_by(0.0, -0.305, 0.0).rot_z(-sim.PI * 0.5), plain, 0.0, fl * 0.5) }
+    else if k.weapon != 0 {
+        f.put(k.weapon, hand, plain, 0.0, fl * 0.5)
+        if k.twin { f.put(k.weapon, left, plain, 0.0, fl * 0.5) }
     }
-    let hand = chest
-    for s in 0..2u64 {
-        let right = s == 0
-        let z: f32 = if right { 1.0 } else { 0.0 - 1.0 }
-        let up = chest.move_by(0.0, 0.50, z * 0.29 * k.wide).rot_y((if right { 0.0 - p.ry } else { p.ly })).rot_x(0.0 - z * 0.12).rot_z(if right { p.ra } else { p.la })
-        f.put(M_BALL, chest.move_by(0.0, 0.52, z * 0.30 * k.wide).scale(0.15, 0.13, 0.15 * k.wide), k.metal, 0.0, fl)
-        let palm = up
-        if k.plain {
-            limb(mut f, up, 0.14, 0.56, k.main, fl)
-            palm = up.move_by(0.0, 0.0 - 0.54, 0.0)
-        } else {
-            limb(mut f, up, 0.16, 0.32, k.main, fl)
-            let fore = up.move_by(0.0, 0.0 - 0.30, 0.0).rot_z(if right { p.re } else { p.le })
-            limb(mut f, fore, 0.15, 0.28, k.trim, fl)
-            palm = fore.move_by(0.0, 0.0 - 0.30, 0.0)
-            f.put(M_BALL, palm.scale(0.065, 0.065, 0.065), k.skin, 0.0, fl)
-        }
-        let grip = palm.rot_y(if right { p.wy } else { 0.0 - p.wy }).rot_z(p.wp)
-        if right { hand = grip }
-        if (right && k.weapon != M_BOW) || k.twin { f.put(k.weapon, grip, v3(1.0, 1.0, 1.0), 0.0, fl * 0.5) }
-        if !right && k.weapon == M_BOW { f.put(M_BOW, palm.rot_z(0.0 - sim.PI * 0.5), v3(1.0, 1.0, 1.0), 0.0, fl * 0.5) }
-    }
-    let head = chest.move_by(0.0, 0.62, 0.0).rot_y(0.0 - p.twist * 0.7).rot_z(0.0 - p.lean * 0.7)
-    f.put(M_BALL, head.move_by(0.01, 0.15, 0.0).scale(0.125, 0.155, 0.12), k.skin, k.eyes, fl)
-    Rig { hips, chest, head, hand }
+    if k.shield != 0 { f.put(k.shield, lf.move_by(0.0, -0.18, -0.075).rot_y(sim.PI).rot_x(0.10), k.team, 0.0, fl) }
+    let head = chest.move_by(0.0, 0.62, 0.0).rot_y(p.look - p.twist * 0.5).rot_z(p.nod - p.lean * 0.65)
+    f.put(k.head, head, k.team, 0.0, fl)
+    Rig { hips: seat, chest, head, hand, left }
 }
 
-pub fn hero_look(id: u64, team: V3) -> Look {
+pub fn hero_kit(id: u64, team: V3) -> Kit {
+    let m = M_HERO + id * PARTS
+    let k = Kit { chest: m + PART_CHEST, hips: m + HIPS, head: m + PART_HEAD, upper: m + UPPER, fore: m + FORE, shin: m + SHIN, panel: m + PANEL, team, cloth: v3(0.03, 0.03, 0.04) }
     match id {
-        0 => Look { main: v3(0.035, 0.13, 0.19), trim: v3(0.40, 0.42, 0.40), team, weapon: M_GLAIVE, size: 1.08, wide: 1.08 }
-        1 => Look { main: v3(0.24, 0.035, 0.12), trim: v3(0.05, 0.04, 0.06), team, weapon: M_SABRE, twin: true, size: 0.98, wide: 0.90 }
-        2 => Look { main: v3(0.20, 0.10, 0.045), trim: v3(0.12, 0.12, 0.13), team, weapon: M_MAUL, size: 1.24, wide: 1.32, metal: v3(0.26, 0.24, 0.23) }
-        3 => Look { main: v3(0.085, 0.07, 0.27), trim: v3(0.46, 0.40, 0.26), team, weapon: M_STAFF, size: 1.03, wide: 0.92 }
-        4 => Look { main: v3(0.40, 0.42, 0.38), trim: v3(0.12, 0.085, 0.055), team, weapon: M_BOW, size: 1.02, wide: 0.92 }
-        _ => Look { main: v3(0.055, 0.050, 0.055), trim: v3(0.20, 0.165, 0.14), team, weapon: M_SCYTHE, size: 1.06, wide: 0.98, skin: v3(0.36, 0.33, 0.31) }
+        0 => Kit { weapon: M_GLAIVE, panels: 6, drop: 0.50, girth: 0.138, cloth: v3(0.022, 0.050, 0.090), size: 1.08, arms: 0.255, ..k }
+        1 => Kit { weapon: M_SABRE, twin: true, panels: 6, drop: 0.46, girth: 0.110, cloth: v3(0.028, 0.020, 0.036), size: 0.99, arms: 0.205, legs: 0.082, thick: 0.86, ..k }
+        2 => Kit { weapon: M_MAUL, panels: 6, drop: 0.54, girth: 0.190, cloth: v3(0.095, 0.046, 0.022), size: 1.20, arms: 0.365, legs: 0.145, thick: 1.5, ..k }
+        3 => Kit { weapon: M_STAFF, panels: 9, drop: 0.86, girth: 0.128, cloth: v3(0.024, 0.020, 0.095), size: 1.04, arms: 0.225, ..k }
+        4 => Kit { weapon: M_BOW, panels: 7, drop: 0.56, girth: 0.118, cloth: v3(0.030, 0.030, 0.038), size: 1.03, arms: 0.215, legs: 0.085, thick: 0.90, ..k }
+        _ => Kit { weapon: M_SCYTHE, panels: 9, drop: 0.74, girth: 0.126, cloth: v3(0.028, 0.024, 0.026), size: 1.08, arms: 0.235, ..k }
     }
 }
 
-/// The parts that make each champion recognisable from across the field.
-pub fn dress_hero(mut f: Frame, id: u64, r: Rig, k: Look, sway: f32, time: f32, fl: f32) {
-    let dark = v3(0.022, 0.018, 0.018)
-    let gold = v3(0.50, 0.33, 0.09)
-    let h = r.head
-    let back = r.chest.move_by(0.0 - 0.17, 0.52, 0.0).rot_z(0.0 - 0.10 - sway)
+/// How cloth hangs on this body just now.
+@derive(Copy)
+pub struct Wind { drag: V3, swing: f32, time: f32, size: f32, limp: f32 }
+
+/// A strip of `n` links hung at `at` (whose -x is behind the body), each link bending further with
+/// the wind of its movement than the one above.
+priv fn trail(mut f: Frame, at: Mat, n: u64, link: f32, wide: f32, col: V3, w: Wind, stiff: f32, fl: f32) {
+    let back = at.x.mul(-1.0 / w.size)
+    let side = at.z.mul(1.0 / w.size)
+    let down = v3(0.0, -1.0, 0.0).mix(at.y.mul(-1.0 / w.size), w.limp).norm()
+    let p = at.t
+    let pace = w.drag.length()
+    let flap = 0.05 + sim.fmin(pace, 9.0) * 0.020
+    for i in 0..n {
+        let d = (i + 1).to_f32() / n.to_f32()
+        let gust = std.f32.sin(w.time * (2.2 + pace * 0.75) - i.to_f32() * 1.15 + at.t.x * 0.7) * flap
+        let blow = w.drag.mul(-0.105 * (0.45 + d) * (1.0 - stiff * 0.5) * (1.0 - w.limp))
+        let dir = down.add(blow).add(back.mul(0.16 + stiff * 0.10 + gust)).add(side.mul(-w.swing * d * 0.75 + gust * 0.30)).norm()
+        // Never through the legs.
+        let ahead = dir.dot(back)
+        if ahead < 0.06 { dir = dir.add(back.mul(0.06 - ahead)).norm() }
+        let z = side.sub(dir.mul(side.dot(dir))).norm()
+        let y = dir.mul(-1.0)
+        let l = link * w.size
+        f.put(if i + 1 == n { M_HEM } else { M_CAPE }, Mat { x: y.cross(z).mul(w.size), y: y.mul(l), z: z.mul(wide * w.size), t: p }, col, 0.0, fl)
+        p = p.add(dir.mul(l))
+    }
+}
+
+/// A tress of hair or a cord: tapering links that trail like cloth.
+priv fn tress(mut f: Frame, at: Mat, n: u64, link: f32, r: f32, col: V3, w: Wind, fl: f32) {
+    let back = at.x.mul(-1.0 / w.size)
+    let side = at.z.mul(1.0 / w.size)
+    let p = at.t
+    let pace = w.drag.length()
+    for i in 0..n {
+        let d = (i + 1).to_f32() / n.to_f32()
+        let gust = std.f32.sin(w.time * (2.6 + pace * 0.7) - i.to_f32() * 0.9) * (0.05 + pace * 0.016)
+        let dir = v3(0.0, -1.0, 0.0).add(w.drag.mul(-0.12 * (0.5 + d) * (1.0 - w.limp))).add(back.mul(0.55 * (1.0 - d) + 0.12 + gust)).add(side.mul(gust - w.swing * d)).norm()
+        let b = limb_frame(p, dir, at.x)
+        // Swells a little below the knot, then runs to a point.
+        let k = r * w.size * (if i == 0 { 1.0 } else { 1.15 - d * 0.75 })
+        f.put(M_LIMB, b.scale(k * 2.0, link * w.size * 1.08, k * 2.0), col, 0.0, fl)
+        p = p.add(dir.mul(link * w.size))
+    }
+}
+
+/// The parts that move on their own: capes, sashes, hair, charms.
+pub fn dress_hero(mut f: Frame, id: u64, r: Rig, k: Kit, w: Wind, fl: f32) {
+    let time = w.time
+    let front = Mat { x: r.hips.x.mul(-1.0), z: r.hips.z.mul(-1.0), ..r.hips }
+    let calm = Wind { drag: w.drag.mul(0.35), ..w }
     match id {
         0 => {
-            f.put(M_BALL, h.move_by(0.0 - 0.01, 0.19, 0.0).scale(0.15, 0.15, 0.145), k.metal, 0.0, fl)
-            // A crest like a breaking wave.
-            for j in 0..4u64 { f.put(M_BOX, h.move_by(0.07 - j.to_f32() * 0.07, 0.37 - j.to_f32() * 0.035, 0.0).rot_z(0.5 + j.to_f32() * 0.3).scale(0.05, 0.22 - j.to_f32() * 0.025, 0.035), v3(0.05, 0.42, 0.50), 0.15, fl) }
-            f.put(M_BOX, h.move_by(0.09, 0.03, 0.0).scale(0.07, 0.17, 0.10), dark, 0.0, fl)
-            f.put(M_CAPE, back.scale(1.0, 1.12, 1.15), k.team, 0.0, fl)
-            for s in 0..2u64 { f.put(M_BALL, r.chest.move_by(0.0, 0.56, if s == 0 { 0.36 } else { 0.0 - 0.36 }).scale(0.19, 0.11, 0.17), v3(0.05, 0.24, 0.31), 0.0, fl) }
+            trail(mut f, r.chest.move_by(-0.150, 0.500, 0.0), 6, 0.165, 0.32, k.team, w, 0.0, fl)
+            trail(mut f, front.move_by(-0.165, 0.0, 0.0), 3, 0.190, 0.190, k.team, calm, 1.0, fl)
         }
         1 => {
-            f.put(M_BALL, h.move_by(0.0 - 0.03, 0.18, 0.0).scale(0.145, 0.155, 0.14), dark, 0.0, fl)
-            f.put(M_BALL, h.move_by(0.0 - 0.10, 0.34, 0.0).scale(0.075, 0.075, 0.075), dark, 0.0, fl)
-            f.put(M_BOX, h.move_by(0.0 - 0.10, 0.34, 0.0).rot_x(0.5).scale(0.02, 0.02, 0.36), gold, 0.0, fl)
-            // Two long coat tails, forked like a swallow's.
+            // Two coat tails, forked like a swallow's, and a long tail of hair.
             for s in 0..2u64 {
-                let z: f32 = if s == 0 { 0.13 } else { 0.0 - 0.13 }
-                f.put(M_CAPE, r.chest.move_by(0.0 - 0.14, 0.12, z).rot_x(0.0 - z * 1.6).rot_z(0.0 - 0.22 - sway * 1.3).scale(0.8, 1.02, 0.30), k.team, 0.0, fl)
-                f.put(M_BOX, h.move_by(0.0 - 0.17, 0.16, z * 0.4).rot_z(0.0 - 0.7 - sway).scale(0.02, 0.42, 0.045), v3(0.55, 0.08, 0.16), 0.0, fl)
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                trail(mut f, r.hips.move_by(-0.120, 0.04, z * 0.075).rot_y(z * 0.16), 5, 0.185, 0.135, k.team, Wind { time: time + z * 0.6, ..w }, 0.2, fl)
+                trail(mut f, r.head.move_by(-0.120, 0.300, z * 0.012).rot_y(z * 0.2), 4, 0.130, 0.036, v3(0.55, 0.06, 0.13), Wind { time: time * 1.2 + z, ..w }, 0.0, fl)
             }
+            tress(mut f, r.head.move_by(-0.110, 0.330, 0.0), 6, 0.120, 0.052, INK, w, fl)
         }
         2 => {
-            f.put(M_BALL, h.move_by(0.0, 0.18, 0.0).scale(0.165, 0.165, 0.165), k.metal, 0.0, fl)
-            f.put(M_BOX, h.move_by(0.11, 0.10, 0.0).scale(0.09, 0.13, 0.20), k.metal.mul(0.7), 0.0, fl)
-            for s in 0..2u64 {
-                let z: f32 = if s == 0 { 1.0 } else { 0.0 - 1.0 }
-                f.put(M_HORN, h.move_by(0.0, 0.22, z * 0.13).rot_x(z * 1.25).rot_y(z * 0.4).scale(0.85, 0.85, 0.85), v3(0.55, 0.47, 0.33), 0.0, fl)
-                f.put(M_BALL, r.chest.move_by(0.0, 0.55, z * 0.46).scale(0.25, 0.20, 0.23), k.metal, 0.0, fl)
-                f.put(M_CONE, r.chest.move_by(0.0, 0.70, z * 0.48).rot_x(z * 0.35).scale(0.13, 0.20, 0.13), v3(0.55, 0.47, 0.33), 0.0, fl)
-            }
-            f.put(M_DRUM, r.chest.move_by(0.20, 0.10, 0.0).rot_z(sim.PI * 0.5).scale(0.24, 0.08, 0.24), gold, 0.0, fl)
+            trail(mut f, front.move_by(-0.235, -0.04, 0.0), 3, 0.190, 0.260, k.team, calm, 1.0, fl)
+            trail(mut f, r.hips.move_by(-0.215, 0.0, 0.0), 3, 0.200, 0.340, k.team, calm, 0.6, fl)
         }
         3 => {
-            f.put(M_BALL, h.move_by(0.0 - 0.03, 0.17, 0.0).scale(0.14, 0.15, 0.14), v3(0.35, 0.35, 0.38), 0.0, fl)
-            f.put(M_DRUM, h.move_by(0.0 - 0.01, 0.38, 0.0).scale(0.24, 0.26, 0.24), k.main, 0.0, fl)
-            f.put(M_DRUM, h.move_by(0.0 - 0.01, 0.27, 0.0).scale(0.27, 0.04, 0.27), gold, 0.0, fl)
-            f.put(M_BOX, h.move_by(0.11, 0.0, 0.0).scale(0.04, 0.24, 0.07), v3(0.38, 0.38, 0.40), 0.0, fl)
-            f.put(M_CAPE, r.hips.move_by(0.0 - 0.10, 0.10, 0.0).rot_z(0.0 - 0.10 - sway * 0.7).scale(1.0, 0.82, 0.95), k.main, 0.0, fl)
-            f.put(M_CAPE, r.hips.move_by(0.16, 0.10, 0.0).rot_z(0.10).scale(1.0, 0.75, 0.55), k.team, 0.0, fl)
+            trail(mut f, front.move_by(-0.160, 0.02, 0.0), 4, 0.200, 0.150, k.team, calm, 1.0, fl)
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                trail(mut f, r.chest.move_by(-0.130, 0.440, z * 0.120), 6, 0.165, 0.085, k.team, Wind { time: time + z * 0.8, ..w }, 0.0, fl)
+            }
             // Paper charms that circle and spark.
             for j in 0..5u64 {
                 let a = time * 1.3 + j.to_f32() / 5.0 * sim.TAU
-                let q = r.hips.move_by(std.f32.cos(a) * 0.72, 0.42 + std.f32.sin(time * 2.0 + j.to_f32()) * 0.08, std.f32.sin(a) * 0.72).rot_y(0.0 - a)
-                f.put(M_BOX, q.scale(0.012, 0.22, 0.09), v3(0.55, 0.62, 1.0), 0.8, 0.0)
+                let q = r.hips.move_by(std.f32.cos(a) * 0.66, 0.42 + std.f32.sin(time * 2.0 + j.to_f32() * 1.7) * 0.10, std.f32.sin(a) * 0.66).rot_y(-a).rot_z(0.12)
+                f.put(M_HEM, q.move_by(0.0, 0.10, 0.0).scale(0.5, 0.230, 0.085), v3(0.72, 0.62, 0.38), 0.0, 0.0)
+                f.put(M_BALL, q.scale(0.012, 0.055, 0.017), v3(0.40, 0.55, 1.0), 1.6, 0.0)
             }
         }
         4 => {
-            f.put(M_HAT, h.move_by(0.0, 0.22, 0.0).rot_z(0.0 - 0.06).scale(0.72, 0.8, 0.72), v3(0.36, 0.27, 0.13), 0.0, fl)
-            f.put(M_BALL, h.move_by(0.0 - 0.03, 0.15, 0.0).scale(0.135, 0.15, 0.135), dark, 0.0, fl)
-            // A half-cloak of long feathers, tipped black.
-            for j in 0..5u64 {
-                let z = 0.0 - 0.10 - j.to_f32() * 0.075
-                let q = r.chest.move_by(0.0 - 0.12, 0.54 - j.to_f32() * 0.02, z).rot_x(0.12 + j.to_f32() * 0.13).rot_z(0.0 - 0.16 - sway - j.to_f32() * 0.03)
-                f.put(M_CAPE, q.scale(0.7, 0.80 - j.to_f32() * 0.06, 0.15), v3(0.62, 0.62, 0.58), 0.0, fl)
-                f.put(M_CAPE, q.move_by(0.0, 0.0 - 0.78 + j.to_f32() * 0.06, 0.0).scale(0.7, 0.18, 0.16), dark, 0.0, fl)
+            trail(mut f, front.move_by(-0.140, 0.02, 0.0), 3, 0.180, 0.150, k.team, calm, 1.0, fl)
+            // Streamers from the hat's crown.
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                trail(mut f, r.head.move_by(-0.175, 0.265, z * 0.045), 6, 0.135, 0.055, k.team, Wind { time: time * 1.1 + z, ..w }, 0.0, fl)
             }
-            f.put(M_DRUM, r.chest.move_by(0.0 - 0.20, 0.36, 0.12).rot_x(0.5).scale(0.14, 0.52, 0.14), k.trim, 0.0, fl)
-            f.put(M_SKIRT, r.hips.move_by(0.0, 0.08, 0.0).scale(0.95, 0.9, 0.9), k.team, 0.0, fl)
         }
         _ => {
-            f.put(M_BALL, h.move_by(0.0 - 0.04, 0.18, 0.0).scale(0.18, 0.20, 0.175), k.main, 0.0, fl)
-            f.put(M_CONE, h.move_by(0.0 - 0.10, 0.28, 0.0).rot_z(0.9).scale(0.24, 0.32, 0.24), k.main, 0.0, fl)
-            for s in 0..2u64 { f.put(M_BALL, h.move_by(0.115, 0.16, if s == 0 { 0.045 } else { 0.0 - 0.045 }).scale(0.02, 0.014, 0.02), v3(1.0, 0.36, 0.08), 3.0, 0.0) }
-            f.put(M_CAPE, back.scale(1.1, 1.22, 1.25), k.main.mul(1.3), 0.0, fl)
-            f.put(M_CAPE, back.move_by(0.0 - 0.04, 0.0, 0.0).scale(0.9, 0.55, 1.05), k.team, 0.0, fl)
-            f.put(M_LANTERN, r.hips.move_by(0.02, 0.0 - 0.52, 0.30).scale(0.28, 0.28, 0.28), v3(1.0, 0.36, 0.08), 0.6, 0.0)
+            trail(mut f, r.chest.move_by(-0.170, 0.470, 0.0), 6, 0.170, 0.34, v3(0.070, 0.062, 0.064), w, 0.0, fl)
+            trail(mut f, front.move_by(-0.155, 0.02, 0.0), 4, 0.180, 0.170, k.team, calm, 1.0, fl)
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                trail(mut f, r.chest.move_by(-0.175, 0.500, z * 0.150), 5, 0.150, 0.080, k.team, Wind { time: time * 1.1 + z * 1.4, ..w }, 0.0, fl)
+                f.put(M_BALL, r.head.move_by(0.108, 0.155, z * 0.038).scale(0.013, 0.010, 0.015), v3(1.0, 0.36, 0.08), 3.0, 0.0)
+            }
         }
     }
 }
 
-priv fn soldier_look(kind: sim.Kind, team: V3) -> Look {
+priv fn soldier_kit(kind: sim.Kind, east: bool, team: V3) -> Kit {
+    let n: u64 = if east { 1 } else { 0 }
+    let base = Kit { chest: M_SOLDIER + n, head: M_HELM + n, team, cloth: team.mul(0.45), size: 0.95 }
     match kind {
-        .Archer => Look { main: team.mul(0.7), trim: v3(0.2, 0.15, 0.1), team: team.mul(0.45), weapon: M_BOW, plain: true, size: 0.92 }
-        .Captain => Look { main: v3(0.15, 0.14, 0.14), trim: v3(0.38, 0.28, 0.10), team, weapon: M_SPEAR, size: 1.22, wide: 1.18 }
-        _ => Look { main: team.mul(0.8), trim: v3(0.2, 0.15, 0.1), team: v3(0.11, 0.09, 0.07), weapon: M_SPEAR, plain: true, size: 0.94 }
+        .Archer => Kit { head: M_HELM + 2 + n, weapon: M_BOW, ..base }
+        .Captain => Kit { chest: M_CAPTAIN, head: M_HELM + 4 + n, weapon: M_SPEAR, size: 1.20, arms: 0.290, legs: 0.110, thick: 1.12, ..base }
+        _ => Kit { weapon: M_SPEAR, shield: M_SHIELD + n, ..base }
     }
 }
 
-/// Draws whatever unit `u` is. `base` is its place and heading.
-pub fn draw_unit(mut f: Frame, w: sim.World, u: sim.Unit, base: Mat, time: f32) {
-    let fl: f32 = if u.flash > 0.0 { 0.85 } else { 0.0 }
+/// Draws whatever unit `u` is. `base` is its place and heading, `o` what it carries over.
+pub fn draw_unit(mut f: Frame, w: sim.World, u: sim.Unit, base: Mat, time: f32, o: Motion) {
+    // A short warm flash that never bleaches the body: the jolt does the talking.
+    let fl: f32 = sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.34
     let team = team_color(u.team)
+    let east = u.team is .Cinder
+    let limp: f32 = sim.clampf(o.pose.fall, 0.0, 1.0)
     match u.kind {
         .Hero => {
             let id = w.heroes[u.hero.to_u64()].id.to_u64()
-            let p = pose_of(w, u, time)
-            let k = hero_look(id, team)
-            let r = draw_body(mut f, base, p, k, fl)
-            let sway = sim.clampf(u.vel.length() * 0.075, 0.0, 0.85) + std.f32.sin(time * 5.0 + u.stride) * 0.06
-            dress_hero(mut f, id, r, k, sway, time, fl)
+            let k = hero_kit(id, team)
+            let r = draw_body(mut f, base, o.pose, k, fl)
+            dress_hero(mut f, id, r, k, Wind { drag: o.drag, swing: o.swing, time, size: k.size, limp }, fl)
+            // An arrow on the string while the bow is drawn.
+            if id == 4 && u.act is .Light | .Heavy | .Skill {
+                let m = w.move_of(u)
+                if m.shape is .Shots | .Zone && u.act_t < m.at { f.put(M_ARROW, Mat { t: r.left.t.mix(r.hand.t, 0.5), ..limb_frame(r.hand.t, r.left.t.sub(r.hand.t).norm(), v3(0.0, 1.0, 0.1)).rot_z(-sim.PI * 0.5) }, v3(1.0, 1.0, 1.0), 0.0, 0.0) }
+            }
         }
         .Spear | .Archer | .Captain => {
-            let k = soldier_look(u.kind, team)
-            let r = draw_body(mut f, base, pose_of(w, u, time), k, fl)
+            let k = soldier_kit(u.kind, east, team)
+            let r = draw_body(mut f, base, o.pose, k, fl)
             if u.kind is .Captain {
-                f.put(M_BALL, r.head.move_by(0.0, 0.18, 0.0).scale(0.155, 0.15, 0.15), v3(0.38, 0.28, 0.10), 0.0, fl)
-                f.put(M_BOX, r.head.move_by(0.0 - 0.04, 0.40, 0.0).scale(0.03, 0.26, 0.05), team, 0.2, fl)
-                f.put(M_BANNER, r.chest.move_by(0.0 - 0.22, 0.0, 0.0).scale(0.40, 0.40, 0.40), team, 0.0, fl)
-                f.put(M_CAPE, r.chest.move_by(0.0 - 0.16, 0.5, 0.0).rot_z(0.0 - 0.25).scale(0.9, 0.7, 0.9), team, 0.0, fl)
-            } else {
-                f.put(M_HAT, r.head.move_by(0.0, 0.20, 0.0).scale(0.36, 0.75, 0.36), if u.kind is .Archer { v3(0.28, 0.20, 0.09) } else { v3(0.23, 0.23, 0.25) }, 0.0, fl)
+                let wind = Wind { drag: o.drag, swing: o.swing, time, size: k.size, limp }
+                trail(mut f, r.chest.move_by(-0.170, 0.480, 0.0), 4, 0.190, 0.40, team, wind, 0.1, fl)
+                // A back banner, so that captains stand out of the crush.
+                f.put(M_BANNER, r.chest.move_by(-0.20, 0.05, 0.10).rot_x(0.10).rot_y(sim.PI * 0.5).scale(0.36, 0.36, 0.36), team, 0.0, fl)
             }
         }
         .Bandit => {
-            let k = Look { main: v3(0.17, 0.12, 0.07), trim: v3(0.1, 0.08, 0.06), team: v3(0.24, 0.17, 0.05), weapon: M_SABRE, plain: true }
-            let r = draw_body(mut f, base, pose_of(w, u, time), k, fl)
-            f.put(M_BALL, r.head.move_by(0.0 - 0.02, 0.19, 0.0).scale(0.145, 0.13, 0.14), v3(0.42, 0.30, 0.05), 0.0, fl)
+            let rag = v3(0.115, 0.075, 0.042)
+            let _ = draw_body(mut f, base, o.pose, Kit { chest: M_BANDIT, head: M_BANDIT_HEAD, weapon: M_SABRE, team: rag, cloth: rag }, fl)
         }
         .Clay => {
-            let clay = v3(0.33, 0.17, 0.095)
-            let k = Look { main: clay, trim: clay.mul(0.8), skin: clay, team: clay.mul(0.65), metal: clay.mul(1.1), weapon: M_MAUL, size: 1.55, wide: 1.25 }
-            let r = draw_body(mut f, base, pose_of(w, u, time), k, fl)
-            f.put(M_DRUM, r.head.move_by(0.0 - 0.02, 0.33, 0.0).scale(0.15, 0.16, 0.15), clay.mul(0.8), 0.0, fl)
-            f.put(M_BOX, r.head.move_by(0.115, 0.17, 0.0).scale(0.03, 0.025, 0.15), v3(1.0, 0.6, 0.2), 2.5, 0.0)
+            let clay = v3(1.0, 1.0, 1.0)
+            let _ = draw_body(mut f, base, o.pose, Kit { chest: M_CLAY, head: M_CLAY_HEAD, upper: M_CLAY_LIMB, fore: M_CLAY_LIMB, leg: M_CLAY_LIMB, shin: M_CLAY_LIMB, weapon: M_MAUL, team: clay, cloth: clay, size: 1.42, arms: 0.330, legs: 0.130 }, fl)
         }
         .Sleeper => {
-            // A colossus asleep so long that the hill grew over it.
-            let stone = v3(0.20, 0.205, 0.225)
-            let k = Look { main: stone, trim: stone.mul(0.8), skin: stone.mul(0.7), team: v3(0.06, 0.12, 0.05), metal: v3(0.075, 0.14, 0.055), weapon: M_RUIN, size: 3.0, wide: 1.45 }
-            let r = draw_body(mut f, base, pose_of(w, u, time), k, fl)
-            for s in 0..2u64 {
-                let z: f32 = if s == 0 { 1.0 } else { 0.0 - 1.0 }
-                f.put(M_ROCK, r.chest.move_by(0.0, 0.50, z * 0.46).scale(0.27, 0.30, 0.25), v3(0.09, 0.15, 0.06), 0.0, fl)
-                f.put(M_BOX, r.head.move_by(0.115, 0.17, z * 0.055).scale(0.03, 0.025, 0.05), v3(0.45, 0.8, 1.0), 3.0, 0.0)
-            }
-            f.put(M_BOX, r.chest.move_by(0.24, 0.33, 0.0).rot_x(0.8).scale(0.05, 0.16, 0.16), v3(0.45, 0.8, 1.0), 1.5 + std.f32.sin(time * 3.0), 0.0)
-            f.put(M_PINE, r.chest.move_by(0.0 - 0.14, 0.52, 0.12).scale(0.10, 0.13, 0.10), v3(0.03, 0.09, 0.04), 0.0, fl)
+            let stone = v3(1.0, 1.0, 1.0)
+            let _ = draw_body(mut f, base, o.pose, Kit { chest: M_SLEEPER, head: M_SLEEPER_HEAD, upper: M_SLEEPER_LIMB, fore: M_SLEEPER_LIMB, leg: M_SLEEPER_LIMB, shin: M_SLEEPER_LIMB, weapon: M_RUIN, team: stone, cloth: stone, size: 3.0, arms: 0.360, legs: 0.150, thick: 1.15 }, fl)
         }
         .Serpent => serpent(mut f, u, base, time, fl)
         .Wolf => wolf(mut f, u, base, time, fl)
         .Tower => {
             if u.act is .Dead { rubble(mut f, u, base, 2.0) } else {
-                f.put(M_TOWER, base.rot_y(0.0 - u.facing), if u.flash > 0.0 { team.mul(1.4) } else { team }, if w.exposed_unit(u) { 0.12 } else { 0.0 }, fl * 0.15)
+                let side: u64 = if east { 1 } else { 0 }
+                for piece in [K_TOWER, K_TOWER_FOOT] { f.put_model(KIT_BASE + piece + side, [bone(base.rot_y(-u.facing))], team, 1.0, if w.exposed_unit(u) { 0.12 } else { 0.0 }, fl * 0.4) }
             }
         }
-        .Citadel => { if u.act is .Dead { rubble(mut f, u, base, 4.5) } else { f.put(M_CITADEL, base, team, 0.05, fl * 0.12) } }
-        .Wall => { if !(u.act is .Dead) { f.put(M_WALL, base.rot_y(0.0 - u.facing + (if u.slot == 0 { 0.0 } else { sim.PI })), v3(1.0, 1.0, 1.0), 0.0, fl * 0.6) } else { rubble(mut f, u, base, 1.4) } }
-        .Seal => { if !(u.act is .Dead) { f.put(M_STELE, base, v3(0.55, 0.42, 1.0), 0.2 + std.f32.sin(time * 2.0) * 0.2, fl * 0.6) } else { rubble(mut f, u, base, 0.8) } }
+        .Citadel => { if u.act is .Dead { rubble(mut f, u, base, 4.5) } else { f.put(if east { M_KEEP } else { M_CITADEL }, base, team, 0.05, fl * 0.4) } }
+        .Wall => { if !(u.act is .Dead) { f.put(M_WALL, base.rot_y((if u.slot == 0 { 0.0 } else { sim.PI }) - u.facing), v3(1.0, 1.0, 1.0), 0.0, fl) } else { rubble(mut f, u, base, 1.4) } }
+        .Seal => { if !(u.act is .Dead) { f.put(M_STELE, base, v3(0.55, 0.42, 1.0), 0.2 + std.f32.sin(time * 2.0) * 0.2, fl) } else { rubble(mut f, u, base, 0.8) } }
     }
 }
 
+/// A fallen building: stones that drop, scatter, and sink away.
 priv fn rubble(mut f: Frame, u: sim.Unit, base: Mat, r: f32) {
     let sink = sim.clampf(u.dead_t - 4.0, 0.0, 2.0)
-    for k in 0..9u64 {
+    let drop = ease(u.dead_t / 0.55)
+    for k in 0..16u64 {
         let a = k.to_f32() * 2.4
-        let d = r * (0.25 + (k % 4).to_f32() * 0.25)
-        let s = r * (0.25 + (k % 3).to_f32() * 0.12)
-        f.put(M_ROCK, base.move_by(std.f32.cos(a) * d, 0.0 - sink, std.f32.sin(a) * d).rot_y(a).scale(s, s * 0.8, s), v3(0.17, 0.15, 0.14), 0.0, 0.0)
+        let d = r * (0.15 + (k % 5).to_f32() * 0.24) * (0.4 + drop * 0.6)
+        let s = r * (0.16 + (k * 7 % 5).to_f32() * 0.055)
+        let h = (1.0 - drop) * r * (1.0 + (k % 4).to_f32() * 0.9) + (if k % 5 == 0 { r * 0.30 } else { 0.0 })
+        f.put(M_ROCK, base.move_by(std.f32.cos(a) * d, h - sink, std.f32.sin(a) * d).rot_y(a).rot_x(a * 1.7 + (1.0 - drop) * 3.0).scale(s, s * 0.8, s), v3(0.17, 0.15, 0.14).mul(0.8 + (k % 3).to_f32() * 0.2), 0.0, 0.0)
     }
 }
 
 priv fn wolf(mut f: Frame, u: sim.Unit, base: Mat, time: f32, fl: f32) {
-    let fur = v3(0.13, 0.125, 0.14)
-    let s = u.stride * 2.4
-    let bite: f32 = if u.act is .Light { std.f32.sin(sim.clampf(u.act_t / u.act_dur, 0.0, 1.0) * sim.PI) } else { 0.0 }
-    let flat: f32 = if u.act is .Dead | .Down | .Launched { 1.4 } else { 0.0 }
-    let b = base.move_by(bite * 0.4, 0.58 - flat * 0.25, 0.0).rot_x(flat).rot_z(bite * 0.2)
-    f.put(M_BALL, b.scale(0.52, 0.23, 0.20), fur, 0.0, fl)
-    f.put(M_BALL, b.move_by(0.26, 0.06, 0.0).scale(0.27, 0.27, 0.23), fur.mul(0.75), 0.0, fl)
-    let h = b.move_by(0.58, 0.22, 0.0).rot_z(0.0 - 0.15 + bite * 0.5)
-    f.put(M_BALL, h.scale(0.18, 0.15, 0.14), fur, 0.0, fl)
-    f.put(M_BOX, h.move_by(0.20, 0.0 - 0.04, 0.0).scale(0.22, 0.09, 0.10), fur.mul(0.7), 0.0, fl)
+    let fur = v3(0.150, 0.140, 0.150).mul(0.8 + (u.gen % 3).to_f32() * 0.2)
+    let running = u.act is .Run
+    let s = u.stride * 1.9
+    let t = sim.clampf(u.act_t / sim.fmax(u.act_dur, 0.1), 0.0, 1.0)
+    // Crouch, then spring.
+    let bite: f32 = if u.act is .Light { std.f32.sin(sim.clampf((t - 0.15) / 0.6, 0.0, 1.0) * sim.PI) - std.f32.sin(sim.clampf(t / 0.25, 0.0, 1.0) * sim.PI) * 0.35 } else { 0.0 }
+    let flat: f32 = if u.act is .Dead | .Down | .Launched { 1.4 * ease(u.act_t / 0.25) } else { 0.0 }
+    let bound: f32 = if running { std.f32.sin(s) } else { 0.0 }
+    let breath: f32 = if running { 0.0 } else { std.f32.sin(time * 2.6 + u.home.x) * 0.012 }
+    let b = base.scale(1.12, 1.12, 1.12).move_by(bite * 0.45, 0.56 - flat * 0.26 + sim.fabs(bound) * 0.09 + breath, 0.0).rot_x(flat).rot_z(bite * 0.22 + bound * 0.12)
+    f.put(M_WOLF, b, fur, 0.0, fl)
+    let look: f32 = if running { 0.0 } else { std.f32.sin(time * 0.7 + u.home.y + u.gen.to_f32()) * 0.45 }
+    let h = b.move_by(0.60, 0.20 + (if running { -0.06 } else { 0.0 }), 0.0).rot_y(look * (1.0 - flat * 0.7)).rot_z(-0.18 + bite * 0.45 - bound * 0.12)
+    f.put(M_WOLF_HEAD, h, fur, 0.0, fl)
     for k in 0..2u64 {
-        let z: f32 = if k == 0 { 0.08 } else { 0.0 - 0.08 }
-        f.put(M_CONE, h.move_by(0.0 - 0.05, 0.10, z).scale(0.08, 0.18, 0.05), fur.mul(0.7), 0.0, fl)
-        f.put(M_BALL, h.move_by(0.14, 0.05, z * 0.8).scale(0.022, 0.018, 0.018), v3(1.0, 0.75, 0.2), 2.5, 0.0)
+        let z: f32 = if k == 0 { 1.0 } else { -1.0 }
+        f.put(M_BALL, h.move_by(0.125, 0.052, z * 0.066).scale(0.020, 0.015, 0.014), v3(1.0, 0.68, 0.16), 2.5, 0.0)
         for j in 0..2u64 {
-            let x: f32 = if j == 0 { 0.32 } else { 0.0 - 0.36 }
-            let a = std.f32.sin(s + (if j == k { 0.0 } else { sim.PI })) * (if u.act is .Run { 0.75 } else { 0.05 })
-            limb(mut f, b.move_by(x, 0.0 - 0.05, z * 1.4).rot_z(a), 0.11, 0.54, fur.mul(0.8), fl)
+            // A gallop: front pair and hind pair, each a little apart.
+            let x: f32 = if j == 0 { 0.30 } else { -0.42 }
+            let a = if running { std.f32.sin(s + (if j == 0 { 0.0 } else { 2.4 }) + z * 0.35) * 0.95 } else { (if j == 0 { 0.06 } else { -0.10 }) + bite * (if j == 0 { 0.8 } else { -0.6 }) }
+            f.put(M_WOLF_LEG, b.move_by(x, -0.02, z * 0.105).rot_z(a), fur, 0.0, fl)
         }
     }
-    limb(mut f, b.move_by(0.0 - 0.48, 0.08, 0.0).rot_z(0.0 - 1.0 + std.f32.sin(time * 4.0) * 0.1), 0.13, 0.48, fur.mul(0.8), fl)
+    f.put(M_LIMB, b.move_by(-0.58, 0.05, 0.0).rot_y(std.f32.sin(time * 2.3 + u.home.x) * 0.25).rot_z(-0.75 - bound * 0.35 - (if running { 0.45 } else { 0.0 })).scale(0.17, 0.52, 0.17), fur.mul(0.72), 0.0, fl)
 }
 
 priv fn serpent(mut f: Frame, u: sim.Unit, base: Mat, time: f32, fl: f32) {
-    let scale = v3(0.045, 0.20, 0.19)
+    let plain = v3(1.0, 1.0, 1.0)
     let t = sim.clampf(u.act_t / sim.fmax(u.act_dur, 0.1), 0.0, 1.0)
-    let lunge: f32 = if u.act is .Light { std.f32.sin(t * sim.PI) } else { 0.0 }
+    // Draw back, then strike.
+    let lunge: f32 = if u.act is .Light { std.f32.sin(sim.clampf((t - 0.18) / 0.62, 0.0, 1.0) * sim.PI) - std.f32.sin(sim.clampf(t / 0.28, 0.0, 1.0) * sim.PI) * 0.30 } else { 0.0 }
     let rear: f32 = if u.act is .Heavy { std.f32.sin(t * sim.PI) } else { 0.0 }
     let sink: f32 = if u.act is .Dead { u.dead_t * 1.6 } else { 0.0 }
-    for k in 0..12u64 {
-        let q = k.to_f32() / 11.0
-        // From the tail in the water up to the neck.
-        let x = 0.0 - 4.2 + q * 4.6 + q * q * lunge * 2.6
-        let y = q * q * q * 3.0 * (1.0 + rear * 0.5) - 0.2 - lunge * q * q * 1.5 - sink
-        let z = std.f32.sin(q * 6.5 - time * 2.4) * (1.0 - q) * 1.3
-        let r = 0.24 + std.f32.sin(q * 2.5 + 0.3) * 0.42
-        f.put(M_BALL, base.move_by(x, y, z).scale(r * 1.15, r, r), scale.mul(0.8 + (k % 2).to_f32() * 0.35), 0.0, fl)
-        f.put(M_CONE, base.move_by(x - 0.1, y + r * 0.8, z).rot_z(0.5).scale(r * 0.45, r * 1.1, r * 0.2), v3(0.42, 0.20, 0.07), 0.0, fl)
+    let spine: Vec<V3> = []
+    for k in 0..15u64 {
+        let q = k.to_f32() / 14.0
+        // From the tail in the water, over one hump, up to the neck.
+        let hump = std.f32.sin(sim.clampf((q - 0.15) / 0.45, 0.0, 1.0) * sim.PI) * 0.75
+        spine.push(v3(
+            -5.4 + q * 5.9 + q * q * lunge * 2.6 - std.f32.sin(q * 3.1) * 0.0,
+            q * q * q * 3.0 * (1.0 + rear * 0.5) - 0.30 + hump - lunge * q * q * 1.5 - sink,
+            std.f32.sin(q * 6.5 - time * 1.9) * (1.05 - q) * 1.35,
+        ))
     }
-    let h = base.move_by(0.75 + lunge * 2.8, 3.0 * (1.0 + rear * 0.5) - 0.05 - lunge * 1.6 - sink, 0.0).rot_z(0.0 - 0.25 + rear * 0.5)
-    f.put(M_BALL, h.scale(0.72, 0.42, 0.50), scale.mul(1.2), 0.0, fl)
-    f.put(M_BOX, h.move_by(0.62, 0.0 - 0.02, 0.0).scale(0.70, 0.24, 0.48), scale, 0.0, fl)
-    f.put(M_BOX, h.move_by(0.50, 0.0 - 0.26, 0.0).rot_z(0.0 - 0.15 - lunge * 0.5 - rear * 0.4).scale(0.74, 0.12, 0.40), scale.mul(0.7), 0.0, fl)
+    for k in 0..14u64 {
+        let d = spine[k + 1].sub(spine[k])
+        let q = k.to_f32() / 13.0
+        let r = 0.36 + std.f32.sin(q * 2.6 + 0.25) * 0.62
+        let x = d.norm()
+        let z = x.cross(v3(0.0, 1.0, 0.0)).norm()
+        let m = base.mul(Mat { x: x.mul(d.length() * 0.92), y: z.cross(x).mul(r), z: z.mul(r), t: spine[k].mix(spine[k + 1], 0.5) })
+        f.put(M_COIL, m, plain, 0.0, fl)
+    }
+    let h = base.mul(Mat.at(spine[14])).move_by(0.32, 0.12, 0.0).rot_y(std.f32.sin(time * 0.9) * 0.18 * (1.0 - lunge)).rot_z(-0.22 + rear * 0.5 - lunge * 0.10)
+    f.put(M_SERPENT_HEAD, h, plain, 0.0, fl)
+    let gape = 0.12 + std.f32.sin(time * 1.4) * 0.05 + sim.fmax(lunge, 0.0) * 0.55 + rear * 0.45
+    f.put(M_SERPENT_JAW, h.move_by(-0.18, -0.20, 0.0).rot_z(-gape), plain, 0.0, fl)
     for s in 0..2u64 {
-        let z: f32 = if s == 0 { 1.0 } else { 0.0 - 1.0 }
-        f.put(M_HORN, h.move_by(0.0 - 0.15, 0.28, z * 0.26).rot_x(z * 0.45).rot_z(0.7).scale(1.7, 1.9, 1.7), v3(0.55, 0.45, 0.28), 0.0, fl)
-        f.put(M_BALL, h.move_by(0.42, 0.20, z * 0.30).scale(0.085, 0.07, 0.06), v3(1.0, 0.85, 0.25), 3.0, 0.0)
-        f.put(M_LIMB, h.move_by(0.85, 0.0 - 0.02, z * 0.22).rot_z(1.0 + std.f32.sin(time * 2.0 + z) * 0.2).rot_x(z * 0.5).scale(0.045, 1.1, 0.045), v3(0.42, 0.20, 0.07), 0.0, fl)
+        let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+        f.put(M_BALL, h.move_by(0.30, 0.235, z * 0.360).scale(0.10, 0.065, 0.055), v3(1.0, 0.80, 0.22), 3.0, 0.0)
+        // Whiskers.
+        let q = h.move_by(0.88, 0.02, z * 0.20).rot_y(z * -0.5).rot_z(1.0 + std.f32.sin(time * 2.0 + z) * 0.2)
+        f.put(M_LIMB, q.scale(0.055, 0.75, 0.055), v3(0.46, 0.17, 0.05), 0.0, fl)
+        f.put(M_LIMB, q.move_by(0.0, -0.72, 0.0).rot_z(-0.55 + std.f32.sin(time * 2.0 + z + 1.0) * 0.25).scale(0.038, 0.75, 0.038), v3(0.46, 0.17, 0.05), 0.0, fl)
     }
 }

@@ -1,0 +1,170 @@
+/// Weapons, held at the origin and pointing along +x, and the cloth that capes and sashes are cut
+/// from.
+namespace scene
+
+const EDGE: V3 = V3 { x: 0.60, y: 0.64, z: 0.68 }
+
+priv fn shaft(mut m: Mesh, from: f32, to: f32, r: f32, c: V3) {
+    m.own(c, WOODEN)
+    m.drum(Mat.id().rot_z(-sim.PI * 0.5), r, r, from, to, 9, true)
+}
+
+/// A collar round a shaft at `x`.
+priv fn collar(mut m: Mesh, x: f32, r: f32, l: f32, c: V3) {
+    m.own(c, METAL)
+    m.loft(Mat.id().move_by(x, 0.0, 0.0).rot_z(-sim.PI * 0.5), [ring(-l * 0.5, r * 0.8, r * 0.8), ring(-l * 0.2, r, r), ring(l * 0.2, r, r), ring(l * 0.5, r * 0.75, r * 0.75)], 10)
+}
+
+/// A blade with a bright edge: the outline, then a thin inner bevel in the darker `body` colour.
+priv fn edged(mut m: Mesh, at: Mat, line: [V3], thick: f32, body: V3) {
+    m.own(EDGE, METAL)
+    m.blade(at, line, thick)
+    let c = v3(0.0, 0.0, 0.0)
+    for p in line { c = c.add(p) }
+    c = c.mul(1.0 / line.len().to_f32())
+    let core: Vec<V3> = []
+    for p in line { core.push(c.add(p.sub(c).mul(0.66))) }
+    m.own(body, METAL)
+    m.blade(at, core, thick * 1.12)
+}
+
+pub fn weapon(mut m: Mesh, id: u64) {
+    let o = Mat.id()
+    match id {
+        6 => {
+            // The tide glaive: a blade cut like a breaking wave.
+            shaft(mut m, -1.0, 1.02, 0.024, v3(0.055, 0.075, 0.110))
+            for x in [-0.72f32, -0.30, 0.34, 0.70] { collar(mut m, x, 0.031, 0.060, BRASS) }
+            edged(mut m, o.move_by(1.06, 0.0, 0.0), [v3(0.0, 0.045, 0.0), v3(0.10, 0.13, 0.0), v3(0.22, 0.24, 0.0), v3(0.42, 0.285, 0.0), v3(0.66, 0.22, 0.0), v3(0.84, 0.07, 0.0), v3(0.92, -0.12, 0.0), v3(0.74, -0.01, 0.0), v3(0.52, 0.045, 0.0), v3(0.28, -0.015, 0.0), v3(0.0, -0.055, 0.0)], 0.028, v3(0.10, 0.38, 0.46))
+            m.own(BRASS, METAL)
+            m.blade(o.move_by(1.05, 0.0, 0.0), [v3(-0.10, 0.0, 0.0), v3(0.02, 0.085, 0.0), v3(0.12, 0.13, 0.0), v3(0.18, 0.02, 0.0), v3(0.14, -0.105, 0.0), v3(0.02, -0.085, 0.0)], 0.038)
+            collar(mut m, 1.0, 0.044, 0.12, BRASS)
+            m.own(EDGE, METAL)
+            m.drum(o.move_by(-0.98, 0.0, 0.0).rot_z(sim.PI * 0.5), 0.034, 0.0, 0.0, 0.20, 6, false)
+            // A tassel of river silk under the blade.
+            m.own(v3(0.06, 0.40, 0.50), CLOTH)
+            m.tube(o, [v3(0.96, -0.02, 0.0), v3(0.93, -0.12, 0.01), v3(0.92, -0.26, 0.0), v3(0.94, -0.38, 0.0)], [0.026, 0.042, 0.034, 0.004], 7)
+        }
+        7 => {
+            edged(mut m, o, [v3(0.04, 0.026, 0.0), v3(0.30, 0.048, 0.0), v3(0.58, 0.105, 0.0), v3(0.82, 0.210, 0.0), v3(1.02, 0.365, 0.0), v3(0.94, 0.190, 0.0), v3(0.74, 0.040, 0.0), v3(0.46, -0.028, 0.0), v3(0.20, -0.040, 0.0), v3(0.04, -0.030, 0.0)], 0.015, v3(0.42, 0.20, 0.26))
+            m.own(BRASS, METAL)
+            // A guard like two wings.
+            m.blade(o.move_by(0.03, 0.0, 0.0).rot_y(0.0), [v3(-0.02, 0.0, 0.0), v3(0.02, 0.10, 0.0), v3(0.07, 0.15, 0.0), v3(0.035, 0.04, 0.0), v3(0.04, 0.0, 0.0), v3(0.035, -0.04, 0.0), v3(0.07, -0.13, 0.0), v3(0.02, -0.08, 0.0)], 0.026)
+            m.own(v3(0.20, 0.02, 0.05), CLOTH)
+            m.drum(o.rot_z(sim.PI * 0.5), 0.019, 0.017, 0.0, 0.19, 8, true)
+            m.own(BRASS, METAL)
+            m.ball(o.move_by(-0.20, 0.0, 0.0).scale(0.030, 0.026, 0.026), 5, 8, 0.0, 1)
+        }
+        8 => {
+            shaft(mut m, -0.62, 1.42, 0.036, LEATHER)
+            for x in [-0.55f32, -0.10, 0.45, 1.02] { collar(mut m, x, 0.050, 0.075, IRON) }
+            let h = o.move_by(1.42, 0.0, 0.0)
+            m.own(IRON.mul(1.15), METAL)
+            // Two blunt faces on a banded block.
+            m.loft(h, [Ring { y: -0.50, rx: 0.200, rz: 0.200, sq: 0.55 }, Ring { y: -0.46, rx: 0.235, rz: 0.235, sq: 0.55 }, Ring { y: -0.29, rx: 0.235, rz: 0.235, sq: 0.55 }, Ring { y: -0.25, rx: 0.175, rz: 0.175, sq: 0.45 }, Ring { y: 0.25, rx: 0.175, rz: 0.175, sq: 0.45 }, Ring { y: 0.29, rx: 0.235, rz: 0.235, sq: 0.55 }, Ring { y: 0.46, rx: 0.235, rz: 0.235, sq: 0.55 }, Ring { y: 0.50, rx: 0.200, rz: 0.200, sq: 0.55 }], 16)
+            m.own(BRASS, METAL)
+            for y in [-0.375f32, 0.0, 0.375] { m.plate(h, [Ring { y: y + 0.035, rx: if y == 0.0 { 0.192 } else { 0.248 }, rz: if y == 0.0 { 0.192 } else { 0.248 }, sq: 0.52 }, Ring { y: y - 0.035, rx: if y == 0.0 { 0.192 } else { 0.248 }, rz: if y == 0.0 { 0.192 } else { 0.248 }, sq: 0.52 }], 0.0, sim.TAU, 17, 0.020) }
+            m.own(IVORY, STONE)
+            for s in 0..2u64 {
+                let y: f32 = if s == 0 { 1.0 } else { -1.0 }
+                m.tube(h, [v3(0.12, y * 0.10, 0.0), v3(0.26, y * 0.15, 0.0), v3(0.36, y * 0.26, 0.0), v3(0.40, y * 0.40, 0.0)], [0.046, 0.040, 0.024, 0.003], 8)
+            }
+        }
+        9 => {
+            // Bell staff: a hooked crook of dark wood with one great bell and two small.
+            shaft(mut m, -0.85, 1.10, 0.024, v3(0.075, 0.045, 0.085))
+            m.own(BRASS, METAL)
+            m.tube(o, [v3(1.02, 0.0, 0.0), v3(1.22, 0.02, 0.0), v3(1.44, 0.10, 0.0), v3(1.58, 0.28, 0.0), v3(1.56, 0.48, 0.0), v3(1.40, 0.60, 0.0), v3(1.22, 0.57, 0.0), v3(1.13, 0.46, 0.0)], [0.036, 0.034, 0.032, 0.030, 0.027, 0.023, 0.018, 0.005], 9)
+            collar(mut m, 1.02, 0.046, 0.13, BRASS)
+            collar(mut m, -0.80, 0.034, 0.08, BRASS)
+            m.own(v3(0.50, 0.30, 0.08), METAL)
+            // Bells hang along the staff, so they swing with it.
+            let b = o.move_by(1.42, 0.33, 0.0).rot_z(sim.PI * 0.5)
+            m.loft(b, [ring(0.120, 0.012, 0.012), ring(0.100, 0.050, 0.050), ring(0.040, 0.078, 0.078), ring(-0.080, 0.094, 0.094), ring(-0.135, 0.128, 0.128), ring(-0.145, 0.110, 0.110)], 14)
+            for s in 0..2u64 {
+                let q = o.move_by(1.20, 0.0, if s == 0 { 0.075 } else { -0.075 }).rot_z(sim.PI * 0.5)
+                m.loft(q, [ring(0.060, 0.008, 0.008), ring(0.040, 0.026, 0.026), ring(-0.030, 0.034, 0.034), ring(-0.055, 0.046, 0.046)], 9)
+            }
+            m.lamp(v3(0.35, 0.55, 1.0))
+            m.ball(b.move_by(0.0, -0.165, 0.0).scale(0.038, 0.050, 0.038), 5, 8, 0.0, 1)
+        }
+        10 => {
+            // A crane's-wing bow: long recurved limbs, bound in white at the grip.
+            m.own(v3(0.030, 0.026, 0.032), WOODEN)
+            for s in 0..2u64 {
+                let y: f32 = if s == 0 { 1.0 } else { -1.0 }
+                m.tube(o, [v3(0.0, y * 0.08, 0.0), v3(0.035, y * 0.30, 0.0), v3(-0.010, y * 0.56, 0.0), v3(-0.135, y * 0.78, 0.0), v3(-0.225, y * 0.92, 0.0), v3(-0.205, y * 1.04, 0.0), v3(-0.120, y * 1.11, 0.0)], [0.030, 0.032, 0.027, 0.021, 0.017, 0.013, 0.006], 8)
+                m.own(v3(0.60, 0.60, 0.55), CLOTH)
+                m.blade(o.move_by(-0.045, y * 0.66, 0.0), [v3(0.02, y * -0.10, 0.0), v3(0.07, y * 0.02, 0.0), v3(0.05, y * 0.16, 0.0), v3(-0.02, y * 0.24, 0.0), v3(-0.02, y * 0.08, 0.0)], 0.010)
+                m.own(v3(0.030, 0.026, 0.032), WOODEN)
+            }
+            m.own(v3(0.46, 0.035, 0.025), CLOTH)
+            m.drum(o, 0.034, 0.034, -0.10, 0.10, 9, true)
+            m.own(v3(0.75, 0.70, 0.55), PLAIN)
+            m.drum(o.move_by(-0.215, 0.0, 0.0), 0.005, 0.005, -0.97, 0.97, 4, true)
+        }
+        11 => {
+            // Lantern scythe: a crooked haft, a long hooked blade, and a cage of embers at the butt.
+            m.own(v3(0.060, 0.050, 0.052), WOODEN)
+            m.tube(o, [v3(-0.95, -0.05, 0.0), v3(-0.55, 0.015, 0.0), v3(-0.10, 0.0, 0.0), v3(0.40, 0.0, 0.0), v3(0.85, 0.035, 0.0), v3(1.22, -0.01, 0.0)], [0.022, 0.026, 0.028, 0.027, 0.028, 0.032], 8)
+            edged(mut m, o.move_by(1.20, 0.0, 0.0), [v3(-0.07, -0.02, 0.0), v3(0.08, 0.02, 0.0), v3(0.17, 0.20, 0.0), v3(0.17, 0.48, 0.0), v3(0.06, 0.80, 0.0), v3(-0.16, 1.05, 0.0), v3(-0.46, 1.20, 0.0), v3(-0.24, 0.96, 0.0), v3(-0.08, 0.72, 0.0), v3(0.00, 0.44, 0.0), v3(-0.02, 0.20, 0.0)], 0.024, v3(0.13, 0.12, 0.13))
+            m.own(IVORY, STONE)
+            m.ball(o.move_by(1.20, 0.02, 0.0).scale(0.085, 0.075, 0.060), 6, 10, 0.0, 1)
+            m.drum(o.move_by(1.16, -0.05, 0.0).rot_x(sim.PI).rot_z(0.25), 0.030, 0.0, 0.0, 0.20, 6, true)
+            m.own(v3(0.050, 0.044, 0.046), METAL)
+            let l = o.move_by(-0.90, -0.10, 0.0)
+            m.drum(l, 0.012, 0.060, 0.050, 0.0, 6, false)
+            m.drum(l, 0.110, 0.030, -0.040, 0.030, 6, false)
+            m.drum(l, 0.100, 0.090, -0.290, -0.260, 6, false)
+            for k in 0..6u64 {
+                let a = (k.to_f32() + 0.5) / 6.0 * sim.TAU
+                m.block(l.move_by(std.f32.cos(a) * 0.088, 0.0, std.f32.sin(a) * 0.088), 0.007, 0.007, -0.270, -0.035, 1.0, 1.0)
+            }
+            m.lamp(v3(1.0, 0.34, 0.08))
+            m.ball(l.move_by(0.0, -0.150, 0.0).scale(0.064, 0.090, 0.064), 6, 9, 0.0, 1)
+        }
+        12 => {
+            shaft(mut m, -0.85, 1.25, 0.020, LEATHER)
+            edged(mut m, o.move_by(1.24, 0.0, 0.0), [v3(0.0, 0.022, 0.0), v3(0.09, 0.075, 0.0), v3(0.22, 0.055, 0.0), v3(0.44, 0.0, 0.0), v3(0.22, -0.055, 0.0), v3(0.09, -0.075, 0.0), v3(0.0, -0.022, 0.0)], 0.020, IRON.mul(1.6))
+            m.own(v3(0.46, 0.09, 0.05), CLOTH)
+            m.drum(o.move_by(1.24, 0.0, 0.0).rot_z(sim.PI * 0.5), 0.022, 0.060, 0.0, 0.15, 7, true)
+        }
+        _ => {
+            m.own(v3(0.35, 0.22, 0.10), WOODEN)
+            m.drum(o.rot_z(-sim.PI * 0.5), 0.012, 0.012, -0.45, 0.45, 5, true)
+            m.own(EDGE, METAL)
+            m.blade(o.move_by(0.42, 0.0, 0.0), [v3(0.0, 0.012, 0.0), v3(0.04, 0.048, 0.0), v3(0.22, 0.0, 0.0), v3(0.04, -0.048, 0.0), v3(0.0, -0.012, 0.0)], 0.018)
+            m.own(v3(0.70, 0.70, 0.66), CLOTH)
+            for k in 0..3u64 { m.blade(o.move_by(-0.42, 0.0, 0.0).rot_x(k.to_f32() * 2.094), [v3(-0.05, 0.010, 0.0), v3(-0.07, 0.058, 0.0), v3(0.08, 0.052, 0.0), v3(0.14, 0.010, 0.0)], 0.004) }
+        }
+    }
+}
+
+/// One link of hanging cloth, a metre long and a metre wide, that joins the next without a seam.
+/// The last link ends in two points.
+pub fn cloth(mut m: Mesh, end: bool) {
+    let n: u64 = 9
+    let a: Vec<V3> = []
+    let b: Vec<V3> = []
+    for j in 0..3u64 {
+        let f = j.to_f32() * 0.5
+        for i in 0..n {
+            let s = i.to_f32() / (n - 1).to_f32() - 0.5
+            // Folds run its whole length.
+            let x = std.f32.cos(s * 14.0) * 0.022 - s * s * 0.16
+            let fork: f32 = if end { 0.62 + sim.fabs(s) * 0.76 } else { 1.0 }
+            let p = v3(x, -f * fork, s)
+            a.push(p)
+            b.push(p.sub(v3(0.016, 0.0, 0.0)))
+        }
+    }
+    m.tint(1.0, CLOTH)
+    let from = m.verts.len()
+    m.skin_pair(a, b, n, v3(-5.0, -0.5, 0.0))
+    // A darker border down both sides, and along the hem.
+    for i in from..m.verts.len() {
+        let v = m.verts[i]
+        let k: f32 = if sim.fabs(v.pz) > 0.45 || (end && v.py < -0.55) { 0.45 } else { 0.86 + std.f32.cos(v.pz * 14.0) * 0.14 }
+        m.verts[i] = Vert { r: k, g: k, b: k, ..v }
+    }
+}

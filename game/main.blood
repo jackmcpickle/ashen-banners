@@ -6,6 +6,7 @@
 ///   ASHEN_CROWD=n     adds n stand-ins for champions and soldiers, to weigh what a crowd costs to draw
 ///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then
 ///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..3 casts that skill just before
+///   ASHEN_YAW, ASHEN_PITCH and ASHEN_DIST place the camera; ASHEN_X and ASHEN_Y (metres) move your champion first
 ///   ASHEN_PIXELS=2560x1600 the size to draw a capture at   ASHEN_TIME=n  draw it n times and print the time each stage takes
 ///   ASHEN_STEP=0..4   draw the scene with fewer pixels, as the game does when the GPU can't keep up
 ///   ASHEN_SMOKE=secs  open the window, start a match, play itself for that long, then exit
@@ -92,7 +93,9 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     }
     Host.mesh(scene.M_TERRAIN.to_u32(), land.verts, land.idx)
     Host.texture(2, scene.GRID.to_u32(), scene.GRID.to_u32(), 1, scene.height_picture(ground))
+    load_scenery()?
     let stage = scene.Stage.new(move ground, move fonts)
+    stage.frame.flatten_small()
     upload_map(w, side)
 
     if shot is .Some(path) {
@@ -220,6 +223,37 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     }
 }
 
+/// Uploads the scenery kits, sculpted or built here, and the tiles they wear.
+priv fn load_scenery() needs { std.sys.Fs, Host } fails { std.sys.IoError, std.Malformed } {
+    let means: Vec<scene.V3> = []
+    for t in 0..scene.TILES {
+        let tile = scene.Tile.parse(std.sys.Fs.read("assets/tiles/${scene.tile_file(t)}.abt")?)?
+        let set = (scene.TILE_SET + t).to_u32()
+        let _ = Host.paint(set, 0, tile.size, tile.size, tile.levels, tile.colour)
+        let _ = Host.paint(set, 1, tile.size, tile.size, tile.levels, tile.normal)
+        means.push(tile.mean)
+    }
+    for k in 0..scene.KIT {
+        let id = (scene.KIT_BASE + k).to_u32()
+        let until = scene.kit_levels(k)
+        let file = scene.kit_file(k)
+        let spans: f32 = 0.0
+        let made = if file.is_empty() { scene.kit_asset(k) } else { scene.Asset.parse(std.sys.Fs.read("assets/ford/$file.abm")?)? }
+        for level in 0..made.levels.len() {
+            if scene.kit_wear(k) is .Some(w) {
+                // Every level spans as many repeats as the first, since a model has one span.
+                let (verts, idx, span) = scene.dress(made.levels[level].verts, made.levels[level].idx, w, means[w.tile], if level == 0 { 0.0 } else { spans })
+                spans = span
+                Host.model(id, level.to_u32(), until[level], verts, idx)
+            } else { Host.model(id, level.to_u32(), until[level], made.levels[level].verts, made.levels[level].idx) }
+        }
+        if scene.kit_wear(k) is .Some(w) {
+            Host.dress(id, (scene.TILE_SET + w.tile).to_u32(), spans)
+            Host.painted(id)
+        }
+    }
+}
+
 /// Gives the host the scenery that stands still. See `ab_scenery`.
 priv fn upload_still(stage: scene.Stage, w: sim.World) needs { Host } {
     let f = stage.still(w)
@@ -278,6 +312,11 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
             stage.time = w.time
         }
         let u = w.units[w.heroes[seat].unit.ix.to_u64()]
+        // Look at any place on the map, not just where the match has led.
+        let i = w.heroes[seat].unit.ix.to_u64()
+        let spot = sim.v2(env_num("ASHEN_X", u.pos.x.to_f64()).to_f32(), env_num("ASHEN_Y", u.pos.y.to_f64()).to_f32())
+        w.units[i].pos = spot
+        w.units[i].prev = spot
         let yaw = env_num("ASHEN_YAW", u.facing.to_f64()).to_f32()
         upload_map(w, side)
         stage.follow(w, seat, yaw, env_num("ASHEN_PITCH", 0.42).to_f32(), env_num("ASHEN_DIST", 10.5).to_f32(), 1.0, true)

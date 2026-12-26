@@ -1,0 +1,159 @@
+/// Leafy crowns: broadleaf trees, river willows, shrubs, and the massed woods behind them. A tree
+/// carries its leaves in flat pads at the ends of its boughs, bright on top and dark beneath, with
+/// sky between. Everything stands on y = 0 and takes the instance's colour, bark aside.
+namespace scene
+
+/// One pad of foliage: `n` small sprigs over a flattened dome at `c`, `r` across and `tall` high.
+/// `plain` pads, for the distance, are a lumpy shell with a few sprigs round the rim.
+priv fn pad(mut m: Mesh, c: V3, r: f32, tall: f32, n: u64, leaf: f32, mut rng: sim.Rng) {
+    // The body: dark below, and never quite the outline.
+    let from = m.verts.len()
+    let sides: u64 = if n > 30 { 10 } else if n > 8 { 8 } else { 6 }
+    let pts: Vec<V3> = []
+    for j in 0..5u64 {
+        let v = [0.0f32, 0.62, 1.0, 0.72, 0.0][j]
+        let y = [-0.42f32, -0.34, 0.02, 0.55, 0.80][j]
+        for i in 0..sides {
+            let a = i.to_f32() / sides.to_f32() * sim.TAU
+            let lump = 0.78 + noise(std.f32.cos(a) * 1.7 + c.x * 3.0 + 20.0, std.f32.sin(a) * 1.7 + c.z * 3.0 + 20.0) * 0.40
+            pts.push(c.add(v3(std.f32.cos(a) * v * r * lump * 0.90, y * tall, std.f32.sin(a) * v * r * lump * 0.90)))
+        }
+    }
+    m.tint(1.0, LEAF)
+    m.sheet(pts, sides, true, c)
+    m.grade(from, c.y - tall * 0.42, c.y + tall * 0.80, 0.30, 0.98)
+    for k in 0..n {
+        let t = (k.to_f32() + 0.5) / n.to_f32()
+        let a = k.to_f32() * 2.39996 + rng.span(-0.3, 0.3)
+        let d = std.f32.sqrt(t)
+        let (s, co) = std.f32.sin_cos(a)
+        let lump = 0.78 + noise(co * 1.7 + c.x * 3.0 + 20.0, s * 1.7 + c.z * 3.0 + 20.0) * 0.40
+        // Over the dome, and curling under at the rim.
+        let up = std.f32.sqrt(sim.fmax(1.0 - d * d * 0.98, 0.0))
+        let p = c.add(v3(co * d * r * lump, (up * 0.86 - d * d * d * 0.22) * tall + rng.span(-0.05, 0.07) * tall, s * d * r * lump))
+        let n_soft = v3(co * d * 0.85, 0.30 + up * 0.9, s * d * 0.85).norm()
+        let out = v3(co, 0.0, s)
+        let light = (0.72 + up * 0.42) * rng.span(0.84, 1.18)
+        // Three leaflets to a sprig, fanned outward and drooping toward the rim.
+        for j in 0..3u64 {
+            let b = a + (j.to_f32() - 1.0) * 0.85 + rng.span(-0.25, 0.25)
+            let along = v3(std.f32.cos(b), 0.28 - d * 0.62 + rng.span(-0.18, 0.18), std.f32.sin(b)).norm()
+            let side = along.cross(n_soft).norm().mul(leaf * 0.27)
+            m.tint(light * (if j == 1 { 1.06 } else { 0.92 }), LEAF)
+            m.leaf(p.sub(out.mul(leaf * 0.25)), along.mul(leaf * rng.span(0.80, 1.15)), side, n_soft, d > 0.80)
+        }
+    }
+}
+
+/// The seven boughs of a broadleaf: where each pad sits, how wide it is and how thick.
+priv fn boughs() -> [(V3, f32, f32); 8] {
+    [
+        (v3(0.15, 4.95, -0.10), 1.30, 0.85), (v3(1.55, 4.15, 0.55), 1.15, 0.66), (v3(-1.45, 4.30, 0.40), 1.20, 0.70), (v3(0.05, 4.05, -1.60), 1.15, 0.64)
+        (v3(0.35, 3.60, 1.65), 1.05, 0.58), (v3(1.95, 3.15, -0.75), 0.90, 0.48), (v3(-1.85, 3.20, -0.85), 0.95, 0.50), (v3(-0.75, 2.95, 1.75), 0.75, 0.40),
+    ]
+}
+
+/// A spreading broadleaf, 6 m tall.
+pub fn broadleaf(mut m: Mesh, level: u64) {
+    let rng = sim.Rng.new(51)
+    let o = Mat.id()
+    let sides: u64 = [9u64, 6, 4, 3][level]
+    m.own(v3(0.115, 0.078, 0.052), WOODEN)
+    m.tube(o, [v3(0.0, -0.4, 0.0), v3(0.03, 0.30, 0.02), v3(0.20, 1.10, 0.06), v3(0.05, 1.95, -0.04), v3(0.12, 3.20, -0.05), v3(0.14, 4.60, -0.10)], [0.42, 0.26, 0.19, 0.165, 0.095, 0.035], sides)
+    let all = boughs()
+    if level < 3 {
+        for k in 1..8u64 {
+            let (p, _, _) = all[k]
+            // Each leaves the trunk lower than it ends, sags, then lifts into its pad.
+            let from = v3(0.10, sim.fmax(p.y - 1.55, 1.55), -0.02)
+            let mid = from.mix(p, 0.52).add(v3(0.0, -0.16, 0.0))
+            m.tube(o, [from, mid, p.add(v3(0.0, -0.12, 0.0))], [0.095, 0.062, 0.022], if level == 0 { 6 } else { 3 })
+            if level == 0 {
+                let tip = p.add(v3(p.z * 0.30, 0.05, -p.x * 0.30))
+                m.tube(o, [mid.mix(p, 0.35), tip], [0.038, 0.010], 4)
+            }
+        }
+    }
+    if level == 0 {
+        for k in 0..5u64 {
+            let (s, c) = std.f32.sin_cos(k.to_f32() * 1.257 + 0.4)
+            m.tube(o, [v3(c * 0.12, 0.34, s * 0.12), v3(c * 0.42, 0.06, s * 0.42), v3(c * 0.78, -0.12, s * 0.78)], [0.12, 0.085, 0.02], 5)
+        }
+    }
+    for k in 0..(if level == 3 { 5u64 } else { 8 }) {
+        let (p, r, tall) = all[k]
+        let n = ([62.0f32, 15.0, 3.6, 0.0][level] * r * r).to_u64()
+        pad(mut m, p, r * (if level == 3 { 1.22 } else { 1.0 }), tall * (if level == 3 { 1.3 } else { 1.0 }), n, [0.27f32, 0.46, 0.72, 1.0][level], mut rng)
+    }
+}
+
+/// A round shrub about 1.1 m high.
+pub fn bush(mut m: Mesh, level: u64) {
+    let rng = sim.Rng.new(17)
+    for (p, r, tall) in [(v3(0.0, 0.42, 0.0), 0.68f32, 0.62f32), (v3(0.50, 0.25, 0.32), 0.48, 0.42), (v3(-0.42, 0.24, -0.34), 0.48, 0.40)] {
+        pad(mut m, p, r, tall, ([80.0f32, 26.0, 0.0][level] * r * r + (if level < 2 { 5.0 } else { 0.0 })).to_u64(), [0.21f32, 0.32, 0.5][level], mut rng)
+        if level == 2 { return }
+    }
+}
+
+/// Woods nobody walks in, 10 m across: the broadleaf's pads again, broader and closing over one
+/// another at three heights, with a few trunks and the dark between them.
+pub fn grove(mut m: Mesh, level: u64) {
+    let rng = sim.Rng.new(53)
+    if level < 2 {
+        m.own(v3(0.075, 0.052, 0.036), WOODEN)
+        for k in 0..5u64 {
+            let (s, c) = std.f32.sin_cos(k.to_f32() * 2.4 + 0.5)
+            let d = 1.1 + (k % 3).to_f32() * 1.1
+            m.pipe(Mat.at(v3(c * d, 0.0, s * d)).rot_z(c * 0.10).rot_x(-s * 0.10), 0.20, 0.10, -0.4, 4.4, if level == 0 { 6 } else { 3 })
+        }
+    }
+    for k in 0..(if level == 2 { 9u64 } else { 14 }) {
+        // Low ones round the outside, high ones in the middle.
+        let ring_: f32 = if k < 7 { 3.6 } else if k < 12 { 2.1 } else { 0.6 }
+        let y: f32 = if k < 7 { 2.7 } else if k < 12 { 4.3 } else { 5.5 }
+        let a = k.to_f32() * (if k < 7 { 0.898 } else { 1.257 }) + (if k < 7 { 0.0 } else { 0.5 })
+        let p = v3(std.f32.cos(a) * ring_, y + (k * 5 % 4).to_f32() * 0.28 - 0.4, std.f32.sin(a) * ring_)
+        let r = 1.62 + (k * 3 % 4).to_f32() * 0.16 + (if level == 2 { 0.35 } else { 0.0 })
+        pad(mut m, p, r, r * 0.62, [46u64, 11, 0][level], [0.42f32, 0.80, 0.0][level], mut rng)
+    }
+}
+
+/// A river willow: a leaning trunk, a loose crown, and long fine withies that hang and taper.
+pub fn willow(mut m: Mesh, level: u64) {
+    let rng = sim.Rng.new(133)
+    let o = Mat.id()
+    let sides: u64 = [9u64, 5, 3][level]
+    m.own(v3(0.135, 0.098, 0.066), WOODEN)
+    m.tube(o, [v3(0.0, -0.4, 0.0), v3(0.05, 0.3, 0.0), v3(0.34, 1.4, 0.06), v3(0.50, 2.5, 0.0), v3(0.42, 3.8, 0.0)], [0.44, 0.28, 0.21, 0.17, 0.07], sides)
+    let tops: [(V3, f32); 5] = [(v3(0.45, 4.35, 0.0), 1.25), (v3(1.55, 3.95, 0.55), 1.00), (v3(-0.70, 4.00, 0.65), 1.05), (v3(0.10, 3.90, -1.25), 1.00), (v3(1.35, 3.75, -0.95), 0.85)]
+    for (p, r) in tops {
+        if level == 0 { m.tube(o, [v3(0.46, 2.7, 0.0), v3(0.46, 2.7, 0.0).mix(p, 0.55).add(v3(0.0, 0.12, 0.0)), p], [0.10, 0.065, 0.025], 6) }
+        pad(mut m, p, r, r * 0.52, ([44.0f32, 13.0, 0.0][level] * r * r).to_u64(), [0.26f32, 0.44, 0.7][level], mut rng)
+    }
+    let n = [130u64, 44, 16][level]
+    let wide = [0.050f32, 0.105, 0.24][level]
+    for k in 0..n {
+        let (p, r) = tops[k % 5]
+        let a = k.to_f32() * 2.39996
+        let (s, c) = std.f32.sin_cos(a)
+        let d = rng.span(0.72, 1.04)
+        let root = p.add(v3(c * r * d, r * 0.10 - 0.10, s * r * d))
+        let long = rng.span(1.5, 2.9) * (if k % 3 == 0 { 0.75 } else { 1.0 })
+        let n_soft = v3(c * 0.85, 0.45, s * 0.85).norm()
+        let shade = rng.span(0.70, 1.10)
+        let bends: u64 = [4u64, 2, 2][level]
+        let last: (u32, u32) = (0, 0)
+        for j in 0..bends + 1 {
+            let t = j.to_f32() / bends.to_f32()
+            // Falls outward first, then straight down, with a slow curl.
+            let q = root.add(v3(c * 0.42 * std.f32.sin(t * 1.6) + std.f32.sin(t * 3.0 + a) * 0.07, -long * t * (0.55 + 0.45 * t), s * 0.42 * std.f32.sin(t * 1.6) + std.f32.cos(t * 3.0 + a) * 0.07))
+            let half = wide * std.f32.sin((0.18 + t * 0.82) * sim.PI) + 0.004
+            let across = v3(-s, 0.0, c).mul(half)
+            m.tint(shade * (0.72 + t * 0.48), LEAF)
+            let now = (m.vert(q.sub(across), n_soft), m.vert(q.add(across), n_soft))
+            if j > 0 { for i in [last.0, last.1, now.0, last.1, now.1, now.0, last.0, now.0, last.1, last.1, now.0, now.1] { m.idx.push(i) } }
+            last = now
+        }
+    }
+}
