@@ -67,8 +67,11 @@ pub const TOMB: V2 = V2 { x: 15.0, y: 145.0 }
 pub const POOL: V2 = V2 { x: 145.0, y: 15.0 }
 pub const PASSAGE: V2 = V2 { x: 72.0, y: 52.0 }
 pub const SEAL: V2 = V2 { x: 60.0, y: 37.0 }
-pub const CITADEL: V2 = V2 { x: 19.0, y: 19.0 }
-pub const FOUNTAIN: V2 = V2 { x: 12.0, y: 12.0 }
+pub const CITADEL: V2 = V2 { x: 15.0, y: 15.0 }
+pub const FOUNTAIN: V2 = V2 { x: 10.5, y: 10.5 }
+/// The middle of the temple court, in front of the bell. Nothing that stands still may come within `COURT_R`.
+pub const COURT: V2 = V2 { x: 23.0, y: 23.0 }
+pub const COURT_R: f32 = 6.0
 
 pub fn polyline_dist(p: V2, pts: Vec<V2>) -> f32 {
     let best: f32 = 100000.0

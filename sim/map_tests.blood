@@ -60,3 +60,32 @@ test "clearings, towers and hidden places stand on open ground" {
     assert find_path(m, v2(84.0, 37.0), PASSAGE).len() > 0
     assert find_path(m, v2(132.0, 28.0), POOL).len() > 0
 }
+
+test "the temple court is clear in front of the bell, and the base holds everything else around it" {
+    let w = World.new(3, PICKS, 6)
+    for t in 0..2u64 {
+        let team: Team = if t == 0 { .Jade } else { .Cinder }
+        let court = if t == 0 { COURT } else { mirror(COURT) }
+        for a in 0..32u64 { for r in 0..7u64 { assert w.map.open_at(court.add(from_angle(a.to_f32() / 32.0 * TAU).mul(r.to_f32()))) } }
+        for u in w.units { if u.alive && u.kind.fixed() { assert u.pos.dist(court) - u.radius >= COURT_R } }
+        // The fountain and those it brings back stand clear of the court and the bell.
+        let bell = citadel_pos(team)
+        assert w.map.fits(fountain(team), 1.0) && fountain(team).dist(court) > COURT_R + 2.0 && fountain(team).dist(bell) > 6.0
+        for k in 0..3u64 {
+            let p = hero_spawn(team, k)
+            assert w.map.fits(p, 1.0) && p.dist(fountain(team)) < FOUNTAIN_R - 1.0 && p.dist(court) > COURT_R && p.dist(bell) > 4.6
+            assert find_path(w.map, p, tower_pos(team, k)).len() > 0
+        }
+        // The bell has room for a ring of attackers.
+        for a in 0..16u64 { assert w.map.fits(bell.add(from_angle(a.to_f32() / 16.0 * TAU).mul(4.6)), 0.45) }
+    }
+}
+
+test "camps stand on open ground that both sides can walk to" {
+    let w = World.new(3, PICKS, 6)
+    for c in w.camps {
+        if c.kind.boss() { continue }
+        for a in 0..8u64 { assert w.map.fits(c.pos.add(from_angle(a.to_f32() / 8.0 * TAU).mul(2.2)), 0.45) }
+        assert find_path(w.map, hero_spawn(.Jade, 0), c.pos).len() > 0 && find_path(w.map, hero_spawn(.Cinder, 0), c.pos).len() > 0
+    }
+}
