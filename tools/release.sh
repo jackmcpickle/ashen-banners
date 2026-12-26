@@ -27,7 +27,8 @@ dmg="Ashen-Banners-$version.dmg"
 (cd build && shasum -a 256 "$dmg" > "$dmg.sha256")
 cog changelog --at "$tag" > build/notes.md
 
-gh release create "$tag" --draft --title "Ashen Banners $version" --notes-file build/notes.md \
+# The tag is still local, and gh refuses that unless it is told the branch.
+gh release create "$tag" --draft --target main --title "Ashen Banners $version" --notes-file build/notes.md \
   "build/$dmg" "build/$dmg.sha256"
 # The changelog commit and its tag land together or not at all.
 if ! git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"; then
