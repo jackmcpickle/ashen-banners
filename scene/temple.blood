@@ -150,22 +150,6 @@ priv fn court_lamp(mut m: Mesh, close: bool) {
     } else { m.block(o, 0.47, 0.47, 1.68, 2.05, 0.12, 0.12) }
 }
 
-/// A spreading maple, low and wide over a bent trunk, 4 m tall. Its leaves are dyed.
-priv fn red_maple(mut m: Mesh, level: u64) {
-    let rng = sim.Rng.new(607)
-    let o = Mat.id()
-    let sides: u64 = [9u64, 5, 3][level]
-    m.own(v3(0.070, 0.046, 0.036), WOODEN)
-    m.tube(o, [v3(0.0, -0.4, 0.0), v3(0.06, 0.25, 0.0), v3(-0.18, 0.85, 0.10), v3(0.10, 1.45, 0.05), v3(0.0, 2.20, -0.10), v3(0.20, 3.05, 0.0)], [0.34, 0.22, 0.175, 0.145, 0.10, 0.035], sides)
-    for (p, r, tall) in [(v3(0.20, 3.45, 0.0), 1.05f32, 0.42f32), (v3(1.45, 2.75, 0.45), 1.05, 0.36), (v3(-1.40, 2.60, 0.55), 1.10, 0.38), (v3(0.35, 2.65, -1.45), 1.05, 0.36), (v3(-0.25, 2.35, 1.60), 0.95, 0.32), (v3(2.05, 2.15, -0.70), 0.80, 0.28), (v3(-1.75, 2.10, -0.90), 0.85, 0.28)] {
-        if level < 2 {
-            let from = v3(0.02, sim.fmax(p.y - 1.05, 1.25), 0.0)
-            m.tube(o, [from, from.mix(p, 0.55).add(v3(0.0, -0.10, 0.0)), p.add(v3(0.0, -0.08, 0.0))], [0.080, 0.050, 0.016], if level == 0 { 6 } else { 3 })
-        }
-        pad(mut m, p, r, tall, ([150.0f32, 34.0, 0.0][level] * r * r).to_u64(), [0.165f32, 0.30, 0.6][level], mut rng)
-    }
-}
-
 /// Fallen maple leaves, three metres across, each a flat five-pointed star.
 priv fn fallen_leaves(mut m: Mesh) {
     let rng = sim.Rng.new(709)

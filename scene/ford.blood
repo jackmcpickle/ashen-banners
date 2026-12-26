@@ -79,7 +79,9 @@ pub const K_JUNK_C: u64 = 63
 pub const K_FLOOR: u64 = 64
 pub const K_CRANE: u64 = 65
 pub const K_TERRACE: u64 = 66
-pub const KIT: u64 = 67
+/// What a broadleaf, a grove, a willow, a fir and a bush look like from far off: see `leaves.blood`.
+pub const K_FAR_CROWN: u64 = 67
+pub const KIT: u64 = 72
 
 /// The bridge runs along x, `BRIDGE_L` to each side of the middle, and its road is `BRIDGE_W` to
 /// each side of the centre line.
@@ -133,17 +135,14 @@ pub fn kit_part(id: u64, level: u64) -> Mesh {
         8 | 9 => bamboo_stand(mut m, id + 5, [6u64, 6, 5, 4][level], [8u64, 7, 6, 4][level], 3 - level)
         K_PLUMES => plume_grass(mut m, if close { 26 } else { 9 }, if close { 7 } else { 3 }), K_PENNANT | K_PENNANT_C => { if level < 2 { pennant(mut m, id == K_PENNANT_C, close) } else { pennant_far(mut m, id == K_PENNANT_C) } }, K_DOCK => dock(mut m, close)
         K_JUNK | K_JUNK_C => { if level < 2 { junk(mut m, close, id == K_JUNK_C) } else { junk_far(mut m) } }, K_FALLS => falls(mut m)
-        K_CLOUD_PINE => cloud_pine(mut m, close), K_BOLLARD => bollard(mut m), K_SEDGE => sedge(mut m)
-        K_MAPLE => broadleaf(mut m, level), K_WILLOW => willow(mut m, level)
-        K_PINE => { if level < 2 { pine(mut m, close) } else { pine_far(mut m) } }
+        K_BOLLARD => bollard(mut m), K_SEDGE => sedge(mut m)
         K_QUAY => quay_road(mut m, close), K_WHARF => wharf(mut m), K_SAMPAN => sampan(mut m, close)
         K_TOWER_FOOT => tower_foot(mut m, close), K_CURTAIN => curtain(mut m, close), K_BASTION => bastion(mut m, TOWER_R, close), K_BASTION_WIDE => { bastion(mut m, WEDGE_R, close); m.splay(WEDGE) }
         K_SLITS => bastion_trim(mut m), K_GATE_STONE => gate_stone(mut m, close), K_GATE_HALL => gate_hall(mut m, close), K_DOOR => gate_door(mut m, close)
         K_FIRE_BOWL => fire_bowl(mut m, close), K_BARRIER => barrier(mut m, close), 48 | 49 => hanging(mut m, id == 49, close), K_SETTS => setts(mut m)
-        K_DAIS => dais(mut m, close), K_PAVILION => pavilion(mut m, close), K_WRECK => wreck(mut m, close), K_COURT_LAMP => court_lamp(mut m, close), K_RED_MAPLE => red_maple(mut m, level)
+        K_DAIS => dais(mut m, close), K_PAVILION => pavilion(mut m, close), K_WRECK => wreck(mut m, close), K_COURT_LAMP => court_lamp(mut m, close)
         K_LEAVES => fallen_leaves(mut m), K_HALL => hall(mut m, close), K_COURT_STAIR => court_stair(mut m, close), K_BUD => bud_post(mut m, close)
         K_FLOOR => court_floor(mut m, close), K_CRANE => crane_inlay(mut m, close), K_TERRACE => terrace(mut m, close)
-        K_BUSH => bush(mut m, level), K_GROVE => grove(mut m, level)
         28 | 29 => { if level < 2 { watchtower(mut m, close, id == 29) } else { tower_far(mut m) } }
         _ => {}
     }
@@ -583,8 +582,7 @@ priv fn sedge(mut m: Mesh) {
 }
 
 /// An old pine trained by the wind: a bent trunk and flat pads of needles.
-priv fn cloud_pine(mut m: Mesh, close: bool) {
-    let rng = sim.Rng.new(877)
+priv fn cloud_pine_wood(mut m: Mesh, close: bool) {
     let o = Mat.id()
     m.own(v3(0.115, 0.068, 0.046), WOODEN)
     let sides: u64 = if close { 9 } else { 5 }
@@ -592,21 +590,6 @@ priv fn cloud_pine(mut m: Mesh, close: bool) {
     m.tube(o, [v3(0.45, 1.20, 0.18), v3(1.10, 1.60, 0.35), v3(1.75, 1.72, 0.20), v3(2.20, 2.00, 0.30)], [0.13, 0.095, 0.065, 0.03], sides - 2)
     m.tube(o, [v3(-0.10, 2.10, 0.18), v3(-0.95, 2.35, 0.55), v3(-1.60, 2.30, 0.50)], [0.11, 0.075, 0.03], sides - 2)
     m.tube(o, [v3(-0.25, 2.60, 0.0), v3(-0.30, 2.80, -0.80), v3(-0.10, 3.00, -1.30)], [0.085, 0.060, 0.025], sides - 3)
-    for (p, r) in [(v3(2.05, 2.12, 0.30), 1.00f32), (v3(1.25, 1.95, 0.45), 0.72), (v3(-1.45, 2.55, 0.52), 1.05), (v3(-0.10, 3.22, -1.20), 0.95), (v3(0.20, 3.85, -0.10), 1.15), (v3(-0.55, 3.40, 0.35), 0.80)] {
-        let from = m.verts.len()
-        m.tint(0.55, LEAF)
-        m.ball(Mat.at(p).scale(r, r * 0.24, r * 0.86), if close { 5 } else { 4 }, if close { 11 } else { 7 }, 0.10, 5)
-        m.grade(from, p.y - r * 0.24, p.y + r * 0.24, 0.55, 1.45)
-        let n: u64 = if close { 90 } else { 0 }
-        for i in 0..n {
-            let a = i.to_f32() * 2.4
-            let d = std.f32.sqrt((i.to_f32() + 0.5) / n.to_f32())
-            let (s, c) = std.f32.sin_cos(a)
-            let q = p.add(v3(c * d * r, r * 0.24 * std.f32.sqrt(1.02 - d * d) * 0.9, s * d * r * 0.86))
-            m.tint(rng.span(0.75, 1.35), LEAF)
-            m.blade_leaf(q, v3(c * (0.3 + d), 0.9 - d * 0.55, s * (0.3 + d)).norm(), rng.span(0.16, 0.28), 0.030, 0.2, 0)
-        }
-    }
 }
 
 // ---- Timber and cloth

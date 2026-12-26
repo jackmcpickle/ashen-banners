@@ -6,9 +6,9 @@
 /// and every level of the normals as BC5, largest first. `scene.Tile.parse` reads it.
 namespace tools.sculpt
 
-/// One place on a surface: height in metres, and its colour in linear light.
+/// One place on a surface: height in metres, its colour in linear light, and whether it's there at all.
 @derive(Copy)
-struct Speck { h: f32, col: scene.V3 }
+struct Speck { h: f32, col: scene.V3, a: f32 = 1.0 }
 
 /// Noise that repeats every `n` cells, in 0..1.
 priv fn loop_noise(x: f32, y: f32, n: i32, seed: i32) -> f32 {
@@ -205,7 +205,7 @@ priv fn dressed_at(u: f32, w: f32) -> Speck {
 priv fn fract(x: f32) -> f32 { x - std.f32.floor(x) }
 
 /// A picture on its way to blocks, `n` square: linear colour and a normal at every texel.
-struct TileArt { n: u64, col: Vec<scene.V3>, norm: Vec<scene.V3> }
+struct TileArt { n: u64, col: Vec<scene.V3>, norm: Vec<scene.V3>, there: Vec<f32> }
 
 /// Works out a tile `span` metres square at `n` texels.
 priv fn lay(kind: u64, n: u64, span: f32) -> TileArt needs { std.tasks.Tasks } {
@@ -215,11 +215,11 @@ priv fn lay(kind: u64, n: u64, span: f32) -> TileArt needs { std.tasks.Tasks } {
         let line: Vec<Speck> = Vec.with_capacity<Speck>(n)
         for i in 0..n {
             let (u, w) = ((i.to_f32() + 0.5) / n.to_f32(), (j.to_f32() + 0.5) / n.to_f32())
-            line.push(match kind { 0 => paving_at(u, w), 1 => ashlar_at(u, w), 2 => rock_at(u, w), 3 => timber_at(u, w), 4 => grain_at(u, w), _ => dressed_at(u, w) })
+            line.push(match kind { 0 => paving_at(u, w), 1 => ashlar_at(u, w), 2 => rock_at(u, w), 3 => timber_at(u, w), 4 => grain_at(u, w), 5 => dressed_at(u, w), _ => leaves_at(u, w) })
         }
         line
     })
-    let s = TileArt { n, col: Vec.with_capacity<scene.V3>(n * n), norm: Vec.with_capacity<scene.V3>(n * n) }
+    let s = TileArt { n, col: Vec.with_capacity<scene.V3>(n * n), norm: Vec.with_capacity<scene.V3>(n * n), there: Vec.with_capacity<f32>(n * n) }
     let step_m = span / n.to_f32() * 2.0
     for j in 0..n {
         for i in 0..n {
@@ -229,6 +229,7 @@ priv fn lay(kind: u64, n: u64, span: f32) -> TileArt needs { std.tasks.Tasks } {
             let mean = (done[j][(i + 4) % n].h + done[j][(i + n - 4) % n].h + done[(j + 4) % n][i].h + done[(j + n - 4) % n][i].h) * 0.25
             let sunk = sat((mean - done[j][i].h) / (step_m * 3.0))
             s.col.push(done[j][i].col.mul(1.0 - sunk * 0.55))
+            s.there.push(done[j][i].a)
             s.norm.push(v(-dx / step_m, -dy / step_m, 1.0).norm())
         }
     }
@@ -238,11 +239,15 @@ priv fn lay(kind: u64, n: u64, span: f32) -> TileArt needs { std.tasks.Tasks } {
 /// Half the size, averaged.
 priv fn halve(s: TileArt) -> TileArt {
     let n = s.n / 2
-    let out = TileArt { n, col: [], norm: [] }
+    let out = TileArt { n, col: [], norm: [], there: [] }
     for j in 0..n {
         for i in 0..n {
             let (a, b) = (j * 2 * s.n + i * 2, (j * 2 + 1) * s.n + i * 2)
-            out.col.push(s.col[a].add(s.col[a + 1]).add(s.col[b]).add(s.col[b + 1]).mul(0.25))
+            // Colour comes from what's there, so that cut-out edges don't darken.
+            let w = [s.there[a] + 0.001, s.there[a + 1] + 0.001, s.there[b] + 0.001, s.there[b + 1] + 0.001]
+            let all = w[0] + w[1] + w[2] + w[3]
+            out.col.push(s.col[a].mul(w[0]).add(s.col[a + 1].mul(w[1])).add(s.col[b].mul(w[2])).add(s.col[b + 1].mul(w[3])).mul(1.0 / all))
+            out.there.push((all - 0.004) * 0.25)
             out.norm.push(s.norm[a].add(s.norm[a + 1]).add(s.norm[b]).add(s.norm[b + 1]).norm())
         }
     }
@@ -258,7 +263,7 @@ priv fn five_six_five(c: scene.V3) -> (u32, scene.V3) {
 }
 
 /// Sixteen colours as one BC1 block: two ends along the way they vary most, and steps between.
-priv fn colour_block(mut out: Vec<u8>, t: [scene.V3; 16]) {
+priv fn colour_block(mut out: Vec<u8>, t: [scene.V3; 16], gone: u32) {
     let mean = v(0.0, 0.0, 0.0)
     for c in t { mean = mean.add(c.mul(1.0 / 16.0)) }
     let way = v(0.6, 0.7, 0.4)
@@ -280,7 +285,8 @@ priv fn colour_block(mut out: Vec<u8>, t: [scene.V3; 16]) {
     let inset = (high - low) / 24.0
     let (a, ca) = five_six_five(mean.add(way.mul(high - inset)))
     let (b, cb) = five_six_five(mean.add(way.mul(low + inset)))
-    if a < b {
+    // Ends the other way round mean three colours, and nothing at all as the fourth.
+    if if gone == 0 { a < b } else { a > b } {
         let (n, cn) = (a, ca)
         a = b
         ca = cb
@@ -288,9 +294,13 @@ priv fn colour_block(mut out: Vec<u8>, t: [scene.V3; 16]) {
         cb = cn
     }
     let bits: u32 = 0
-    if a != b {
-        let ways: [scene.V3; 4] = [ca, cb, ca.mix(cb, 1.0 / 3.0), ca.mix(cb, 2.0 / 3.0)]
+    if a != b || gone != 0 {
+        let ways: [scene.V3; 4] = if gone == 0 { [ca, cb, ca.mix(cb, 1.0 / 3.0), ca.mix(cb, 2.0 / 3.0)] } else { [ca, cb, ca.mix(cb, 0.5), v(9.0, 9.0, 9.0)] }
         for k in 0..16u64 {
+            if gone >> k.to_u32() & 1 == 1 {
+                bits |= 3 << (k.to_u32() * 2)
+                continue
+            }
             let (best, far) = (0u32, 9.0f32)
             for j in 0..4u64 {
                 let d = t[k].sub(ways[j])
@@ -328,24 +338,43 @@ priv fn channel_block(mut out: Vec<u8>, t: [f32; 16]) {
     for k in 0..6u64 { out.push((bits >> (k * 8) & 255).to_u8()) }
 }
 
+/// Where to cut so that as much is left as in the finest level: smaller ones would thin out otherwise.
+priv fn cut_at(s: TileArt, share: f32) -> f32 {
+    let (low, high) = (0.0f32, 1.0f32)
+    for _ in 0..12u64 {
+        let mid = (low + high) * 0.5
+        if share_over(s, mid) > share { low = mid } else { high = mid }
+    }
+    (low + high) * 0.5
+}
+priv fn share_over(s: TileArt, x: f32) -> f32 {
+    let n: u64 = 0
+    for a in s.there { if a > x { n += 1 } }
+    n.to_f32() / s.there.len().to_f32()
+}
+
 /// Packs a tile with all its mips.
 priv fn wrap_up(move first: TileArt) -> Vec<u8> {
     let (colour, normal): (Vec<u8>, Vec<u8>) = ([], [])
     let n = first.n
     let levels: u32 = 0
     let s = move first
+    let share = share_over(s, 0.5)
     while true {
         levels += 1
+        let cut = if share < 1.0 { cut_at(s, share) } else { -1.0 }
         for by in 0..s.n / 4 {
             for bx in 0..s.n / 4 {
                 let (c, x, y) = ([v(0.0, 0.0, 0.0); 16], [0.0f32; 16], [0.0f32; 16])
+                let gone: u32 = 0
                 for k in 0..16u64 {
                     let at = (by * 4 + k / 4) * s.n + bx * 4 + k % 4
                     c[k] = v(screen(s.col[at].x), screen(s.col[at].y), screen(s.col[at].z))
+                    if s.there[at] <= cut { gone |= 1 << k.to_u32() }
                     x[k] = s.norm[at].x * 0.5 + 0.5
                     y[k] = s.norm[at].y * 0.5 + 0.5
                 }
-                colour_block(mut colour, c)
+                colour_block(mut colour, c, gone)
                 channel_block(mut normal, x)
                 channel_block(mut normal, y)
             }
@@ -361,24 +390,26 @@ priv fn wrap_up(move first: TileArt) -> Vec<u8> {
 }
 
 /// The tile as a picture, lit from the upper left, to judge it by.
-priv fn proof(s: TileArt) -> image.Image {
+priv fn proof(s: TileArt, exposure: f32) -> image.Image {
     let px: Vec<u8> = []
     let sun = v(-0.5, -0.45, 0.74).norm()
     for k in 0..s.n * s.n {
         let l = 0.30 + 1.10 * hi(s.norm[k].dot(sun), 0.0)
-        for x in [s.col[k].x, s.col[k].y, s.col[k].z] { px.push((sat(screen(x * l * 1.5)) * 255.0).to_u8()) }
+        // What has been cut away shows black.
+        let shown = if s.there[k] > 0.5 { l * exposure } else { 0.0 }
+        for x in [s.col[k].x, s.col[k].y, s.col[k].z] { px.push((sat(screen(x * shown)) * 255.0).to_u8()) }
         px.push(255)
     }
     image.Image { w: s.n.to_u32(), h: s.n.to_u32(), pixels: move px }
 }
 
 fn tiles(names: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
-    let all: [(str, u64, f32); 6] = [("paving", 1024, 5.0), ("ashlar", 512, 3.0), ("rock", 512, 4.0), ("timber", 512, 2.0), ("grain", 256, 1.0), ("dressed", 512, 2.0)]
-    for k in 0..6u64 {
+    let all: [(str, u64, f32); 7] = [("paving", 1024, 5.0), ("ashlar", 512, 3.0), ("rock", 512, 4.0), ("timber", 512, 2.0), ("grain", 256, 1.0), ("dressed", 512, 2.0), ("leaves", 1024, 1.0)]
+    for k in 0..7u64 {
         let (name, n, span) = all[k]
         if !names.is_empty() && !names.contains(name) { continue }
         let s = lay(k, n, span)
-        if !names.is_empty() { std.sys.Fs.write("build/sculpt/$name.png", image.png_encode(proof(s))?)? }
+        if !names.is_empty() { std.sys.Fs.write("build/sculpt/$name.png", image.png_encode(proof(s, if k == 6 { 0.65 } else { 1.5 }))?)? }
         let bytes = wrap_up(move s)
         std.sys.Stdio.write_out("$name: $n square, ${bytes.len() / 1024} KB\n")?
         std.sys.Fs.write("assets/tiles/$name.abt", bytes)?

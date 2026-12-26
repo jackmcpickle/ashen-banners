@@ -412,12 +412,13 @@ test "every scenery piece is whole at every level, and gets simpler with distanc
         assert until.len() > 0 && until[until.len() - 1] == 0.0
         if !kit_file(id).is_empty() { continue }
         let last: u64 = 1000000
-        for level in 0..until.len() {
-            let (verts, idx) = to_model(kit_part(id, level))
+        for made in kit_built(id) {
+            let (verts, idx) = (made.verts, made.idx)
             assert idx.len() > 0 && idx.len() % 3 == 0 && idx.len() < last
             last = idx.len()
             for i in idx { assert i.to_u64() < verts.len() }
-            for v in verts { assert v.surface[0] >= 1 && v.surface[0] <= 15 && v.color[3] > 40 }
+            // A leaf card keeps its place on the sheet where others keep how open they are.
+            for v in verts { assert v.surface[0] >= 1 && v.surface[0] <= 15 && (leafy(id) || v.color[3] > 40) }
         }
     }
 }
@@ -874,4 +875,15 @@ test "the jungle's blows reach their mark as the sim lands them, and clay flares
     assert clay_light(u, 0.5, 0.0) > calm * 3.0
     u.act_t = 1.5
     assert clay_light(u, 0.5, 0.0) < calm * 1.05
+}
+
+test "a crown far away costs no more than twice the triangles of the cards it stands in for, and stands as tall" {
+    for id in [K_MAPLE, K_GROVE, K_WILLOW, K_PINE, K_BUSH] {
+        let (near, far) = (grown(id, kit_levels(id).len() - 1), mass(far_crown(id)))
+        assert far.idx.len() < near.idx.len() * 2
+        let (a, b) = (0.0f32, 0.0f32)
+        for v in near.verts { a = sim.fmax(a, v.y) }
+        for v in far.verts { b = sim.fmax(b, v.y) }
+        assert sim.fabs(a - b) < 1.0
+    }
 }

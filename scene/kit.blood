@@ -104,6 +104,14 @@ pub fn Frame.put_prop(mut f: Frame, mesh: u64, m: Mat, col: V3, a: f32, glow: f3
 pub fn kit_built(id: u64) -> Vec<Level> {
     let out: Vec<Level> = []
     for level in 0..kit_levels(id).len() {
+        if id >= K_FAR_CROWN && id < K_FAR_CROWN + 5 {
+            out.push(mass(id))
+            continue
+        }
+        if leafy(id) {
+            out.push(grown(id, level))
+            continue
+        }
         let (verts, idx) = to_model(kit_part(id, level))
         out.push(Level { verts: move verts, idx: move idx })
     }

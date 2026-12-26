@@ -119,8 +119,8 @@ priv fn Stage.hides(s: Stage, at: V3, girth: f32, top: f32) -> bool {
     // Shoulders of the view in front of the lens, then the line to the hero.
     let near_lens = to.length() - girth
     // Close to the lens, anything tall whose far side still rises well above the picture's lower edge.
-    if top < 1.8 && at.y < 2.5 && near_lens > 0.8 { return false }
-    if near_lens < 9.0 && (ahead > -girth || near_lens < 1.0) {
+    let low = top < 1.8 && at.y < 2.5
+    if (!low || near_lens < 2.4) && near_lens < 9.0 && (ahead > -girth || near_lens < 1.0) {
         let (down, across) = (0.0 - s.cam.fwd.y, std.f32.sqrt(sim.fmax(1.0 - s.cam.fwd.y * s.cam.fwd.y, 0.01)))
         let half = std.f32.tan(s.cam.fov * 0.5) * 0.62
         let slope = (down + across * half) / sim.fmax(across - down * half, 0.15)
@@ -131,7 +131,8 @@ priv fn Stage.hides(s: Stage, at: V3, girth: f32, top: f32) -> bool {
     if side > girth + 0.55 { return false }
     // The sight line's height where it leaves the thing, on the hero's side.
     let near = sim.clampf((ahead + girth) / span, 0.0, 1.0)
-    at.y + top > sim.mix(e.y, s.focus.y - 0.9, near)
+    // Something low may cover the hero's legs, but no more.
+    at.y + top > sim.mix(e.y, s.focus.y - (if low { 0.75 } else { 0.9 }), near)
 }
 
 priv fn Stage.ease_to(s: Stage, now: f32, want: f32) -> f32 {

@@ -7,7 +7,7 @@ pub const GRID: u64 = 321
 pub const CELLS: u64 = 20
 pub const CELL_M: f32 = 8.0
 /// Beyond this many metres a prop with a simpler `distant` mesh uses it.
-pub const DISTANT_M: f32 = 42.0
+pub const DISTANT_M: f32 = 36.0
 
 /// Something planted once and drawn every frame it's in sight.
 @derive(Copy)
@@ -388,7 +388,9 @@ priv fn ring_of(map: sim.Map, mut g: Ground, mut taken: Vec<bool>, c: sim.V2, r:
     }
 }
 
-priv fn Ground.plant(mut g: Ground, mesh: u64, m: Mat, s: f32, col: V3) {
+priv fn Ground.plant(mut g: Ground, mesh: u64, m: Mat, s: f32, shade: V3) {
+    // Leaves cut from the sheet are flecked with dark, so their colour makes up for it.
+    let col = if mesh == M_PINE || mesh == M_MAPLE || mesh == M_WILLOW || mesh == M_BUSH { shade.mul(1.5) } else { shade }
     let p: Prop = match mesh {
         M_PINE => Prop { mesh: KIT_MESH + K_PINE, m, col, r: 5.5 * s, girth: 1.25 * s, top: 7.0 * s }
         M_MAPLE => Prop { mesh: KIT_MESH + K_MAPLE, m, col, r: 5.0 * s, girth: 2.3 * s, top: 5.8 * s }
@@ -402,6 +404,7 @@ priv fn Ground.plant(mut g: Ground, mesh: u64, m: Mat, s: f32, col: V3) {
         M_FERN => Prop { mesh, m, col, r: 1.0, far: 46.0 }
         _ => Prop { mesh, m, col, r: 1.8 * s, far: 80.0 }
     }
+    if p.mesh >= KIT_MESH && far_crown(p.mesh - KIT_MESH) > 0 { p.distant = KIT_MESH + far_crown(p.mesh - KIT_MESH) }
     g.props.push(p)
 }
 
@@ -464,7 +467,7 @@ priv fn scatter(map: sim.Map, mut g: Ground, taken: Vec<bool>, solid: Vec<u8>, w
                 if d >= 5 {
                     if roll < 0.030 {
                         let s = size * 0.95
-                        g.props.push(Prop { mesh: KIT_MESH + K_GROVE, m: base.scale(s, s * 1.05, s), col: leaf.mul(0.95), r: 6.5, girth: 4.8, top: 5.8 })
+                        g.props.push(Prop { mesh: KIT_MESH + K_GROVE, distant: KIT_MESH + far_crown(K_GROVE), m: base.scale(s, s * 1.05, s), col: leaf.mul(1.5), r: 6.5, girth: 4.8, top: 5.8 })
                     }
                     continue
                 }
