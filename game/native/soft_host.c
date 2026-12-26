@@ -308,7 +308,7 @@ static void raster(WORLD, const float *color, const float *misc, const Picture *
             scene.c[k] = V4(r.xyz, 0) + scene.c[k] * (1 - r.w);
         } else if (mode == 1) {
             float3 bed_at = G.eye.xyz + view_ray(V2(px / w, py / h), AIR) * behind;
-            scene.c[k] = shade_water(wp, scene.c[k], bed_at, bed_depth(&bed, wp), sun_at(&near_map, &far_map, wp, V3(0, 1, 0), AIR), AIR);
+            scene.c[k] = shade_water(wp, scene.c[k], bed_at, bed_depth(&bed, wp), sun_at(&near_map, &far_map, wp, V3(0, 1, 0), false, AIR), AIR);
         } else {
             float3 n = normalize(a->normal * fa + b->normal * fb + c->normal * fc);
             float3 col = a->color * fa + b->color * fb + c->color * fc, bent = n, finish = a->finish * fa + b->finish * fb + c->finish * fc;
@@ -326,7 +326,7 @@ static void raster(WORLD, const float *color, const float *misc, const Picture *
                 col *= painted(&set[AB_COLOR], uv, step[0], step[1], V4(1, 1, 1, 1)).xyz;
                 finish.x *= painted(&set[AB_OPEN], uv, step[0], step[1], V4(1, 1, 1, 1)).x;
             }
-            scene.c[k] = shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, meets_sun(a->kind, n, AIR) ? sun_at(&near_map, &far_map, wp, n, AIR) : 1, AIR);
+            scene.c[k] = shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, meets_sun(a->kind, n, AIR) ? sun_at(&near_map, &far_map, wp, n, is_close(wp, AIR), AIR) : 1, AIR);
         }
     }
 }
@@ -419,7 +419,7 @@ static float3 *finish(WORLD) {
         glow[i] = wide;
     }
     float3 *out = malloc(sizeof(float3) * W * H);
-    for (uint32_t y = 0; y < H; y++) for (uint32_t x = 0; x < W; x++) out[y * W + x] = shade_final(&full, &air, &glow[0], &full, V2(x + 0.5f, y + 0.5f) * one, one, AIR);
+    for (uint32_t y = 0; y < H; y++) for (uint32_t x = 0; x < W; x++) out[y * W + x] = shade_final(&full, &air, &glow[0], &full, V2(x + 0.5f, y + 0.5f) * one, 0.5f / V2(hw, hh), AIR);
     for (int i = 0; i < n; i++) drop(&glow[i]);
     drop(&full); drop(&raw); drop(&half); drop(&air);
     return out;

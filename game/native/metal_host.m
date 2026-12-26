@@ -11,9 +11,10 @@
 #include "common.h"
 
 enum { TEXTURES = 4, FLIGHT = 3, SAMPLES = 4, GLOWS = 8, PIECES = 256 };
-// The scene is drawn with at most this many pixels, a little under a 2560 by 1600 window, and scaled
+// The scene is drawn with at most this many pixels, about four fifths of the way along each
+// side of a 2560 by 1600 window, and scaled
 // up to anything larger. The HUD is always drawn at full size.
-static const double MOST_PIXELS = 3.2e6;
+static const double MOST_PIXELS = 2.7e6;
 // When the GPU needs longer than this on average, the scene drops to fewer pixels to keep 60 frames a second.
 static const double SLOW_MS = 15.5;
 
@@ -579,8 +580,10 @@ static void size_targets(NSUInteger w, NSUInteger h) {
     t_depth = target(MTLPixelFormatDepth32Float, w, h, SAMPLES, MTLTextureUsageRenderTarget);
     t_scene = target(MTLPixelFormatRGBA16Float, w, h, 1, READ);
     t_flat = target(MTLPixelFormatDepth32Float, w, h, 1, READ);
-    t_air = target(MTLPixelFormatRGBA16Float, (w + 1) / 2, (h + 1) / 2, 1, READ);
-    t_half = target(MTLPixelFormatRGBA16Float, (w + 1) / 2, (h + 1) / 2, 1, READ);
+    // Occlusion and air are soft, so a third of a large picture's size is as good as half.
+    NSUInteger part = h > 1000 ? 3 : 2;
+    t_air = target(MTLPixelFormatRGBA16Float, (w + part - 1) / part, (h + part - 1) / part, 1, READ);
+    t_half = target(MTLPixelFormatRGBA16Float, t_air.width, t_air.height, 1, READ);
     for (glows = 0; glows < GLOWS && (glows == 0 || h > 20); glows++) {
         w = glows ? (w + 1) / 2 : (w + 3) / 4;
         h = glows ? (h + 1) / 2 : (h + 3) / 4;
@@ -792,6 +795,8 @@ static void draw_glow(id<MTLCommandBuffer> cb, const AbShade *g) {
 // The finished picture, with the HUD on top.
 static void draw_final(id<MTLCommandBuffer> cb, const AbShade *g, id<MTLTexture> out, id<MTLBuffer> qb, size_t nq) {
     id<MTLRenderCommandEncoder> e = fill_screen(cb, p_final, out, t_scene, g);
+    float size[4] = {out.width, out.height, 2 * t_air.width, 2 * t_air.height};
+    [e setFragmentBytes:size length:sizeof size atIndex:3];
     [e setFragmentTexture:t_air atIndex:1];
     [e setFragmentTexture:glows > 1 ? glow_up[0] : glow_down[0] atIndex:2];
     [e setFragmentTexture:t_flat atIndex:3];
