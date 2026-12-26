@@ -1,0 +1,40 @@
+# The title becomes the commit message on a squash merge, so it must be a conventional commit.
+name: pr-title
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+permissions: {}
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+env:
+  MISE_AUTO_INSTALL: "false"
+jobs:
+  title:
+    name: title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            mise.toml
+            mise.lock
+          sparse-checkout-cone-mode: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          version: 2026.12.12
+          sha256: cc98a038f7c1cc65842e94f2f6640c030f992482163f50cdb86f38232b6a7a7b
+          install_args: --locked cocogitto
+          cache: false
+      - name: Check the title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        # cog panics without a git identity, which runners lack; this one is local to the checkout.
+        run: |
+          git config user.name pr-title
+          git config user.email pr-title@invalid
+          mise x -- cog verify -- "$PR_TITLE"
