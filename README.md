@@ -8,13 +8,17 @@ citadel. Written in [Blood](https://github.com/anomalyco/blood), drawn with Meta
 
 Needs an Apple Silicon Mac, macOS 15 or later, the Xcode Command Line Tools and Blood 0.0.23.
 
+[mise](https://mise.jdx.dev) installs Blood and the lint tools at the versions in `mise.toml`, with the
+checksums in `mise.lock`.
+
 ```sh
 xcode-select --install     # once
-curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh --version 0.0.23
-sh tools/app.sh && open "build/Ashen Banners.app"
+mise trust && mise install # in the project folder
+mise x -- sh tools/app.sh && open "build/Ashen Banners.app"
 ```
 
-Or, from the project folder, `blood run --release game.main`.
+Or `mise x -- blood run --release game.main`. In a shell with `mise activate`, `mise x --` is not
+needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 
 | Input | Does |
 |---|---|
