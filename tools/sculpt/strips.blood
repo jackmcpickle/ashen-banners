@@ -1,0 +1,111 @@
+/// Frame strips of a champion's moves, played by the real sim on the real map, with a measure of how
+/// true they are: feet that slide while they are down, hands that miss the shaft, and where the blade
+/// points as each blow lands.
+namespace tools.sculpt
+
+fn wei_strip(model: str, path: str, what: str, clay: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let w = sim.World.new(5, [1, 0, 2, 3, 4, 5], 6)
+    let cast = scene.Cast.new()
+    let seat: u64 = 1
+    for h in mut w.heroes { h.bot = false }
+    let i = w.heroes[seat].unit.ix.to_u64()
+    // Out on the middle lane, with nobody near.
+    for k in 0..90u64 { w.step() }
+    w.units[i].pos = sim.v2(58.0, 58.0)
+    w.units[i].prev = w.units[i].pos
+    w.units[i].facing = 0.785
+    let aim: f32 = 0.785
+    let (long, frames): (f32, u64) = match what { "run" => (0.80, 8), "chain" => (1.75, 15), "guard" => (0.8, 8), "launched" => (1.5, 10), "nine" => (2.9, 15), "death" => (1.0, 10), "dash" => (0.6, 8), _ => (1.0, 10) }
+    // Let him settle first.
+    let warm: u64 = 40
+    let total = warm + (long / sim.DT).to_u64()
+    let pics: Vec<image.Image> = []
+    let next: f32 = 0.0
+    let (slide, worst, down) = (0.0f32, 0.0f32, 0u64)
+    let gap: f32 = 0.0
+    let old: [scene.V3; 2] = [v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.0)]
+    let was_hits: u8 = 0
+    std.sys.Stdio.write_out("$what:")?
+    for n in 0..total {
+        let live = n >= warm
+        let o = sim.Orders { aim }
+        let first = n == warm
+        match what {
+            "run" => { o.walk = sim.from_angle(aim) }
+            "guard" => {
+                o.guard = true
+                if n > warm + 14 { o.walk = sim.from_angle(aim + 1.2) }
+            }
+            "chain" => { o.light = live }
+            "h0" => { o.heavy = first }
+            "undertow" => { if first { o.skill = 1 } }
+            "flood" => { if first { o.skill = 2 } }
+            "nine" => { if first {
+                w.heroes[seat].fury = 100.0
+                o.skill = 3
+            } }
+            "dash" => { o.dash = first }
+            "stagger" => { if first { w.act(i, .Stagger, 0, 0.42) } }
+            "launched" => { if first {
+                w.units[i].vz = 6.6
+                w.units[i].z = 0.05
+                w.act(i, .Launched, 0, 3.0)
+            } }
+            "death" => { if first { w.act(i, .Dead, 0, 0.0) } }
+            // h1 to h4: a heavy after that many light cuts.
+            _ => { if first {
+                w.heroes[seat].combo = (what.byte(1) - 48)
+                w.heroes[seat].combo_t = 1.0
+                o.heavy = true
+            } }
+        }
+        w.heroes[seat].orders = o
+        w.step()
+        let u = w.units[i]
+        let base = scene.Mat.at(scene.lift(u.pos, u.z)).rot_y(u.facing)
+        cast.step(seat, u, w.move_of(u), base, w.time, sim.DT)
+        if !live { continue }
+        let bones = cast.bones(seat, base, 1.0)
+        for side in 0..2u64 {
+            let b = if side == 0 { scene.B_LEG_R + 3 } else { scene.B_LEG_L + 3 }
+            // The ball of the foot.
+            let p = bones[b].point(scene.first_place(b).t)
+            if p.y < 0.062 && old[side].y < 0.062 && n > warm + 5 {
+                let d = p.sub(old[side])
+                let far = std.f32.sqrt(d.x * d.x + d.z * d.z) / sim.DT
+                slide += far
+                worst = hi(worst, far)
+                down += 1
+            }
+            old[side] = p
+        }
+        let tool = bones[scene.B_WEAPON].after(scene.first_place(scene.B_WEAPON))
+        for side in 0..2u64 {
+            if side == 1 && cast.actors[seat].now.free > 0.01 { continue }
+            let b = if side == 0 { scene.B_ARM_R + 3 } else { scene.B_ARM_L + 3 }
+            let hold = if side == 0 { cast.actors[seat].now.hold.x } else { cast.actors[seat].now.hold.y }
+            let palm = bones[b].point(scene.first_place(b).point(v(0.0, 0.0 - 0.133, 0.0 - 0.020 * (if side == 0 { 1.0 } else { -1.0 }))))
+            gap = hi(gap, palm.sub(tool.point(v(hold, 0.0, 0.0))).length())
+        }
+        if u.act is .Light | .Heavy | .Skill && u.hits > was_hits {
+            let edge = base.back().point(tool.point(v(1.10, 0.0, 0.0)))
+            std.sys.Stdio.write_out(" hit at ${tools.hundredths(u.act_t.to_f64())} s blade ${tools.hundredths(std.f32.atan2(0.0 - edge.z, edge.x).to_f64())} rad, ${tools.hundredths(edge.y.to_f64())} m up;")?
+        }
+        was_hits = u.hits
+        let t = (n - warm).to_f32() * sim.DT
+        if t + 0.001 >= next && pics.len() < frames {
+            next += long / frames.to_f32()
+            // From his right front, as he goes.
+            let to = scene.lift(sim.from_angle(aim), 0.0)
+            let side = v(0.0 - to.z, 0.0, to.x)
+            let mid = scene.lift(u.pos, 1.05)
+            let pose: Vec<scene.Mat> = []
+            for m in bones { pose.push(m) }
+            let eye = mid.add(side.mul(4.6)).add(to.mul(2.6)).add(v(0.0, 0.9, 0.0))
+            pics.push(picture(a.levels[1], a.maps, pose, View { eye, at: mid.add(v(0.0, 0.10, 0.0)), fov: 0.62, w: 400, h: 400, clay }))
+        }
+    }
+    std.sys.Stdio.write_out(" feet slide ${tools.hundredths((slide / hi(down.to_f32(), 1.0)).to_f64())} m/s, worst ${tools.hundredths(worst.to_f64())}; hands miss by ${(gap * 1000.0).to_u64()} mm\n")?
+    std.sys.Fs.write(path, image.png_encode(strip(pics, if frames > 10 { 5 } else { frames / 2 }))?)?
+}
