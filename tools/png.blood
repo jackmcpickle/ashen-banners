@@ -1,0 +1,15 @@
+/// `blood run tools.png.main -- in.ppm ...`: writes in.png beside each capture from the software host.
+namespace tools.png
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, image.Error } {
+    let args = std.os.args()
+    if args.is_empty() {
+        std.sys.Stdio.eprintln("usage: blood run tools.png.main -- in.ppm ...")
+        return 2
+    }
+    for path in args {
+        let stem: view str = if path.ends_with(".ppm") { path[0..path.len() - 4] } else { path }
+        std.sys.Fs.write("$stem.png", image.png_encode(tools.open_picture(std.sys.Fs.read(path)?)?)?)?
+    }
+    0
+}
