@@ -5,6 +5,8 @@ namespace scene
 /// Model numbers, clear of the ones in use: a champion's worth of triangles, and a soldier's.
 pub const STAND_IN_HERO: u64 = 511
 pub const STAND_IN_TROOP: u64 = 510
+/// A painted pillar.
+pub const STAND_IN_PILLAR: u64 = 509
 
 /// How finely each level of detail is cut: 46k, 12k and 3k triangles for a champion, 8k, 2k and 500 for a soldier.
 pub const HERO_CUTS: [u64; 3] = [48, 24, 12]
@@ -87,6 +89,28 @@ pub fn dummy(cuts: u64, textured: bool) -> (Vec<Point>, Vec<u32>) {
     (move verts, move idx)
 }
 
+/// A rigid textured pillar, painted red at its foot and mossy at its head. Its picture runs round to the
+/// back and is mirrored on the way home, as symmetrical armour would have it.
+pub fn pillar() -> (Vec<Point>, Vec<u32>) {
+    let verts: Vec<Point> = []
+    let idx: Vec<u32> = []
+    let coat = Coat { col: v3(1.0, 1.0, 1.0), surface: STONE }
+    for j in 0..9u32 {
+        let t = j.to_f32() / 8.0
+        for i in 0..33u32 {
+            let turn = i.to_f32() / 32.0
+            let (s, c) = std.f32.sin_cos(turn * sim.TAU)
+            let red = v3(1.0, 0.25, 0.15).mix(v3(1.0, 1.0, 1.0), std.f32.smoothstep(0.1, 0.4, t))
+            verts.push(painted_point(v3(c * 0.4, t * 2.6, s * 0.4), v3(c, 0.0, s), sim.fabs(turn * 2.0 - 1.0), t, coat, red, std.f32.smoothstep(0.5, 1.0, t)))
+            if i < 32 && j < 8 {
+                let p = j * 33 + i
+                for k in [p, p + 33, p + 1, p + 1, p + 33, p + 34] { idx.push(k) }
+            }
+        }
+    }
+    (move verts, move idx)
+}
+
 /// The figure's bones, `t` seconds into a march, in `at`'s frame.
 priv fn march(at: Mat, t: f32) -> Vec<Bone> {
     let s = std.f32.sin(t * 6.0)
@@ -117,6 +141,9 @@ pub fn Stage.parade(mut s: Stage, dist: f32) {
     let ahead = lift(sim.from_angle(0.785), 0.0)
     s.cam = Camera.look(s.focus.sub(ahead.mul(dist)).add(v3(0.0, dist * 0.35, 0.0)), s.focus, 0.98)
     s.frame.put(M_TERRAIN, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
+    let foot = s.focus.sub(ahead.mul(1.5)).add(v3(0.0 - ahead.z, 0.0, ahead.x).mul(0.0 - 3.4))
+    let post = Mat.at(lift(sim.v2(foot.x, 0.0 - foot.z), s.ground.at(sim.v2(foot.x, 0.0 - foot.z))))
+    s.frame.put_model(STAND_IN_PILLAR, [bone(post)], v3(1.0, 1.0, 1.0), 1.0, 0.0, 0.0)
     let c = s.cam
     for p in s.ground.props { if c.sees(p.m.t, p.r, 105.0) { s.frame.put(p.mesh, p.m, p.col, p.glow, 0.0) } }
 }

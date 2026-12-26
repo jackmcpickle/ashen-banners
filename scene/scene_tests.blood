@@ -120,10 +120,15 @@ test "the lamps nearest the hero shine, brightest first, and the rest stay dark"
     halo(mut f, c, v3(5.0, 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5)
     let one = f.lamps(here)
     assert close(one[0], 5.0) && one[3] > 1.0 && one[5] > one[4] && one[11] == 0.0
-    for k in 0..40u64 { halo(mut f, c, v3(8.0 + k.to_f32() * 0.25, 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5) }
+    for k in 0..40u64 { halo(mut f, c, v3(8.0 + k.to_f32() * 2.0, 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5) }
     let full = f.lamps(here)
     assert close(full[0], 5.0) && close(full[8], 8.0)
     for k in 0..LAMPS { assert full[k * 8 + 3] > 0.0 }
+    // A spell made of many glows is one lamp.
+    f.clear()
+    for _ in 0..50u64 { halo(mut f, c, v3(5.0, 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5) }
+    let spell = f.lamps(here)
+    assert spell[3] > 0.0 && spell[11] == 0.0 && spell[5] < 3.0
 }
 
 test "the height texture tells the river bed from the bank" {
@@ -190,6 +195,14 @@ test "a textured vertex carries its place in the picture instead of a colour" {
     let p = textured_point(v3(0.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), 1.0, 0.5, coat, [0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])
     assert p.color[0] == 255 && p.color[1] == 255 && p.color[2] == 0 && p.color[3] == 128
     assert p.normal[1] == 127 && p.normal[3] == 127
+}
+
+test "paint on a rigid vertex can't be taken for bones" {
+    let coat = Coat { col: v3(0.0, 0.0, 0.0), surface: STONE }
+    let p = painted_point(v3(0.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), 0.0, 0.0, coat, v3(0.25, 1.0, 0.0), 1.0)
+    // Both hosts stop at a first weight of 255, whatever follows it.
+    assert p.bones[0] == 0 && p.weights[0] == 255
+    assert p.bones[1] == 128 && p.bones[2] == 255 && p.bones[3] == 0 && p.weights[1] == 255
 }
 
 test "the stand-in's pictures hold every level of detail" {

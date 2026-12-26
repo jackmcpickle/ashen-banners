@@ -45,6 +45,7 @@ pub extern service Host {
     fn model(id: u32, level: u32, until: f32, verts: [scene.Point], idx: [u32]) = "ab_model"
     fn paint(set: u32, kind: u32, w: u32, h: u32, levels: u32, blocks: [u8]) -> i32 = "ab_paint"
     fn dress(model: u32, set: u32, span: f32) = "ab_dress"
+    fn painted(model: u32) = "ab_painted"
     fn texture(slot: u32, w: u32, h: u32, channels: u32, data: [u8]) = "ab_texture"
     fn poll(mut input: Input) = "ab_poll"
     fn grab(on: u32) = "ab_grab"

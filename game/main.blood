@@ -265,6 +265,10 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         let pictures = scene.plate_pictures()
         for kind in 0..3u64 { let _ = Host.paint(scene.STAND_IN_SET, kind.to_u32(), scene.STAND_IN_TEXELS, scene.STAND_IN_TEXELS, scene.STAND_IN_LEVELS, pictures[kind]) }
         Host.dress(scene.STAND_IN_TROOP.to_u32(), scene.STAND_IN_SET, 1.0)
+        let (post, post_idx) = scene.pillar()
+        Host.model(scene.STAND_IN_PILLAR.to_u32(), 0, 0.0, post, post_idx)
+        Host.dress(scene.STAND_IN_PILLAR.to_u32(), scene.STAND_IN_SET, 1.0)
+        Host.painted(scene.STAND_IN_PILLAR.to_u32())
     }
     if what == "crowd" {
         stage.parade(env_num("ASHEN_DIST", 9.0).to_f32())
