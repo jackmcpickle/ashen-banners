@@ -71,7 +71,7 @@ fn wei_strip(model: str, path: str, what: str, clay: bool) needs { std.sys.Fs, s
             let b = if side == 0 { scene.B_LEG_R + 3 } else { scene.B_LEG_L + 3 }
             // The ball of the foot.
             let p = bones[b].point(scene.first_place(b).t)
-            if p.y < 0.062 && old[side].y < 0.062 && n > warm + 5 {
+            if p.y < 0.045 && old[side].y < 0.045 && n > warm + 5 {
                 let d = p.sub(old[side])
                 let far = std.f32.sqrt(d.x * d.x + d.z * d.z) / sim.DT
                 slide += far
@@ -82,7 +82,7 @@ fn wei_strip(model: str, path: str, what: str, clay: bool) needs { std.sys.Fs, s
         }
         let tool = bones[scene.B_WEAPON].after(scene.first_place(scene.B_WEAPON))
         for side in 0..2u64 {
-            if side == 1 && cast.actors[seat].now.free > 0.01 { continue }
+            if (if side == 0 { cast.actors[seat].now.drop } else { cast.actors[seat].now.free }) > 0.01 { continue }
             let b = if side == 0 { scene.B_ARM_R + 3 } else { scene.B_ARM_L + 3 }
             let hold = if side == 0 { cast.actors[seat].now.hold.x } else { cast.actors[seat].now.hold.y }
             let palm = bones[b].point(scene.first_place(b).point(v(0.0, 0.0 - 0.133, 0.0 - 0.020 * (if side == 0 { 1.0 } else { -1.0 }))))

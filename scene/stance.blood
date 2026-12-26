@@ -25,6 +25,9 @@ pub struct Stance {
     hold: sim.V2 = sim.V2 { x: -0.45, y: 0.15 }
     free: f32 = 0.0
     palm: V3 = V3 { x: 0.20, y: 1.00, z: -0.40 }
+    /// The same for the right hand, which lets go only when he falls.
+    drop: f32 = 0.0
+    palm_r: V3 = V3 { x: 0.10, y: -0.30, z: 0.45 }
     /// How far each elbow is lifted out from hanging down.
     elbows: sim.V2 = sim.V2 { x: 0.6, y: 0.6 }
     jaw: f32 = 0.0
@@ -34,22 +37,22 @@ pub struct Stance {
 }
 
 /// How many numbers make a stance.
-const STANCE: u64 = 43
+const STANCE: u64 = 47
 
-priv fn Stance.flat(s: Stance) -> [f32; 43] {
+priv fn Stance.flat(s: Stance) -> [f32; 47] {
     [
         s.hips.x, s.hips.y, s.hips.z, s.turn.x, s.turn.y, s.turn.z, s.chest.x, s.chest.y, s.chest.z, s.look.x, s.look.y, s.look.z
         s.foot_r.x, s.foot_r.y, s.foot_r.z, s.foot_l.x, s.foot_l.y, s.foot_l.z, s.step_r.x, s.step_r.y, s.step_l.x, s.step_l.y, s.knees.x, s.knees.y
         s.arms.x, s.arms.y, s.arms.z, s.aim.x, s.aim.y, s.aim.z, s.hold.x, s.hold.y, s.free, s.palm.x, s.palm.y, s.palm.z, s.elbows.x, s.elbows.y, s.jaw
-        s.whole.x, s.whole.y, s.whole.z, s.lift
+        s.whole.x, s.whole.y, s.whole.z, s.lift, s.drop, s.palm_r.x, s.palm_r.y, s.palm_r.z
     ]
 }
-priv fn stance_of(f: [f32; 43]) -> Stance {
+priv fn stance_of(f: [f32; 47]) -> Stance {
     Stance {
         hips: v3(f[0], f[1], f[2]), turn: v3(f[3], f[4], f[5]), chest: v3(f[6], f[7], f[8]), look: v3(f[9], f[10], f[11])
         foot_r: v3(f[12], f[13], f[14]), foot_l: v3(f[15], f[16], f[17]), step_r: sim.v2(f[18], f[19]), step_l: sim.v2(f[20], f[21]), knees: sim.v2(f[22], f[23])
         arms: v3(f[24], f[25], f[26]), aim: v3(f[27], f[28], f[29]), hold: sim.v2(f[30], f[31]), free: f[32], palm: v3(f[33], f[34], f[35]), elbows: sim.v2(f[36], f[37]), jaw: f[38]
-        whole: v3(f[39], f[40], f[41]), lift: f[42]
+        whole: v3(f[39], f[40], f[41]), lift: f[42], drop: f[43], palm_r: v3(f[44], f[45], f[46])
     }
 }
 
@@ -153,15 +156,17 @@ pub fn Stance.solve(s: Stance) -> [Mat; 60] {
     at[B_JAW] = carried(at, first, B_HEAD, B_JAW).rot_z(0.0 - s.jaw)
 
     let tool = Mat.at(s.arms).turned(v3(s.aim.x, 0.0 - s.aim.y, s.aim.z))
-    at[B_WEAPON] = tool
+    // Where an arm is too short for its grip, the weapon comes to the hand, not the hand off the weapon.
+    for pass in 0..8u64 {
+    let miss = v3(0.0, 0.0, 0.0)
     for side in 0..2u64 {
         let right = side == 0
         let z: f32 = if right { 1.0 } else { -1.0 }
         let arm = if right { B_ARM_R } else { B_ARM_L }
         let hold = if right { s.hold.x } else { s.hold.y }
         let grip = tool.point(v3(hold, 0.0, 0.0))
-        let loose = if right { 0.0 } else { s.free }
-        if loose > 0.0 { grip = grip.mix(chest.point(first[B_CHEST].back().point(s.palm)), loose) }
+        let loose = if right { s.drop } else { s.free }
+        if loose > 0.0 { grip = grip.mix(chest.point(first[B_CHEST].back().point(if right { s.palm_r } else { s.palm })), loose) }
         // The shoulder lifts and comes forward as the arm reaches up and across.
         let collar = carried(at, first, B_CHEST, arm)
         let joint = carried_from(collar, first, arm, arm + 1)
@@ -182,6 +187,7 @@ pub fn Stance.solve(s: Stance) -> [Mat; 60] {
         }
         let wrist = hand.point(v3(0.0, 0.133, z * 0.020))
         let (elbow, end) = reach(joint.t, wrist, UPPER_ARM, FOREARM, pole)
+        miss = miss.add(end.sub(wrist).mul(if loose > 0.05 { 0.0 } else { 1.0 }))
         let (u, f) = (elbow.sub(joint.t).norm(), end.sub(elbow).norm())
         let hinge = u.cross(f).norm()
         at[arm + 1] = Mat { x: u.mul(-1.0).cross(hinge), y: u.mul(-1.0), z: hinge, t: joint.t }
@@ -210,6 +216,10 @@ pub fn Stance.solve(s: Stance) -> [Mat; 60] {
         at[leg + 2] = Mat.at(ankle).rot_y(gait.x).rot_z(0.0 - gait.y)
         at[leg + 3] = carried(at, first, leg + 2, leg + 3).rot_z(sim.clampf(gait.y, 0.0, 0.7) * 0.8)
     }
+    if miss.length() < 0.004 || pass == 7 { break }
+    tool.t = tool.t.add(miss.mul(0.8))
+    }
+    at[B_WEAPON] = tool
     let all = Mat.at(s.hips.add(v3(0.0, s.lift, 0.0))).turned(s.whole).after(Mat.at(s.hips.mul(-1.0)))
     for k in 0..25u64 { out[k] = all.after(at[k]).after(first[k].back()) }
     out

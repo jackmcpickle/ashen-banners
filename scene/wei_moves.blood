@@ -92,9 +92,9 @@ const CUT_HOLD: sim.V2 = sim.V2 { x: 0.10, y: -0.40 }
 pub fn wei_manner(time: f32) -> Manner {
     Manner {
         idle: wei_idle(time)
-        run: Stance { arms: v3(0.10, 0.98, 0.34), aim: v3(2.75, -0.24, 0.0), hold: sim.v2(0.20, -0.20), elbows: sim.v2(0.9, 0.7) }
-        guard: Stance { arms: v3(0.44, 1.14, -0.02), aim: v3(1.15, 0.85, 0.0), hold: sim.v2(-0.30, 0.26), elbows: sim.v2(0.8, 0.8) }
-        loose: Stance { arms: v3(0.20, 1.02, 0.42), aim: v3(-0.75, 0.55, 0.0), hold: sim.v2(0.0, 0.3), elbows: sim.v2(1.1, 1.0), free: 1.0, palm: v3(0.20, -0.02, -0.56) }
+        run: Stance { arms: v3(0.12, 1.00, 0.24), aim: v3(2.70, -0.24, 0.0), hold: sim.v2(0.22, -0.16), elbows: sim.v2(0.9, 0.7) }
+        guard: Stance { arms: v3(0.40, 1.12, 0.02), aim: v3(1.42, 0.50, 0.0), hold: sim.v2(-0.36, 0.30), elbows: sim.v2(0.9, 1.1) }
+        loose: Stance { arms: v3(0.06, 1.00, 0.56), aim: v3(-1.05, 0.30, 0.0), hold: sim.v2(0.0, 0.3), elbows: sim.v2(1.1, 1.0), free: 1.0, palm: v3(0.20, -0.02, -0.56) }
         lying: Stance { arms: v3(0.04, 0.98, 0.50), aim: v3(0.0, 1.42, 1.57), hold: sim.v2(0.0, 0.3), elbows: sim.v2(0.9, 0.9), free: 1.0, palm: v3(0.06, -0.28, -0.50) }
     }
 }
@@ -142,8 +142,15 @@ priv fn wei_light(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
     }
     let beats = [Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.55, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.075, s: past }, Beat { t: m.dur, s: rest }]
     let s = play(beats, t)
-    if ix >= 4 && t > m.at + 0.06 { return whirled_feet(s) }
-    s.stepping(from, m, t, ix % 2 == 0)
+    let on = s.stepping(from, m, t, ix % 2 == 0)
+    if ix < 4 { return on }
+    // Off the back foot and round.
+    let k = eased((t - m.at - 0.05) / 0.06)
+    let round = whirled_feet(s)
+    on.foot_r = on.foot_r.mix(round.foot_r, k)
+    on.foot_l = on.foot_l.mix(round.foot_l, k)
+    on.step_r = sim.v2(-0.12, round.step_r.y * k)
+    on
 }
 
 /// Close under the body, for turning on the toes.
@@ -180,7 +187,7 @@ priv fn wei_heavy(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
             let beats: Vec<Beat> = []
             for k in 0..m.hits.to_u64() {
                 let side: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
-                let back = cut_at(v3(0.04, 1.14 + 0.04 * side, 0.24), v3(-0.16 * side, 0.06 * side, LEFTWARD * side), -0.75, 0.80, 0.10)
+                let back = cut_at(v3(0.17, 1.12 + 0.04 * side, 0.16), v3(-0.16 * side, 0.06 * side, LEFTWARD * side), -0.55, 0.80, 0.10)
                 let out = cut_at(v3(0.52, 1.14 - 0.06 * side, 0.04), v3(0.06 * side, -0.06 * side, LEFTWARD * side), 0.42, 0.74, 0.34)
                 let at = m.at + every * k.to_f32()
                 if k == 0 { beats.push(Beat { t: 0.0, s: from.unwound(back) }) }

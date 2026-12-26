@@ -23,9 +23,9 @@ pub struct Strand {
 }
 
 /// Where each strand's joints are now, where they were a step ago, and how fast they move.
-pub struct Swing { p: Vec<V3>, was: Vec<V3>, v: Vec<V3>, set: bool }
+pub struct Swing { p: Vec<V3>, was: Vec<V3>, v: Vec<V3>, goal: Vec<V3>, t: f32, set: bool }
 
-pub fn Swing.new() -> Swing { Swing { p: [], was: [], v: [], set: false } }
+pub fn Swing.new() -> Swing { Swing { p: [], was: [], v: [], goal: [], t: 0.0, set: false } }
 
 /// Sets the strands' bones in `bones` to where they are `alpha` of the way through the last step.
 pub fn Swing.bend(s: Swing, strands: [Strand], mut bones: [Mat; 60], alpha: f32) {
@@ -59,11 +59,13 @@ priv fn spun(v: V3, axis: V3, c: f32, k: f32) -> V3 { v.mul(c).add(axis.cross(v)
 /// Moves every strand on by `dt` seconds and sets its bones in `bones`, which holds each bone's way from
 /// its first place to its place in the world. `wind` is how fast the air moves, and the ground lies at `floor_y`.
 pub fn Swing.step(mut s: Swing, strands: [Strand], mut bones: [Mat; 60], wind: V3, floor_y: f32, dt: f32) {
+    s.t += dt
     let k: u64 = 0
     if !s.set {
         s.p.clear()
         s.was.clear()
         s.v.clear()
+        s.goal.clear()
     }
     for q in strands {
         let base = bones[q.from]
@@ -80,11 +82,19 @@ pub fn Swing.step(mut s: Swing, strands: [Strand], mut bones: [Mat; 60], wind: V
                 s.p.push(goal)
                 s.was.push(goal)
                 s.v.push(v3(0.0, 0.0, 0.0))
+                s.goal.push(goal)
             }
             // A damped spring, solved for the end of the step so that it can't run away.
             let w = q.pace * sim.TAU / (1.0 + i.to_f32() * 0.35)
             let drag = 1.1 * w
-            let push = goal.sub(s.p[k]).mul(w * w).add(wind.mul(drag * 0.5 * q.air))
+            // Part of the drag is the air's, which holds it back, and the rest its own, which only stills it.
+            let going = goal.sub(s.goal[k]).mul(1.0 / dt)
+            if going.length() > 30.0 { going = going.mul(30.0 / going.length()) }
+            s.goal[k] = goal
+            let gale = wind.sub(going)
+            let ripple = std.f32.sin(s.t * 13.0 + k.to_f32() * 2.1) * 0.22 * sim.fmin(gale.length(), 8.0)
+            let air = wind.add(v3(ahead.z * ripple, ripple * 0.6, 0.0 - ahead.x * ripple))
+            let push = goal.sub(s.p[k]).mul(w * w).add(air.mul(drag * q.air)).add(going.mul(drag * (1.0 - q.air)))
             let v = s.v[k].add(push.mul(dt)).mul(1.0 / (1.0 + drag * dt + w * w * dt * dt))
             let p = s.p[k].add(v.mul(dt))
             p = start.add(p.sub(start).norm().mul(long))
