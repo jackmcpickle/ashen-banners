@@ -9,7 +9,7 @@
 #include <unistd.h>
 #include "host.h"
 
-enum { MESHES = 64, TEXTURES = 4, FLIGHT = 3, SHADOW = 2048, SAMPLES = 4 };
+enum { MESHES = 128, TEXTURES = 4, FLIGHT = 3, SHADOW = 2048, SAMPLES = 4 };
 
 #define SHADE_SRC(...) #__VA_ARGS__
 static const char *shade_src =
@@ -38,7 +38,7 @@ typedef struct { id<MTLBuffer> verts, index; NSUInteger count; } Mesh;
 
 static id<MTLDevice> device;
 static id<MTLCommandQueue> queue;
-static id<MTLRenderPipelineState> p_shadow, p_solid, p_water, p_fx, p_quad, p_sky;
+static id<MTLRenderPipelineState> p_shadow, p_solid, p_fade, p_water, p_fx, p_quad, p_sky;
 static id<MTLDepthStencilState> d_write, d_read, d_off;
 static id<MTLTexture> t_shadow, t_color, t_depth, t_out, slots[TEXTURES];
 static id<MTLBuffer> insts[FLIGHT], quads[FLIGHT];
@@ -165,11 +165,12 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         }
         p_shadow = pipeline(lib, @"shadow_v", nil, NO, YES);
         p_solid = pipeline(lib, @"solid_v", @"solid_f", NO, NO);
+        p_fade = pipeline(lib, @"solid_v", @"fade_f", NO, NO);
         p_water = pipeline(lib, @"solid_v", @"water_f", YES, NO);
         p_fx = pipeline(lib, @"fx_v", @"fx_f", YES, NO);
         p_quad = pipeline(lib, @"quad_v", @"quad_f", YES, NO);
         p_sky = pipeline(lib, @"sky_v", @"sky_f", NO, NO);
-        if (!p_shadow || !p_solid || !p_water || !p_fx || !p_quad || !p_sky) return 3;
+        if (!p_shadow || !p_solid || !p_fade || !p_water || !p_fx || !p_quad || !p_sky) return 3;
         d_write = depth_state(MTLCompareFunctionLessEqual, YES);
         d_read = depth_state(MTLCompareFunctionLessEqual, NO);
         d_off = depth_state(MTLCompareFunctionAlways, NO);
@@ -411,6 +412,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         [e setVertexBuffer:ib offset:0 atIndex:1];
         [e setVertexBytes:g length:sizeof *g atIndex:2];
         draw_pass(e, 0, r, nr);
+        draw_pass(e, 3, r, nr);
         [e endEncoding];
 
         MTLRenderPassDescriptor *mp = [MTLRenderPassDescriptor renderPassDescriptor];
@@ -438,6 +440,8 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         [e setDepthStencilState:d_write];
         [e setRenderPipelineState:p_solid];
         draw_pass(e, 0, r, nr);
+        [e setRenderPipelineState:p_fade];
+        draw_pass(e, 3, r, nr);
         [e setCullMode:MTLCullModeNone];
         [e setDepthStencilState:d_read];
         [e setRenderPipelineState:p_water];

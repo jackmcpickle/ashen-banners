@@ -13,8 +13,9 @@ struct Solid {
     float3 world;
     float3 normal;
     float3 color;
-    float mat [[flat]];
-    float2 misc [[flat]];
+    float3 local;
+    int kind [[flat]];
+    float3 misc [[flat]];  // glow, flash, opacity
 };
 struct Fx {
     float4 clip [[position]];
@@ -36,9 +37,34 @@ static inline float3 place(Vert v, Inst i) {
     return float3(dot(i.row0, p), dot(i.row1, p), dot(i.row2, p));
 }
 
+// Where a vertex stands in its model, in metres.
+static inline float3 local_of(Vert v, Inst i) {
+    float3 x = float3(i.row0.x, i.row1.x, i.row2.x);
+    float3 y = float3(i.row0.y, i.row1.y, i.row2.y);
+    float3 z = float3(i.row0.z, i.row1.z, i.row2.z);
+    return float3(v.pos) * float3(length(x), length(y), length(z));
+}
+
+static inline float3 stand(Vert v, Inst i, constant Globals &g) {
+    float3 p = place(v, i);
+    return p + sway(surface_of(v.mat, i.misc.z, float3(v.color)), local_of(v, i), p, g.eye.w);
+}
+
+static inline Air air_of(constant Globals &g) {
+    Air a;
+    a.eye = g.eye.xyz;
+    a.sun = g.sun.xyz;
+    a.sun_color = g.sun_color.xyz;
+    a.sky = g.sky.xyz;
+    a.ground = g.ground.xyz;
+    a.fog = g.fog;
+    a.time = g.eye.w;
+    return a;
+}
+
 vertex float4 shadow_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vert *vs [[buffer(0)]],
                        const device Inst *is [[buffer(1)]], constant Globals &g [[buffer(2)]]) {
-    return g.light_vp * float4(place(vs[id], is[n]), 1.0f);
+    return g.light_vp * float4(stand(vs[id], is[n], g), 1.0f);
 }
 
 vertex Solid solid_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vert *vs [[buffer(0)]],
@@ -46,16 +72,17 @@ vertex Solid solid_v(uint id [[vertex_id]], uint n [[instance_id]], const device
     Vert v = vs[id];
     Inst i = is[n];
     Solid o;
-    o.world = place(v, i);
+    o.world = stand(v, i, g);
+    o.local = local_of(v, i);
     o.clip = g.view_proj * float4(o.world, 1.0f);
     float3 x = float3(i.row0.x, i.row1.x, i.row2.x);
     float3 y = float3(i.row0.y, i.row1.y, i.row2.y);
     float3 z = float3(i.row0.z, i.row1.z, i.row2.z);
     float3 k = float3(v.normal);
     o.normal = normalize(x * (k.x / max(dot(x, x), 1e-6f)) + y * (k.y / max(dot(y, y), 1e-6f)) + z * (k.z / max(dot(z, z), 1e-6f)));
-    o.color = v.mat > 1.5f ? float3(v.color) : float3(v.color) * i.color.xyz;
-    o.mat = v.mat;
-    o.misc = i.misc.xy;
+    o.color = is_painted(v.mat) ? float3(v.color) : float3(v.color) * i.color.xyz;
+    o.kind = surface_of(v.mat, i.misc.z, float3(v.color));
+    o.misc = float3(i.misc.xy, i.color.w);
     return o;
 }
 
@@ -71,15 +98,23 @@ static inline float shadow_at(float3 p, float3 n, constant Globals &g, depth2d<f
     return sum / 9.0f;
 }
 
-fragment float4 solid_f(Solid v [[stage_in]], constant Globals &g [[buffer(2)]], depth2d<float> map [[texture(0)]]) {
+static inline float4 lit(Solid v, constant Globals &g, depth2d<float> map) {
     float3 n = normalize(v.normal);
     float s = shadow_at(v.world, n, g, map);
-    return float4(shade_surface(v.color, n, v.world, g.eye.xyz, v.mat, v.misc.x, v.misc.y, s, g.sun.xyz, g.sun_color.xyz, g.sky.xyz, g.ground.xyz, g.fog), 1.0f);
+    return float4(shade_surface(v.kind, v.color, n, v.local, v.world, v.misc.x, v.misc.y, s, air_of(g)), 1.0f);
+}
+
+fragment float4 solid_f(Solid v [[stage_in]], constant Globals &g [[buffer(2)]], depth2d<float> map [[texture(0)]]) { return lit(v, g, map); }
+
+// On its own because a shader that can discard costs the GPU its hidden surface removal.
+fragment float4 fade_f(Solid v [[stage_in]], constant Globals &g [[buffer(2)]], depth2d<float> map [[texture(0)]]) {
+    if (v.misc.z < screen_door(v.clip.xy)) { discard_fragment(); }
+    return lit(v, g, map);
 }
 
 fragment float4 water_f(Solid v [[stage_in]], constant Globals &g [[buffer(2)]], depth2d<float> map [[texture(0)]]) {
     float s = shadow_at(v.world, float3(0.0f, 1.0f, 0.0f), g, map);
-    float4 c = shade_water(v.world, g.eye.xyz, g.eye.w, s, g.sun.xyz, g.sun_color.xyz, g.sky.xyz, g.fog);
+    float4 c = shade_water(v.world, s, air_of(g));
     return float4(c.xyz * c.w, c.w);
 }
 

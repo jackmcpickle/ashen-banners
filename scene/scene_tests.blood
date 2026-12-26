@@ -101,6 +101,29 @@ test "every mesh is whole: triangles, real corners, unit normals" {
     }
 }
 
+priv fn known(mat: f32) -> bool {
+    for k in [TINT, GLOW, PAINT, CLOTH, SKIN, METAL, STONE, WOODEN, LEAF, SOIL, FLAG, PLAIN, ROOF] { if k == mat { return true } }
+    false
+}
+
+test "every vertex is made of something the shader knows, for any mesh number" {
+    for id in 0..128u64 { assert surface_guess(id) == 0.0 || known(surface_guess(id)) }
+    for id in 0..MESHES {
+        if id == M_TERRAIN { continue }
+        for v in build_mesh(id).verts { assert known(v.mat) || known(v.mat - PAINTED) }
+    }
+}
+
+test "fading instances get a range of their own, before the effects" {
+    let f = Frame.new()
+    for a in [1.0f32, 0.4, 1.0] { f.solid[M_PINE].push(inst(Mat.id(), v3(1.0, 1.0, 1.0), a, [0.0, 0.0, LEAF, 0.0])) }
+    foot_ring(mut f, v3(0.0, 0.0, 0.0), 1.0, v3(1.0, 1.0, 1.0), 1.0)
+    f.seal()
+    assert drawable(f) && f.ranges.len() == 3
+    assert f.ranges[0].pass == 0 && f.ranges[0].count == 2
+    assert f.ranges[1].pass == 3 && f.insts[f.ranges[1].first.to_u64()].color[3] < 1.0
+}
+
 test "text measures what it draws, and right-aligned text ends where asked" {
     let f = plain_fonts()
     let fr = Frame.new()

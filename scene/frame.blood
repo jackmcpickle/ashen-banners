@@ -34,6 +34,41 @@ pub fn Camera.look(eye: V3, at: V3, fov: f32) -> Camera {
     Camera { eye, fwd, right, up: right.cross(fwd), fov }
 }
 
+/// What a vertex is made of: its `mat`, besides TINT, GLOW and PAINT in mesh.blood. As written they are
+/// tinted by the instance's colour; add PAINTED to use the vertex colour as is.
+/// `surface_of` and `look_of` in game/native/shade.inc draw them.
+pub const CLOTH: f32 = 3.0
+/// Warm where the light turns away.
+pub const SKIN: f32 = 4.0
+/// Blades, armour and gilding: a tight highlight and the sky's reflection.
+pub const METAL: f32 = 5.0
+pub const STONE: f32 = 6.0
+pub const WOODEN: f32 = 7.0
+/// Lets the sun through, and sways more the higher it stands above the model's root.
+pub const LEAF: f32 = 8.0
+/// Grass, earth or rock, by colour and steepness.
+pub const SOIL: f32 = 9.0
+/// Cloth that ripples in the wind.
+pub const FLAG: f32 = 10.0
+/// No detail, and no guess from the mesh.
+pub const PLAIN: f32 = 11.0
+/// Glazed tiles in courses.
+pub const ROOF: f32 = 12.0
+pub const PAINTED: f32 = 20.0
+
+/// The surface of vertices that are only TINT or PAINT. Any mesh number is safe; 0 is no guess.
+pub fn surface_guess(mesh: u64) -> f32 {
+    if mesh == M_PINE || mesh == M_MAPLE || mesh == M_BUSH || mesh == M_BAMBOO { return LEAF }
+    if mesh == M_ROCK || mesh == M_LANTERN || mesh == M_WALL || mesh == M_STELE || mesh == M_WELL || mesh == M_RUIN { return STONE }
+    if mesh == M_TOWER || mesh == M_CITADEL || mesh == M_GATE { return ROOF }
+    if mesh == M_GLAIVE || mesh == M_SABRE || mesh == M_MAUL || mesh == M_STAFF || mesh == M_SCYTHE || mesh == M_SPEAR { return METAL }
+    if mesh == M_CAPE || mesh == M_SKIRT || mesh == M_HAT { return CLOTH }
+    if mesh == M_BOW { return WOODEN }
+    if mesh == M_BANNER { return FLAG }
+    if mesh == M_TERRAIN { return SOIL }
+    0.0
+}
+
 /// Collects instances by mesh, so that each mesh is one draw call.
 pub struct Frame {
     solid: Vec<Vec<Inst>>
@@ -65,17 +100,22 @@ pub fn inst(m: Mat, col: V3, a: f32, misc: [f32; 4]) -> Inst {
 }
 
 pub fn Frame.put(mut f: Frame, mesh: u64, m: Mat, col: V3, glow: f32, flash: f32) {
-    f.solid[mesh].push(inst(m, col, 1.0, [glow, flash, 0.0, 0.0]))
+    f.solid[mesh].push(inst(m, col, 1.0, [glow, flash, surface_guess(mesh), 0.0]))
 }
 
-/// Packs everything into one instance list with a range per mesh.
+/// Packs everything into one instance list with a range per mesh, and another for its instances that
+/// are fading out, as leaving pixels out needs a slower shader.
 pub fn Frame.seal(mut f: Frame) {
     for k in 0..MESHES {
         let n = f.solid[k].len()
         if n == 0 { continue }
-        let first = f.insts.len()
-        for i in 0..n { f.insts.push(f.solid[k][i]) }
-        f.ranges.push(Range { mesh: k.to_u32(), first: first.to_u32(), count: n.to_u32(), pass: if k == M_WATER { 1 } else { 0 } })
+        for fading in [false, true] {
+            let first = f.insts.len()
+            for i in 0..n { if (f.solid[k][i].color[3] < 1.0) == fading { f.insts.push(f.solid[k][i]) } }
+            let count = f.insts.len() - first
+            if count == 0 { continue }
+            f.ranges.push(Range { mesh: k.to_u32(), first: first.to_u32(), count: count.to_u32(), pass: if k == M_WATER { 1 } else if fading { 3 } else { 0 } })
+        }
     }
     if f.fx.len() > 0 {
         let first = f.insts.len()

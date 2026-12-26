@@ -5,8 +5,9 @@
 #include <stdint.h>
 
 typedef struct { float pos[3], normal[3], color[3], mat; } AbVert;           // 40 bytes
+// Solids: color.w is opacity (below 1 leaves out pixels), misc is glow, flash and the surface guess.
 typedef struct { float row0[4], row1[4], row2[4], color[4], misc[4]; } AbInst; // 80 bytes
-typedef struct { uint32_t mesh, first, count, pass; } AbRange;               // pass: 0 solid, 1 water, 2 effects
+typedef struct { uint32_t mesh, first, count, pass; } AbRange;               // pass: 0 solid, 1 water, 2 effects, 3 solid and fading
 typedef struct { float rect[4], uv[4], color[4], misc[4]; } AbQuad;          // 64 bytes
 typedef struct {
     float view_proj[16], light_vp[16];  // column-major, clip z in 0..1
