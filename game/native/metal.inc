@@ -15,6 +15,7 @@ struct Solid {
     float3 color;
     float mat [[flat]];
     float2 misc [[flat]];
+    float keep [[flat]];
 };
 struct Fx {
     float4 clip [[position]];
@@ -56,6 +57,7 @@ vertex Solid solid_v(uint id [[vertex_id]], uint n [[instance_id]], const device
     o.color = v.mat > 1.5f ? float3(v.color) : float3(v.color) * i.color.xyz;
     o.mat = v.mat;
     o.misc = i.misc.xy;
+    o.keep = i.color.w;
     return o;
 }
 
@@ -72,6 +74,12 @@ static inline float shadow_at(float3 p, float3 n, constant Globals &g, depth2d<f
 }
 
 fragment float4 solid_f(Solid v [[stage_in]], constant Globals &g [[buffer(2)]], depth2d<float> map [[texture(0)]]) {
+    if (v.keep < 1.0f) {
+        // A 4x4 ordered dither, so scenery in the way thins out instead of popping.
+        uint2 q = uint2(v.clip.xy) & 3u;
+        uint k = ((q.x ^ q.y) & 1u) * 8u + (q.y & 1u) * 4u + (((q.x ^ q.y) >> 1) & 1u) * 2u + (q.y >> 1);
+        if (v.keep < (float(k) + 0.5f) / 16.0f) { discard_fragment(); }
+    }
     float3 n = normalize(v.normal);
     float s = shadow_at(v.world, n, g, map);
     return float4(shade_surface(v.color, n, v.world, g.eye.xyz, v.mat, v.misc.x, v.misc.y, s, g.sun.xyz, g.sun_color.xyz, g.sky.xyz, g.ground.xyz, g.fog), 1.0f);

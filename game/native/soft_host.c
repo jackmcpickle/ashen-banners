@@ -43,7 +43,7 @@ OV float step(float e, float x) { return x < e ? 0.0f : 1.0f; }
 #define SHADE_SRC(...) __VA_ARGS__
 #include "shade.inc"
 
-enum { MESHES = 64, SS = 2, SHADOW = 2048 };
+enum { MESHES = 128, SS = 2, SHADOW = 2048 };
 typedef struct { AbVert *v; uint32_t *ix; size_t nv, ni; } Mesh;
 static Mesh meshes[MESHES];
 static struct { uint32_t w, h, ch; uint8_t *d; } tex[4];

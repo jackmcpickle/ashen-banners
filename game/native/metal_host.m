@@ -9,7 +9,7 @@
 #include <unistd.h>
 #include "host.h"
 
-enum { MESHES = 64, TEXTURES = 4, FLIGHT = 3, SHADOW = 2048, SAMPLES = 4 };
+enum { MESHES = 128, TEXTURES = 4, FLIGHT = 3, SHADOW = 2048, SAMPLES = 4 };
 
 #define SHADE_SRC(...) #__VA_ARGS__
 static const char *shade_src =
