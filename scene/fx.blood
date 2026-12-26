@@ -663,6 +663,9 @@ pub fn mist(mut f: Frame, c: Camera, time: f32) {
         let p = v3(80.0 + std.f32.cos(a) * d, (if far { 15.0 } else { 9.0 }) + std.f32.sin(i * 2.3) * 2.5, -80.0 + std.f32.sin(a) * d)
         if !c.sees(p, 30.0, 250.0) { continue }
         let w: f32 = 46.0 + std.f32.sin(i * 1.7) * 12.0
-        f.fx.push(inst(board(c, p, w, w * 0.34), v3(0.86, 0.93, 1.0), if far { 1.25 } else { 0.95 }, [PUFF, 0.04, i * 0.37, 1.0]))
+        // From the edge of the field the nearest banks would be all round the camera.
+        let clear = std.f32.smoothstep(45.0, 95.0, p.sub(c.eye).length())
+        if clear <= 0.0 { continue }
+        f.fx.push(inst(board(c, p, w, w * 0.34), v3(0.86, 0.93, 1.0), (if far { 1.25 } else { 0.95 }) * clear, [PUFF, 0.04, i * 0.37, 1.0]))
     }
 }

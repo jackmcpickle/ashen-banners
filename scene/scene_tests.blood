@@ -422,3 +422,20 @@ test "a tile file is read whole or not at all" {
     d.push(0)
     assert (try Tile.parse(d)).is_err()
 }
+
+test "each quay is the other turned half round, and dry land where the lane runs" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    for k in 0..37u64 {
+        let (p, _) = bend_at(k.to_f32() - 18.0)
+        assert map.open_at(p) && sim.fabs(g.at(p)) < 0.2 && sim.fabs(g.at(sim.mirror(p))) < 0.2
+    }
+    let boats: u64 = 0
+    for p in g.props {
+        if p.mesh == KIT_MESH + K_SAMPAN {
+            boats += 1
+            assert !map.open_at(sim.v2(p.m.t.x, -p.m.t.z))
+        }
+    }
+    assert boats == 2
+}

@@ -740,3 +740,22 @@ pub fn great_bell(mut m: Mesh) {
     for k in 0..8u64 { m.block(o.rot_y(k.to_f32() * 0.785).move_by(0.745, -1.05, 0.0), 0.030, 0.045, 0.0, 0.42, 1.0, 0.5) }
     m.ball(o.move_by(0.0, -1.95, 0.0).scale(0.17, 0.22, 0.17), 6, 9, 0.0, 1)
 }
+
+/// Either side's watchtower from far off: the same outline in a few dozen faces.
+pub fn tower_far(mut m: Mesh, cinder: bool) {
+    let o = Mat.id()
+    m.own(if cinder { BASALT } else { MASONRY }, STONE)
+    m.block(o, 1.95, 1.95, -0.4, if cinder { 4.5 } else { 2.9 }, 0.70, 0.70)
+    m.own(TIMBER.mul(if cinder { 0.55 } else { 1.0 }), WOODEN)
+    if cinder { m.block(o, 1.90, 1.90, 4.5, 5.45, 1.05, 1.05) }
+    m.block(o, 1.10, 1.10, if cinder { 5.4 } else { 2.9 }, 6.4, 1.0, 1.0)
+    m.lamp(v3(0.62, 0.36, 0.12))
+    for k in 0..4u64 { m.block(o.rot_y(k.to_f32() * sim.PI * 0.5).move_by(1.11, 0.0, 0.0), 0.02, 0.45, if cinder { 5.5 } else { 3.6 }, if cinder { 6.0 } else { 4.5 }, 1.0, 1.0) }
+    m.tint(1.0, ROOF)
+    if cinder { m.block(o, 1.95, 1.95, 6.2, 7.9, 0.22, 0.22) } else {
+        m.block(o, 2.45, 2.45, 5.0, 6.2, 0.36, 0.36)
+        m.block(o, 1.66, 1.66, 7.1, 8.1, 0.16, 0.16)
+    }
+    m.tint(0.55, GLOW)
+    m.drum(o, 0.42, 0.0, 8.2, 9.4, 5, true)
+}

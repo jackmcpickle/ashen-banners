@@ -37,7 +37,12 @@ pub const K_TOWER: u64 = 28
 pub const K_WILLOW: u64 = 30
 /// Three slender peaks for the skyline. The second has a gully that falls drop from.
 pub const K_SPIRE: u64 = 31
-pub const KIT: u64 = 34
+/// Where an outer lane bends round the head of the river: its paving, a metre of wharf wall, and a
+/// small covered boat.
+pub const K_QUAY: u64 = 34
+pub const K_WHARF: u64 = 35
+pub const K_SAMPAN: u64 = 36
+pub const KIT: u64 = 37
 
 /// The bridge runs along x, `BRIDGE_L` to each side of the middle, and its road is `BRIDGE_W` to
 /// each side of the centre line.
@@ -55,8 +60,8 @@ const BRONZE: V3 = V3 { x: 0.560, y: 0.360, z: 0.120 }
 /// down to which each one serves.
 pub fn kit_levels(id: u64) -> Vec<f32> {
     match id {
-        K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 31 | 32 | 33 => [0.62, 0.0], 28 | 29 => [0.62, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
-        8 | 9 => [0.80, 0.42, 0.17, 0.0], K_PLUMES => [0.22, 0.0], K_JUNK => [0.50, 0.0], K_CLOUD_PINE => [0.40, 0.0]
+        K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 31 | 32 | 33 => [0.62, 0.0], 28 | 29 => [0.62, 0.26, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.13, 0.0], K_PENNANT => [0.30, 0.0], K_DOCK => [0.34, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
+        8 | 9 => [0.80, 0.42, 0.17, 0.0], K_PLUMES => [0.22, 0.0], K_QUAY => [0.60, 0.0], K_SAMPAN => [0.30, 0.0], K_JUNK => [0.50, 0.0], K_CLOUD_PINE => [0.40, 0.0]
         K_MAPLE => [0.85, 0.48, 0.20, 0.0], K_WILLOW => [0.70, 0.34, 0.0], K_PINE => [0.85, 0.50, 0.0], K_BUSH => [0.34, 0.17, 0.0], K_GROVE => [0.72, 0.40, 0.0], _ => [0.0]
     }
 }
@@ -64,8 +69,8 @@ pub fn kit_levels(id: u64) -> Vec<f32> {
 /// The tile a piece wears, if any.
 pub fn kit_wear(id: u64) -> Option<Wear> {
     match id {
-        K_ROAD => .Some(Wear { tile: T_PAVING }), K_WALLS => .Some(Wear { tile: T_ASHLAR }), K_HULL => .Some(Wear { tile: T_TIMBER })
-        K_BRIDGE | K_PILLAR | K_RAIL | K_FOOT => .Some(Wear { tile: T_DRESSED }), K_DOCK | K_BOLLARD => .Some(Wear { tile: T_GRAIN })
+        K_ROAD | K_QUAY => .Some(Wear { tile: T_PAVING }), K_WHARF | K_WALLS => .Some(Wear { tile: T_ASHLAR }), K_HULL => .Some(Wear { tile: T_TIMBER })
+        K_BRIDGE | K_PILLAR | K_RAIL | K_FOOT => .Some(Wear { tile: T_DRESSED }), K_DOCK | K_BOLLARD | K_SAMPAN => .Some(Wear { tile: T_GRAIN })
         1 | 2 | 3 => .Some(Wear { tile: T_ROCK, scale: 0.7 }), 14 | 15 | 16 | 31 | 32 | 33 => .Some(Wear { tile: T_ROCK, scale: 9.0 }), _ => .None
     }
 }
@@ -83,16 +88,18 @@ pub fn kit_part(id: u64, level: u64) -> Mesh {
     let close = level == 0
     match id {
         K_BRIDGE => bridge(mut m, close)
-        K_PEBBLES => pebble_bed(mut m, if close { 30 } else { 9 })
+        K_PEBBLES => pebble_bed(mut m, [30u64, 12, 6][level], close)
         K_ROAD => road(mut m, close), K_WALLS => bridge_faces(mut m, close), K_HULL => hull(mut m, close)
         8 | 9 => bamboo_stand(mut m, id + 5, [6u64, 6, 5, 4][level], [8u64, 7, 6, 4][level], 3 - level)
-        K_PLUMES => plume_grass(mut m, if close { 26 } else { 9 }, if close { 7 } else { 3 }), K_PENNANT => pennant(mut m), K_DOCK => dock(mut m)
+        K_PLUMES => plume_grass(mut m, if close { 26 } else { 9 }, if close { 7 } else { 3 }), K_PENNANT => pennant(mut m, close), K_DOCK => dock(mut m, close)
         K_JUNK => junk(mut m, close), K_FALLS => falls(mut m)
         K_CLOUD_PINE => cloud_pine(mut m, close), K_BOLLARD => bollard(mut m), K_SEDGE => sedge(mut m)
         K_MAPLE => broadleaf(mut m, level), K_WILLOW => willow(mut m, level)
         K_PINE => { if level < 2 { pine(mut m, close) } else { pine_far(mut m) } }
+        K_QUAY => quay_road(mut m, close), K_WHARF => wharf(mut m), K_SAMPAN => sampan(mut m, close)
         K_BUSH => bush(mut m, level), K_GROVE => grove(mut m, level)
-        28 => tower_jade(mut m, close), 29 => tower_cinder(mut m, close)
+        28 => { if level < 2 { tower_jade(mut m, close) } else { tower_far(mut m, false) } }
+        29 => { if level < 2 { tower_cinder(mut m, close) } else { tower_far(mut m, true) } }
         _ => {}
     }
     move m
@@ -124,7 +131,7 @@ priv fn weathered(p: V3, n: V3, c: V3, wet: f32, mossy: f32) -> V3 {
 }
 
 /// A two-metre patch of rounded river stones.
-priv fn pebble_bed(mut m: Mesh, n: u64) {
+priv fn pebble_bed(mut m: Mesh, n: u64, close: bool) {
     let rng = sim.Rng.new(271)
     for k in 0..n {
         let x = rng.span(-1.25, 1.25)
@@ -132,7 +139,7 @@ priv fn pebble_bed(mut m: Mesh, n: u64) {
         let s = 0.07 + rng.unit() * rng.unit() * 0.24
         let tone = rng.unit()
         m.own(v3(0.42, 0.40, 0.31).mix(v3(0.24, 0.29, 0.27), tone).mul(rng.span(0.75, 1.25)), STONE)
-        m.ball(Mat.id().move_by(x, s * 0.12, z).rot_y(k.to_f32()).scale(s, s * 0.52, s * rng.span(0.65, 0.95)), 3, 6, 0.0, 1)
+        m.ball(Mat.id().move_by(x, s * 0.12, z).rot_y(k.to_f32()).scale(s, s * 0.52, s * rng.span(0.65, 0.95)), if close { 3 } else { 2 }, if close { 6 } else { 5 }, 0.0, 1)
     }
 }
 
@@ -578,22 +585,23 @@ priv fn bollard(mut m: Mesh) {
 }
 
 /// A pole with a cross-piece, lashed, and a forked flag bearing a wave. Cloth in the instance's tint.
-priv fn pennant(mut m: Mesh) {
+priv fn pennant(mut m: Mesh, close: bool) {
     let o = Mat.id()
     m.own(v3(0.20, 0.125, 0.065), WOODEN)
     m.drum(o, 0.060, 0.050, -0.4, 3.95, 9, true)
-    for y in [0.75f32, 1.65, 2.55] { m.drum(o, 0.068, 0.068, y, y + 0.045, 9, true) }
+    if close { for y in [0.75f32, 1.65, 2.55] { m.drum(o, 0.068, 0.068, y, y + 0.045, 9, true) } }
     m.drum(o.move_by(0.0, 3.70, 0.0).rot_x(sim.PI * 0.5), 0.048, 0.048, -0.72, 0.72, 8, true)
     m.own(BRONZE, METAL)
     m.loft(o, [ring(3.93, 0.055, 0.055), ring(4.00, 0.080, 0.080), ring(4.10, 0.045, 0.045), ring(4.26, 0.0, 0.0)], 9)
     for z in [-0.74f32, 0.74] { m.ball(o.move_by(0.0, 3.70, z).scale(0.062, 0.062, 0.062), 5, 8, 0.0, 1) }
-    lashing(mut m, o, 0.055, 3.60, 4)
+    if close { lashing(mut m, o, 0.055, 3.60, 4) }
     // The flag: gathered at the bar, forked and torn at the foot, creased all the way down.
-    let cols: u64 = 15
+    let cols: u64 = if close { 15 } else { 7 }
+    let rows: u64 = if close { 15 } else { 6 }
     let out: Vec<V3> = []
     let back: Vec<V3> = []
-    for j in 0..15u64 {
-        let v = j.to_f32() / 14.0
+    for j in 0..rows {
+        let v = j.to_f32() / (rows - 1).to_f32()
         for i in 0..cols {
             let u = i.to_f32() / (cols - 1).to_f32() * 2.0 - 1.0
             let fork = 1.45 + sim.fabs(u) * 0.95 - (1.0 - sim.fabs(u)) * 0.15 + std.f32.sin(u * 23.0) * 0.055
@@ -627,7 +635,7 @@ priv fn pennant(mut m: Mesh) {
 }
 
 /// Four metres of jetty along x on roped piles, its deck half a metre over the water.
-priv fn dock(mut m: Mesh) {
+priv fn dock(mut m: Mesh, close: bool) {
     let rng = sim.Rng.new(991)
     for k in 0..16u64 {
         m.own(plank_color(k), WOODEN)
@@ -642,13 +650,14 @@ priv fn dock(mut m: Mesh) {
             let at = Mat.id().move_by(x, 0.0, z).rot_x(z * 0.03)
             let from = m.verts.len()
             m.own(plank_color((x + 3.0).to_u64() + 1).mul(1.1), WOODEN)
-            m.drum(at, 0.125, 0.110, -2.2, 0.50, 9, true)
+            m.drum(at, 0.125, 0.110, -2.2, 0.50, if close { 9 } else { 5 }, true)
             m.dye(from, |p, _, c| c.mix(v3(0.055, 0.080, 0.030), std.f32.smoothstep(-0.35, -0.75, p.y) * 0.8))
             m.own(v3(0.34, 0.22, 0.13), WOODEN)
-            m.drum(at, 0.135, 0.095, 0.49, 0.56, 9, true)
-            lashing(mut m, at, 0.120, 0.10, 3)
+            if close { m.drum(at, 0.135, 0.095, 0.49, 0.56, 9, true) }
+            if close { lashing(mut m, at, 0.120, 0.10, 3) }
         }
     }
+    if !close { return }
     // Rope slung between the piles.
     m.own(v3(0.40, 0.29, 0.15), CLOTH)
     for i in 0..2u64 {
@@ -884,4 +893,112 @@ pub fn bridge_stones() -> Vec<(u64, Mat)> {
         }
     }
     move out
+}
+
+/// The western lane's bend, where it passes the river's head. The southern one is its mirror image.
+pub const BEND: sim.V2 = sim.V2 { x: 28.0, y: 132.0 }
+/// How far the quay's paving runs each way along the lane.
+pub const QUAY_L: f32 = 19.0
+
+/// A place on the bend's centre line, `s` metres past the corner, and the heading there. The corner is
+/// rounded over four metres to each side.
+pub fn bend_at(s: f32) -> (sim.V2, f32) {
+    let pts = sim.lane_points(0)
+    let a = pts[3].sub(pts[2]).norm()
+    let b = pts[4].sub(pts[3]).norm()
+    let soft: f32 = 4.0
+    if s <= -soft { return (BEND.add(a.mul(s)), a.angle()) }
+    if s >= soft { return (BEND.add(b.mul(s)), b.angle()) }
+    let t = (s + soft) / (soft * 2.0)
+    let (p, q) = (BEND.sub(a.mul(soft)), BEND.add(b.mul(soft)))
+    let at = p.mul((1.0 - t) * (1.0 - t)).add(BEND.mul(2.0 * t * (1.0 - t))).add(q.mul(t * t))
+    (at, a.mul(1.0 - t).add(b.mul(t)).angle())
+}
+
+/// The quay's paving, in the frame of the corner with x east. It frays at both ends.
+priv fn quay_road(mut m: Mesh, close: bool) {
+    let step_m: f32 = if close { 0.5 } else { 1.0 }
+    let cols: u64 = if close { 13 } else { 5 }
+    let n = (QUAY_L * 2.0 / step_m).to_u64()
+    for i in 0..n + 1 {
+        let s = i.to_f32() * step_m - QUAY_L
+        let (p, yaw) = bend_at(s)
+        let left = sim.from_angle(yaw + sim.PI * 0.5)
+        for j in 0..cols {
+            let k = j.to_f32() / (cols - 1).to_f32() * 2.0 - 1.0
+            let q = p.add(left.mul(k * (3.12 + (noise(s * 0.7, k * 3.0 + 9.0) - 0.4) * (if k > 0.0 { 0.8 } else { 0.1 })))).sub(BEND)
+            let g = noise(q.x * 0.31 + 4.0, q.y * 0.45) * 0.6 + noise(q.x * 1.1, q.y * 1.1 + 8.0) * 0.4
+            m.own(v3(1.0, 0.985, 0.965).mul(0.70 + g * 0.42), STONE)
+            let _ = m.vert(v3(q.x, if sim.fabs(k) > 0.99 { -0.03 } else { 0.045 }, -q.y), v3(0.0, 1.0, 0.0))
+        }
+    }
+    for i in 0..n {
+        let s = sim.fabs(i.to_f32() * step_m - QUAY_L)
+        for j in 0..cols - 1 {
+            if s > 13.0 && noise(i.to_f32() * 0.45, j.to_f32() * 0.5 + 30.0) < (s - 13.0) * 0.14 { continue }
+            let a = (i * cols + j).to_u32()
+            let b = a + cols.to_u32()
+            for k in [a, b, a + 1, a + 1, b, b + 1] { m.idx.push(k) }
+        }
+    }
+}
+
+/// A metre of wharf along x: squared stone down to the river bed, under a coping a hand high. The
+/// water is on its +z side.
+priv fn wharf(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(v3(0.94, 0.94, 0.94), STONE)
+    m.block(o, 0.505, 0.17, -1.35, 0.06, 1.0, 1.0)
+    m.own(v3(1.0, 1.0, 1.0), STONE)
+    m.slab(o.move_by(0.0, 0.0, 0.02), 0.497, 0.24, 0.04, 0.17, 0.025)
+    m.dye(0, |p, _, c| c.mul(1.0 - 0.45 * std.f32.smoothstep(RIVER + 0.35, RIVER - 0.05, p.y)))
+}
+
+/// A covered sampan, 5 m long, afloat with its waterline at y = 0.
+priv fn sampan(mut m: Mesh, close: bool) {
+    let (stations, ribs) = (if close { 17u64 } else { 8 }, if close { 9u64 } else { 6 })
+    let shell: Vec<V3> = []
+    for j in 0..stations {
+        let t = j.to_f32() / (stations - 1).to_f32() * 2.0 - 1.0
+        let lift_by = t * t * t * t * 0.62 + t * t * 0.10
+        let beam = 0.66 * std.f32.sqrt(sim.fmax(1.0 - t * t * 0.86, 0.02))
+        for i in 0..ribs {
+            let (s, c) = std.f32.sin_cos(i.to_f32() / (ribs - 1).to_f32() * sim.PI)
+            shell.push(v3(t * 2.5, sim.mix(0.34 + lift_by, -0.26 + lift_by * 0.8, s), c * beam))
+        }
+    }
+    m.own(v3(0.190, 0.118, 0.070), WOODEN)
+    m.sheet(shell, ribs, false, v3(0.0, 0.8, 0.0))
+    // Its inside, and boards to stand on.
+    m.own(v3(0.110, 0.066, 0.042), WOODEN)
+    m.sheet(shell, ribs, false, v3(0.0, -9.0, 0.0))
+    for k in 0..7u64 {
+        m.own(plank_color(k), WOODEN)
+        m.block(Mat.id().move_by(-1.5 + k.to_f32() * 0.5, 0.0, 0.0), 0.23, 0.50, 0.04, 0.08, 1.0, 1.0)
+    }
+    // A barrel roof of matting on hoops.
+    m.own(v3(0.330, 0.245, 0.125), CLOTH)
+    let (out, back): (Vec<V3>, Vec<V3>) = ([], [])
+    let across: u64 = if close { 9 } else { 5 }
+    for j in 0..4u64 { for i in 0..across {
+        let (s, c) = std.f32.sin_cos(i.to_f32() / (across - 1).to_f32() * sim.PI)
+        let p = v3(-0.85 + j.to_f32() * 0.55, 0.34 + s * 0.86, c * 0.62)
+        out.push(p)
+        back.push(p.sub(v3(0.0, s * 0.03, c * 0.03)))
+    } }
+    m.skin_pair(out, back, across, v3(0.0, 0.2, 0.0))
+    if !close { return }
+    m.own(v3(0.150, 0.092, 0.052), WOODEN)
+    for x in [-0.86f32, 0.0, 0.81] {
+        let hoop: Vec<V3> = []
+        for i in 0..7u64 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() / 6.0 * sim.PI)
+            hoop.push(v3(x, 0.34 + s * 0.885, c * 0.645))
+        }
+        m.tube(Mat.id(), hoop, [0.022, 0.022, 0.022, 0.022, 0.022, 0.022, 0.022], 5)
+    }
+    // A sculling oar over the stern, and baskets forward.
+    m.tube(Mat.id(), [v3(-1.7, 0.95, 0.10), v3(-2.5, 0.48, 0.16), v3(-3.5, -0.20, 0.22)], [0.026, 0.030, 0.055], 6)
+    m.own(v3(0.300, 0.205, 0.100), CLOTH)
+    for (x, z, r) in [(1.35f32, 0.12f32, 0.20f32), (1.68, -0.14, 0.16)] { m.loft(Mat.id().move_by(x, 0.08, z), [ring(0.0, r * 0.75, r * 0.75), ring(r, r, r), ring(r * 1.5, r * 0.86, r * 0.86), ring(r * 1.42, r * 0.70, r * 0.70)], 10) }
 }
