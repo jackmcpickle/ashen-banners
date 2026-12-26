@@ -210,6 +210,15 @@ static void make_menu(void) {
     NSApp.mainMenu = bar;
 }
 
+static int grown;
+static id<MTLBuffer> room(id<MTLBuffer> __strong *slot, size_t bytes) {
+    if (!*slot || (*slot).length < bytes) {
+        *slot = [device newBufferWithLength:MAX(bytes * 3 / 2, (size_t)65536) options:MTLResourceStorageModeShared];
+        grown++;
+    }
+    return *slot;
+}
+
 // How many cores the GPU has, or 0 if macOS won't say.
 static int gpu_cores(void) {
     int n = 0;
@@ -302,6 +311,14 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         t_near = target(MTLPixelFormatDepth32Float, SHADOW, SHADOW, 1, READ);
         t_far = target(MTLPixelFormatDepth16Unorm, WIDE_SHADOW, WIDE_SHADOW, 1, READ);
         t_far_next = target(MTLPixelFormatDepth16Unorm, WIDE_SHADOW, WIDE_SHADOW, 1, READ);
+        // Room for a crowded fight from the start, so that no buffer has to grow in the middle of one.
+        for (int k = 0; k < FLIGHT; k++) {
+            room(&insts[k], 4000000);
+            room(&bodies[k], 1000000);
+            room(&bones[k], 1000000);
+            room(&quads[k], 250000);
+        }
+        grown = 0;
         last_time = CACurrentMediaTime();
         if (shot) return 0;
 
@@ -472,15 +489,6 @@ void ab_grab(uint32_t on) {
 int32_t ab_capture(const uint8_t *path, size_t n) {
     shot_path = [[NSString alloc] initWithBytes:path length:n encoding:NSUTF8StringEncoding];
     return shot_path ? 0 : -1;
-}
-
-static int grown;
-static id<MTLBuffer> room(id<MTLBuffer> __strong *slot, size_t bytes) {
-    if (!*slot || (*slot).length < bytes) {
-        *slot = [device newBufferWithLength:MAX(bytes * 3 / 2, (size_t)65536) options:MTLResourceStorageModeShared];
-        grown++;
-    }
-    return *slot;
 }
 
 static void add_run(View *v, Run r) {
@@ -906,10 +914,7 @@ static void show_slowest(int n, void (^draw)(id<MTLCommandBuffer>, int)) {
             [all addObject:cb];
         }
         [all.lastObject waitUntilCompleted];
-        if (k < 0) {
-            if (k < 3 - WARM) fprintf(stderr, "%s %.2f%s", k == -WARM ? "  first frames:" : "", (all.lastObject.GPUEndTime - all[0].GPUStartTime) * 1000, k == 2 - WARM ? "\n" : ",");
-            continue;
-        }
+        if (k < 0) continue;
         for (int s = 0; s < STAGE_COUNT; s++) {
             ms[k][s] = (all[s].GPUEndTime - all[s].GPUStartTime) * 1000;
             if (s) ms[k][STAGE_COUNT] += MAX(all[s].GPUStartTime - all[s - 1].GPUEndTime, 0) * 1000;
@@ -933,7 +938,11 @@ static void show_slowest(int n, void (^draw)(id<MTLCommandBuffer>, int)) {
 static void time_frames(int n, double looking, void (^draw)(id<MTLCommandBuffer>, int)) {
     n = MIN(n, 1000);
     if (n < 1) return;
-    double slow, worst, middle = time_stage(n, STAGE_COUNT, &slow, &worst, draw);
+    double slow, worst;
+    fprintf(stderr, "first frames, gpu ms:");
+    for (int k = 0; k < 5; k++) fprintf(stderr, " %.2f", time_stage(1, STAGE_COUNT, &slow, &worst, draw));
+    fprintf(stderr, "\n");
+    double middle = time_stage(n, STAGE_COUNT, &slow, &worst, draw);
     fprintf(stderr, "gpu ms: median %.2f, 95%% within %.2f, worst %.2f of %d frames at %ux%u on %s\n", middle, slow, worst, n, shot_w, shot_h, device.name.UTF8String);
     for (int s = 0; s < STAGE_COUNT; s++) if (s != 1) fprintf(stderr, "  %-18s %.2f\n", STAGES[s], time_stage(n, s, &slow, &worst, draw));
     // The wide shadow map is redrawn only when some scenery falls, a part in each of the next frames.
