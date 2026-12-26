@@ -102,9 +102,9 @@ FN Look look_of(int kind) {
         k.through = kind == 10 ? 0.45f : 0.0f;
     }
     else if (kind == 4) {
-        k.wrap = 0.45f;
-        k.gloss = 14.0f;
-        k.shine = 0.08f;
+        k.wrap = 0.62f;
+        k.gloss = 11.0f;
+        k.shine = 0.07f;
     }
     else if (kind == 5) {
         k.wrap = 0.08f;
@@ -271,10 +271,10 @@ FN float3 haze_color(float3 v, WORLD) {
 FN float3 sky_color(float3 v, float detail, WORLD) {
     float high = max(v.y, 0.0f);
     float3 haze = haze_color(v, AIR);
-    float3 c = mix(haze, G.sky.xyz * V3(0.62f, 0.86f, 1.18f), 1.0f - exp(-high * 4.2f));
+    float night = G.weather.x;
+    float3 c = mix(haze, G.sky.xyz * V3(0.62f, 0.86f, 1.18f) * (1.0f - 0.50f * night), 1.0f - exp(-high * 4.2f));
     float toward = max(dot(v, G.sun.xyz), 0.0f);
     // The sun hands over to a moon in the same place, so shadows never swing.
-    float night = G.weather.x;
     c = c + G.sun_color.xyz * ((smoothstep(0.9990f, 0.9996f, toward) * 5.0f + pow(toward, 220.0f) * 0.7f) * (1.0f - night));
     if (night > 0.0f && detail > 0.5f) {
         float2 dot_at = V2(v.x, v.z) * (90.0f / (high + 0.6f));
@@ -291,8 +291,8 @@ FN float3 sky_color(float3 v, float detail, WORLD) {
     float puff = vnoise(at * 1.5f, AIR) * 0.55f + vnoise(at * 3.4f + 9.0f, AIR) * 0.28f;
     if (detail > 0.5f) { puff = puff + vnoise(at * 8.0f + 3.0f, AIR) * 0.12f + vnoise(at * 17.0f, AIR) * 0.05f; } else { puff = puff + 0.085f; }
     float cloud = smoothstep(0.50f, 0.66f, puff) * smoothstep(0.02f, 0.16f, high);
-    float3 lit = G.sky.xyz * 1.2f + G.sun_color.xyz * (0.20f + 0.35f * pow(toward, 6.0f));
-    c = mix(c, mix(lit, G.sky.xyz * 1.15f + haze * 0.3f, smoothstep(0.62f, 0.85f, puff)), cloud * 0.85f);
+    float3 lit = (G.sky.xyz * 1.2f + G.sun_color.xyz * (0.20f + 0.35f * pow(toward, 6.0f))) * (1.0f - 0.68f * night);
+    c = mix(c, mix(lit, (G.sky.xyz * 1.15f + haze * 0.3f) * (1.0f - 0.60f * night), smoothstep(0.62f, 0.85f, puff)), cloud * (0.85f - 0.35f * night));
     if (detail < 0.5f) { return c; }
     // Two far ranges of hills, each closer to the haze than the last.
     float2 way = V2(v.x, v.z) * (1.0f / max(length(V2(v.x, v.z)), 0.001f));
@@ -459,6 +459,10 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     k.gloss = k.gloss * exp((finish.y - 0.5f) * 2.8f);
     k.shine = k.shine * finish.y * 2.0f;
     k.mirror = min(k.mirror * (0.5f + finish.y), 1.0f);
+    if (person && kind == 4) {
+        // Blood shows more in some places than others.
+        albedo = albedo * mix(V3(0.93f, 1.00f, 1.05f), V3(1.09f, 0.96f, 0.91f), vnoise3(q * 8.0f, AIR) * 0.6f + vnoise3(q * 23.0f, AIR) * 0.4f);
+    }
     float ndl = dot(n, sun);
     float wrap = clamp((ndl + k.wrap) / (1.0f + k.wrap), 0.0f, 1.0f);
     float lit = wrap * mix(1.0f, shadow, clamp(ndl * 6.0f + 0.6f, 0.0f, 1.0f));
@@ -470,7 +474,7 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     amb = amb * finish.x;
     float3 look = mirror_n * (2.0f * dot(mirror_n, v)) - v;
     bool polished = k.mirror > 0.3f;
-    Glow glow = lamp_light(cells, ways, p, n, look, wet > 0.0f ? 40.0f : (polished ? k.gloss * 0.5f : 0.0f), person || polished || wet > 0.0f, AIR);
+    Glow glow = lamp_light(cells, ways, p, n, look, wet > 0.0f ? 40.0f : (polished ? k.gloss * 0.8f : 0.0f), person || polished || wet > 0.0f, AIR);
     float3 body = albedo * (1.0f - 0.8f * k.mirror);
     float3 shade = body * amb;
     float3 c = shade + body * (light + glow.light);
@@ -498,9 +502,11 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     if (k.mirror > 0.0f) {
         // Metal is mostly what it mirrors: dark ground, a bright band of haze along the horizon, warm toward
         // the sun, and open sky. Carved hollows mirror little.
+        // A flat blade would mirror one thing all over, so the band leans a little along it.
+        float lean = r.y + 0.04f + (vnoise3(q * V3(3.0f, 2.2f, 3.0f), AIR) - 0.5f) * 0.55f;
         float toward = max(dot(r, sun), 0.0f);
         float3 horizon = G.fog.xyz * 1.5f + G.sun_color.xyz * (0.10f + 0.55f * toward * toward * toward);
-        float3 seen = mix(horizon, r.y < 0.0f ? G.ground.xyz * 0.55f : G.sky.xyz * 1.5f, smoothstep(0.02f, 0.42f, fabs(r.y + 0.04f)));
+        float3 seen = mix(horizon, lean < 0.0f ? G.ground.xyz * 0.40f : G.sky.xyz * 1.25f, smoothstep(0.02f, 0.38f, fabs(lean)));
         float edge = pow(1.0f - nv, 5.0f);
         c = c + mix(albedo * 1.55f, V3(1.0f, 1.0f, 1.0f), edge * 0.6f) * seen * (k.mirror * finish.x * finish.x);
     }
@@ -511,7 +517,7 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
         seen = seen + G.sun_color.xyz * (pow(max(dot(look, sun), 0.0f), 90.0f) * 5.0f * shadow) + glow.shine * 2.4f;
         c = mix(c, seen, wet * fres * finish.x) + glow.shine * (0.16f * wet);
     }
-    c = c + albedo * glow.shine * (k.mirror * 1.6f);
+    c = c + (albedo * 0.75f + 0.25f) * glow.shine * (k.mirror * 2.4f * finish.x);
     // Champions carry an edge of light in their side's colour, and never sink into the shade.
     int side = (int)(misc.z + 0.5f);
     if (person && side > 0) {
