@@ -35,7 +35,9 @@ pub const K_FOOT: u64 = 27
 /// Watchtowers: Jade's, then Cinder's.
 pub const K_TOWER: u64 = 28
 pub const K_WILLOW: u64 = 30
-pub const KIT: u64 = 31
+/// Three slender peaks for the skyline. The second has a gully that falls drop from.
+pub const K_SPIRE: u64 = 31
+pub const KIT: u64 = 34
 
 /// The bridge runs along x, `BRIDGE_L` to each side of the middle, and its road is `BRIDGE_W` to
 /// each side of the centre line.
@@ -53,7 +55,7 @@ const BRONZE: V3 = V3 { x: 0.560, y: 0.360, z: 0.120 }
 /// down to which each one serves.
 pub fn kit_levels(id: u64) -> Vec<f32> {
     match id {
-        K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 28 | 29 => [0.62, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
+        K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 31 | 32 | 33 => [0.62, 0.0], 28 | 29 => [0.62, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
         8 | 9 => [0.80, 0.42, 0.17, 0.0], K_PLUMES => [0.22, 0.0], K_JUNK => [0.50, 0.0], K_CLOUD_PINE => [0.40, 0.0]
         K_MAPLE => [0.85, 0.48, 0.20, 0.0], K_WILLOW => [0.70, 0.34, 0.0], K_PINE => [0.85, 0.50, 0.0], K_BUSH => [0.34, 0.17, 0.0], K_GROVE => [0.72, 0.40, 0.0], _ => [0.0]
     }
@@ -64,14 +66,14 @@ pub fn kit_wear(id: u64) -> Option<Wear> {
     match id {
         K_ROAD => .Some(Wear { tile: T_PAVING }), K_WALLS => .Some(Wear { tile: T_ASHLAR }), K_HULL => .Some(Wear { tile: T_TIMBER })
         K_BRIDGE | K_PILLAR | K_RAIL | K_FOOT => .Some(Wear { tile: T_DRESSED }), K_DOCK | K_BOLLARD => .Some(Wear { tile: T_GRAIN })
-        1 | 2 | 3 => .Some(Wear { tile: T_ROCK, scale: 0.7 }), 14 | 15 | 16 => .Some(Wear { tile: T_ROCK, scale: 9.0 }), _ => .None
+        1 | 2 | 3 => .Some(Wear { tile: T_ROCK, scale: 0.7 }), 14 | 15 | 16 | 31 | 32 | 33 => .Some(Wear { tile: T_ROCK, scale: 9.0 }), _ => .None
     }
 }
 
 /// The sculpted model that a piece is loaded from, in assets/ford, or "" for one built here.
 pub fn kit_file(id: u64) -> str {
     match id {
-        1 => "boulder1", 2 => "boulder2", 3 => "boulder3", 14 => "peak1", 15 => "peak2", 16 => "peak3"
+        1 => "boulder1", 2 => "boulder2", 3 => "boulder3", 14 => "peak1", 15 => "peak2", 16 => "peak3", 31 => "spire1", 32 => "spire2", 33 => "spire3"
         K_PILLAR => "pillar", K_RAIL => "rail", K_FOOT => "pier", _ => ""
     }
 }
@@ -820,24 +822,25 @@ priv fn dragon_prow(mut m: Mesh, at: Mat, close: bool) {
 
 // ---- Beyond the field
 
-/// A waterfall 40 m high that leaps from a lip and breaks into mist.
+/// The falls in the second spire's gully, in the spire's own frame: a lip 58 m up, a chute inside the
+/// rock, and a leap outward that widens as it breaks.
 priv fn falls(mut m: Mesh) {
     for s in 0..3u64 {
         let pts: Vec<V3> = []
-        let w: f32 = if s == 0 { 4.2 } else { 1.5 }
-        let z0: f32 = if s == 0 { 0.0 } else if s == 1 { 5.6 } else { -5.2 }
-        for j in 0..9u64 {
-            let v = j.to_f32() / 8.0
-            for i in 0..9u64 {
-                let u = i.to_f32() / 4.0 - 1.0
-                let x = 1.0 + std.f32.sqrt(v) * 3.4 + noise(u * 3.0 + s.to_f32() * 9.0, v * 2.0) * 1.1
-                pts.push(v3(x, 40.0 * (1.0 - v * v * 0.55 - v * 0.45), z0 + u * w * (0.8 + v * 0.45)))
+        let w: f32 = [2.5f32, 0.75, 0.6][s]
+        let z0: f32 = [0.0f32, 2.6, -2.3][s]
+        for j in 0..13u64 {
+            let v = j.to_f32() / 12.0
+            for i in 0..7u64 {
+                let u = i.to_f32() / 3.0 - 1.0
+                let x = 9.3 + std.f32.sqrt(v) * 3.6 + v * 4.6 + std.f32.sin(v * 9.0 + s.to_f32() * 2.0) * 0.45 + (1.0 - u * u) * 0.9
+                pts.push(v3(x, 58.0 * (1.0 - v) - (if s > 0 { 3.0 } else { 0.0 }) * (1.0 - v), z0 * (1.0 + v * 0.5) + u * w * (0.75 + v * 0.85)))
             }
         }
         let from = m.verts.len()
-        m.own(v3(0.62, 0.74, 0.80), FALLS)
-        m.sheet(pts, 9, false, v3(-20.0, 20.0, 0.0))
-        m.dye(from, |p, _, c| c.mul(0.72 + noise(p.z * 2.4, p.y * 0.06) * 0.55))
+        m.own(v3(0.66, 0.80, 0.86), FALLS)
+        m.sheet(pts, 7, false, v3(-40.0, 25.0, 0.0))
+        m.dye(from, |p, _, c| c.mul(0.80 + noise(p.z * 2.4, p.y * 0.06) * 0.40))
     }
 }
 

@@ -703,21 +703,26 @@ priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
     vista(mut g)
 }
 
-/// Peaks in the mist beyond the edge of the field, with falls between them.
+/// Peaks in the mist beyond the edge of the field. They stand in groups with open sky between: a tall
+/// spire or two with lesser ones about it, near groups large and far ones pale. Falls drop from some.
 priv fn vista(mut g: Ground) {
     let r = sim.Rng.new(8086)
     let mid = sim.v2(80.0, 80.0)
-    for k in 0..22u64 {
-        let a = k.to_f32() / 22.0 * sim.TAU + r.span(-0.08, 0.08)
-        let near = k % 3 == 0
-        let d = if near { r.span(112.0, 126.0) } else { r.span(140.0, 172.0) }
-        let s = if near { r.span(0.34, 0.50) } else { r.span(0.60, 0.98) }
-        let p = mid.add(sim.from_angle(a).mul(d))
-        g.vista.push(Prop { mesh: KIT_MESH + K_PEAK + k % 3, m: Mat.at(lift(p, -4.0)).rot_y(r.span(0.0, 6.0)).scale(s, s * r.span(0.85, 1.2), s), col: v3(1.0, 1.0, 1.0), r: 90.0 * s })
-        if near && k % 2 == 0 {
-            // Faces the middle of the field.
-            let q = mid.add(sim.from_angle(a + 0.13).mul(d - 6.0))
-            g.vista.push(Prop { mesh: KIT_MESH + K_FALLS, m: Mat.at(lift(q, -2.0)).rot_y(a + 0.13 + sim.PI).scale(0.8, 0.8, 1.0), col: v3(1.0, 1.0, 1.0), r: 40.0 })
+    let plain = v3(1.0, 1.0, 1.0)
+    for k in 0..13u64 {
+        let a = k.to_f32() / 13.0 * sim.TAU + r.span(-0.10, 0.10)
+        let near = k % 3 != 1
+        let d = if near { r.span(116.0, 132.0) } else { r.span(158.0, 178.0) }
+        for j in 0..(if near { 3u64 } else { 4 }) {
+            let off = [0.0f32, 0.15, -0.13, 0.24][j] + r.span(-0.02, 0.02)
+            let p = mid.add(sim.from_angle(a + off).mul(d + r.span(-5.0, 9.0) + (if j > 0 { 7.0 } else { 0.0 })))
+            let s = (if near { r.span(0.44, 0.58) } else { r.span(0.62, 0.84) }) * [1.0f32, 0.62, 0.74, 0.48][j]
+            let which: u64 = if j == 0 && k % 2 == 0 { 1 } else { [0u64, 2, 0, 2][(j + k) % 4] }
+            // The gully faces the field.
+            let turn = if which == 1 { a + off + sim.PI } else { r.span(0.0, 6.2) }
+            let m = Mat.at(lift(p, -5.0)).rot_y(turn).scale(s, s * r.span(0.92, 1.18), s)
+            g.vista.push(Prop { mesh: KIT_MESH + K_SPIRE + which, m, col: plain, r: 70.0 * s })
+            if which == 1 { g.vista.push(Prop { mesh: KIT_MESH + K_FALLS, m, col: plain, r: 50.0 * s }) }
         }
     }
 }

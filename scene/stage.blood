@@ -228,6 +228,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         if u.kind is .Citadel && !(u.act is .Dead) { halo(mut s.frame, c, at.add(v3(0.0, 14.7, 0.0)), 3.0, team_ui(u.team), 0.7 * show) }
         if u.burn_t > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 0.7, 0.0)), 0.7, v3(1.0, 0.35, 0.08), 0.35) }
     }
+    mist(mut s.frame, c, s.time)
     draw_shots(mut s.frame, w, s.ground, c, alpha)
     s.fx.draw(mut s.frame, c)
 }
@@ -287,6 +288,7 @@ pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
     s.frame.put(M_TERRAIN, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
     s.frame.put(M_RANGE, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
     s.scenery()
+    mist(mut s.frame, s.cam, s.time)
     let still = Motion {}
     for u in w.units { if u.alive && u.kind is .Tower | .Citadel { draw_unit(mut s.frame, w, u, Mat.at(lift(u.pos, s.ground.at(u.pos))).rot_y(u.facing), s.time, still) } }
     let k = hero_kit(id, team_color(team))

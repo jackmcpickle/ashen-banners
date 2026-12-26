@@ -652,3 +652,17 @@ pub fn reach_line(mut f: Frame, g: Ground, w: sim.World, c: sim.V2, r: f32, col:
         f.fx.push(inst(Mat { x: v3(-out.z, 0.0, out.x).mul(r * 0.046), y: out.mul(0.24), z: v3(0.0, 1.0, 0.0), t: lift(p, y) }, col, a, [STREAK, 0.0, 0.0, 0.0]))
     }
 }
+
+/// Banks of mist that lie at the feet of the far peaks and drift. They cover rather than glow.
+pub fn mist(mut f: Frame, c: Camera, time: f32) {
+    for k in 0..34u64 {
+        let i = k.to_f32()
+        let far = k % 2 == 0
+        let a = i / 34.0 * sim.TAU + time * 0.0035 * (if far { 1.0 } else { -1.0 })
+        let d: f32 = if far { 138.0 } else { 108.0 }
+        let p = v3(80.0 + std.f32.cos(a) * d, (if far { 15.0 } else { 9.0 }) + std.f32.sin(i * 2.3) * 2.5, -80.0 + std.f32.sin(a) * d)
+        if !c.sees(p, 30.0, 250.0) { continue }
+        let w: f32 = 46.0 + std.f32.sin(i * 1.7) * 12.0
+        f.fx.push(inst(board(c, p, w, w * 0.34), v3(0.86, 0.93, 1.0), if far { 1.25 } else { 0.95 }, [PUFF, 0.04, i * 0.37, 1.0]))
+    }
+}
