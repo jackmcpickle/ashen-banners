@@ -4,18 +4,15 @@ SHADE_SRC(
 struct Vert { packed_float3 pos; packed_float3 normal; packed_float3 color; float mat; };
 struct Inst { float4 row0, row1, row2, color, misc; };
 struct Quad { float4 rect, uv, color, misc; };
-struct Globals {
-    float4x4 view_proj, light_vp;
-    float4 eye, sun, sun_color, sky, ground, fog, right, up, screen;
-};
 struct Solid {
     float4 clip [[position]];
     float3 world;
     float3 normal;
     float3 color;
-    float mat [[flat]];
-    float2 misc [[flat]];
-    float keep [[flat]];
+    float3 local;
+    int kind [[flat]];
+    float opacity [[flat]];
+    float3 misc [[flat]];  // glow, flash, champion rim
 };
 struct Fx {
     float4 clip [[position]];
@@ -37,80 +34,86 @@ static inline float3 place(Vert v, Inst i) {
     return float3(dot(i.row0, p), dot(i.row1, p), dot(i.row2, p));
 }
 
+// Where a vertex stands in its model, in metres.
+static inline float3 local_of(Vert v, Inst i) {
+    float3 x = float3(i.row0.x, i.row1.x, i.row2.x);
+    float3 y = float3(i.row0.y, i.row1.y, i.row2.y);
+    float3 z = float3(i.row0.z, i.row1.z, i.row2.z);
+    return float3(v.pos) * float3(length(x), length(y), length(z));
+}
+
+static inline float3 stand(Vert v, Inst i, constant Globals &G) {
+    float3 p = place(v, i);
+    return p + sway(surface_of(v.mat, i.misc.z, float3(v.color)), local_of(v, i), p, G.eye.w);
+}
+
+static inline float4 seen(constant float4 *m, float3 p) { return project(m[0], m[1], m[2], m[3], p); }
+
 vertex float4 shadow_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vert *vs [[buffer(0)]],
-                       const device Inst *is [[buffer(1)]], constant Globals &g [[buffer(2)]]) {
-    return g.light_vp * float4(place(vs[id], is[n]), 1.0f);
+                       const device Inst *is [[buffer(1)]], constant Globals &G [[buffer(2)]], constant uint &wide [[buffer(3)]]) {
+    float3 p = stand(vs[id], is[n], G);
+    return wide ? seen(G.light_far, p) : seen(G.light_vp, p);
 }
 
 vertex Solid solid_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vert *vs [[buffer(0)]],
-                     const device Inst *is [[buffer(1)]], constant Globals &g [[buffer(2)]]) {
+                     const device Inst *is [[buffer(1)]], constant Globals &G [[buffer(2)]]) {
     Vert v = vs[id];
     Inst i = is[n];
     Solid o;
-    o.world = place(v, i);
-    o.clip = g.view_proj * float4(o.world, 1.0f);
+    o.world = stand(v, i, G);
+    o.local = local_of(v, i);
+    o.clip = seen(G.view_proj, o.world);
     float3 x = float3(i.row0.x, i.row1.x, i.row2.x);
     float3 y = float3(i.row0.y, i.row1.y, i.row2.y);
     float3 z = float3(i.row0.z, i.row1.z, i.row2.z);
     float3 k = float3(v.normal);
     o.normal = normalize(x * (k.x / max(dot(x, x), 1e-6f)) + y * (k.y / max(dot(y, y), 1e-6f)) + z * (k.z / max(dot(z, z), 1e-6f)));
-    o.color = v.mat > 1.5f ? float3(v.color) : float3(v.color) * i.color.xyz;
-    o.mat = v.mat;
-    o.misc = i.misc.xy;
-    o.keep = i.color.w;
+    o.color = is_painted(v.mat) ? float3(v.color) : float3(v.color) * i.color.xyz;
+    o.kind = surface_of(v.mat, i.misc.z, float3(v.color));
+    o.opacity = i.color.w;
+    o.misc = i.misc.xyw;
     return o;
 }
 
-static inline float shadow_at(float3 p, float3 n, constant Globals &g, depth2d<float> map) {
-    constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge, compare_func::less_equal);
-    float4 l = g.light_vp * float4(p + n * 0.06f, 1.0f);
-    float2 uv = float2(l.x * 0.5f + 0.5f, 0.5f - l.y * 0.5f);
-    if (any(uv < 0.002f) || any(uv > 0.998f) || l.z >= 1.0f) { return 1.0f; }
-    float sum = 0.0f;
-    for (int j = -1; j <= 1; j++) {
-        for (int i = -1; i <= 1; i++) { sum += map.sample_compare(s, uv + float2(i, j) / 2048.0f, l.z - 0.0010f); }
-    }
-    return sum / 9.0f;
-}
-
-fragment float4 solid_f(Solid v [[stage_in]], constant Globals &g [[buffer(2)]], depth2d<float> map [[texture(0)]]) {
-    if (v.keep < 1.0f) {
-        // A 4x4 ordered dither, so scenery in the way thins out instead of popping.
-        uint2 q = uint2(v.clip.xy) & 3u;
-        uint k = ((q.x ^ q.y) & 1u) * 8u + (q.y & 1u) * 4u + (((q.x ^ q.y) >> 1) & 1u) * 2u + (q.y >> 1);
-        if (v.keep < (float(k) + 0.5f) / 16.0f) { discard_fragment(); }
-    }
+static inline float4 lit(Solid v, SHADOWS near_map, SHADOWS far_map, WORLD) {
     float3 n = normalize(v.normal);
-    float s = shadow_at(v.world, n, g, map);
-    return float4(shade_surface(v.color, n, v.world, g.eye.xyz, v.mat, v.misc.x, v.misc.y, s, g.sun.xyz, g.sun_color.xyz, g.sky.xyz, g.ground.xyz, g.fog), 1.0f);
+    return shade_surface(v.kind, v.color, n, v.local, v.world, v.misc, sun_at(near_map, far_map, v.world, n, AIR), AIR);
 }
 
-fragment float4 water_f(Solid v [[stage_in]], constant Globals &g [[buffer(2)]], depth2d<float> map [[texture(0)]]) {
-    float s = shadow_at(v.world, float3(0.0f, 1.0f, 0.0f), g, map);
-    float4 c = shade_water(v.world, g.eye.xyz, g.eye.w, s, g.sun.xyz, g.sun_color.xyz, g.sky.xyz, g.fog);
+fragment float4 solid_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) { return lit(v, a, b, AIR); }
+
+// On its own because a shader that can discard costs the GPU its hidden surface removal.
+fragment float4 fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) {
+    if (v.opacity < screen_door(v.clip.xy)) { discard_fragment(); }
+    return lit(v, a, b, AIR);
+}
+
+fragment float4 water_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX bed [[texture(2)]]) {
+    float s = sun_at(a, b, v.world, float3(0.0f, 1.0f, 0.0f), AIR);
+    float4 c = shade_water(v.world, s, bed_depth(bed, v.world), AIR);
     return float4(c.xyz * c.w, c.w);
 }
 
 vertex Fx fx_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vert *vs [[buffer(0)]],
-               const device Inst *is [[buffer(1)]], constant Globals &g [[buffer(2)]]) {
+               const device Inst *is [[buffer(1)]], constant Globals &G [[buffer(2)]]) {
     Fx o;
-    o.clip = g.view_proj * float4(place(vs[id], is[n]), 1.0f);
+    o.clip = seen(G.view_proj, place(vs[id], is[n]));
     o.uv = float3(vs[id].pos).xy;
     o.color = is[n].color;
     o.misc = is[n].misc;
     return o;
 }
 
-fragment float4 fx_f(Fx v [[stage_in]], constant Globals &g [[buffer(2)]]) { return shade_fx(v.uv, v.color, v.misc, g.eye.w); }
+fragment float4 fx_f(Fx v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]]) { return shade_fx(v.uv, v.color, v.misc, AIR); }
 
-vertex Flat quad_v(uint id [[vertex_id]], uint n [[instance_id]], const device Quad *qs [[buffer(0)]], constant Globals &g [[buffer(2)]]) {
+vertex Flat quad_v(uint id [[vertex_id]], uint n [[instance_id]], const device Quad *qs [[buffer(0)]], constant Globals &G [[buffer(2)]]) {
     Quad q = qs[n];
     float2 c = float2(id & 1, id >> 1);
     Flat o;
     o.px = c * q.rect.zw;
     o.size = q.rect.zw;
     o.uv = mix(q.uv.xy, q.uv.zw, c);
-    float2 p = (q.rect.xy + o.px) / g.screen.xy;
+    float2 p = (q.rect.xy + o.px) / G.screen.xy;
     o.clip = float4(p.x * 2.0f - 1.0f, 1.0f - p.y * 2.0f, 0.0f, 1.0f);
     o.color = q.color;
     o.misc = q.misc;
@@ -125,9 +128,21 @@ fragment float4 quad_f(Flat v [[stage_in]], texture2d<float> font [[texture(0)]]
     return float4(c.xyz * a, a);
 }
 
-vertex float4 sky_v(uint id [[vertex_id]]) { return float4(id == 1 ? 3.0f : -1.0f, id == 2 ? 3.0f : -1.0f, 1.0f, 1.0f); }
-fragment float4 sky_f(float4 p [[position]], constant Globals &g [[buffer(2)]], constant float &high [[buffer(3)]]) {
-    float t = clamp(p.y / high * 2.0f, 0.0f, 1.0f);
-    return float4(tonemap(mix(g.sky.xyz * 1.3f, g.fog.xyz, t)), 1.0f);
+vertex float4 full_v(uint id [[vertex_id]]) { return float4(id == 1 ? 3.0f : -1.0f, id == 2 ? 3.0f : -1.0f, 1.0f, 1.0f); }
+
+// `size` holds the width and height of the target in pixels, then of the picture it reads.
+fragment float4 sky_f(float4 p [[position]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], constant float4 &size [[buffer(3)]]) {
+    return float4(sky_color(normalize(view_ray(p.xy / size.xy, AIR)), 1.0f, AIR), 0.0f);
+}
+fragment float4 air_f(float4 p [[position]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], constant float4 &size [[buffer(3)]], DEPTH d [[texture(0)]], SHADOWS far_map [[texture(1)]]) {
+    return shade_air(d, far_map, p.xy / size.xy - 0.5f / size.zw, p.xy, 1.0f / size.zw, AIR);
+}
+fragment float4 smooth_x_f(float4 p [[position]], constant float4 &size [[buffer(3)]], TEX t [[texture(0)]]) { return shade_smooth(t, p.xy / size.xy, float2(1.0f / size.x, 0.0f)); }
+fragment float4 smooth_y_f(float4 p [[position]], constant float4 &size [[buffer(3)]], TEX t [[texture(0)]]) { return shade_smooth(t, p.xy / size.xy, float2(0.0f, 1.0f / size.y)); }
+fragment float4 pick_f(float4 p [[position]], constant float4 &size [[buffer(3)]], TEX t [[texture(0)]]) { return shade_shrink(t, p.xy / size.xy, 1.0f / size.zw, 1.0f); }
+fragment float4 shrink_f(float4 p [[position]], constant float4 &size [[buffer(3)]], TEX t [[texture(0)]]) { return shade_shrink(t, p.xy / size.xy, 1.0f / size.zw, 0.0f); }
+fragment float4 spread_f(float4 p [[position]], constant float4 &size [[buffer(3)]], TEX low [[texture(0)]], TEX own [[texture(1)]]) { return shade_spread(low, own, p.xy / size.xy, 1.0f / size.zw); }
+fragment float4 final_f(float4 p [[position]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], constant float4 &size [[buffer(3)]], TEX scene [[texture(0)]], TEX air [[texture(1)]], TEX glow [[texture(2)]], DEPTH d [[texture(3)]]) {
+    return float4(shade_final(scene, air, glow, d, p.xy / size.xy, 1.0f / size.zw, AIR), 1.0f);
 }
 )

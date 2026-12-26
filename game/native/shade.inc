@@ -1,6 +1,16 @@
 // Shading shared by both hosts: Metal compiles this text at start-up and soft_host.c compiles it
 // as C. So: no preprocessor lines, no C++-only syntax, vectors built with V2/V3/V4 only.
+// Each host also defines WORLD (a parameter: the globals), AIR (passing them on) and G (reading them);
+// the texture kinds TEX, DEPTH and SHADOWS; tex, depth_at and shadow_tap, which sample them; and
+// grain_at, which reads the table of random numbers that ab_grain in common.h fills.
 SHADE_SRC(
+
+// What a whole picture shares. The same bytes as AbGlobals in host.h.
+typedef struct {
+    float4 view_proj[4], light_vp[4], light_far[4];
+    float4 eye, sun, sun_color, sky, ground, fog, right, up, fwd, screen;
+    float4 lamps[12];
+} Globals;
 
 FN float hash21(float2 p) {
     float3 q = fract(V3(p.x, p.y, p.x) * 0.1031f);
@@ -8,79 +18,337 @@ FN float hash21(float2 p) {
     return fract((q.x + q.y) * q.z);
 }
 
-FN float vnoise(float2 p) {
+FN float vnoise(float2 p, WORLD) {
     float2 i = floor(p);
     float2 f = p - i;
-    float2 u = f * f * (3.0f - 2.0f * f);
-    float a = hash21(i);
-    float b = hash21(i + V2(1.0f, 0.0f));
-    float c = hash21(i + V2(0.0f, 1.0f));
-    float d = hash21(i + V2(1.0f, 1.0f));
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    return grain_at(i + f * f * (3.0f - 2.0f * f), AIR);
 }
 
+FN float vnoise3(float3 p, WORLD) {
+    float k = floor(p.y);
+    float t = p.y - k;
+    float2 q = V2(p.x + k * 17.3f, p.z - k * 9.7f);
+    return mix(vnoise(q, AIR), vnoise(q + V2(17.3f, -9.7f), AIR), t * t * (3.0f - 2.0f * t));
+}
+
+// The order of a pixel in a 4 by 4 screen-door pattern, in 0..1.
+FN float bayer2(float2 p) {
+    float2 a = floor(p);
+    return fract(a.x * 0.5f + a.y * a.y * 0.75f);
+}
+FN float screen_door(float2 px) { return bayer2(px * 0.5f) * 0.25f + bayer2(px) + 0.03125f; }
+
+// What a vertex is made of. Its mat value is the surface, plus 20 when its colour is painted rather
+// than tinted by the instance: 1 glow, 3 cloth, 4 skin, 5 metal, 6 stone, 7 wood, 8 leaf, 9 ground,
+// 10 flag, 11 plain, 12 roof. The older 0 (tinted) and 2 (painted) name no surface, so the guess that
+// scene/frame.blood makes for the whole mesh stands in; 0 is no guess.
+FN bool is_painted(float mat) { return mat > 19.5f || (mat > 1.5f && mat < 2.5f); }
+FN int surface_of(float mat, float guess, float3 color) {
+    int m = (int)(mat + 0.5f);
+    int g = (int)(guess + 0.5f);
+    if (m >= 20) { return m - 20; }
+    if (m != 0 && m != 2) { return m; }
+    if (g == 0) { return 11; }
+    if (m == 0) { return g; }
+    // Painted parts of plants and banners are trunks and poles; red and brown paint is timber.
+    bool timber = color.x > color.z * 2.0f && color.y < 0.2f;
+    if (g == 8 || g == 10 || (timber && (g == 5 || g == 6 || g == 12))) { return 7; }
+    return g == 12 ? 6 : g;
+}
+
+// Wind. `q` is the place in the model, in metres from its root, and `p` the place in the world.
+FN float3 sway(int kind, float3 q, float3 p, float time) {
+    if (kind == 8) {
+        float a = sin(time * 1.3f + p.x * 0.35f + p.z * 0.28f) + 0.4f * sin(time * 3.1f + p.x * 1.3f - p.z * 0.9f);
+        return V3(a, 0.0f, a * 0.6f) * (0.016f * clamp(q.y, 0.0f, 6.0f));
+    }
+    if (kind == 10) {
+        float a = sin(time * 3.4f + p.y * 2.1f + (p.x + p.z) * 1.7f);
+        return V3(a, 0.0f, a) * 0.045f;
+    }
+    return V3(0.0f, 0.0f, 0.0f);
+}
+
+typedef struct {
+    float3 albedo;
+    float wrap, gloss, shine, mirror, through, sheen;
+} Look;
+
+FN float brightness(float3 c) { return dot(c, V3(0.2126f, 0.7152f, 0.0722f)); }
+
+// Detail comes from the place in the model (`q`), so that it doesn't swim when a body moves, and
+// fades with distance (`near` runs from 1 to 0) before it can shimmer.
+FN Look look_of(int kind, float3 albedo, float3 n, float3 q, float3 p, float near, WORLD) {
+    Look k;
+    k.albedo = albedo;
+    k.wrap = 0.22f;
+    k.gloss = 28.0f;
+    k.shine = 0.10f;
+    k.mirror = 0.0f;
+    k.through = 0.0f;
+    k.sheen = 0.25f;
+    if (kind == 3 || kind == 10) {
+        float weave = sin(q.y * 190.0f) * sin((q.x + q.z) * 190.0f) * clamp(near * 3.0f - 2.0f, 0.0f, 1.0f);
+        k.albedo = albedo * (0.90f + 0.20f * vnoise3(q * 5.0f, AIR) + 0.10f * weave);
+        k.wrap = 0.35f;
+        k.shine = 0.02f;
+        k.sheen = 0.60f;
+        k.through = kind == 10 ? 0.45f : 0.0f;
+    }
+    else if (kind == 4) {
+        k.wrap = 0.45f;
+        k.gloss = 14.0f;
+        k.shine = 0.08f;
+    }
+    else if (kind == 5) {
+        k.albedo = albedo * (0.86f + 0.24f * vnoise3(q * 9.0f, AIR));
+        k.wrap = 0.08f;
+        k.gloss = 60.0f;
+        k.shine = 1.4f;
+        k.mirror = 0.75f;
+    }
+    else if (kind == 6) {
+        float mottle = vnoise3(q * 1.7f, AIR) * 0.6f + vnoise3(q * 6.5f, AIR) * 0.4f;
+        float pit = smoothstep(0.62f, 0.80f, vnoise3(q * 14.0f, AIR)) * near;
+        k.albedo = albedo * (0.72f + 0.56f * mottle - 0.16f * pit);
+        k.shine = 0.05f;
+    }
+    else if (kind == 7) {
+        float fibre = vnoise(V2((q.x + q.z) * 22.0f, q.y * 1.6f), AIR) * near + 0.5f * (1.0f - near);
+        k.albedo = albedo * (0.80f + 0.40f * fibre);
+        k.gloss = 22.0f;
+        k.shine = 0.14f;
+    }
+    else if (kind == 8) {
+        // Clumps of leaves: light tips over dark gaps.
+        float big = vnoise3(q * 2.1f, AIR);
+        float small = vnoise3(q * V3(6.0f, 9.0f, 6.0f) + p * 0.7f, AIR);
+        float clump = big * 0.45f + small * 0.55f * near + 0.275f * (1.0f - near);
+        k.albedo = albedo * (0.74f + 0.52f * smoothstep(0.15f, 0.85f, clump));
+        k.albedo = k.albedo * mix(V3(0.92f, 1.0f, 1.06f), V3(1.14f, 1.04f, 0.78f), clump);
+        k.wrap = 0.40f;
+        k.shine = 0.03f;
+        k.through = 0.55f;
+        k.sheen = 0.15f;
+    }
+    else if (kind == 9) {
+        float steep = smoothstep(0.86f, 0.62f, n.y);
+        float2 g = V2(p.x, p.z);
+        float broad = vnoise(g * 0.45f, AIR);
+        float fine = vnoise(g * 3.1f, AIR) * 0.55f + vnoise(g * 11.0f, AIR) * 0.45f * near + 0.225f * (1.0f - near);
+        // Grass grows in tufts; bare earth is even, with the odd pebble.
+        float green = smoothstep(1.00f, 1.25f, albedo.y / max(albedo.x, 0.001f));
+        float tuft = smoothstep(0.30f, 0.75f, fine);
+        float3 grass = albedo * (0.68f + 0.50f * tuft + 0.24f * broad) * mix(V3(0.90f, 1.0f, 1.0f), V3(1.14f, 1.05f, 0.82f), tuft * broad);
+        float pebble = smoothstep(0.76f, 0.86f, vnoise(g * 6.3f + 40.0f, AIR)) * near;
+        float3 earth = albedo * (0.86f + 0.18f * broad + 0.16f * fine + 0.22f * pebble);
+        k.albedo = mix(earth, grass, green);
+        k.shine = 0.03f;
+        k.sheen = 0.10f;
+        if (steep <= 0.0f) { return k; }
+        // Cliffs show beds of rock, warped a little, with dark seams between them.
+        float bend = vnoise3(p * 0.35f, AIR) * 2.2f + vnoise3(p * 1.3f, AIR) * 0.5f;
+        float bed = p.y * 1.15f + bend;
+        float layer = hash21(V2(floor(bed), 7.0f));
+        float seam = smoothstep(0.0f, 0.12f, fract(bed)) * smoothstep(1.0f, 0.93f, fract(bed));
+        float chips = vnoise3(p * V3(2.6f, 1.1f, 2.6f), AIR);
+        float3 rock = albedo * (0.62f + 0.42f * layer + 0.36f * chips) * mix(0.82f, 1.0f, seam);
+        k.albedo = mix(k.albedo, rock, steep);
+    }
+    else if (kind == 12) {
+        // Courses run round the roof by height, and ribs run up it.
+        float side = dot(p, normalize(V3(n.z, 0.0f, 0.0f - n.x) + V3(0.0001f, 0.0f, 0.0f)));
+        float course = fract(q.y * 5.5f);
+        float rib = fabs(fract(side * 2.6f) - 0.5f) * 2.0f;
+        float tile = mix(0.80f, 0.62f + 0.34f * smoothstep(0.0f, 0.35f, course) + 0.22f * smoothstep(0.1f, 0.9f, rib), near);
+        k.albedo = albedo * tile * (0.92f + 0.22f * vnoise3(q * 1.9f, AIR));
+        k.gloss = 40.0f;
+        k.shine = 0.35f;
+        k.mirror = 0.12f;
+    }
+    return k;
+}
+
+FN float4 project(float4 a, float4 b, float4 c, float4 d, float3 p) { return a * p.x + b * p.y + c * p.z + d; }
+
+// Bends brights over gently, mostly by brightness so that strong colours keep their hue.
+FN float shoulder(float x) { return (x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f); }
 FN float3 tonemap(float3 c) {
-    c = c * 1.05f;
-    float3 r = (c * (2.51f * c + 0.03f)) / (c * (2.43f * c + 0.59f) + 0.14f);
-    return clamp(r, 0.0f, 1.0f);
+    float l = max(brightness(c), 0.0001f);
+    float3 hue = c * (shoulder(l) / l);
+    float3 film = V3(shoulder(c.x), shoulder(c.y), shoulder(c.z));
+    return clamp(mix(film, hue, 0.35f), 0.0f, 1.0f);
 }
 
-FN float3 add_fog(float3 c, float3 p, float3 eye, float3 sun, float3 sun_color, float4 fog) {
-    float3 d = p - eye;
-    float l = length(d);
-    float3 v = d / max(l, 0.001f);
-    float low = exp(-max(p.y, 0.0f) * 0.10f);
-    float f = 1.0f - exp(-l * fog.w * (0.45f + 0.75f * low));
-    float glow = pow(max(dot(v, sun), 0.0f), 8.0f);
-    return mix(c, fog.xyz + sun_color * glow * 0.28f, f);
+FN float3 view_ray(float2 uv, WORLD) {
+    return G.fwd.xyz + G.right.xyz * ((uv.x * 2.0f - 1.0f) * G.right.w) + G.up.xyz * ((1.0f - uv.y * 2.0f) * G.up.w);
 }
 
-FN float3 shade_surface(float3 albedo, float3 n, float3 p, float3 eye, float mat, float glow, float flash, float shadow,
-                        float3 sun, float3 sun_color, float3 sky, float3 ground, float4 fog) {
-    float3 v = normalize(eye - p);
-    float grain = vnoise(V2(p.x, p.z) * 2.3f + p.y * 1.7f) * 0.6f + vnoise(V2(p.x, p.z) * 9.0f + p.y * 5.0f) * 0.4f;
-    float3 base = albedo * (0.86f + 0.28f * grain);
+// Haze, which the far ground fades into and the foot of the sky is made of.
+FN float3 haze_color(float3 v, WORLD) {
+    float toward = max(dot(v, G.sun.xyz), 0.0f);
+    return G.fog.xyz + G.sun_color.xyz * (0.10f * toward * toward + 0.16f * pow(toward, 12.0f));
+}
+
+FN float3 sky_color(float3 v, float detail, WORLD) {
+    float high = max(v.y, 0.0f);
+    float3 haze = haze_color(v, AIR);
+    float3 c = mix(haze, G.sky.xyz * V3(0.62f, 0.86f, 1.18f), 1.0f - exp(-high * 4.2f));
+    float toward = max(dot(v, G.sun.xyz), 0.0f);
+    c = c + G.sun_color.xyz * (smoothstep(0.9990f, 0.9996f, toward) * 5.0f + pow(toward, 220.0f) * 0.7f);
+    // Broad flat-bottomed clouds, thinning toward the horizon.
+    float2 at = V2(v.x, v.z) * (1.0f / (high + 0.16f)) + V2(G.eye.w * 0.004f, 0.0f);
+    float puff = vnoise(at * 1.5f, AIR) * 0.55f + vnoise(at * 3.4f + 9.0f, AIR) * 0.28f;
+    if (detail > 0.5f) { puff = puff + vnoise(at * 8.0f + 3.0f, AIR) * 0.12f + vnoise(at * 17.0f, AIR) * 0.05f; } else { puff = puff + 0.085f; }
+    float cloud = smoothstep(0.50f, 0.66f, puff) * smoothstep(0.02f, 0.16f, high);
+    float3 lit = G.sky.xyz * 1.2f + G.sun_color.xyz * (0.20f + 0.35f * pow(toward, 6.0f));
+    c = mix(c, mix(lit, G.sky.xyz * 1.15f + haze * 0.3f, smoothstep(0.62f, 0.85f, puff)), cloud * 0.85f);
+    if (detail < 0.5f) { return c; }
+    // Two far ranges of hills, each closer to the haze than the last.
+    float2 way = V2(v.x, v.z) * (1.0f / max(length(V2(v.x, v.z)), 0.001f));
+    float back = 0.035f + 0.13f * vnoise(way * 5.0f + 20.0f, AIR) + 0.035f * vnoise(way * 19.0f, AIR);
+    float front = 0.010f + 0.085f * vnoise(way * 7.0f + 50.0f, AIR) + 0.030f * vnoise(way * 31.0f, AIR);
+    float3 hill = G.sky.xyz * V3(0.46f, 0.56f, 0.66f);
+    c = mix(c, mix(hill, haze, 0.66f), smoothstep(back + 0.002f, back - 0.002f, v.y));
+    c = mix(c, mix(hill, haze, 0.42f), smoothstep(front + 0.002f, front - 0.002f, v.y));
+    return mix(c, haze, smoothstep(0.03f, -0.03f, v.y));
+}
+
+FN float fog_at(float3 p, WORLD) {
+    float low = exp(-max(p.y, 0.0f) * 0.12f);
+    return 1.0f - exp(-max(length(p - G.eye.xyz) - 6.0f, 0.0f) * G.fog.w * (0.35f + 0.85f * low));
+}
+FN float3 add_fog(float3 c, float3 p, WORLD) { return mix(c, haze_color(normalize(p - G.eye.xyz), AIR), fog_at(p, AIR)); }
+
+// 5 by 5 texels under a tent, in nine taps that the sampler blends (after Castano).
+FN float shadow_soft(SHADOWS map, float2 uv, float z) {
+    float2 at = uv * 2048.0f;
+    float2 base = floor(at + 0.5f);
+    float2 st = at + 0.5f - base;
+    base = (base - 0.5f) / 2048.0f;
+    float3 wx = V3(4.0f - 3.0f * st.x, 7.0f, 1.0f + 3.0f * st.x);
+    float3 wy = V3(4.0f - 3.0f * st.y, 7.0f, 1.0f + 3.0f * st.y);
+    float3 ox = V3((3.0f - 2.0f * st.x) / wx.x - 2.0f, (3.0f + st.x) / 7.0f, st.x / wx.z + 2.0f) / 2048.0f;
+    float3 oy = V3((3.0f - 2.0f * st.y) / wy.x - 2.0f, (3.0f + st.y) / 7.0f, st.y / wy.z + 2.0f) / 2048.0f;
+    float a = wx.x * shadow_tap(map, base + V2(ox.x, oy.x), z) + wx.y * shadow_tap(map, base + V2(ox.y, oy.x), z) + wx.z * shadow_tap(map, base + V2(ox.z, oy.x), z);
+    float b = wx.x * shadow_tap(map, base + V2(ox.x, oy.y), z) + wx.y * shadow_tap(map, base + V2(ox.y, oy.y), z) + wx.z * shadow_tap(map, base + V2(ox.z, oy.y), z);
+    float c = wx.x * shadow_tap(map, base + V2(ox.x, oy.z), z) + wx.y * shadow_tap(map, base + V2(ox.y, oy.z), z) + wx.z * shadow_tap(map, base + V2(ox.z, oy.z), z);
+    return (a * wy.x + b * wy.y + c * wy.z) / 144.0f;
+}
+
+// Sunlight reaching `p`: a sharp map round the hero, which hands over to a wide one for the distance.
+FN float sun_at(SHADOWS near_map, SHADOWS far_map, float3 p, float3 n, WORLD) {
+    float slope = 1.3f - clamp(dot(n, G.sun.xyz), 0.0f, 1.0f);
+    float3 a = project(G.light_vp[0], G.light_vp[1], G.light_vp[2], G.light_vp[3], p + n * (0.075f * slope)).xyz;
+    float w = smoothstep(0.86f, 0.97f, max(fabs(a.x), fabs(a.y)));
+    float s = 1.0f;
+    if (w < 1.0f) { s = shadow_soft(near_map, V2(a.x * 0.5f + 0.5f, 0.5f - a.y * 0.5f), a.z - 0.0003f); }
+    if (w > 0.0f) {
+        float3 b = project(G.light_far[0], G.light_far[1], G.light_far[2], G.light_far[3], p + n * (0.26f * slope)).xyz;
+        float edge = smoothstep(0.90f, 0.98f, max(fabs(b.x), fabs(b.y)));
+        float f = edge < 1.0f ? shadow_soft(far_map, V2(b.x * 0.5f + 0.5f, 0.5f - b.y * 0.5f), b.z - 0.0004f) : 1.0f;
+        s = mix(s, mix(f, 1.0f, edge), w);
+    }
+    return s;
+}
+
+// Lanterns, towers and spells: the nearest few light what's round them.
+FN float3 lamp_light(float3 p, float3 n, WORLD) {
+    float3 sum = V3(0.0f, 0.0f, 0.0f);
+    for (int k = 0; k < 6; k++) {
+        float4 at = G.lamps[k * 2];
+        if (at.w <= 0.0f) { break; }
+        float3 d = at.xyz - p;
+        float far = dot(d, d) / (at.w * at.w);
+        if (far >= 1.0f) { continue; }
+        float fade = (1.0f - far) * (1.0f - far) / (1.0f + far * 6.0f);
+        sum = sum + G.lamps[k * 2 + 1].xyz * (fade * (0.35f + 0.65f * clamp(dot(n, normalize(d)), 0.0f, 1.0f)));
+    }
+    return sum;
+}
+
+// Colour in linear light, with no upper limit. The alpha is the share of it that is ambient light,
+// which is what shade_final darkens in corners.
+FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, float3 misc, float shadow, WORLD) {
+    float far = length(G.eye.xyz - p);
+    float3 v = (G.eye.xyz - p) / max(far, 0.001f);
+    float3 sun = G.sun.xyz;
+    float fog = fog_at(p, AIR);
+    Look k = look_of(kind, albedo, n, q, p, smoothstep(55.0f, 12.0f, far), AIR);
     float ndl = dot(n, sun);
-    float wrap = clamp((ndl + 0.22f) / 1.22f, 0.0f, 1.0f);
+    float wrap = clamp((ndl + k.wrap) / (1.0f + k.wrap), 0.0f, 1.0f);
     float lit = wrap * mix(1.0f, shadow, clamp(ndl * 6.0f + 0.6f, 0.0f, 1.0f));
-    float3 amb = mix(ground, sky, n.y * 0.5f + 0.5f);
-    float3 c = base * (sun_color * lit + amb);
-    float3 h = normalize(sun + v);
-    float spec = pow(max(dot(n, h), 0.0f), 36.0f) * lit;
-    c = c + sun_color * spec * 0.16f;
-    float rim = pow(1.0f - max(dot(n, v), 0.0f), 3.5f);
-    c = c + sky * rim * 0.35f;
-    float self = (mat > 0.5f && mat < 1.5f) ? 1.0f : 0.0f;
-    c = mix(c, albedo * 2.1f, self);
-    c = c + albedo * glow;
-    c = mix(c, V3(1.9f, 1.7f, 1.4f), clamp(flash, 0.0f, 1.0f) * 0.65f);
-    return tonemap(add_fog(c, p, eye, sun, sun_color, fog));
+    float3 light = G.sun_color.xyz * lit;
+    // Skin lets a little red through where the light turns away.
+    if (kind == 4) { light = light * mix(V3(1.25f, 0.85f, 0.75f), V3(1.0f, 1.0f, 1.0f), clamp(ndl * 2.0f, 0.0f, 1.0f)); }
+    // Shade is lit by the sky above, by sunny ground below, and a little from the sun's side.
+    float3 amb = mix(G.ground.xyz, G.sky.xyz, n.y * 0.5f + 0.5f) + G.sun_color.xyz * (0.035f * (1.0f + dot(n, V3(sun.x, 0.0f, sun.z))));
+    float3 body = k.albedo * (1.0f - 0.6f * k.mirror);
+    float3 shade = body * amb;
+    float3 c = shade + body * (light + lamp_light(p, n, AIR));
+    // Leaves and flags glow when the sun is behind them.
+    float behind = pow(max(0.0f - dot(v, sun), 0.0f), 3.0f);
+    c = c + k.albedo * V3(1.15f, 1.05f, 0.55f) * G.sun_color.xyz * (k.through * clamp(0.15f - ndl, 0.0f, 1.0f) * mix(0.35f, 1.0f, behind) * shadow);
+    float nv = max(dot(n, v), 0.0f);
+    float spec = pow(max(dot(n, normalize(sun + v)), 0.0f), k.gloss) * lit;
+    c = c + mix(V3(1.0f, 1.0f, 1.0f), albedo * 1.8f, k.mirror) * G.sun_color.xyz * (spec * k.shine);
+    float3 r = n * (2.0f * dot(n, v)) - v;
+    c = c + albedo * mix(G.ground.xyz * 1.5f, G.sky.xyz * 2.4f, smoothstep(-0.25f, 0.45f, r.y)) * k.mirror;
+    c = c + G.sky.xyz * (pow(1.0f - nv, 3.5f) * k.sheen * 0.6f);
+    // Champions carry an edge of light in their side's colour, and never sink into the shade.
+    int side = (int)(misc.z + 0.5f);
+    if (side > 0) {
+        float3 edge = side == 1 ? V3(0.25f, 1.0f, 0.70f) : (side == 2 ? V3(1.0f, 0.30f, 0.12f) : V3(1.0f, 0.80f, 0.42f));
+        c = c + k.albedo * V3(0.12f, 0.12f, 0.14f) + edge * (pow(1.0f - nv, 3.2f) * (0.6f + 0.4f * n.y) * 0.9f);
+    }
+    if (kind == 1) { c = albedo * 2.6f; }
+    c = c + albedo * misc.x;
+    c = mix(c, V3(1.7f, 1.45f, 1.15f), clamp(misc.y, 0.0f, 1.0f) * 0.42f);
+    float share = kind == 1 ? 0.0f : clamp(brightness(shade) / max(brightness(c), 0.0001f), 0.0f, 1.0f);
+    return V4(mix(c, haze_color(V3(0.0f, 0.0f, 0.0f) - v, AIR), fog), share * (1.0f - fog));
 }
 
-FN float4 shade_water(float3 p, float3 eye, float time, float shadow, float3 sun, float3 sun_color, float3 sky, float4 fog) {
+// `depth` is how far the river bed lies below the surface here.
+FN float4 shade_water(float3 p, float shadow, float depth, WORLD) {
+    float t = G.eye.w;
     float2 q = V2(p.x, p.z);
-    float2 a = q * 0.55f + V2(time * 0.35f, time * -0.22f);
-    float2 b = q * 1.35f + V2(time * -0.45f, time * 0.40f);
+    float2 a = q * 0.55f + V2(t * 0.30f, t * 0.24f);
+    float2 b = q * 1.35f + V2(t * -0.20f, t * 0.42f);
     float e = 0.15f;
-    float h0 = vnoise(a) + 0.45f * vnoise(b);
-    float hx = vnoise(a + V2(e, 0.0f)) + 0.45f * vnoise(b + V2(e, 0.0f));
-    float hz = vnoise(a + V2(0.0f, e)) + 0.45f * vnoise(b + V2(0.0f, e));
-    float3 n = normalize(V3((h0 - hx) * 1.6f, 1.0f, (h0 - hz) * 1.6f));
-    float3 v = normalize(eye - p);
-    float fres = 0.05f + 0.75f * pow(1.0f - max(dot(n, v), 0.0f), 4.0f);
-    float3 deep = V3(0.020f, 0.115f, 0.125f) * (0.7f + 0.6f * shadow);
-    float3 c = mix(deep, sky * 1.35f, fres);
-    float s = pow(max(dot(n, normalize(sun + v)), 0.0f), 160.0f);
-    c = c + sun_color * s * 1.6f * shadow;
-    float foam = smoothstep(1.02f, 1.22f, h0);
-    c = c + V3(0.35f, 0.42f, 0.40f) * foam * (0.3f + 0.5f * shadow);
-    return V4(tonemap(add_fog(c, p, eye, sun, sun_color, fog)), 0.80f + 0.18f * fres);
+    float h0 = vnoise(a, AIR) + 0.45f * vnoise(b, AIR);
+    float hx = vnoise(a + V2(e, 0.0f), AIR) + 0.45f * vnoise(b + V2(e, 0.0f), AIR);
+    float hz = vnoise(a + V2(0.0f, e), AIR) + 0.45f * vnoise(b + V2(0.0f, e), AIR);
+    float3 n = normalize(V3((h0 - hx) * 0.9f, 1.0f, (h0 - hz) * 0.9f));
+    float3 v = normalize(G.eye.xyz - p);
+    float fres = 0.03f + 0.62f * pow(1.0f - max(dot(n, v), 0.0f), 4.0f);
+    float thick = 1.0f - exp(-max(depth, 0.0f) * 4.0f);
+    float3 light = G.sky.xyz * 0.9f + G.sun_color.xyz * (0.38f * shadow) + lamp_light(p, n, AIR);
+    float3 body = mix(V3(0.105f, 0.330f, 0.285f), V3(0.018f, 0.135f, 0.180f), thick) * light;
+    float3 r = n * (2.0f * dot(n, v)) - v;
+    float3 c = mix(body, sky_color(normalize(V3(r.x, max(r.y, 0.02f), r.z)), 0.0f, AIR), fres);
+    float s = pow(max(dot(n, normalize(G.sun.xyz + v)), 0.0f), 260.0f);
+    c = c + G.sun_color.xyz * (s * 3.0f * shadow);
+    // Foam laps at the shore in bands, and flecks the crests.
+    float ragged = vnoise(q * 2.6f + V2(t * 0.25f, t * -0.2f), AIR);
+    float lap = 0.5f + 0.5f * sin(depth * 42.0f + t * 1.5f + ragged * 5.0f);
+    float shore = smoothstep(0.17f, 0.02f, depth + ragged * 0.05f - 0.02f) * (0.35f + 0.65f * lap);
+    float foam = clamp(shore + smoothstep(1.13f, 1.27f, h0) * 0.45f, 0.0f, 1.0f);
+    c = mix(c, light * 0.62f, foam * 0.85f);
+    float cover = clamp(0.30f + 0.66f * thick + fres * 0.5f + foam * 0.6f, 0.0f, 0.97f) * smoothstep(-0.03f, 0.03f, depth);
+    return V4(add_fog(c, p, AIR), cover);
+}
+
+// The bed's height from slot 2, which scene/frame.blood packs as -1.5 to 1.5 m, two samples a metre.
+FN float bed_depth(TEX heights, float3 p) {
+    float h = tex(heights, V2(p.x * 2.0f + 0.5f, p.z * -2.0f + 0.5f) / 321.0f).x * 3.0f - 1.5f;
+    return p.y - h;
 }
 
 FN float ring_band(float r, float at, float w) { return smoothstep(w, 0.0f, fabs(r - at)); }
 
 // Effects return premultiplied colour, so a small alpha means light is added rather than covering.
-FN float4 shade_fx(float2 uv, float4 color, float4 misc, float time) {
+FN float4 shade_fx(float2 uv, float4 color, float4 misc, WORLD) {
+    float time = G.eye.w;
     int kind = (int)(misc.x + 0.5f);
     float age = misc.y;
     float r = length(uv);
@@ -99,7 +367,7 @@ FN float4 shade_fx(float2 uv, float4 color, float4 misc, float time) {
     }
     else if (kind == 3) { a = max(0.0f, 1.0f - fabs(uv.y)) * max(0.0f, 1.0f - uv.x * uv.x) * (1.0f - age); a = a * a * 1.6f; }
     else if (kind == 4) {
-        float n = vnoise(uv * 2.2f + V2(misc.z * 17.0f, age * 1.5f));
+        float n = vnoise(uv * 2.2f + V2(misc.z * 17.0f, age * 1.5f), AIR);
         a = smoothstep(1.0f, 0.15f, r + n * 0.55f) * (1.0f - age) * 0.75f;
         cover = 1.0f;
     }
@@ -111,13 +379,137 @@ FN float4 shade_fx(float2 uv, float4 color, float4 misc, float time) {
         a = (t1 + t2 + t3 + 0.10f * step(r, 0.95f)) * misc.y;
     }
     else if (kind == 6) {
-        float x = uv.x + (vnoise(V2(uv.y * 5.0f, misc.z * 9.0f + floor(time * 24.0f))) - 0.5f) * 0.9f;
+        float x = uv.x + (vnoise(V2(uv.y * 5.0f, misc.z * 9.0f + floor(time * 24.0f)), AIR) - 0.5f) * 0.9f;
         a = (exp(-fabs(x) * 16.0f) * 1.8f + exp(-fabs(x) * 4.0f) * 0.35f) * (1.0f - age) * smoothstep(1.0f, 0.9f, fabs(uv.y));
     }
     else if (kind == 7) { a = ring_band(r, 0.86f, 0.10f) * 0.9f + 0.10f * step(r, 0.86f); }
     else { a = smoothstep(1.0f, 0.2f, r) * 0.45f; cover = 1.0f; }
     a = clamp(a * color.w, 0.0f, 1.0f);
-    return V4(color.xyz * a, a * mix(0.12f, 1.0f, cover));
+    return V4(color.xyz * (a * mix(1.35f, 0.9f, cover)), a * mix(0.12f, 1.0f, cover));
+}
+
+// ---- Screen passes, at half size unless they say otherwise. ----
+
+FN float view_depth(DEPTH d, float2 uv, WORLD) { return G.screen.z * G.screen.w / (G.screen.w - depth_at(d, uv) * (G.screen.w - G.screen.z)); }
+
+// x: how open the place is to ambient light; y: sunlit air in front of it; z: its distance.
+FN float4 shade_air(DEPTH d, SHADOWS far_map, float2 uv, float2 px, float2 pixel, WORLD) {
+    float z = view_depth(d, uv, AIR);
+    float3 ray = view_ray(uv, AIR);
+    float3 p = ray * z;
+    float2 cell = floor(px);
+    float dice = fract(52.9829189f * fract(dot(cell, V2(0.06711056f, 0.00583715f))));
+    float open = 1.0f;
+    if (z < 90.0f) {
+        // The surface's direction, from whichever neighbours lie on the same surface.
+        float2 ex = V2(pixel.x, 0.0f);
+        float2 ey = V2(0.0f, pixel.y);
+        float zl = view_depth(d, uv - ex, AIR);
+        float zr = view_depth(d, uv + ex, AIR);
+        float zu = view_depth(d, uv - ey, AIR);
+        float zd = view_depth(d, uv + ey, AIR);
+        float3 dx = fabs(zr - z) < fabs(z - zl) ? view_ray(uv + ex, AIR) * zr - p : p - view_ray(uv - ex, AIR) * zl;
+        float3 dy = fabs(zd - z) < fabs(z - zu) ? view_ray(uv + ey, AIR) * zd - p : p - view_ray(uv - ey, AIR) * zu;
+        float3 n = cross(dy, dx);
+        n = n / max(length(n), 1e-9f);
+        float reach = 1.1f;
+        float2 size = V2(reach / (G.right.w * z), reach / (G.up.w * z)) * 0.5f;
+        size = size * min(1.0f, 0.12f / max(size.y, 0.0001f));
+        float sum = 0.0f;
+        for (int k = 0; k < 9; k++) {
+            float r = ((float)k + 0.5f) / 9.0f;
+            float a = ((float)k * 2.3999632f) + dice * 6.2831853f;
+            float2 at = uv + V2(cos(a), sin(a)) * size * r;
+            float3 w = view_ray(at, AIR) * view_depth(d, at, AIR) - p;
+            float far = dot(w, w);
+            float fall = max(1.0f - far / (reach * reach), 0.0f);
+            sum = sum + fall * max(dot(w, n) / sqrt(far + 0.0001f) - 0.12f - 0.0015f * z, 0.0f);
+        }
+        open = clamp(1.0f - sum * (2.6f / 9.0f), 0.0f, 1.0f);
+        open = mix(open, 1.0f, smoothstep(60.0f, 90.0f, z));
+    }
+    // March toward the surface through the shadow map: air in the sun shines, air in shade doesn't.
+    float len = length(ray);
+    float reach = min(z * len, 60.0f);
+    float shine = 0.0f;
+    for (int k = 0; k < 10; k++) {
+        float3 at = G.eye.xyz + ray * (((float)k + dice) * 0.1f * reach / len);
+        float3 b = project(G.light_far[0], G.light_far[1], G.light_far[2], G.light_far[3], at).xyz;
+        shine = shine + shadow_tap(far_map, V2(b.x * 0.5f + 0.5f, 0.5f - b.y * 0.5f), b.z - 0.0004f) * exp(-max(at.y, 0.0f) * 0.10f);
+    }
+    return V4(open, shine * 0.1f * (1.0f - exp(-reach * 0.022f)), z, 1.0f);
+}
+
+// Evens out the dice of shade_air along `step_by`, without mixing near and far.
+FN float4 shade_smooth(TEX t, float2 uv, float2 step_by) {
+    float4 c = tex(t, uv);
+    float2 sum = V2(c.x, c.y);
+    float all = 1.0f;
+    for (int k = -3; k <= 3; k++) {
+        if (k == 0) { continue; }
+        float4 s = tex(t, uv + step_by * (float)k);
+        float w = max(1.0f - fabs(s.z - c.z) / (0.04f * c.z + 0.05f), 0.0f) * (1.0f - fabs((float)k) * 0.18f);
+        sum = sum + V2(s.x, s.y) * w;
+        all = all + w;
+    }
+    return V4(sum.x / all, sum.y / all, c.z, 1.0f);
+}
+
+// Halves a picture. The first time, only what outshines the scene goes on.
+FN float4 shade_shrink(TEX t, float2 uv, float2 pixel, float first) {
+    float3 a = tex(t, uv + V2(-1.0f, -1.0f) * pixel).xyz;
+    float3 b = tex(t, uv + V2(1.0f, -1.0f) * pixel).xyz;
+    float3 c = tex(t, uv + V2(-1.0f, 1.0f) * pixel).xyz;
+    float3 d = tex(t, uv + V2(1.0f, 1.0f) * pixel).xyz;
+    if (first > 0.5f) {
+        // Weighting by darkness stops single bright pixels from flickering.
+        float wa = 1.0f / (1.0f + brightness(a));
+        float wb = 1.0f / (1.0f + brightness(b));
+        float wc = 1.0f / (1.0f + brightness(c));
+        float wd = 1.0f / (1.0f + brightness(d));
+        float3 m = (a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd);
+        float l = max(m.x, max(m.y, m.z));
+        return V4(m * (smoothstep(0.9f, 2.2f, l) * min(1.0f, 6.0f / max(l, 0.001f))), 1.0f);
+    }
+    return V4((a + b + c + d) * 0.25f, 1.0f);
+}
+
+// Doubles the smaller glow `low` and lays it over its own size.
+FN float4 shade_spread(TEX low, TEX own, float2 uv, float2 pixel) {
+    float3 s = tex(low, uv).xyz * 0.25f;
+    s = s + (tex(low, uv + V2(pixel.x, 0.0f)).xyz + tex(low, uv - V2(pixel.x, 0.0f)).xyz + tex(low, uv + V2(0.0f, pixel.y)).xyz + tex(low, uv - V2(0.0f, pixel.y)).xyz) * 0.125f;
+    s = s + (tex(low, uv + pixel).xyz + tex(low, uv - pixel).xyz + tex(low, uv + V2(pixel.x, -pixel.y)).xyz + tex(low, uv + V2(-pixel.x, pixel.y)).xyz) * 0.0625f;
+    return V4(tex(own, uv).xyz + s * 0.85f, 1.0f);
+}
+
+// Full size: puts the passes together, then exposes and grades. The result is linear, 0 to 1.
+FN float3 shade_final(TEX scene, TEX air, TEX glow, DEPTH d, float2 uv, float2 pixel, WORLD) {
+    float4 c = tex(scene, uv);
+    float z = view_depth(d, uv, AIR);
+    // Of the four half-size pixels round this one, trust those at the same distance.
+    float2 sum = V2(0.0f, 0.0f);
+    float all = 0.0f;
+    for (int k = 0; k < 4; k++) {
+        float2 o = V2(k == 0 || k == 2 ? -1.0f : 1.0f, k < 2 ? -1.0f : 1.0f);
+        float4 s = tex(air, uv + o * pixel);
+        float w = 1.0f / (0.02f + fabs(s.z - z) / z);
+        sum = sum + V2(s.x, s.y) * w;
+        all = all + w;
+    }
+    sum = sum / all;
+    float3 r = c.xyz * (1.0f - (1.0f - sum.x) * mix(0.22f, 1.0f, c.w) * smoothstep(0.0f, 0.02f, c.w));
+    float toward = max(dot(normalize(view_ray(uv, AIR)), G.sun.xyz), 0.0f);
+    r = r + G.sun_color.xyz * (sum.y * (0.012f + 0.16f * pow(toward, 4.0f)));
+    r = r + tex(glow, uv).xyz * 0.22f;
+    float3 k = tonemap(r * 0.86f);
+    // Cool, slightly lifted darks against warm lights.
+    float l = brightness(k);
+    k = mix(V3(l, l, l), k, 1.08f);
+    k = k + V3(0.0035f, 0.0055f, 0.0105f) * (1.0f - l) * (1.0f - l);
+    k = k * mix(V3(0.95f, 0.99f, 1.07f), V3(1.04f, 1.0f, 0.94f), smoothstep(0.02f, 0.45f, l));
+    float2 off = uv - 0.5f;
+    k = k * (1.0f - 0.42f * smoothstep(0.18f, 0.62f, dot(off, off)));
+    return clamp(k, 0.0f, 1.0f);
 }
 
 // `s` is the sampled texture: the font's distance field, or the battlefield map.

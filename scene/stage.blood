@@ -197,7 +197,9 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
             for k in 0..MESHES { marks.push(s.frame.solid[k].len()) }
         }
         let sink: f32 = if u.act is .Dead && !u.kind.fixed() && !(u.kind is .Hero) { sim.fmax(u.dead_t - 1.1, 0.0) * 0.8 } else { 0.0 }
+        s.frame.rim = if !(u.kind is .Hero) { 0.0 } else if mine { 3.0 } else if u.team is .Jade { 1.0 } else { 2.0 }
         draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, s.motions[i])
+        s.frame.rim = 0.0
         if show < 1.0 { thin(mut s.frame, marks, show) }
         let ground_at = lift(p, h + 0.07)
         if !u.kind.fixed() && !(u.act is .Dead) { shade(mut s.frame, ground_at, u.radius * 1.9) }

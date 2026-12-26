@@ -7,25 +7,6 @@ pub const TINT: f32 = 0.0
 pub const GLOW: f32 = 1.0
 pub const PAINT: f32 = 2.0
 
-/// What a surface is made of, for shaders that can tell. Add `OWN` for a colour of its own
-/// instead of the instance's. Leaves sway with their height, so plants keep their origin on the ground.
-priv const AS_CLOTH: f32 = 3.0
-priv const AS_SKIN: f32 = 4.0
-priv const AS_METAL: f32 = 5.0
-priv const AS_STONE: f32 = 6.0
-priv const AS_WOOD: f32 = 7.0
-priv const AS_LEAF: f32 = 8.0
-priv const AS_SOIL: f32 = 9.0
-priv const AS_FLAG: f32 = 10.0
-priv const AS_PLAIN: f32 = 11.0
-priv const AS_ROOF: f32 = 12.0
-priv const OWN: f32 = 20.0
-
-/// Whether the shaders know those surfaces. While they don't, everything is plain tint or paint.
-priv const SURFACES: bool = false
-
-priv fn surface(mat: f32) -> f32 { if SURFACES || mat < 2.5 { mat } else if mat == GLOW + OWN { GLOW } else if mat >= OWN { PAINT } else { TINT } }
-
 @repr(C) @derive(Copy)
 pub struct Vert { px: f32, py: f32, pz: f32, nx: f32, ny: f32, nz: f32, r: f32, g: f32, b: f32, mat: f32 }
 
@@ -40,7 +21,7 @@ pub fn Mesh.paint(mut m: Mesh, r: f32, g: f32, b: f32, mat: f32) {
 
 pub fn Mesh.vert(mut m: Mesh, p: V3, facing: V3) -> u32 {
     let n = if facing.length() < 0.0001 { v3(0.0, 1.0, 0.0) } else { facing.norm() }
-    m.verts.push(Vert { px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, r: m.col.x, g: m.col.y, b: m.col.z, mat: surface(m.mat) })
+    m.verts.push(Vert { px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, r: m.col.x, g: m.col.y, b: m.col.z, mat: m.mat })
     (m.verts.len() - 1).to_u32()
 }
 
@@ -358,6 +339,6 @@ pub fn Mesh.grade(mut m: Mesh, from: u64, y0: f32, y1: f32, lo: f32, hi: f32) {
 /// Tinted by the instance, in the shade `k`, on the given surface.
 pub fn Mesh.tint(mut m: Mesh, k: f32, mat: f32) { m.paint(k, k, k, mat) }
 /// In a colour of its own.
-pub fn Mesh.own(mut m: Mesh, c: V3, mat: f32) { m.paint(c.x, c.y, c.z, mat + OWN) }
+pub fn Mesh.own(mut m: Mesh, c: V3, mat: f32) { m.paint(c.x, c.y, c.z, mat + PAINTED) }
 /// Self-lit, in a colour of its own.
-pub fn Mesh.lamp(mut m: Mesh, c: V3) { m.paint(c.x, c.y, c.z, GLOW + OWN) }
+pub fn Mesh.lamp(mut m: Mesh, c: V3) { m.paint(c.x, c.y, c.z, GLOW + PAINTED) }

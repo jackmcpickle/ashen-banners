@@ -6,10 +6,16 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <stdatomic.h>
 #include <unistd.h>
-#include "host.h"
+#include "common.h"
 
-enum { MESHES = 128, TEXTURES = 4, FLIGHT = 3, SHADOW = 2048, SAMPLES = 4 };
+enum { MESHES = 128, TEXTURES = 4, FLIGHT = 3, SHADOW = 2048, SAMPLES = 4, GLOWS = 8, PIECES = 256 };
+// The scene is drawn with at most this many pixels, a little under a 2560 by 1600 window, and scaled
+// up to anything larger. The HUD is always drawn at full size.
+static const double MOST_PIXELS = 3.2e6;
+// When the GPU needs longer than this on average, the scene drops to fewer pixels to keep 60 frames a second.
+static const double SLOW_MS = 15.5;
 
 #define SHADE_SRC(...) #__VA_ARGS__
 static const char *shade_src =
@@ -24,6 +30,19 @@ static const char *head_src =
     "#define V2(a, b) float2(a, b)\n"
     "#define V3(a, b, c) float3(a, b, c)\n"
     "#define V4(...) float4(__VA_ARGS__)\n"
+    "#define TEX texture2d<float>\n"
+    "#define WORLD constant Globals &G, TEX grain\n"
+    "#define AIR G, grain\n"
+    "#define DEPTH depth2d<float>\n"
+    "#define SHADOWS depth2d<float>\n"
+    "constexpr sampler blend_s(coord::normalized, filter::linear, address::clamp_to_edge);\n"
+    "constexpr sampler exact_s(coord::normalized, filter::nearest, address::clamp_to_edge);\n"
+    "constexpr sampler shadow_s(coord::normalized, filter::linear, address::clamp_to_edge, compare_func::less_equal);\n"
+    "constexpr sampler grain_s(coord::normalized, filter::linear, address::repeat);\n"
+    "#define grain_at(p, ...) grain.sample(grain_s, ((p) + 0.5f) / 256.0f, level(0.0f)).x\n"
+    "static inline float4 tex(TEX t, float2 uv) { return t.sample(blend_s, uv, level(0.0f)); }\n"
+    "static inline float depth_at(DEPTH t, float2 uv) { return t.sample(exact_s, uv, level(0.0f)); }\n"
+    "static inline float shadow_tap(SHADOWS t, float2 uv, float z) { return t.sample_compare(shadow_s, uv, z, level(0.0f)); }\n"
     "static inline float ramp(float a, float b, float x) {\n"
     "    float t = clamp((x - a) / (b - a), 0.0f, 1.0f);\n"
     "    return t * t * (3.0f - 2.0f * t);\n"
@@ -34,15 +53,25 @@ static const char *main_src =
 #include "metal.inc"
 ;
 
-typedef struct { id<MTLBuffer> verts, index; NSUInteger count; } Mesh;
+typedef struct { id<MTLBuffer> verts, index; AbBall ball; AbPiece *pieces; size_t count; } Mesh;
+
+// What one view draws: runs of instances in its own part of the instance buffer, already culled.
+typedef struct { uint32_t mesh, piece, first, count, pass; } Run;
+typedef struct { Run *runs; size_t count, room; } View;
 
 static id<MTLDevice> device;
 static id<MTLCommandQueue> queue;
-static id<MTLRenderPipelineState> p_shadow, p_solid, p_water, p_fx, p_quad, p_sky;
+static id<MTLRenderPipelineState> p_shadow, p_solid, p_fade, p_water, p_fx, p_quad, p_sky;
+static id<MTLRenderPipelineState> p_air, p_smooth_x, p_smooth_y, p_pick, p_shrink, p_spread, p_final;
 static id<MTLDepthStencilState> d_write, d_read, d_off;
-static id<MTLTexture> t_shadow, t_color, t_depth, t_out, slots[TEXTURES];
+static id<MTLTexture> t_grain, t_near, t_far, t_color, t_depth, t_out, slots[TEXTURES];
+static id<MTLTexture> t_scene, t_flat, t_air, t_half, glow_down[GLOWS], glow_up[GLOWS];  // t_flat: the depth of t_scene
+static NSUInteger glows;
+static int coarse;           // how many times the scene has dropped to fewer pixels
+static _Atomic double took;  // milliseconds of GPU time for the last finished frame
 static id<MTLBuffer> insts[FLIGHT], quads[FLIGHT];
 static Mesh meshes[MESHES];
+static View views[3];  // sharp shadows, wide shadows, the camera
 static dispatch_semaphore_t flight;
 static NSUInteger frame_no;
 static NSWindow *window;
@@ -86,22 +115,32 @@ static void set_grab(uint32_t on) {
 
 static AshenDelegate *delegate;
 
-static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSString *f, BOOL blend, BOOL depth_only) {
+enum { DEPTH_ONLY, SCENE, SCENE_BLEND, SCREEN, SCREEN_BLEND, AIR_PASS, GLOW_PASS };
+
+static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSString *f, int kind) {
     MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
     d.vertexFunction = [lib newFunctionWithName:v];
     if (f) d.fragmentFunction = [lib newFunctionWithName:f];
-    d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
-    if (!depth_only) {
+    if (!d.vertexFunction || (f && !d.fragmentFunction)) {
+        NSLog(@"Ashen Banners: the shaders have no %@ or no %@", v, f);
+        return nil;
+    }
+    MTLRenderPipelineColorAttachmentDescriptor *c = d.colorAttachments[0];
+    if (kind <= SCENE_BLEND) d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+    if (kind == SCENE || kind == SCENE_BLEND) {
         d.rasterSampleCount = SAMPLES;
-        d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
-        if (blend) {
-            // Colours arrive premultiplied, so effects can add light with little cover.
-            d.colorAttachments[0].blendingEnabled = YES;
-            d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorOne;
-            d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
-            d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-            d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-        }
+        c.pixelFormat = MTLPixelFormatRGBA16Float;
+    } else if (kind == AIR_PASS) c.pixelFormat = MTLPixelFormatRGBA16Float;
+    else if (kind == GLOW_PASS) c.pixelFormat = MTLPixelFormatRG11B10Float;
+    else if (kind != DEPTH_ONLY) c.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
+    if (kind == SCENE_BLEND || kind == SCREEN_BLEND) {
+        // Colours arrive premultiplied, so effects can add light with little cover. The scene's alpha
+        // isn't cover but the share of ambient light, which a covering layer hides.
+        c.blendingEnabled = YES;
+        c.sourceRGBBlendFactor = MTLBlendFactorOne;
+        c.sourceAlphaBlendFactor = kind == SCENE_BLEND ? MTLBlendFactorZero : MTLBlendFactorOne;
+        c.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        c.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
     }
     NSError *err = nil;
     id<MTLRenderPipelineState> p = [device newRenderPipelineStateWithDescriptor:d error:&err];
@@ -121,11 +160,23 @@ static id<MTLTexture> target(MTLPixelFormat f, NSUInteger w, NSUInteger h, NSUIn
     d.storageMode = MTLStorageModePrivate;
     d.usage = use;
     if (samples > 1) {
+        // Only the resolved picture is kept, so on Apple's GPUs the samples never leave tile memory.
+        if ([device supportsFamily:MTLGPUFamilyApple7]) d.storageMode = MTLStorageModeMemoryless;
         d.textureType = MTLTextureType2DMultisample;
         d.sampleCount = samples;
     }
     return [device newTextureWithDescriptor:d];
 }
+
+static id<MTLTexture> picture(uint32_t w, uint32_t h, uint32_t channels, const uint8_t *data) {
+    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:channels == 1 ? MTLPixelFormatR8Unorm : MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO];
+    d.usage = MTLTextureUsageShaderRead;
+    id<MTLTexture> t = [device newTextureWithDescriptor:d];
+    [t replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:data bytesPerRow:(NSUInteger)w * channels];
+    return t;
+}
+
+static const MTLTextureUsage READ = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
 
 static void make_menu(void) {
     NSMenu *bar = [NSMenu new];
@@ -147,6 +198,11 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         shot_mode = shot;
         shot_w = w;
         shot_h = h;
+        const char *pixels = shot ? getenv("ASHEN_PIXELS") : NULL;
+        if (pixels && (sscanf(pixels, "%ux%u", &shot_w, &shot_h) != 2 || !shot_w || !shot_h || shot_w > 8192 || shot_h > 8192)) {
+            NSLog(@"Ashen Banners: ASHEN_PIXELS should look like 2560x1600");
+            return 4;
+        }
         // Inside Ashen Banners.app the assets sit in Resources.
         NSString *res = NSBundle.mainBundle.resourcePath;
         if (res && [NSFileManager.defaultManager fileExistsAtPath:[res stringByAppendingPathComponent:@"assets/font.r8"]]) chdir(res.fileSystemRepresentation);
@@ -163,17 +219,29 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
             NSLog(@"Ashen Banners: shaders failed: %@", err);
             return 2;
         }
-        p_shadow = pipeline(lib, @"shadow_v", nil, NO, YES);
-        p_solid = pipeline(lib, @"solid_v", @"solid_f", NO, NO);
-        p_water = pipeline(lib, @"solid_v", @"water_f", YES, NO);
-        p_fx = pipeline(lib, @"fx_v", @"fx_f", YES, NO);
-        p_quad = pipeline(lib, @"quad_v", @"quad_f", YES, NO);
-        p_sky = pipeline(lib, @"sky_v", @"sky_f", NO, NO);
-        if (!p_shadow || !p_solid || !p_water || !p_fx || !p_quad || !p_sky) return 3;
+        p_shadow = pipeline(lib, @"shadow_v", nil, DEPTH_ONLY);
+        p_solid = pipeline(lib, @"solid_v", @"solid_f", SCENE);
+        p_fade = pipeline(lib, @"solid_v", @"fade_f", SCENE);
+        p_sky = pipeline(lib, @"full_v", @"sky_f", SCENE);
+        p_water = pipeline(lib, @"solid_v", @"water_f", SCENE_BLEND);
+        p_fx = pipeline(lib, @"fx_v", @"fx_f", SCENE_BLEND);
+        p_air = pipeline(lib, @"full_v", @"air_f", AIR_PASS);
+        p_smooth_x = pipeline(lib, @"full_v", @"smooth_x_f", AIR_PASS);
+        p_smooth_y = pipeline(lib, @"full_v", @"smooth_y_f", AIR_PASS);
+        p_pick = pipeline(lib, @"full_v", @"pick_f", GLOW_PASS);
+        p_shrink = pipeline(lib, @"full_v", @"shrink_f", GLOW_PASS);
+        p_spread = pipeline(lib, @"full_v", @"spread_f", GLOW_PASS);
+        p_final = pipeline(lib, @"full_v", @"final_f", SCREEN);
+        p_quad = pipeline(lib, @"quad_v", @"quad_f", SCREEN_BLEND);
+        if (!p_shadow || !p_solid || !p_fade || !p_sky || !p_water || !p_fx || !p_air || !p_smooth_x || !p_smooth_y || !p_pick || !p_shrink || !p_spread || !p_final || !p_quad) return 3;
         d_write = depth_state(MTLCompareFunctionLessEqual, YES);
         d_read = depth_state(MTLCompareFunctionLessEqual, NO);
         d_off = depth_state(MTLCompareFunctionAlways, NO);
-        t_shadow = target(MTLPixelFormatDepth32Float, SHADOW, SHADOW, 1, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
+        uint8_t grain[GRAIN * GRAIN];
+        ab_grain(grain);
+        t_grain = picture(GRAIN, GRAIN, 1, grain);
+        t_near = target(MTLPixelFormatDepth32Float, SHADOW, SHADOW, 1, READ);
+        t_far = target(MTLPixelFormatDepth32Float, SHADOW, SHADOW, 1, READ);
         last_time = CACurrentMediaTime();
         if (shot) return 0;
 
@@ -211,18 +279,23 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
 void ab_mesh(uint32_t i, const AbVert *v, size_t nv, const uint32_t *ix, size_t ni) {
     if (i >= MESHES || !nv || !ni) return;
     meshes[i].verts = [device newBufferWithBytes:v length:nv * sizeof *v options:MTLResourceStorageModeShared];
-    meshes[i].index = [device newBufferWithBytes:ix length:ni * sizeof *ix options:MTLResourceStorageModeShared];
-    meshes[i].count = ni;
+    id<MTLBuffer> index = [device newBufferWithLength:ni * sizeof *ix options:MTLResourceStorageModeShared];
+    AbPiece *pieces = malloc(PIECES * sizeof *pieces);
+    if (!index || !pieces) {
+        free(pieces);
+        return;
+    }
+    free(meshes[i].pieces);
+    meshes[i].count = ab_pieces(v, ix, ni, index.contents, pieces, PIECES);
+    meshes[i].pieces = pieces;
+    meshes[i].index = index;
+    meshes[i].ball = ab_ball(v, ix, ni);
 }
 
 void ab_texture(uint32_t slot, uint32_t w, uint32_t h, uint32_t channels, const uint8_t *data, size_t n) {
     if (slot >= TEXTURES || n < (size_t)w * h * channels) return;
     // A new texture each time: the old one may still be in use by a frame in flight.
-    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:channels == 1 ? MTLPixelFormatR8Unorm : MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO];
-    d.usage = MTLTextureUsageShaderRead;
-    id<MTLTexture> t = [device newTextureWithDescriptor:d];
-    [t replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:data bytesPerRow:(NSUInteger)w * channels];
-    slots[slot] = t;
+    slots[slot] = picture(w, h, channels, data);
 }
 
 static uint64_t key_bit(unsigned short code) {
@@ -331,19 +404,55 @@ int32_t ab_capture(const uint8_t *path, size_t n) {
     return shot_path ? 0 : -1;
 }
 
-static id<MTLBuffer> fill(id<MTLBuffer> __strong *slot, const void *data, size_t bytes) {
+static id<MTLBuffer> room(id<MTLBuffer> __strong *slot, size_t bytes) {
     if (!*slot || (*slot).length < bytes) *slot = [device newBufferWithLength:MAX(bytes * 3 / 2, (size_t)65536) options:MTLResourceStorageModeShared];
-    if (bytes) memcpy((*slot).contents, data, bytes);
     return *slot;
 }
 
-static void draw_pass(id<MTLRenderCommandEncoder> e, uint32_t pass, const AbRange *r, size_t nr) {
+static void add_run(View *v, Run r) {
+    if (!r.count) return;
+    if (v->count == v->room) {
+        size_t more = v->room ? v->room * 2 : 512;
+        Run *runs = realloc(v->runs, more * sizeof *runs);
+        if (!runs) return;
+        v->runs = runs;
+        v->room = more;
+    }
+    v->runs[v->count++] = r;
+}
+
+// Copies the instances that a view can see to `to`, from place `at` on. Returns the next free place.
+static uint32_t look(View *v, const float m[16], BOOL wide, BOOL shadow, AbInst *to, uint32_t at, const AbInst *inst, size_t ni, const AbRange *r, size_t nr) {
+    AbSides sides = ab_sides(m);
+    v->count = 0;
     for (size_t k = 0; k < nr; k++) {
-        if (r[k].pass != pass || r[k].mesh >= MESHES || !meshes[r[k].mesh].count || !r[k].count) continue;
-        Mesh m = meshes[r[k].mesh];
-        [e setVertexBuffer:m.verts offset:0 atIndex:0];
-        [e setVertexBufferOffset:r[k].first * sizeof(AbInst) atIndex:1];
-        [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:m.count indexType:MTLIndexTypeUInt32 indexBuffer:m.index indexBufferOffset:0 instanceCount:r[k].count];
+        if (r[k].mesh >= MESHES || (size_t)r[k].first + r[k].count > ni || (shadow && (r[k].pass == 1 || r[k].pass == 2))) continue;
+        const Mesh *mesh = &meshes[r[k].mesh];
+        if (mesh->count == 1) {
+            uint32_t first = at;
+            for (uint32_t i = r[k].first; i < r[k].first + r[k].count; i++) {
+                AbBall b = ab_placed(mesh->ball, &inst[i]);
+                if ((wide && b.r < AB_SMALL_CASTER) || !ab_in_view(&sides, b)) continue;
+                to[at++] = inst[i];
+            }
+            add_run(v, (Run){r[k].mesh, 0, first, at - first, r[k].pass});
+        } else for (uint32_t i = r[k].first; i < r[k].first + r[k].count; i++) {
+            to[at] = inst[i];
+            for (uint32_t p = 0; p < mesh->count; p++) if (ab_in_view(&sides, ab_placed(mesh->pieces[p].ball, &inst[i]))) add_run(v, (Run){r[k].mesh, p, at, 1, r[k].pass});
+            at++;
+        }
+    }
+    return at;
+}
+
+static void draw_pass(id<MTLRenderCommandEncoder> e, const View *v, uint32_t pass) {
+    for (size_t k = 0; k < v->count; k++) {
+        Run r = v->runs[k];
+        if (r.pass != pass) continue;
+        const Mesh *m = &meshes[r.mesh];
+        [e setVertexBuffer:m->verts offset:0 atIndex:0];
+        [e setVertexBufferOffset:r.first * sizeof(AbInst) atIndex:1];
+        [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:m->pieces[r.piece].count indexType:MTLIndexTypeUInt32 indexBuffer:m->index indexBufferOffset:m->pieces[r.piece].first * sizeof(uint32_t) instanceCount:r.count];
     }
 }
 
@@ -365,6 +474,164 @@ static int32_t save_png(id<MTLBuffer> buf, NSUInteger w, NSUInteger h, NSUIntege
     return ok ? 1 : -1;
 }
 
+// Once a frame: every 90 of them, decides whether the GPU is keeping up.
+static void keep_pace(void) {
+    static double sum;
+    static int n;
+    sum += atomic_load(&took);
+    if (++n < 90) return;
+    if (sum / n > SLOW_MS && coarse < 3) coarse++;
+    sum = n = 0;
+}
+
+static void size_targets(NSUInteger w, NSUInteger h) {
+    double fit = MIN(1.0, sqrt(MOST_PIXELS / ((double)w * h))) * pow(0.84, coarse);
+    w = MAX(1, (NSUInteger)(w * fit));
+    h = MAX(1, (NSUInteger)(h * fit));
+    if (t_scene && t_scene.width == w && t_scene.height == h) return;
+    t_color = target(MTLPixelFormatRGBA16Float, w, h, SAMPLES, MTLTextureUsageRenderTarget);
+    t_depth = target(MTLPixelFormatDepth32Float, w, h, SAMPLES, MTLTextureUsageRenderTarget);
+    t_scene = target(MTLPixelFormatRGBA16Float, w, h, 1, READ);
+    t_flat = target(MTLPixelFormatDepth32Float, w, h, 1, READ);
+    t_air = target(MTLPixelFormatRGBA16Float, (w + 1) / 2, (h + 1) / 2, 1, READ);
+    t_half = target(MTLPixelFormatRGBA16Float, (w + 1) / 2, (h + 1) / 2, 1, READ);
+    for (glows = 0; glows < GLOWS && (glows == 0 || h > 20); glows++) {
+        w = (w + 1) / 2;
+        h = (h + 1) / 2;
+        glow_down[glows] = target(MTLPixelFormatRG11B10Float, w, h, 1, READ);
+        glow_up[glows] = target(MTLPixelFormatRG11B10Float, w, h, 1, READ);
+    }
+}
+
+static void draw_shadow(id<MTLCommandBuffer> cb, id<MTLTexture> map, uint32_t wide, const AbGlobals *g, id<MTLBuffer> ib) {
+    MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
+    d.depthAttachment.texture = map;
+    d.depthAttachment.loadAction = MTLLoadActionClear;
+    d.depthAttachment.storeAction = MTLStoreActionStore;
+    d.depthAttachment.clearDepth = 1.0;
+    id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d];
+    [e setRenderPipelineState:p_shadow];
+    [e setDepthStencilState:d_write];
+    [e setDepthClipMode:MTLDepthClipModeClamp];
+    [e setVertexBuffer:ib offset:0 atIndex:1];
+    [e setVertexBytes:g length:sizeof *g atIndex:2];
+    [e setVertexBytes:&wide length:sizeof wide atIndex:3];
+    draw_pass(e, &views[wide], 0);
+    draw_pass(e, &views[wide], 3);
+    [e endEncoding];
+}
+
+// Starts a pass that fills `to` with one triangle, reading `from` first of all.
+static id<MTLRenderCommandEncoder> fill_screen(id<MTLCommandBuffer> cb, id<MTLRenderPipelineState> p, id<MTLTexture> to, id<MTLTexture> from, const AbGlobals *g) {
+    MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
+    d.colorAttachments[0].texture = to;
+    d.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+    d.colorAttachments[0].storeAction = MTLStoreActionStore;
+    id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d];
+    float size[4] = {to.width, to.height, from.width, from.height};
+    [e setRenderPipelineState:p];
+    [e setFragmentBytes:g length:sizeof *g atIndex:2];
+    [e setFragmentBytes:size length:sizeof size atIndex:3];
+    [e setFragmentTexture:from atIndex:0];
+    [e setFragmentTexture:t_grain atIndex:5];
+    return e;
+}
+static void finish(id<MTLRenderCommandEncoder> e) {
+    [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [e endEncoding];
+}
+
+static void draw_scene(id<MTLCommandBuffer> cb, const AbGlobals *g, id<MTLBuffer> ib) {
+    MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
+    d.colorAttachments[0].texture = t_color;
+    d.colorAttachments[0].resolveTexture = t_scene;
+    d.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+    d.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
+    d.depthAttachment.texture = t_depth;
+    d.depthAttachment.resolveTexture = t_flat;
+    d.depthAttachment.loadAction = MTLLoadActionClear;
+    d.depthAttachment.storeAction = MTLStoreActionMultisampleResolve;
+    d.depthAttachment.clearDepth = 1.0;
+    id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d];
+    float size[4] = {t_scene.width, t_scene.height, 1, 1};
+    [e setVertexBytes:g length:sizeof *g atIndex:2];
+    [e setFragmentBytes:g length:sizeof *g atIndex:2];
+    [e setFragmentBytes:size length:sizeof size atIndex:3];
+    [e setVertexBuffer:ib offset:0 atIndex:1];
+    [e setFragmentTexture:t_near atIndex:0];
+    [e setFragmentTexture:t_far atIndex:1];
+    [e setFragmentTexture:slots[2] atIndex:2];
+    [e setFragmentTexture:t_grain atIndex:5];
+    [e setFrontFacingWinding:MTLWindingCounterClockwise];
+    [e setCullMode:MTLCullModeBack];
+    [e setDepthStencilState:d_write];
+    [e setRenderPipelineState:p_solid];
+    draw_pass(e, &views[2], 0);
+    [e setRenderPipelineState:p_fade];
+    draw_pass(e, &views[2], 3);
+    [e setCullMode:MTLCullModeNone];
+    [e setDepthStencilState:d_read];
+    [e setRenderPipelineState:p_sky];  // at the far plane, so only where nothing stands
+    [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    if (slots[2]) {
+        [e setRenderPipelineState:p_water];
+        draw_pass(e, &views[2], 1);
+    }
+    [e setRenderPipelineState:p_fx];
+    draw_pass(e, &views[2], 2);
+    [e endEncoding];
+}
+
+// The screen passes, in the order soft_host.c runs them, with the HUD on top.
+static void draw_screen(id<MTLCommandBuffer> cb, const AbGlobals *g, id<MTLTexture> out, id<MTLBuffer> qb, size_t nq) {
+    id<MTLRenderCommandEncoder> e = fill_screen(cb, p_air, t_air, t_flat, g);
+    [e setFragmentTexture:t_far atIndex:1];
+    finish(e);
+    finish(fill_screen(cb, p_smooth_x, t_half, t_air, g));
+    finish(fill_screen(cb, p_smooth_y, t_air, t_half, g));
+    for (NSUInteger k = 0; k < glows; k++) finish(fill_screen(cb, k ? p_shrink : p_pick, glow_down[k], k ? glow_down[k - 1] : t_scene, g));
+    for (NSUInteger k = glows - 1; k-- > 0;) {
+        e = fill_screen(cb, p_spread, glow_up[k], k + 2 == glows ? glow_down[k + 1] : glow_up[k + 1], g);
+        [e setFragmentTexture:glow_down[k] atIndex:1];
+        finish(e);
+    }
+    e = fill_screen(cb, p_final, out, t_scene, g);
+    [e setFragmentTexture:t_air atIndex:1];
+    [e setFragmentTexture:glows > 1 ? glow_up[0] : glow_down[0] atIndex:2];
+    [e setFragmentTexture:t_flat atIndex:3];
+    [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    if (nq && slots[0] && slots[1]) {
+        [e setRenderPipelineState:p_quad];
+        [e setVertexBytes:g length:sizeof *g atIndex:2];
+        [e setVertexBuffer:qb offset:0 atIndex:0];
+        [e setFragmentTexture:slots[0] atIndex:0];
+        [e setFragmentTexture:slots[1] atIndex:1];
+        [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:nq];
+    }
+    [e endEncoding];
+}
+
+static int by_size(const void *a, const void *b) {
+    double d = *(const double *)a - *(const double *)b;
+    return (d > 0) - (d < 0);
+}
+
+// ASHEN_TIME=n draws the captured frame n times more, one at a time, and prints what the GPU took.
+static void time_frames(int n, void (^draw)(id<MTLCommandBuffer>)) {
+    double ms[1000];
+    n = MIN(n, 1000);
+    for (int k = 0; k < n; k++) @autoreleasepool {
+        id<MTLCommandBuffer> cb = [queue commandBuffer];
+        draw(cb);
+        [cb commit];
+        [cb waitUntilCompleted];
+        ms[k] = (cb.GPUEndTime - cb.GPUStartTime) * 1000;
+    }
+    if (n < 1) return;
+    qsort(ms, n, sizeof *ms, by_size);
+    fprintf(stderr, "gpu ms: min %.2f median %.2f p90 %.2f at %ux%u on %s\n", ms[0], ms[n / 2], ms[n * 9 / 10], shot_w, shot_h, device.name.UTF8String);
+}
+
 int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq) {
     @autoreleasepool {
         NSUInteger w = shot_w, h = shot_h;
@@ -382,78 +649,33 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
             }
             drawable = [layer nextDrawable];
             if (!drawable) return 2;
-        }
-        if (!t_color || t_color.width != w || t_color.height != h) {
-            t_color = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, SAMPLES, MTLTextureUsageRenderTarget);
-            t_depth = target(MTLPixelFormatDepth32Float, w, h, SAMPLES, MTLTextureUsageRenderTarget);
-            if (shot_mode) t_out = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, 1, MTLTextureUsageRenderTarget);
-        }
+        } else if (!t_out) t_out = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, 1, MTLTextureUsageRenderTarget);
+        keep_pace();
+        size_targets(w, h);
         dispatch_semaphore_wait(flight, DISPATCH_TIME_FOREVER);
         NSUInteger f = frame_no++ % FLIGHT;
-        id<MTLBuffer> ib = fill(&insts[f], inst, ni * sizeof *inst);
-        id<MTLBuffer> qb = fill(&quads[f], q, nq * sizeof *q);
+        id<MTLBuffer> ib = room(&insts[f], ni * 3 * sizeof *inst), qb = room(&quads[f], nq * sizeof *q);
+        if (nq) memcpy(qb.contents, q, nq * sizeof *q);
+        uint32_t at = look(&views[0], g->light_vp, NO, YES, ib.contents, 0, inst, ni, r, nr);
+        at = look(&views[1], g->light_far, YES, YES, ib.contents, at, inst, ni, r, nr);
+        look(&views[2], g->view_proj, NO, NO, ib.contents, at, inst, ni, r, nr);
+        id<MTLTexture> out = shot_mode ? t_out : drawable.texture;
+        void (^draw)(id<MTLCommandBuffer>) = ^(id<MTLCommandBuffer> cb) {
+            draw_shadow(cb, t_near, 0, g, ib);
+            draw_shadow(cb, t_far, 1, g, ib);
+            draw_scene(cb, g, ib);
+            draw_screen(cb, g, out, qb, nq);
+        };
+        const char *again = shot_mode ? getenv("ASHEN_TIME") : NULL;
+        if (again) time_frames(atoi(again), draw);
+
         id<MTLCommandBuffer> cb = [queue commandBuffer];
         dispatch_semaphore_t done = flight;
         [cb addCompletedHandler:^(id<MTLCommandBuffer> b) {
-            (void)b;
+            atomic_store(&took, (b.GPUEndTime - b.GPUStartTime) * 1000);
             dispatch_semaphore_signal(done);
         }];
-
-        MTLRenderPassDescriptor *sp = [MTLRenderPassDescriptor renderPassDescriptor];
-        sp.depthAttachment.texture = t_shadow;
-        sp.depthAttachment.loadAction = MTLLoadActionClear;
-        sp.depthAttachment.storeAction = MTLStoreActionStore;
-        sp.depthAttachment.clearDepth = 1.0;
-        id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:sp];
-        [e setRenderPipelineState:p_shadow];
-        [e setDepthStencilState:d_write];
-        [e setDepthClipMode:MTLDepthClipModeClamp];
-        [e setVertexBuffer:ib offset:0 atIndex:1];
-        [e setVertexBytes:g length:sizeof *g atIndex:2];
-        draw_pass(e, 0, r, nr);
-        [e endEncoding];
-
-        MTLRenderPassDescriptor *mp = [MTLRenderPassDescriptor renderPassDescriptor];
-        mp.colorAttachments[0].texture = t_color;
-        mp.colorAttachments[0].resolveTexture = shot_mode ? t_out : drawable.texture;
-        mp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
-        mp.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
-        mp.depthAttachment.texture = t_depth;
-        mp.depthAttachment.loadAction = MTLLoadActionClear;
-        mp.depthAttachment.storeAction = MTLStoreActionDontCare;
-        mp.depthAttachment.clearDepth = 1.0;
-        e = [cb renderCommandEncoderWithDescriptor:mp];
-        [e setVertexBytes:g length:sizeof *g atIndex:2];
-        [e setFragmentBytes:g length:sizeof *g atIndex:2];
-        float high = h;
-        [e setFragmentBytes:&high length:sizeof high atIndex:3];
-        [e setRenderPipelineState:p_sky];
-        [e setDepthStencilState:d_off];
-        [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-
-        [e setVertexBuffer:ib offset:0 atIndex:1];
-        [e setFragmentTexture:t_shadow atIndex:0];
-        [e setFrontFacingWinding:MTLWindingCounterClockwise];
-        [e setCullMode:MTLCullModeBack];
-        [e setDepthStencilState:d_write];
-        [e setRenderPipelineState:p_solid];
-        draw_pass(e, 0, r, nr);
-        [e setCullMode:MTLCullModeNone];
-        [e setDepthStencilState:d_read];
-        [e setRenderPipelineState:p_water];
-        draw_pass(e, 1, r, nr);
-        [e setRenderPipelineState:p_fx];
-        draw_pass(e, 2, r, nr);
-        if (nq && slots[0] && slots[1]) {
-            [e setRenderPipelineState:p_quad];
-            [e setDepthStencilState:d_off];
-            [e setVertexBuffer:qb offset:0 atIndex:0];
-            [e setFragmentTexture:slots[0] atIndex:0];
-            [e setFragmentTexture:slots[1] atIndex:1];
-            [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:nq];
-        }
-        [e endEncoding];
-
+        draw(cb);
         id<MTLBuffer> back = nil;
         NSUInteger stride = (w * 4 + 255) & ~(NSUInteger)255;
         if (shot_mode && shot_path) {

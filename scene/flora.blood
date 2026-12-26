@@ -7,7 +7,7 @@ const BARK: V3 = V3 { x: 0.095, y: 0.058, z: 0.036 }
 
 /// A mass of leaves: a dark heart, then `n` leaves over it, lit from `mid` outward.
 priv fn clump(mut m: Mesh, c: V3, r: V3, n: u64, leaf: f32, mid: V3, mut rng: sim.Rng) {
-    m.tint(0.42, AS_LEAF)
+    m.tint(0.42, LEAF)
     m.ball(Mat.at(c).scale(r.x * 0.76, r.y * 0.72, r.z * 0.76), 5, 8, 0.10, 3)
     for k in 0..n {
         // Even spread over the ball, thin underneath.
@@ -20,7 +20,7 @@ priv fn clump(mut m: Mesh, c: V3, r: V3, n: u64, leaf: f32, mid: V3, mut rng: si
         // Each leaf lies along the surface and hangs a little.
         let along = d.cross(v3(0.0, 1.0, 0.2)).norm().mul(rng.span(-1.0, 1.0)).add(v3(0.0, -0.55, 0.0)).add(d.mul(0.75)).norm()
         let side = along.cross(n_soft).norm().mul(leaf * rng.span(0.24, 0.36))
-        m.tint((0.74 + h * 0.24) * rng.span(0.82, 1.22), AS_LEAF)
+        m.tint((0.74 + h * 0.24) * rng.span(0.82, 1.22), LEAF)
         m.leaf(p.sub(along.mul(leaf * 0.4)), along.mul(leaf * rng.span(0.85, 1.35)), side, n_soft, false)
     }
 }
@@ -29,7 +29,7 @@ priv fn clump(mut m: Mesh, c: V3, r: V3, n: u64, leaf: f32, mid: V3, mut rng: si
 pub fn broadleaf(mut m: Mesh) {
     let rng = sim.Rng.new(51)
     let o = Mat.id()
-    m.own(BARK, AS_WOOD)
+    m.own(BARK, WOODEN)
     m.tube(o, [v3(0.0, -0.3, 0.0), v3(0.02, 0.25, 0.0), v3(0.12, 1.1, 0.05), v3(0.02, 2.0, 0.02), v3(-0.10, 2.9, -0.04)], [0.34, 0.21, 0.15, 0.13, 0.08], 8)
     m.tube(o, [v3(0.08, 1.7, 0.03), v3(0.55, 2.3, 0.35), v3(1.05, 2.8, 0.55)], [0.10, 0.075, 0.04], 6)
     m.tube(o, [v3(0.03, 1.9, 0.0), v3(-0.50, 2.4, 0.30), v3(-1.05, 2.9, 0.45)], [0.09, 0.07, 0.04], 6)
@@ -47,11 +47,11 @@ pub fn broadleaf(mut m: Mesh) {
 }
 
 pub fn broadleaf_far(mut m: Mesh) {
-    m.own(BARK, AS_WOOD)
+    m.own(BARK, WOODEN)
     m.drum(Mat.id(), 0.20, 0.10, -0.2, 3.0, 5, true)
     for (k, p) in [(0u64, v3(-0.05, 3.95, -0.05)), (1, v3(1.10, 3.15, 0.50)), (2, v3(-1.15, 3.30, 0.45)), (3, v3(0.10, 3.30, -1.15))] {
         let from = m.verts.len()
-        m.tint(0.92, AS_LEAF)
+        m.tint(0.92, LEAF)
         let r: f32 = if k == 0 { 1.22 } else { 0.98 }
         m.ball(Mat.at(p).scale(r, r * 0.70, r), 4, 7, 0.14, k + 31)
         m.grade(from, p.y - r * 0.6, p.y + r * 0.6, 0.62, 1.16)
@@ -61,13 +61,13 @@ pub fn broadleaf_far(mut m: Mesh) {
 /// A tall pine with drooping boughs, 7 m.
 pub fn pine(mut m: Mesh) {
     let rng = sim.Rng.new(77)
-    m.own(BARK.mul(0.9), AS_WOOD)
+    m.own(BARK.mul(0.9), WOODEN)
     m.tube(Mat.id(), [v3(0.0, -0.3, 0.0), v3(0.0, 0.3, 0.0), v3(0.05, 2.5, 0.03), v3(0.0, 5.0, 0.0), v3(0.0, 6.6, 0.0)], [0.30, 0.19, 0.14, 0.08, 0.02], 7)
     for t in 0..7u64 {
         let f = t.to_f32() / 6.0
         let y = 1.45 + t.to_f32() * 0.80
         let r = 1.72 * (1.0 - f * 0.80)
-        m.tint(0.42, AS_LEAF)
+        m.tint(0.42, LEAF)
         m.drum(Mat.id(), r * 0.62, 0.05, y - 0.05, y + 0.95, 7, true)
         let n: u64 = 9 - t / 2
         for k in 0..n {
@@ -80,17 +80,17 @@ pub fn pine(mut m: Mesh) {
             let root = out.mul(0.10).add(v3(0.0, y + 0.45, 0.0))
             let tip = out.mul(l).add(v3(0.0, -0.52 - f * 0.05, 0.0))
             let k0 = rng.span(0.78, 1.18)
-            m.tint(k0, AS_LEAF)
+            m.tint(k0, LEAF)
             m.leaf(root, tip, across.mul(l * 0.24), up, true)
             // Two side sprays from half-way out.
             for z in 0..2u64 {
                 let sg: f32 = if z == 0 { 1.0 } else { -1.0 }
-                m.tint(k0 * 0.86, AS_LEAF)
+                m.tint(k0 * 0.86, LEAF)
                 m.leaf(root.add(tip.mul(0.34)), tip.mul(0.52).add(across.mul(sg * l * 0.36)), out.mul(l * 0.12), up, true)
             }
         }
     }
-    m.tint(1.1, AS_LEAF)
+    m.tint(1.1, LEAF)
     for k in 0..4u64 {
         let (s, c) = std.f32.sin_cos(k.to_f32() * 1.57)
         m.leaf(v3(0.0, 6.35, 0.0), v3(c * 0.12, 0.75, s * 0.12), v3(-s * 0.10, 0.0, c * 0.10), v3(c * 0.7, 0.7, s * 0.7), false)
@@ -98,12 +98,12 @@ pub fn pine(mut m: Mesh) {
 }
 
 pub fn pine_far(mut m: Mesh) {
-    m.own(BARK, AS_WOOD)
+    m.own(BARK, WOODEN)
     m.drum(Mat.id(), 0.18, 0.10, -0.2, 2.0, 5, true)
     for t in 0..4u64 {
         let f = t.to_f32()
         let from = m.verts.len()
-        m.tint(0.95, AS_LEAF)
+        m.tint(0.95, LEAF)
         m.drum(Mat.id().rot_y(f * 0.6), 1.62 - f * 0.34, 0.08, 1.15 + f * 1.30, 3.35 + f * 1.25, 7, true)
         m.grade(from, 1.15 + f * 1.30, 3.35 + f * 1.25, 0.70, 1.10)
     }
@@ -125,9 +125,9 @@ pub fn bamboo(mut m: Mesh) {
             let q = foot.add(v3(0.0, tall * f * (1.0 - f * f * 0.05), 0.0)).add(bow.mul(f * f * f * 0.95))
             let b = bone(p, p.sub(q).norm().mul(-1.0), v3(1.0, 0.0, 0.0))
             let l = q.sub(p).length()
-            m.own(v3(0.150, 0.235, 0.060).mul(0.80 + (j % 2).to_f32() * 0.12 + f * 0.25), AS_WOOD)
+            m.own(v3(0.150, 0.235, 0.060).mul(0.80 + (j % 2).to_f32() * 0.12 + f * 0.25), WOODEN)
             m.drum(b, r * (1.0 - f * 0.55), r * (1.06 - f * 0.55), -l, 0.0, 5, true)
-            m.own(v3(0.34, 0.38, 0.18), AS_WOOD)
+            m.own(v3(0.34, 0.38, 0.18), WOODEN)
             m.drum(b, r * (1.30 - f * 0.55), r * (1.30 - f * 0.55), -l - 0.012, -l + 0.022, 5, true)
             p = q
             if j < 3 { continue }
@@ -136,7 +136,7 @@ pub fn bamboo(mut m: Mesh) {
                 let b1 = a + j.to_f32() * 1.9 + z.to_f32() * 1.26
                 let out = v3(std.f32.cos(b1), 0.0, std.f32.sin(b1))
                 let along = out.mul(rng.span(0.45, 0.75)).add(v3(0.0, rng.span(-0.42, -0.05), 0.0))
-                m.tint(rng.span(0.80, 1.30), AS_LEAF)
+                m.tint(rng.span(0.80, 1.30), LEAF)
                 m.leaf(q.add(out.mul(0.05)), along, v3(-out.z, 0.0, out.x).mul(0.055), v3(out.x * 0.4, 0.9, out.z * 0.4).norm(), true)
             }
         }
@@ -147,7 +147,7 @@ pub fn bamboo(mut m: Mesh) {
 pub fn willow(mut m: Mesh) {
     let rng = sim.Rng.new(133)
     let o = Mat.id()
-    m.own(BARK.mul(1.15), AS_WOOD)
+    m.own(BARK.mul(1.15), WOODEN)
     m.tube(o, [v3(0.0, -0.3, 0.0), v3(0.05, 0.3, 0.0), v3(0.30, 1.4, 0.05), v3(0.45, 2.4, 0.0), v3(0.40, 3.3, 0.0)], [0.38, 0.25, 0.19, 0.15, 0.08], 8)
     let mid = v3(0.4, 2.6, 0.0)
     clump(mut m, v3(0.40, 3.75, 0.0), v3(1.45, 0.62, 1.40), 70, 0.55, mid, mut rng)
@@ -159,7 +159,7 @@ pub fn willow(mut m: Mesh) {
         let n = v3(c, 0.35, s).norm()
         let long: u64 = 3 + k % 3
         for j in 0..long {
-            m.tint(rng.span(0.78, 1.08) * (1.05 - j.to_f32() * 0.05), AS_LEAF)
+            m.tint(rng.span(0.78, 1.08) * (1.05 - j.to_f32() * 0.05), LEAF)
             let step = v3(c * 0.07 * (1.0 - j.to_f32() * 0.3), -0.52, s * 0.07 * (1.0 - j.to_f32() * 0.3))
             m.leaf(p, step.mul(1.12), v3(-s, 0.0, c).mul(0.115 - j.to_f32() * 0.012), n, true)
             p = p.add(step)
@@ -170,7 +170,7 @@ pub fn willow(mut m: Mesh) {
 /// What the fires left: a black trunk with bare forks.
 pub fn snag(mut m: Mesh) {
     let o = Mat.id()
-    m.own(v3(0.034, 0.028, 0.027), AS_WOOD)
+    m.own(v3(0.034, 0.028, 0.027), WOODEN)
     m.tube(o, [v3(0.0, -0.3, 0.0), v3(0.03, 0.3, 0.0), v3(-0.08, 1.4, 0.06), v3(0.10, 2.6, 0.0), v3(0.02, 3.8, -0.10), v3(0.16, 4.9, -0.05)], [0.34, 0.21, 0.16, 0.12, 0.07, 0.008], 7)
     m.tube(o, [v3(-0.05, 1.5, 0.05), v3(-0.60, 2.3, 0.25), v3(-0.75, 3.1, 0.50), v3(-1.20, 3.7, 0.55)], [0.09, 0.065, 0.040, 0.004], 6)
     m.tube(o, [v3(-0.66, 2.6, 0.32), v3(-1.10, 2.8, 0.10), v3(-1.50, 3.2, 0.00)], [0.045, 0.030, 0.003], 5)
@@ -181,7 +181,7 @@ pub fn snag(mut m: Mesh) {
     let rng = sim.Rng.new(7)
     for p in [v3(-1.20, 3.7, 0.55), v3(-1.50, 3.2, 0.0), v3(1.25, 4.3, -0.45), v3(1.55, 3.8, 0.20), v3(-0.30, 4.7, -0.70)] {
         for _ in 0..4u64 {
-            m.tint(rng.span(0.7, 1.2), AS_LEAF)
+            m.tint(rng.span(0.7, 1.2), LEAF)
             let a = rng.span(0.0, sim.TAU)
             let (s, c) = std.f32.sin_cos(a)
             m.leaf(p.add(v3(c * 0.10, rng.span(-0.12, 0.10), s * 0.10)), v3(c * 0.16, -0.16, s * 0.16), v3(-s * 0.06, 0.0, c * 0.06), v3(c * 0.4, 0.9, s * 0.4), true)
@@ -209,7 +209,7 @@ pub fn fern(mut m: Mesh) {
         for j in 0..4u64 {
             let f = j.to_f32()
             let step = out.mul(l * 0.27).add(v3(0.0, 0.27 - f * 0.135, 0.0))
-            m.tint(0.62 + f * 0.15, AS_LEAF)
+            m.tint(0.62 + f * 0.15, LEAF)
             m.leaf(p, step.mul(1.5), v3(-s, 0.0, c).mul(0.120 - f * 0.018), v3(c * 0.35, 0.94, s * 0.35), true)
             p = p.add(step)
         }
@@ -228,10 +228,10 @@ pub fn grass(mut m: Mesh) {
         let p = v3(c * d, -0.02, s * d)
         let n = v3(c * 0.25, 0.95, s * 0.25)
         let w = v3(-s, 0.0, c).mul(0.020)
-        m.tint(0.62, AS_LEAF)
+        m.tint(0.62, LEAF)
         let i0 = m.vert(p.sub(w), n)
         let i1 = m.vert(p.add(w), n)
-        m.tint(rng.span(1.0, 1.35), AS_LEAF)
+        m.tint(rng.span(1.0, 1.35), LEAF)
         let i2 = m.vert(p.add(v3(c * lean, h, s * lean)), n)
         for t in [i0, i1, i2, i0, i2, i1] { m.idx.push(t) }
     }
@@ -247,13 +247,13 @@ pub fn reeds(mut m: Mesh) {
         let h = rng.span(0.9, 1.6)
         let p = v3(c * d, -0.3, s * d)
         let out = v3(c * 0.16, 0.0, s * 0.16)
-        m.tint(rng.span(0.75, 1.2), AS_LEAF)
+        m.tint(rng.span(0.75, 1.2), LEAF)
         m.leaf(p, v3(0.0, h, 0.0).add(out), v3(-s, 0.0, c).mul(0.030), v3(c * 0.5, 0.85, s * 0.5), true)
         if k % 4 == 0 {
             let q = p.add(v3(0.04, 0.0, 0.03))
-            m.own(v3(0.20, 0.22, 0.08), AS_WOOD)
+            m.own(v3(0.20, 0.22, 0.08), WOODEN)
             m.drum(Mat.at(q), 0.010, 0.008, 0.0, h * 1.12, 4, true)
-            m.own(v3(0.15, 0.070, 0.030), AS_CLOTH)
+            m.own(v3(0.15, 0.070, 0.030), CLOTH)
             m.drum(Mat.at(q), 0.030, 0.026, h * 1.00, h * 1.20, 6, true)
         }
     }
@@ -267,16 +267,16 @@ pub fn flowers(mut m: Mesh) {
         let d = 0.06 + (k % 3).to_f32() * 0.10
         let h = 0.24 + (k * 5 % 4).to_f32() * 0.055
         let p = v3(c * d, 0.0, s * d)
-        m.own(v3(0.055, 0.115, 0.030), AS_LEAF)
+        m.own(v3(0.055, 0.115, 0.030), LEAF)
         m.leaf(p, v3(c * 0.05, h * 1.05, s * 0.05), v3(-s, 0.0, c).mul(0.010), v3(0.0, 1.0, 0.0), true)
         m.leaf(p, v3(c * 0.16, h * 0.5, s * 0.16), v3(-s, 0.0, c).mul(0.028), v3(0.0, 1.0, 0.0), true)
         let top = p.add(v3(c * 0.05, h, s * 0.05))
         for j in 0..5u64 {
             let (ps, pc) = std.f32.sin_cos(j.to_f32() * 1.2566 + a)
-            m.tint(1.0 - (j % 2).to_f32() * 0.12, AS_LEAF)
+            m.tint(1.0 - (j % 2).to_f32() * 0.12, LEAF)
             m.leaf(top, v3(pc * 0.085, 0.026, ps * 0.085), v3(-ps, 0.0, pc).mul(0.030), v3(pc * 0.3, 0.95, ps * 0.3), true)
         }
-        m.own(v3(0.75, 0.50, 0.10), AS_PLAIN)
+        m.own(v3(0.75, 0.50, 0.10), PLAIN)
         m.ball(Mat.at(top.add(v3(0.0, 0.010, 0.0))).scale(0.016, 0.014, 0.016), 3, 5, 0.0, 1)
     }
 }
@@ -288,7 +288,7 @@ pub fn lilies(mut m: Mesh) {
         let d = 0.10 + k.to_f32() * 0.14
         let r = 0.20 + (k % 3).to_f32() * 0.06
         let c = v3(std.f32.cos(a) * d, 0.012 + k.to_f32() * 0.004, std.f32.sin(a) * d)
-        m.tint(0.85 + (k % 2).to_f32() * 0.25, AS_LEAF)
+        m.tint(0.85 + (k % 2).to_f32() * 0.25, LEAF)
         // A disc with a notch.
         for j in 0..9u64 {
             let b0 = a + 0.2 + j.to_f32() * 0.65
@@ -300,7 +300,7 @@ pub fn lilies(mut m: Mesh) {
     for j in 0..10u64 {
         let (s, c) = std.f32.sin_cos(j.to_f32() * 0.628)
         let up: f32 = if j % 2 == 0 { 0.055 } else { 0.110 }
-        m.own(v3(0.72, 0.42, 0.50).mul(if j % 2 == 0 { 0.9 } else { 1.1 }), AS_LEAF)
+        m.own(v3(0.72, 0.42, 0.50).mul(if j % 2 == 0 { 0.9 } else { 1.1 }), LEAF)
         m.leaf(f, v3(c * 0.115, up, s * 0.115), v3(-s, 0.0, c).mul(0.034), v3(c * 0.4, 0.9, s * 0.4), true)
     }
 }
@@ -308,7 +308,7 @@ pub fn lilies(mut m: Mesh) {
 /// A weathered boulder about a metre across.
 pub fn rock(mut m: Mesh) {
     let from = m.verts.len()
-    m.tint(1.0, AS_STONE)
+    m.tint(1.0, STONE)
     m.ball(Mat.id().move_by(0.0, 0.22, 0.0).rot_x(0.2).scale(0.98, 0.72, 0.86), 6, 9, 0.11, 3)
     m.ball(Mat.id().move_by(0.62, 0.08, 0.38).rot_y(0.8).scale(0.44, 0.34, 0.40), 5, 7, 0.12, 8)
     m.grade(from, -0.3, 0.9, 0.58, 1.12)
@@ -331,7 +331,7 @@ pub fn crag(mut m: Mesh, seed: u64) {
             let h = rng.span(0.75, 1.55)
             let top = sim.fmin(y + h, tall + 0.2)
             let bed = at.move_by(rng.span(-0.09, 0.09), 0.0, rng.span(-0.09, 0.09)).rot_y(rng.span(-0.18, 0.18))
-            m.tint(rng.span(0.82, 1.14), AS_STONE)
+            m.tint(rng.span(0.82, 1.14), STONE)
             m.drum(bed, wide * rng.span(0.98, 1.08), wide * rng.span(0.86, 0.96), y, top, 6, false)
             wide = wide * rng.span(0.86, 0.97)
             y = top - 0.02
@@ -342,7 +342,7 @@ pub fn crag(mut m: Mesh, seed: u64) {
         let a = k.to_f32() * 0.698 + rng.span(-0.2, 0.2)
         let d = rng.span(1.45, 2.05)
         let s = rng.span(0.18, 0.46)
-        m.tint(rng.span(0.75, 1.05), AS_STONE)
+        m.tint(rng.span(0.75, 1.05), STONE)
         m.ball(Mat.id().move_by(std.f32.cos(a) * d, s * 0.22, std.f32.sin(a) * d).rot_y(a).scale(s, s * 0.72, s * 0.86), 4, 6, 0.16, seed + k)
     }
     m.grade(0, -0.4, 5.6, 0.66, 1.12)
@@ -351,14 +351,14 @@ pub fn crag(mut m: Mesh, seed: u64) {
 /// A fallen trunk with moss and shelf fungus, beside its stump.
 pub fn log(mut m: Mesh) {
     let o = Mat.id()
-    m.own(BARK, AS_WOOD)
+    m.own(BARK, WOODEN)
     m.tube(o, [v3(-1.25, 0.16, 0.0), v3(-0.4, 0.20, 0.05), v3(0.5, 0.19, 0.0), v3(1.2, 0.15, -0.08)], [0.20, 0.21, 0.19, 0.16], 9)
     m.tube(o, [v3(0.2, 0.30, 0.05), v3(0.35, 0.62, 0.20), v3(0.32, 0.80, 0.28)], [0.060, 0.040, 0.006], 5)
-    m.own(v3(0.30, 0.20, 0.11), AS_WOOD)
+    m.own(v3(0.30, 0.20, 0.11), WOODEN)
     for s in 0..2u64 { m.drum(o.move_by(if s == 0 { 1.22 } else { -1.27 }, if s == 0 { 0.15 } else { 0.16 }, if s == 0 { -0.08 } else { 0.0 }).rot_z(sim.PI * 0.5), 0.135, 0.135, -0.015, 0.015, 9, true) }
-    m.tint(1.0, AS_LEAF)
+    m.tint(1.0, LEAF)
     for k in 0..4u64 { m.ball(o.move_by(-0.85 + k.to_f32() * 0.52, 0.33, 0.02).scale(0.28, 0.075, 0.15), 4, 7, 0.10, k + 3) }
-    m.own(v3(0.46, 0.26, 0.12), AS_SKIN)
+    m.own(v3(0.46, 0.26, 0.12), SKIN)
     for k in 0..4u64 { m.drum(o.move_by(-0.55 + k.to_f32() * 0.17, 0.17 + (k % 2).to_f32() * 0.07, 0.20), 0.075, 0.045, 0.0, 0.035, 8, true) }
 }
 
@@ -380,7 +380,7 @@ pub fn far_range(mut m: Mesh) {
                 pts.push(v3(80.0 + c * d, -4.0 + (tall * peak + 4.0) * f, -80.0 + s * d))
             }
         }
-        m.own(if ridge == 0 { v3(0.085, 0.092, 0.088) } else { v3(0.125, 0.140, 0.165) }, AS_STONE)
+        m.own(if ridge == 0 { v3(0.085, 0.092, 0.088) } else { v3(0.125, 0.140, 0.165) }, STONE)
         m.sheet(pts, n, true, v3(80.0, -900.0, -80.0))
     }
 }

@@ -4,7 +4,7 @@ namespace scene
 
 /// Trousers for everyone, champions too: 0.45 from hip to knee, tinted.
 priv fn thigh(mut m: Mesh) {
-    m.tint(1.0, AS_CLOTH)
+    m.tint(1.0, CLOTH)
     m.loft(Mat.id(), [ring(0.06, 0.050, 0.050), ring(0.02, 0.090, 0.088), ring(-0.12, 0.098, 0.094), ring(-0.30, 0.080, 0.076), ring(-0.45, 0.064, 0.062), ring(-0.49, 0.030, 0.030)], 11)
 }
 
@@ -13,29 +13,29 @@ priv fn soldier_body(mut m: Mesh, east: bool) {
     let o = Mat.id()
     let vest = if east { v3(0.045, 0.036, 0.038) } else { v3(0.300, 0.270, 0.190) }
     let edge = if east { v3(0.36, 0.20, 0.08) } else { v3(0.55, 0.50, 0.36) }
-    m.tint(0.80, AS_CLOTH)
+    m.tint(0.80, CLOTH)
     m.loft(o, [ring(-0.02, 0.120, 0.155), ring(0.10, 0.112, 0.140), ring_at(0.30, 0.145, 0.190, 0.006), ring_at(0.44, 0.140, 0.205, 0.0), ring_at(0.53, 0.095, 0.150, -0.006), ring_at(0.57, 0.058, 0.064, -0.004)], 12)
-    m.own(FLESH, AS_SKIN)
+    m.own(FLESH, SKIN)
     m.loft(o, [ring(0.54, 0.052, 0.054), ring(0.66, 0.048, 0.050)], 8)
-    m.own(vest, AS_METAL)
+    m.own(vest, METAL)
     m.plate(o, [ring_at(0.480, 0.150, 0.205, 0.0), ring_at(0.300, 0.164, 0.206, 0.008), ring_at(0.080, 0.128, 0.154, 0.002)], -1.35, 1.35, 9, 0.014)
     m.plate(o, [ring_at(0.480, 0.150, 0.205, 0.0), ring_at(0.300, 0.160, 0.206, 0.0), ring_at(0.080, 0.128, 0.154, 0.0)], sim.PI - 1.2, sim.PI + 1.2, 9, 0.014)
-    m.own(edge, AS_METAL)
+    m.own(edge, METAL)
     if east {
         for k in 0..3u64 { m.plate(o, [ring_at(0.420 - k.to_f32() * 0.120, 0.170 - k.to_f32() * 0.008, 0.214 - k.to_f32() * 0.014, 0.006), ring_at(0.395 - k.to_f32() * 0.120, 0.171 - k.to_f32() * 0.008, 0.214 - k.to_f32() * 0.014, 0.006)], -1.2, 1.2, 7, 0.010) }
     } else {
         m.drum(o.move_by(0.156, 0.320, 0.0).rot_z(-sim.PI * 0.5), 0.066, 0.050, 0.0, 0.026, 12, true)
     }
-    m.own(LEATHER, AS_CLOTH)
+    m.own(LEATHER, CLOTH)
     m.loft(o, [ring(0.090, 0.108, 0.136), ring(0.070, 0.132, 0.160), ring(0.010, 0.138, 0.168), ring(-0.01, 0.118, 0.146)], 12)
     // Skirt of six flaps.
     for k in 0..6u64 {
         let a = (k.to_f32() + 0.5) / 6.0 * sim.TAU
-        m.tint(if k % 2 == 0 { 1.0 } else { 0.62 }, AS_CLOTH)
+        m.tint(if k % 2 == 0 { 1.0 } else { 0.62 }, CLOTH)
         let at = o.move_by(std.f32.cos(a) * 0.115, 0.02, std.f32.sin(a) * 0.145).rot_y(-a).rot_z(0.20).scale(1.0, 0.44, 1.0)
         hang(mut m, at, 0.150, 0.190, 0.0, -1.0, 0.0, 0.014)
     }
-    m.tint(1.0, AS_CLOTH)
+    m.tint(1.0, CLOTH)
     for s in 0..2u64 {
         let z: f32 = if s == 0 { 1.0 } else { -1.0 }
         // Shoulder caps carry the colour of the side.
@@ -47,44 +47,44 @@ priv fn soldier_body(mut m: Mesh, east: bool) {
 /// 0 spear, 1 archer, 2 captain.
 priv fn soldier_head(mut m: Mesh, rank: u64, east: bool) {
     let o = Mat.id()
-    m.own(FLESH, AS_SKIN)
+    m.own(FLESH, SKIN)
     m.loft(o, [ring_at(0.020, 0.040, 0.036, 0.040), ring_at(0.075, 0.084, 0.068, 0.018), ring_at(0.130, 0.100, 0.082, 0.004), ring_at(0.220, 0.100, 0.084, 0.0), ring_at(0.290, 0.060, 0.050, 0.0)], 11)
-    m.own(FLESH.mul(0.9), AS_SKIN)
+    m.own(FLESH.mul(0.9), SKIN)
     m.block(o.move_by(0.100, 0.105, 0.0), 0.018, 0.012, 0.0, 0.050, 0.5, 0.6)
-    m.own(INK, AS_PLAIN)
+    m.own(INK, PLAIN)
     for s in 0..2u64 { m.block(o.move_by(0.093, 0.148, if s == 0 { 0.036 } else { -0.036 }), 0.010, 0.016, 0.0, 0.016, 1.0, 1.0) }
     match rank {
         0 => {
             if east {
                 // Black kettle helm, spiked, with a red neck cloth.
-                m.own(v3(0.055, 0.045, 0.048), AS_METAL)
+                m.own(v3(0.055, 0.045, 0.048), METAL)
                 m.plate(o, [ring(0.180, 0.185, 0.170), ring(0.205, 0.130, 0.115), ring(0.280, 0.105, 0.092), ring(0.330, 0.050, 0.045), ring(0.345, 0.012, 0.012)], 0.0, sim.TAU, 13, 0.012)
-                m.own(BRASS, AS_METAL)
+                m.own(BRASS, METAL)
                 m.drum(o, 0.024, 0.0, 0.330, 0.500, 7, true)
-                m.tint(0.9, AS_CLOTH)
+                m.tint(0.9, CLOTH)
                 m.plate(o, [ring_at(0.190, 0.120, 0.105, -0.010), ring_at(0.020, 0.150, 0.135, -0.030)], 1.2, sim.TAU - 1.2, 9, 0.012)
             } else {
                 // Broad straw cone with a team tassel.
-                m.own(v3(0.43, 0.33, 0.15), AS_CLOTH)
+                m.own(v3(0.43, 0.33, 0.15), CLOTH)
                 m.plate(o, [ring(0.175, 0.255, 0.255), ring(0.265, 0.140, 0.140), ring(0.365, 0.014, 0.014)], 0.0, sim.TAU, 15, 0.014)
-                m.tint(1.0, AS_CLOTH)
+                m.tint(1.0, CLOTH)
                 m.plate(o, [ring(0.172, 0.264, 0.264), ring(0.198, 0.232, 0.232)], 0.0, sim.TAU, 15, 0.012)
                 m.ball(o.move_by(0.0, 0.375, 0.0).scale(0.032, 0.040, 0.032), 5, 8, 0.0, 1)
             }
         }
         1 => {
             // Hoods, so that archers never read as spears.
-            m.tint(0.85, AS_CLOTH)
+            m.tint(0.85, CLOTH)
             m.plate(o, [ring_at(-0.040, 0.135, 0.150, -0.015), ring_at(0.080, 0.118, 0.106, -0.012), ring_at(0.200, 0.122, 0.104, -0.005), ring_at(0.290, 0.090, 0.075, -0.010), ring_at(0.345, 0.012, 0.012, -0.040)], 0.85, sim.TAU - 0.85, 11, 0.014)
             m.loft(o, [ring_at(0.225, 0.122, 0.096, 0.0), ring_at(0.290, 0.092, 0.075, -0.008), ring_at(0.350, 0.0, 0.0, -0.040)], 11)
-            m.own(if east { BRASS } else { v3(0.62, 0.62, 0.56) }, AS_CLOTH)
+            m.own(if east { BRASS } else { v3(0.62, 0.62, 0.56) }, CLOTH)
             m.blade(o.move_by(-0.020, 0.270, 0.095).rot_z(0.55), [v3(0.0, 0.0, 0.0), v3(0.030, 0.090, 0.0), v3(0.0, 0.250, 0.0), v3(-0.026, 0.090, 0.0)], 0.008)
         }
         _ => {
-            m.own(if east { v3(0.070, 0.055, 0.055) } else { v3(0.42, 0.40, 0.33) }, AS_METAL)
+            m.own(if east { v3(0.070, 0.055, 0.055) } else { v3(0.42, 0.40, 0.33) }, METAL)
             brow(mut m, 0.195, 0.016)
             m.plate(o, [ring_at(0.205, 0.126, 0.110, -0.006), ring_at(0.10, 0.130, 0.116, -0.012), ring_at(-0.010, 0.155, 0.150, -0.030)], 0.95, sim.TAU - 0.95, 13, 0.012)
-            m.own(BRASS, AS_METAL)
+            m.own(BRASS, METAL)
             m.plate(o, [ring_at(0.222, 0.132, 0.114, -0.004), ring_at(0.190, 0.134, 0.116, -0.004)], -1.8, 1.8, 11, 0.012)
             if east {
                 for s in 0..2u64 {
@@ -95,7 +95,7 @@ priv fn soldier_head(mut m: Mesh, rank: u64, east: bool) {
                 m.blade(o.move_by(0.128, 0.215, 0.0).rot_y(sim.PI * 0.5), [v3(0.0, 0.0, 0.0), v3(0.060, 0.075, 0.0), v3(0.165, 0.150, 0.0), v3(0.060, 0.120, 0.0), v3(0.0, 0.250, 0.0), v3(-0.060, 0.120, 0.0), v3(-0.165, 0.150, 0.0), v3(-0.060, 0.075, 0.0)], 0.012)
             }
             // Horsehair plume.
-            m.tint(1.0, AS_CLOTH)
+            m.tint(1.0, CLOTH)
             m.tube(o, [v3(-0.010, 0.330, 0.0), v3(-0.030, 0.440, 0.0), v3(-0.130, 0.480, 0.0), v3(-0.235, 0.400, 0.0), v3(-0.290, 0.250, 0.0)], [0.018, 0.034, 0.050, 0.044, 0.004], 8)
         }
     }
@@ -104,25 +104,25 @@ priv fn soldier_head(mut m: Mesh, rank: u64, east: bool) {
 priv fn captain_body(mut m: Mesh) {
     let o = Mat.id()
     let lacquer = v3(0.090, 0.080, 0.082)
-    trunk(mut m, 1.16, 1.12, INK.mul(1.6), AS_CLOTH, FLESH)
+    trunk(mut m, 1.16, 1.12, INK.mul(1.6), CLOTH, FLESH)
     lames(mut m, o, ring_at(0.480, 0.166, 0.235, 0.004), ring_at(0.03, 0.140, 0.172, 0.004), 4, 0.0, sim.TAU, lacquer, BRASS)
-    m.tint(1.0, AS_CLOTH)
+    m.tint(1.0, CLOTH)
     m.loft(o, [ring(0.110, 0.130, 0.160), ring(0.090, 0.158, 0.190), ring(0.010, 0.160, 0.194), ring(-0.010, 0.136, 0.166)], 16)
     for k in 0..6u64 {
         let a = (k.to_f32() + 0.5) / 6.0 * sim.TAU
         let at = o.move_by(std.f32.cos(a) * 0.130, 0.02, std.f32.sin(a) * 0.165).rot_y(-a).rot_z(0.18).scale(1.0, 0.50, 1.0)
-        m.tint(0.75, AS_CLOTH)
+        m.tint(0.75, CLOTH)
         hang(mut m, at, 0.160, 0.215, 0.0, -1.0, 0.0, 0.014)
-        m.own(lacquer, AS_METAL)
+        m.own(lacquer, METAL)
         hang(mut m, at, 0.168, 0.200, 0.0, -0.62, 0.020, 0.014)
-        m.own(BRASS, AS_METAL)
+        m.own(BRASS, METAL)
         hang(mut m, at, 0.202, 0.206, -0.58, -0.66, 0.024, 0.014)
     }
     for s in 0..2u64 {
         let z: f32 = if s == 0 { 1.0 } else { -1.0 }
         for k in 0..3u64 {
             let f = k.to_f32()
-            m.own(if k == 2 { BRASS } else { lacquer }, AS_METAL)
+            m.own(if k == 2 { BRASS } else { lacquer }, METAL)
             m.slab(o.move_by(0.0, 0.520 - f * 0.066, z * (0.250 + f * 0.048)).rot_x(z * (0.45 + f * 0.24)), 0.125, 0.072, -0.012, 0.014, 0.010)
         }
     }
@@ -130,19 +130,19 @@ priv fn captain_body(mut m: Mesh) {
 
 /// Everybody's plain arm: tinted sleeve above, wrapped forearm and fist below.
 priv fn soldier_upper(mut m: Mesh) {
-    m.tint(0.72, AS_CLOTH)
+    m.tint(0.72, CLOTH)
     m.loft(Mat.id(), [ring(0.04, 0.035, 0.035), ring(0.01, 0.062, 0.062), ring(-0.10, 0.062, 0.062), ring(-0.29, 0.052, 0.052), ring(-0.32, 0.025, 0.025)], 9)
 }
 priv fn soldier_fore(mut m: Mesh) {
-    m.own(LEATHER, AS_CLOTH)
+    m.own(LEATHER, CLOTH)
     m.loft(Mat.id(), [ring(0.03, 0.030, 0.030), ring(0.0, 0.050, 0.050), ring(-0.10, 0.052, 0.050), ring(-0.26, 0.038, 0.038)], 9)
-    m.own(FLESH, AS_SKIN)
+    m.own(FLESH, SKIN)
     m.ball(Mat.id().move_by(0.004, -0.305, 0.0).scale(0.046, 0.052, 0.042), 6, 8, 0.0, 1)
 }
 priv fn soldier_shin(mut m: Mesh) {
-    m.own(LEATHER.mul(0.8), AS_CLOTH)
+    m.own(LEATHER.mul(0.8), CLOTH)
     m.loft(Mat.id(), [ring(0.04, 0.030, 0.030), ring(0.01, 0.064, 0.062), ring_at(-0.12, 0.066, 0.062, -0.010), ring_at(-0.34, 0.048, 0.044, 0.0), ring_at(-0.44, 0.052, 0.046, 0.004)], 9)
-    m.own(INK, AS_CLOTH)
+    m.own(INK, CLOTH)
     m.slab(Mat.id().move_by(0.050, -0.475, 0.0), 0.130, 0.048, 0.0, 0.085, 0.030)
 }
 
@@ -151,15 +151,15 @@ priv fn shield(mut m: Mesh, east: bool) {
     let o = Mat.id().rot_x(sim.PI * 0.5)
     if east {
         let at = Mat.id()
-        m.tint(0.9, AS_WOOD)
+        m.tint(0.9, WOODEN)
         m.blade(at, [v3(-0.20, 0.36, -0.03), v3(0.0, 0.46, 0.0), v3(0.20, 0.36, -0.03), v3(0.25, 0.05, -0.05), v3(0.14, -0.42, -0.02), v3(0.0, -0.56, 0.0), v3(-0.14, -0.42, -0.02), v3(-0.25, 0.05, -0.05)], 0.045)
-        m.own(IRON, AS_METAL)
+        m.own(IRON, METAL)
         m.block(at.move_by(0.0, 0.0, 0.035), 0.028, 0.018, -0.50, 0.42, 1.0, 1.0)
         m.drum(at.move_by(0.0, 0.06, 0.03).rot_x(sim.PI * 0.5), 0.090, 0.0, 0.0, 0.150, 6, false)
     } else {
-        m.tint(0.9, AS_WOOD)
+        m.tint(0.9, WOODEN)
         m.drum(o, 0.350, 0.300, -0.010, 0.050, 18, true)
-        m.own(v3(0.55, 0.50, 0.36), AS_METAL)
+        m.own(v3(0.55, 0.50, 0.36), METAL)
         m.plate(o, [ring(-0.02, 0.352, 0.352), ring(0.030, 0.356, 0.356), ring(0.046, 0.318, 0.318)], 0.0, sim.TAU, 19, 0.016)
         m.ball(o.move_by(0.0, 0.050, 0.0).scale(0.092, 0.060, 0.092), 6, 12, 0.0, 1)
         for k in 0..6u64 { m.ball(o.rot_y(k.to_f32() * 1.047).move_by(0.215, 0.050, 0.0).scale(0.026, 0.020, 0.026), 4, 6, 0.0, 1) }
@@ -169,21 +169,21 @@ priv fn shield(mut m: Mesh, east: bool) {
 priv fn bandit_body(mut m: Mesh) {
     let o = Mat.id()
     let rag = v3(0.150, 0.100, 0.055)
-    m.own(rag, AS_CLOTH)
+    m.own(rag, CLOTH)
     m.loft(o, [ring(-0.02, 0.120, 0.150), ring(0.10, 0.112, 0.140), ring_at(0.30, 0.150, 0.198, 0.008), ring_at(0.44, 0.142, 0.212, 0.0), ring_at(0.53, 0.100, 0.160, -0.010), ring_at(0.57, 0.060, 0.068, -0.006)], 12)
-    m.own(FLESH.mul(0.8), AS_SKIN)
+    m.own(FLESH.mul(0.8), SKIN)
     m.loft(o, [ring(0.54, 0.052, 0.054), ring(0.66, 0.048, 0.050)], 8)
     // One hide shoulder, one strap, and loot at the belt.
-    m.own(v3(0.20, 0.16, 0.12), AS_CLOTH)
+    m.own(v3(0.20, 0.16, 0.12), CLOTH)
     m.ball(o.move_by(-0.020, 0.490, 0.200).scale(0.150, 0.085, 0.130), 5, 9, 0.12, 3)
-    m.own(LEATHER, AS_CLOTH)
+    m.own(LEATHER, CLOTH)
     m.tube(o, [v3(0.090, 0.040, -0.130), v3(0.160, 0.220, -0.060), v3(0.150, 0.420, 0.080), v3(0.020, 0.540, 0.150)], [0.018, 0.018, 0.018, 0.018], 6)
     m.loft(o, [ring(0.080, 0.110, 0.140), ring(0.060, 0.134, 0.162), ring(0.0, 0.136, 0.166), ring(-0.02, 0.116, 0.146)], 12)
     m.ball(o.move_by(0.040, -0.060, 0.170).scale(0.060, 0.075, 0.050), 5, 8, 0.0, 1)
     for k in 0..7u64 {
         let a = (k.to_f32() + 0.3) / 7.0 * sim.TAU
         let l = 0.32 + (k * 5 % 3).to_f32() * 0.07
-        m.own(rag.mul(0.65 + (k % 3).to_f32() * 0.25), AS_CLOTH)
+        m.own(rag.mul(0.65 + (k % 3).to_f32() * 0.25), CLOTH)
         m.blade(o.move_by(std.f32.cos(a) * 0.115, 0.02, std.f32.sin(a) * 0.145).rot_y(-a).rot_z(0.18).rot_x(sim.PI).rot_y(sim.PI * 0.5), [v3(-0.080, 0.0, 0.0), v3(0.080, 0.0, 0.0), v3(0.085, l * 0.7, 0.0), v3(0.020, l, 0.0), v3(-0.070, l * 0.8, 0.0)], 0.014)
     }
 }
@@ -192,44 +192,44 @@ priv fn bandit_head(mut m: Mesh) {
     let o = Mat.id()
     face(mut m, FLESH.mul(0.8), INK, 1.05)
     // Mustard headscarf and a cloth over the mouth.
-    m.own(v3(0.42, 0.26, 0.04), AS_CLOTH)
+    m.own(v3(0.42, 0.26, 0.04), CLOTH)
     brow(mut m, 0.205, 0.008)
     cap(mut m, 0.10, 1.25, 0.008)
     m.tube(o, [v3(-0.105, 0.220, 0.0), v3(-0.180, 0.170, 0.030), v3(-0.220, 0.060, 0.045)], [0.030, 0.024, 0.004], 7)
-    m.own(v3(0.13, 0.05, 0.035), AS_CLOTH)
+    m.own(v3(0.13, 0.05, 0.035), CLOTH)
     m.plate(o, [ring_at(0.118, 0.112, 0.090, 0.004), ring_at(0.050, 0.096, 0.078, 0.016), ring_at(-0.020, 0.080, 0.070, 0.020)], -1.5, 1.5, 9, 0.010)
 }
 
 /// Lean, high-shouldered and shaggy. Chest at the origin, facing +x.
 priv fn wolf_body(mut m: Mesh) {
     let l = Mat.id().rot_z(-sim.PI * 0.5)
-    m.tint(1.0, AS_CLOTH)
+    m.tint(1.0, CLOTH)
     m.loft(l, [Ring { y: -0.62, rx: 0.050, rz: 0.050, x: -0.05 }, Ring { y: -0.52, rx: 0.130, rz: 0.115, x: -0.02 }, Ring { y: -0.36, rx: 0.165, rz: 0.145, x: 0.0 }, Ring { y: -0.10, rx: 0.145, rz: 0.125, x: 0.015 }, Ring { y: 0.12, rx: 0.200, rz: 0.165, x: 0.010 }, Ring { y: 0.30, rx: 0.205, rz: 0.160, x: -0.035 }, Ring { y: 0.46, rx: 0.135, rz: 0.110, x: -0.110 }, Ring { y: 0.56, rx: 0.080, rz: 0.075, x: -0.160 }], 12)
     // Ruff and a ridge of hackles.
     for k in 0..15u64 {
         let a = k.to_f32() / 15.0 * sim.TAU
-        m.tint(0.62 + (k % 3).to_f32() * 0.18, AS_CLOTH)
+        m.tint(0.62 + (k % 3).to_f32() * 0.18, CLOTH)
         m.drum(Mat.id().move_by(0.33, 0.045 + std.f32.cos(a) * 0.150, std.f32.sin(a) * 0.125).rot_x(a).rot_z(1.15), 0.055, 0.0, 0.0, 0.200, 5, true)
     }
     for k in 0..7u64 {
-        m.tint(0.50, AS_CLOTH)
+        m.tint(0.50, CLOTH)
         m.drum(Mat.id().move_by(0.22 - k.to_f32() * 0.115, 0.170 - k.to_f32() * 0.008, 0.0).rot_z(0.95).scale(1.0, 1.0, 0.55), 0.055, 0.0, 0.0, 0.170 - k.to_f32() * 0.010, 5, true)
     }
 }
 
 priv fn wolf_head(mut m: Mesh) {
     let l = Mat.id().rot_z(-sim.PI * 0.5)
-    m.tint(1.0, AS_CLOTH)
+    m.tint(1.0, CLOTH)
     m.loft(l, [Ring { y: -0.16, rx: 0.070, rz: 0.075 }, Ring { y: -0.06, rx: 0.115, rz: 0.115, x: -0.010 }, Ring { y: 0.06, rx: 0.110, rz: 0.105, x: -0.010 }, Ring { y: 0.14, rx: 0.068, rz: 0.062, x: 0.012 }, Ring { y: 0.30, rx: 0.046, rz: 0.044, x: 0.020 }, Ring { y: 0.35, rx: 0.022, rz: 0.024, x: 0.012 }], 11)
-    m.tint(0.55, AS_CLOTH)
+    m.tint(0.55, CLOTH)
     m.loft(l.move_by(0.062, 0.0, 0.0), [Ring { y: 0.02, rx: 0.030, rz: 0.055 }, Ring { y: 0.16, rx: 0.022, rz: 0.040 }, Ring { y: 0.29, rx: 0.012, rz: 0.024 }], 8)
-    m.own(INK, AS_SKIN)
+    m.own(INK, SKIN)
     m.ball(Mat.id().move_by(0.350, 0.004, 0.0).scale(0.022, 0.020, 0.024), 4, 7, 0.0, 1)
     for s in 0..2u64 {
         let z: f32 = if s == 0 { 1.0 } else { -1.0 }
-        m.tint(0.70, AS_CLOTH)
+        m.tint(0.70, CLOTH)
         m.drum(Mat.id().move_by(-0.070, 0.085, z * 0.066).rot_x(z * 0.25).rot_z(0.30).scale(0.6, 1.0, 1.0), 0.055, 0.0, 0.0, 0.165, 6, true)
-        m.own(IVORY, AS_STONE)
+        m.own(IVORY, STONE)
         m.drum(Mat.id().move_by(0.290, -0.030, z * 0.030).rot_x(sim.PI), 0.010, 0.0, 0.0, 0.050, 5, true)
         m.drum(Mat.id().move_by(0.245, -0.032, z * 0.034).rot_x(sim.PI), 0.007, 0.0, 0.0, 0.032, 5, true)
     }
@@ -237,9 +237,9 @@ priv fn wolf_head(mut m: Mesh) {
 
 /// A hind-jointed leg, 0.54 to the pad.
 priv fn wolf_leg(mut m: Mesh) {
-    m.tint(0.85, AS_CLOTH)
+    m.tint(0.85, CLOTH)
     m.tube(Mat.id(), [v3(0.0, 0.06, 0.0), v3(0.02, -0.08, 0.0), v3(0.035, -0.22, 0.0), v3(-0.025, -0.38, 0.0), v3(0.005, -0.50, 0.0)], [0.060, 0.078, 0.048, 0.030, 0.028], 8)
-    m.tint(0.55, AS_CLOTH)
+    m.tint(0.55, CLOTH)
     m.ball(Mat.id().move_by(0.030, -0.515, 0.0).scale(0.062, 0.030, 0.042), 5, 8, 0.0, 1)
 }
 
@@ -247,10 +247,10 @@ priv fn wolf_leg(mut m: Mesh) {
 priv fn clay_body(mut m: Mesh) {
     let o = Mat.id()
     let clay = v3(0.300, 0.145, 0.075)
-    m.own(clay, AS_STONE)
+    m.own(clay, STONE)
     m.loft(o, [ring(-0.10, 0.130, 0.160), ring(-0.04, 0.180, 0.210), ring(0.08, 0.170, 0.200), ring_at(0.26, 0.230, 0.290, 0.02), ring_at(0.44, 0.225, 0.305, 0.0), ring_at(0.55, 0.140, 0.190, -0.01), ring_at(0.58, 0.100, 0.110, 0.0), ring_at(0.64, 0.110, 0.120, 0.0)], 14)
     for k in 0..4u64 {
-        m.own(clay.mul(if k % 2 == 0 { 0.62 } else { 1.35 }), AS_STONE)
+        m.own(clay.mul(if k % 2 == 0 { 0.62 } else { 1.35 }), STONE)
         let y = 0.085 + k.to_f32() * 0.110
         m.plate(o, [ring_at(y + 0.022, 0.196 + k.to_f32() * 0.014, 0.236 + k.to_f32() * 0.022, 0.006), ring_at(y, 0.196 + k.to_f32() * 0.014, 0.236 + k.to_f32() * 0.022, 0.006)], 0.0, sim.TAU, 15, 0.020)
     }
@@ -259,23 +259,23 @@ priv fn clay_body(mut m: Mesh) {
         let f = k.to_f32()
         m.block(o.move_by(0.225 - f * 0.012, 0.13 + f * 0.070, std.f32.sin(f * 2.2) * 0.060).rot_x(if k % 2 == 0 { 0.7 } else { -0.7 }), 0.030, 0.007, 0.0, 0.100, 1.0, 0.6)
     }
-    m.own(clay.mul(0.75), AS_STONE)
+    m.own(clay.mul(0.75), STONE)
     for s in 0..2u64 { m.ball(o.move_by(0.0, 0.500, if s == 0 { 0.300 } else { -0.300 }).scale(0.170, 0.140, 0.150), 6, 9, 0.05, 5) }
 }
 
 priv fn clay_head(mut m: Mesh) {
     let o = Mat.id()
     let clay = v3(0.300, 0.145, 0.075)
-    m.own(clay, AS_STONE)
+    m.own(clay, STONE)
     m.loft(o, [Ring { y: 0.0, rx: 0.085, rz: 0.085, sq: 0.3 }, Ring { y: 0.070, rx: 0.120, rz: 0.115, x: 0.010, sq: 0.4 }, Ring { y: 0.220, rx: 0.120, rz: 0.115, sq: 0.4 }, Ring { y: 0.290, rx: 0.080, rz: 0.080, sq: 0.2 }], 14)
-    m.own(clay.mul(0.6), AS_STONE)
+    m.own(clay.mul(0.6), STONE)
     m.drum(o, 0.090, 0.075, 0.280, 0.320, 12, true)
     m.drum(o, 0.050, 0.070, 0.320, 0.420, 12, true)
     // A stern moulded face.
-    m.own(clay.mul(1.2), AS_STONE)
+    m.own(clay.mul(1.2), STONE)
     m.block(o.move_by(0.125, 0.095, 0.0), 0.022, 0.020, 0.0, 0.090, 0.5, 0.7)
     m.block(o.move_by(0.118, 0.186, 0.0), 0.022, 0.105, 0.0, 0.026, 0.8, 1.0)
-    m.own(INK, AS_PLAIN)
+    m.own(INK, PLAIN)
     m.block(o.move_by(0.122, 0.050, 0.0), 0.010, 0.050, 0.0, 0.018, 1.0, 1.0)
     m.lamp(v3(1.0, 0.45, 0.10))
     for s in 0..2u64 { m.block(o.move_by(0.124, 0.152, if s == 0 { 0.050 } else { -0.050 }), 0.010, 0.026, 0.0, 0.024, 1.0, 0.7) }
@@ -284,9 +284,9 @@ priv fn clay_head(mut m: Mesh) {
 /// One segment of a clay arm or leg, 0.45 long.
 priv fn clay_limb(mut m: Mesh) {
     let clay = v3(0.270, 0.130, 0.068)
-    m.own(clay, AS_STONE)
+    m.own(clay, STONE)
     m.loft(Mat.id(), [ring(0.05, 0.050, 0.050), ring(0.0, 0.098, 0.098), ring(-0.20, 0.110, 0.110), ring(-0.36, 0.090, 0.090), ring(-0.44, 0.105, 0.105), ring(-0.46, 0.06, 0.06)], 10)
-    m.own(clay.mul(0.6), AS_STONE)
+    m.own(clay.mul(0.6), STONE)
     m.plate(Mat.id(), [ring(-0.335, 0.108, 0.108), ring(-0.375, 0.108, 0.108)], 0.0, sim.TAU, 11, 0.020)
 }
 
@@ -297,15 +297,15 @@ priv fn sleeper_body(mut m: Mesh) {
     let o = Mat.id()
     let stone = v3(0.185, 0.185, 0.200)
     let moss = v3(0.060, 0.120, 0.035)
-    m.own(stone.mul(0.75), AS_STONE)
+    m.own(stone.mul(0.75), STONE)
     boulder(mut m, o.move_by(0.0, 0.02, 0.0), 0.200, 0.150, 0.240, 3)
-    m.own(stone, AS_STONE)
+    m.own(stone, STONE)
     boulder(mut m, o.move_by(0.0, 0.180, 0.0), 0.210, 0.170, 0.230, 5)
     boulder(mut m, o.move_by(0.020, 0.400, 0.110).rot_x(0.2), 0.235, 0.190, 0.210, 7)
     boulder(mut m, o.move_by(0.020, 0.400, -0.110).rot_x(-0.2), 0.235, 0.190, 0.210, 9)
     boulder(mut m, o.move_by(-0.080, 0.470, 0.0), 0.230, 0.190, 0.300, 11)
     // Old carving round the core.
-    m.own(stone.mul(1.45), AS_STONE)
+    m.own(stone.mul(1.45), STONE)
     m.drum(o.move_by(0.215, 0.330, 0.0).rot_z(-sim.PI * 0.5 + 0.10), 0.110, 0.095, 0.0, 0.050, 9, false)
     m.lamp(v3(0.35, 0.75, 1.0))
     m.ball(o.move_by(0.262, 0.335, 0.0).scale(0.030, 0.060, 0.060), 6, 9, 0.0, 1)
@@ -314,35 +314,35 @@ priv fn sleeper_body(mut m: Mesh) {
         m.block(o.move_by(0.235, 0.335, 0.0).rot_x(a), 0.026, 0.008, 0.110, 0.230, 1.0, 0.3)
     }
     // The hill it carries: turf, stones, and a small bent pine.
-    m.own(moss, AS_LEAF)
+    m.own(moss, LEAF)
     boulder(mut m, o.move_by(-0.110, 0.590, 0.0), 0.200, 0.095, 0.290, 13)
     boulder(mut m, o.move_by(0.010, 0.560, 0.300), 0.180, 0.085, 0.160, 15)
     boulder(mut m, o.move_by(0.010, 0.560, -0.300), 0.180, 0.085, 0.160, 17)
-    m.own(moss.mul(1.6), AS_LEAF)
+    m.own(moss.mul(1.6), LEAF)
     for k in 0..26u64 {
         let a = k.to_f32() * 2.4
         let d = 0.05 + (k % 7).to_f32() * 0.036
         m.leaf(v3(-0.09 + std.f32.cos(a) * d * 0.7, 0.650 - d * 0.10, std.f32.sin(a) * d * 1.3), v3(std.f32.cos(a) * 0.05, 0.110, std.f32.sin(a) * 0.05), v3(0.012, 0.0, 0.008), v3(0.0, 1.0, 0.0), true)
     }
-    m.own(LEATHER, AS_WOOD)
+    m.own(LEATHER, WOODEN)
     m.tube(o, [v3(-0.12, 0.64, 0.12), v3(-0.15, 0.78, 0.13), v3(-0.10, 0.90, 0.17), v3(-0.13, 1.02, 0.20)], [0.026, 0.020, 0.014, 0.004], 6)
-    m.own(moss.mul(0.7), AS_LEAF)
+    m.own(moss.mul(0.7), LEAF)
     for k in 0..4u64 { m.ball(o.move_by(-0.13 + (k % 2).to_f32() * 0.07, 0.86 + k.to_f32() * 0.060, 0.13 + k.to_f32() * 0.022).scale(0.110 - k.to_f32() * 0.014, 0.034, 0.100 - k.to_f32() * 0.012), 4, 8, 0.12, k + 21) }
 }
 
 priv fn sleeper_head(mut m: Mesh) {
     let o = Mat.id()
     let stone = v3(0.205, 0.205, 0.220)
-    m.own(stone, AS_STONE)
+    m.own(stone, STONE)
     m.loft(o, [Ring { y: -0.010, rx: 0.060, rz: 0.070, x: 0.030, sq: 0.5 }, Ring { y: 0.060, rx: 0.105, rz: 0.100, x: 0.020, sq: 0.55 }, Ring { y: 0.160, rx: 0.110, rz: 0.115, x: 0.004, sq: 0.55 }, Ring { y: 0.240, rx: 0.115, rz: 0.110, sq: 0.45 }, Ring { y: 0.290, rx: 0.070, rz: 0.075, sq: 0.3 }], 12)
-    m.own(stone.mul(1.3), AS_STONE)
+    m.own(stone.mul(1.3), STONE)
     m.block(o.move_by(0.115, 0.180, 0.0), 0.030, 0.105, 0.0, 0.034, 0.7, 0.95)
     m.block(o.move_by(0.120, 0.070, 0.0), 0.026, 0.024, 0.0, 0.115, 0.5, 0.7)
-    m.own(stone.mul(0.45), AS_STONE)
+    m.own(stone.mul(0.45), STONE)
     m.block(o.move_by(0.118, 0.030, 0.0), 0.012, 0.060, 0.0, 0.014, 1.0, 1.0)
     m.lamp(v3(0.45, 0.85, 1.0))
     for s in 0..2u64 { m.block(o.move_by(0.118, 0.140, if s == 0 { 0.055 } else { -0.055 }), 0.010, 0.026, 0.0, 0.022, 1.0, 0.7) }
-    m.own(v3(0.060, 0.120, 0.035), AS_LEAF)
+    m.own(v3(0.060, 0.120, 0.035), LEAF)
     boulder(mut m, o.move_by(-0.010, 0.285, 0.0), 0.120, 0.045, 0.110, 19)
     for k in 0..5u64 { m.drum(o.move_by(0.095, 0.045, (k.to_f32() - 2.0) * 0.034).rot_x(sim.PI), 0.020, 0.0, 0.0, 0.110 + (k % 2).to_f32() * 0.050, 5, true) }
 }
@@ -351,29 +351,29 @@ priv fn sleeper_head(mut m: Mesh) {
 priv fn sleeper_limb(mut m: Mesh) {
     let o = Mat.id()
     let stone = v3(0.180, 0.180, 0.195)
-    m.own(stone, AS_STONE)
+    m.own(stone, STONE)
     boulder(mut m, o.move_by(0.0, -0.090, 0.0), 0.105, 0.150, 0.105, 23)
     boulder(mut m, o.move_by(0.0, -0.320, 0.0), 0.115, 0.165, 0.115, 25)
-    m.own(v3(0.060, 0.120, 0.035), AS_LEAF)
+    m.own(v3(0.060, 0.120, 0.035), LEAF)
     boulder(mut m, o.move_by(-0.020, -0.200, 0.0), 0.098, 0.050, 0.100, 27)
 }
 
 /// One coil of the serpent, a metre across, scaled above and pale beneath, with a spine.
 priv fn serpent_coil(mut m: Mesh) {
     let l = Mat.id().rot_z(-sim.PI * 0.5)
-    m.own(v3(0.030, 0.155, 0.160), AS_METAL)
+    m.own(v3(0.030, 0.155, 0.160), METAL)
     m.loft(l, [ring(-0.70, 0.42, 0.42), ring(-0.35, 0.50, 0.49), ring(0.0, 0.52, 0.50), ring(0.35, 0.50, 0.49), ring(0.70, 0.42, 0.42)], 14)
     for r in 0..3u64 {
         for k in 0..7u64 {
             let a = (k.to_f32() - 3.0) * 0.42 + (r % 2).to_f32() * 0.21
             let at = Mat.id().move_by(0.42 - r.to_f32() * 0.42, 0.0, 0.0).rot_x(a).move_by(0.0, 0.490, 0.0).rot_z(1.35)
-            m.own(v3(0.045, 0.260, 0.250).mul(0.8 + ((k + r) % 3).to_f32() * 0.25), AS_METAL)
+            m.own(v3(0.045, 0.260, 0.250).mul(0.8 + ((k + r) % 3).to_f32() * 0.25), METAL)
             m.blade(at.rot_y(sim.PI * 0.5), [v3(-0.10, 0.0, 0.0), v3(0.10, 0.0, 0.0), v3(0.115, 0.22, 0.0), v3(0.0, 0.42, 0.0), v3(-0.115, 0.22, 0.0)], 0.035)
         }
     }
-    m.own(v3(0.42, 0.40, 0.26), AS_SKIN)
+    m.own(v3(0.42, 0.40, 0.26), SKIN)
     m.loft(l.move_by(0.10, 0.0, 0.0), [ring(-0.66, 0.36, 0.30), ring(-0.30, 0.46, 0.38), ring(0.30, 0.46, 0.38), ring(0.66, 0.36, 0.30)], 12)
-    m.own(v3(0.46, 0.17, 0.05), AS_CLOTH)
+    m.own(v3(0.46, 0.17, 0.05), CLOTH)
     m.blade(Mat.id().move_by(0.0, 0.46, 0.0), [v3(0.40, 0.0, 0.0), v3(0.20, 0.30, 0.0), v3(-0.10, 0.34, 0.0), v3(-0.46, 0.62, 0.0), v3(-0.40, 0.20, 0.0), v3(-0.52, 0.0, 0.0)], 0.030)
 }
 
@@ -381,27 +381,27 @@ priv fn serpent_coil(mut m: Mesh) {
 priv fn serpent_head(mut m: Mesh) {
     let l = Mat.id().rot_z(-sim.PI * 0.5)
     let skin = v3(0.036, 0.190, 0.190)
-    m.own(skin, AS_METAL)
+    m.own(skin, METAL)
     m.loft(l, [Ring { y: -0.72, rx: 0.34, rz: 0.36, x: 0.06 }, Ring { y: -0.35, rx: 0.44, rz: 0.52, x: -0.02 }, Ring { y: 0.05, rx: 0.36, rz: 0.50, x: -0.02, sq: 0.15 }, Ring { y: 0.45, rx: 0.22, rz: 0.36, x: 0.02, sq: 0.3 }, Ring { y: 0.85, rx: 0.17, rz: 0.27, x: 0.04, sq: 0.35 }, Ring { y: 1.02, rx: 0.08, rz: 0.15, x: 0.07, sq: 0.2 }], 16)
-    m.own(skin.mul(1.6), AS_METAL)
+    m.own(skin.mul(1.6), METAL)
     for s in 0..2u64 {
         let z: f32 = if s == 0 { 1.0 } else { -1.0 }
         // Brow ridges, nostrils, fangs, and branching antlers.
         m.tube(Mat.id(), [v3(0.62, 0.20, z * 0.14), v3(0.30, 0.34, z * 0.30), v3(-0.05, 0.40, z * 0.38), v3(-0.40, 0.42, z * 0.36)], [0.040, 0.085, 0.075, 0.020], 7)
         m.ball(Mat.id().move_by(0.93, 0.12, z * 0.12).scale(0.09, 0.06, 0.06), 5, 8, 0.0, 1)
-        m.own(IVORY, AS_STONE)
+        m.own(IVORY, STONE)
         m.tube(Mat.id(), [v3(0.86, -0.08, z * 0.18), v3(0.89, -0.24, z * 0.19), v3(0.84, -0.40, z * 0.17)], [0.040, 0.028, 0.002], 7)
         for k in 0..4u64 { m.drum(Mat.id().move_by(0.66 - k.to_f32() * 0.16, -0.12, z * (0.24 + k.to_f32() * 0.035)).rot_x(sim.PI), 0.030, 0.0, 0.0, 0.13, 5, true) }
-        m.own(v3(0.40, 0.28, 0.14), AS_WOOD)
+        m.own(v3(0.40, 0.28, 0.14), WOODEN)
         m.tube(Mat.id(), [v3(-0.30, 0.36, z * 0.22), v3(-0.62, 0.72, z * 0.36), v3(-1.00, 1.00, z * 0.42), v3(-1.30, 1.38, z * 0.56)], [0.080, 0.064, 0.044, 0.005], 8)
         m.tube(Mat.id(), [v3(-0.62, 0.72, z * 0.36), v3(-0.60, 1.02, z * 0.50), v3(-0.72, 1.28, z * 0.56)], [0.052, 0.034, 0.004], 7)
         m.tube(Mat.id(), [v3(-1.00, 1.00, z * 0.42), v3(-1.32, 1.02, z * 0.34), v3(-1.58, 1.16, z * 0.30)], [0.042, 0.026, 0.004], 7)
-        m.own(skin.mul(1.6), AS_METAL)
+        m.own(skin.mul(1.6), METAL)
     }
     // Mane.
     for k in 0..15u64 {
         let a = (k.to_f32() - 7.0) * 0.26
-        m.own(v3(0.46, 0.17, 0.05).mul(0.7 + (k % 3).to_f32() * 0.25), AS_CLOTH)
+        m.own(v3(0.46, 0.17, 0.05).mul(0.7 + (k % 3).to_f32() * 0.25), CLOTH)
         let at = Mat.id().move_by(-0.50, 0.02, 0.0).rot_x(a).move_by(0.0, 0.38, 0.0).rot_z(1.25 + (k % 2).to_f32() * 0.20)
         m.blade(at.rot_y(sim.PI * 0.5), [v3(-0.09, 0.0, 0.0), v3(0.09, 0.0, 0.0), v3(0.07, 0.45, 0.0), v3(0.0, 0.85 + (k % 3).to_f32() * 0.14, 0.0), v3(-0.07, 0.45, 0.0)], 0.030)
     }
@@ -410,11 +410,11 @@ priv fn serpent_head(mut m: Mesh) {
 /// The lower jaw, hinged at the origin.
 priv fn serpent_jaw(mut m: Mesh) {
     let l = Mat.id().rot_z(-sim.PI * 0.5)
-    m.own(v3(0.030, 0.150, 0.155), AS_METAL)
+    m.own(v3(0.030, 0.150, 0.155), METAL)
     m.loft(l, [Ring { y: -0.10, rx: 0.12, rz: 0.40, sq: 0.2 }, Ring { y: 0.35, rx: 0.10, rz: 0.32, sq: 0.3 }, Ring { y: 0.85, rx: 0.08, rz: 0.22, sq: 0.3 }, Ring { y: 1.12, rx: 0.04, rz: 0.10, x: -0.02 }], 12)
-    m.own(v3(0.42, 0.07, 0.07), AS_SKIN)
+    m.own(v3(0.42, 0.07, 0.07), SKIN)
     m.loft(l.move_by(-0.075, 0.0, 0.0), [Ring { y: 0.0, rx: 0.05, rz: 0.28 }, Ring { y: 0.6, rx: 0.05, rz: 0.20 }, Ring { y: 0.95, rx: 0.02, rz: 0.08 }], 9)
-    m.own(IVORY, AS_STONE)
+    m.own(IVORY, STONE)
     for k in 0..8u64 {
         let z: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
         let f = (k / 2).to_f32()

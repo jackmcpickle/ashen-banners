@@ -209,7 +209,7 @@ pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
         }
     }
     let m = Mesh.new()
-    m.mat = AS_SOIL + OWN
+    m.mat = SOIL + PAINTED
     for j in 0..GRID {
         for i in 0..GRID {
             let x = i.to_f32() * 0.5
