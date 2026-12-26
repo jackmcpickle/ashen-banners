@@ -88,7 +88,7 @@ static float grain_read(float2 p) {
 enum { SS = 2, GLOWS = 8 };
 // A mesh holds vertices of one kind or the other.
 typedef struct { AbVert *v; AbPoint *p; uint32_t *ix; size_t nv, ni; AbBall ball; } Mesh;
-typedef struct { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span; } Model;  // set: one more than its number, or 0
+typedef struct { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span; bool painted; } Model;  // set: one more than its number, or 0
 typedef struct { Pic mips[MIPS]; int count; } Picture;
 static Mesh meshes[MESHES];
 static Model models[MODELS];
@@ -176,6 +176,9 @@ void ab_dress(uint32_t model, uint32_t set, float span) {
     models[model].set = set + 1;
     models[model].span = span;
 }
+void ab_painted(uint32_t model) {
+    if (model < MODELS) models[model].painted = true;
+}
 
 static float4 repeated(const Pic *t, float2 uv) {
     float x = fract(uv.x) * t->w - 0.5f, y = fract(uv.y) * t->h - 0.5f;
@@ -226,7 +229,7 @@ static float4 xf(const float4 *m, float3 p) { return project(m[0], m[1], m[2], m
 static float3 v3(const float *f) { return V3(f[0], f[1], f[2]); }
 static float4 v4(const float *f) { return V4(f[0], f[1], f[2], f[3]); }
 
-typedef struct { float4 clip; float3 world, normal, color; float2 uv; float3 local, finish; int kind; } Vtx;
+typedef struct { float4 clip; float3 world, normal, color; float2 uv; float3 local, finish; float moss; int kind; } Vtx;
 
 // Places a vertex and its normal by the rows of a transform.
 static Vtx placed(const float *pos, float3 normal, float4 a, float4 b, float4 c) {
@@ -237,13 +240,14 @@ static Vtx placed(const float *pos, float3 normal, float4 a, float4 b, float4 c)
     o.normal = normalize(x * (normal.x / fmaxf(dot(x, x), 1e-6f)) + y * (normal.y / fmaxf(dot(y, y), 1e-6f)) + z * (normal.z / fmaxf(dot(z, z), 1e-6f)));
     o.local = p.xyz * V3(length(x), length(y), length(z));
     o.uv = p.xy;
+    o.moss = 0;
     return o;
 }
 
 // `span` is above 0 for a textured model.
-static Vtx point(const AbPoint *v, const AbBody *body, const AbBone *t, float span, float time) {
+static Vtx point(const AbPoint *v, const AbBody *body, const AbBone *t, float span, bool paint, float time) {
     float4 a = V4(0, 0, 0, 0), b = a, c = a;
-    for (int k = 0; k < 4 && (!k || v->weights[k]); k++) {
+    for (int k = 0; k < 4 && (!k || (v->weights[0] < 255 && v->weights[k])); k++) {
         const AbBone *at = &t[body->bone + v->bones[k]];
         float w = v->weights[k] / 255.0f;
         a += v4(at->row0) * w; b += v4(at->row1) * w; c += v4(at->row2) * w;
@@ -255,6 +259,10 @@ static Vtx point(const AbPoint *v, const AbBody *body, const AbBone *t, float sp
         o.uv = V2(v->color[0] | v->color[1] << 8, v->color[2] | v->color[3] << 8) / 65535.0f * span;
         o.color = mix(V3(1, 1, 1), v3(body->color), v->surface[1] / 255.0f);
         o.finish.x = fmaxf(v->normal[3], 0) / 127.0f;
+        if (paint) {
+            o.color = dyed(V3(v->bones[1], v->bones[2], v->bones[3]) / 255.0f, v3(body->color), v->surface[1] / 255.0f);
+            o.moss = v->weights[1] / 255.0f;
+        }
     }
     o.kind = surface_of_point(v->surface[0]);
     o.world += sway(o.kind, o.local, o.world, time);
@@ -324,6 +332,7 @@ static void raster(WORLD, const float *color, const float *misc, const Picture *
                 float4 tilt = painted(&set[AB_NORMAL], uv, step[0], step[1], V4(0.5f, 0.5f, 0, 1));
                 bent = tilted(n, tilt.xy * 2 - 1, b->world - a->world, c->world - a->world, b->uv - a->uv, c->uv - a->uv);
                 col *= painted(&set[AB_COLOR], uv, step[0], step[1], V4(1, 1, 1, 1)).xyz;
+                col = mossy(col, a->moss * fa + b->moss * fb + c->moss * fc);
                 finish.x *= painted(&set[AB_OPEN], uv, step[0], step[1], V4(1, 1, 1, 1)).x;
             }
             scene.c[k] = shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, meets_sun(a->kind, n, AIR) ? sun_at(&near_map, &far_map, wp, n, is_close(wp, AIR), AIR) : 1, AIR);
@@ -336,7 +345,7 @@ static Vtx lerp_v(const Vtx *a, const Vtx *b, float t) {
     o.clip = a->clip + (b->clip - a->clip) * t; o.world = a->world + (b->world - a->world) * t;
     o.normal = a->normal + (b->normal - a->normal) * t; o.color = a->color + (b->color - a->color) * t;
     o.uv = a->uv + (b->uv - a->uv) * t; o.local = a->local + (b->local - a->local) * t;
-    o.finish = a->finish + (b->finish - a->finish) * t;
+    o.finish = a->finish + (b->finish - a->finish) * t; o.moss = a->moss + (b->moss - a->moss) * t;
     return o;
 }
 
@@ -345,7 +354,7 @@ static void draw(WORLD, const AbInst *in, const AbBody *body, const AbBone *t, c
     const Picture *set = model && model->set && sets[model->set - 1][AB_COLOR].count ? sets[model->set - 1] : NULL;
     const float4 *vp = mode == 3 ? G.light_vp : mode == 5 ? G.light_far : G.view_proj;
     Vtx *vs = malloc(m->nv * sizeof *vs);
-    for (size_t i = 0; i < m->nv; i++) { vs[i] = body ? point(&m->p[i], body, t, set ? model->span : 0, G.eye.w) : vertex(&m->v[i], in, G.eye.w, mode != 1 && mode != 2); vs[i].clip = xf(vp, vs[i].world); }
+    for (size_t i = 0; i < m->nv; i++) { vs[i] = body ? point(&m->p[i], body, t, set ? model->span : 0, set && model->painted, G.eye.w) : vertex(&m->v[i], in, G.eye.w, mode != 1 && mode != 2); vs[i].clip = xf(vp, vs[i].world); }
     for (size_t i = 0; i + 2 < m->ni; i += 3) {
         Vtx t[3] = {vs[m->ix[i]], vs[m->ix[i + 1]], vs[m->ix[i + 2]]}, o[4];
         const float near = 0.05f;

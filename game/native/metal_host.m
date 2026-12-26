@@ -73,7 +73,7 @@ static NSUInteger glows;
 static int coarse;           // how many times the scene has dropped to fewer pixels
 static _Atomic double took;  // milliseconds of GPU time for the last finished frame
 static id<MTLBuffer> insts[FLIGHT], quads[FLIGHT], bodies[FLIGHT], bones[FLIGHT];
-typedef struct Model { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span; } Model;  // set: one more than its number, or 0
+typedef struct Model { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span[2]; } Model;  // set: one more than its number, or 0; span: see dressed_v
 
 static Mesh meshes[MESHES];
 static Model models[MODELS];
@@ -477,7 +477,11 @@ int32_t ab_paint(uint32_t set, uint32_t kind, uint32_t w, uint32_t h, uint32_t l
 void ab_dress(uint32_t model, uint32_t set, float span) {
     if (model >= MODELS || set >= SETS) return;
     models[model].set = set + 1;
-    models[model].span = span;
+    models[model].span[0] = span;
+}
+
+void ab_painted(uint32_t model) {
+    if (model < MODELS) models[model].span[1] = 1;
 }
 
 // Where a frame's instances and bodies go, once for each view that sees them.
@@ -534,7 +538,7 @@ static void draw_pass(id<MTLRenderCommandEncoder> e, const View *v, uint32_t pas
         if (r.pass != pass || (which != ANY && is_dressed(r.model) != (which == DRESSED))) continue;
         if (which == DRESSED) {
             const Set *set = &sets[r.model->set - 1];
-            [e setVertexBytes:&r.model->span length:sizeof(float) atIndex:5];
+            [e setVertexBytes:r.model->span length:sizeof r.model->span atIndex:5];
             [e setFragmentTexture:set->pictures[AB_COLOR] atIndex:6];
             [e setFragmentTexture:set->pictures[AB_NORMAL] ?: smooth atIndex:7];
             [e setFragmentTexture:set->pictures[AB_OPEN] ?: open_all atIndex:8];

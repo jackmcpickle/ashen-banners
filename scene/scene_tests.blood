@@ -195,6 +195,14 @@ test "a textured vertex carries its place in the picture instead of a colour" {
     assert p.normal[1] == 127 && p.normal[3] == 127
 }
 
+test "paint on a rigid vertex can't be taken for bones" {
+    let coat = Coat { col: v3(0.0, 0.0, 0.0), surface: STONE }
+    let p = painted_point(v3(0.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), 0.0, 0.0, coat, v3(0.25, 1.0, 0.0), 1.0)
+    // Both hosts stop at a first weight of 255, whatever follows it.
+    assert p.bones[0] == 0 && p.weights[0] == 255
+    assert p.bones[1] == 128 && p.bones[2] == 255 && p.bones[3] == 0 && p.weights[1] == 255
+}
+
 test "the stand-in's pictures hold every level of detail" {
     let blocks: u64 = 0
     for k in 0..STAND_IN_LEVELS { blocks += ((STAND_IN_TEXELS >> k) / 4 * ((STAND_IN_TEXELS >> k) / 4)).to_u64() }

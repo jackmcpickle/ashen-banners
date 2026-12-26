@@ -70,6 +70,11 @@ enum { AB_COLOR, AB_NORMAL, AB_OPEN };  // BC1, sRGB; BC5, x along u and y along
 int32_t ab_paint(uint32_t set, uint32_t kind, uint32_t w, uint32_t h, uint32_t levels, const uint8_t *blocks, size_t n);
 // Dresses a model in a set. Texture coordinates run from 0 to `span` and repeat at each whole number.
 void ab_dress(uint32_t model, uint32_t set, float span);
+// Says that the vertices of a rigid textured model carry paint in the bytes that bones would use:
+// bones[1..3] are a colour that multiplies the texture, stored as square roots, so 255s change nothing,
+// and weights[1] is how mossy the place is. bones[0] stays 0 and weights[0] 255, which is what keeps
+// every pass from reading the rest as bones.
+void ab_painted(uint32_t model);
 // Slots: 0 the font, 1 the battlefield map, 2 the height of the ground (see bed_depth in shade.inc).
 void ab_texture(uint32_t slot, uint32_t w, uint32_t h, uint32_t channels, const uint8_t *data, size_t n);
 void ab_poll(AbInput *in);

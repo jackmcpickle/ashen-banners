@@ -18,6 +18,7 @@ struct Solid {
     float3 misc [[flat]];  // glow, flash, champion rim
     float3 finish;         // baked occlusion, gloss, glow
     float2 uv;
+    float moss;
 };
 struct Fx {
     float4 clip [[position]];
@@ -107,6 +108,7 @@ static inline Solid body(Point v, Body i, const device Bone *bones, constant Glo
     o.misc = i.misc.xyw;
     o.finish = float3(float(v.color.w) / 255.0f, float(v.surface.z) / 256.0f, float(v.surface.w) / 255.0f);
     o.uv = float2(0.0f);
+    o.moss = 0.0f;
     return o;
 }
 
@@ -115,14 +117,20 @@ vertex Solid body_v(uint id [[vertex_id]], uint n [[instance_id]], const device 
     return body(vs[id], is[n], bones, G);
 }
 
-// A textured model: `span` stretches the texture coordinate, and the colour is only the dye.
+// A textured model: `span` stretches the texture coordinate, its second number is above 0 if the
+// vertices are painted (see ab_painted), and the colour is only the dye and the paint.
 vertex Solid dressed_v(uint id [[vertex_id]], uint n [[instance_id]], const device Point *vs [[buffer(0)]], const device Body *is [[buffer(1)]],
-                       constant Globals &G [[buffer(2)]], const device Bone *bones [[buffer(4)]], constant float &span [[buffer(5)]]) {
+                       constant Globals &G [[buffer(2)]], const device Bone *bones [[buffer(4)]], constant float2 &span [[buffer(5)]]) {
     Point v = vs[id];
-    Solid o = body(v, is[n], bones, G);
-    o.uv = float2(as_type<ushort2>(v.color)) / 65535.0f * span;
-    o.color = mix(float3(1.0f), is[n].color.xyz, float(v.surface.y) / 255.0f);
+    Body i = is[n];
+    Solid o = body(v, i, bones, G);
+    o.uv = float2(as_type<ushort2>(v.color)) / 65535.0f * span.x;
+    o.color = mix(float3(1.0f), i.color.xyz, float(v.surface.y) / 255.0f);
     o.finish.x = float(max(v.normal.w, char(0))) / 127.0f;
+    if (span.y > 0.0f) {
+        o.color = dyed(float3(v.bones.yzw) / 255.0f, i.color.xyz, float(v.surface.y) / 255.0f);
+        o.moss = float(v.weights.y) / 255.0f;
+    }
     return o;
 }
 
@@ -145,6 +153,7 @@ vertex Solid solid_v(uint id [[vertex_id]], uint n [[instance_id]], const device
     o.misc = i.misc.xyw;
     o.finish = float3(1.0f, 0.5f, 0.0f);
     o.uv = float2(0.0f);
+    o.moss = 0.0f;
     return o;
 }
 
@@ -167,7 +176,7 @@ static inline float4 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, TEX pai
     float2 tilt = bumps.sample(s, v.uv).xy * 2.0f - 1.0f;
     float3 bent = tilted(n, tilt, dfdx(v.world), dfdy(v.world), dfdx(v.uv), dfdy(v.uv));
     v.finish.x *= open.sample(s, v.uv).x;
-    return shade_surface(v.kind, v.color * paint.sample(s, v.uv).xyz, bent, v.local, v.world, v.misc, v.finish, 0.0f, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, AIR);
+    return shade_surface(v.kind, mossy(v.color * paint.sample(s, v.uv).xyz, v.moss), bent, v.local, v.world, v.misc, v.finish, 0.0f, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, AIR);
 }
 
 fragment float4 dressed_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],

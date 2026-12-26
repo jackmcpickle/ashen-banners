@@ -124,6 +124,15 @@ pub fn textured_point(p: V3, n: V3, u: f32, v: f32, c: Coat, bones: [u8; 4], wei
     q
 }
 
+/// Packs a vertex of a rigid textured model that `Host.painted` was told of. `paint` multiplies the
+/// texture, and `moss` runs from 0 to 1.
+pub fn painted_point(p: V3, n: V3, u: f32, v: f32, c: Coat, paint: V3, moss: f32) -> Point {
+    let q = textured_point(p, n, u, v, c, [0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])
+    q.bones = [0, byte(std.f32.sqrt(sim.fmax(paint.x, 0.0))), byte(std.f32.sqrt(sim.fmax(paint.y, 0.0))), byte(std.f32.sqrt(sim.fmax(paint.z, 0.0)))]
+    q.weights[1] = byte(moss)
+    q
+}
+
 priv fn short(x: f32) -> u32 { (sim.clampf(x, 0.0, 1.0) * 65535.0 + 0.5).to_u32() }
 priv fn byte(x: f32) -> u8 { (sim.clampf(x, 0.0, 1.0) * 255.0 + 0.5).to_u8() }
 priv fn signed(x: f32) -> i8 { std.f32.round(sim.clampf(x, 0.0 - 1.0, 1.0) * 127.0).to_i8() }

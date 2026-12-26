@@ -59,6 +59,11 @@ FN int surface_of(float mat, float guess, float3 color) {
 
 // The colour of a model's vertex, which was stored as square roots, `amount` of it dyed by its body.
 FN float3 dyed(float3 stored, float3 dye, float amount) { return stored * stored * mix(V3(1.0f, 1.0f, 1.0f), dye, amount); }
+// Moss takes hold where it's painted, thinnest on the brightest texels, which stand proud.
+FN float3 mossy(float3 c, float moss) {
+    float grip = clamp(moss * 1.6f - dot(c, V3(0.2126f, 0.7152f, 0.0722f)) * 0.8f, 0.0f, 1.0f);
+    return mix(c, V3(0.105f, 0.150f, 0.028f) * (0.6f + 0.35f * dot(c, V3(1.0f, 1.0f, 1.0f))), grip);
+}
 FN int surface_of_point(int m) { return m >= 20 ? m - 20 : (m == 0 || m == 2 ? 11 : m); }
 
 // Wind. `q` is the place in the model, in metres from its root, and `p` the place in the world.
