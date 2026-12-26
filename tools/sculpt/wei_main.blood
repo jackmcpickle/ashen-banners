@@ -123,11 +123,14 @@ fn wei_check(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     }
 }
 
-/// Bakes him in full: the file the game loads.
-fn wei_bake(path: str, texels: u64) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+/// Bakes the file the game loads. A `quick` one looks for hidden faces only in the first pose, so bending
+/// him may open gaps: it is for trying things out.
+fn wei_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let which: Vec<u64> = [k for k in 0..WEI_PARTS + 1]
     let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(wei_raw(k), 1.0) })
-    let a = dress("wei", pieces, wei_poses(), Plan { counts: [45000, 12000, 3600, 0] }, texels)?
+    let poses: Vec<Vec<scene.Mat>> = []
+    if !quick { poses = wei_poses() }
+    let a = dress("wei", pieces, poses, Plan { counts: [45000, 12000, 3600, 0] }, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
     std.sys.Fs.write(path, bytes)?
@@ -222,9 +225,10 @@ namespace tools.sculpt.wei
 pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if args[0] == "bake" { tools.sculpt.wei_bake(args[1], std.num.parse_u64(args[2])?)? }
+        if args[0] == "bake" { tools.sculpt.wei_bake(args[1], std.num.parse_u64(args[2])?, args.len() > 3)? }
         if args[0] == "check" { tools.sculpt.wei_check(args[1])? }
         if args[0] == "strip" { for k in 3..args.len() { tools.sculpt.wei_strip(args[1], "${args[2]}/${args[k]}.png", args[k], false)? } }
+        if args[0] == "cost" { tools.sculpt.cast_cost()? }
         if args[0] == "draft" { tools.sculpt.wei_draft(args[1])? }
         if args[0] == "show" { tools.sculpt.wei_show(args[1], args[2], args[3], std.num.parse_u64(args[4])?, args[5])? }
     }

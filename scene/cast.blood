@@ -11,18 +11,27 @@ pub fn model_file(id: u64) -> str { match id { _ => "assets/wei.abm" } }
 /// The smallest share of the picture's half height that each level of a champion serves.
 pub const HERO_UNTIL: [f32; 4] = [0.30, 0.10, 0.0, 0.0]
 
-const WEI_BONES: u64 = 50
+// What a new champion adds: a line in each of these, and in `sculpted` and `model_file` above.
+
+/// How many bones a champion's model uses.
+priv fn hero_bones(id: u64) -> u64 { match id { _ => 50 } }
+/// What hangs from them.
+priv fn hero_strands(id: u64) -> Vec<Strand> { match id { 0 => wei_strands(), _ => [] } }
+/// How they stand at this moment of what they are doing. `from` is how they stood when it began.
+pub fn hero_stance(id: u64, u: sim.Unit, m: sim.Move, from: Stance, time: f32) -> Stance { match id { _ => wei_stance(u, m, from, time) } }
 
 /// One champion's body: how it stands now and stood a step ago, how it stood when the present act began,
 /// and what that act is.
-pub struct Actor { now: Stance, was: Stance, from: Stance, act: sim.Act, ix: u8, t: f32, moving: bool, swing: Swing, set: bool }
+pub struct Actor { id: u64, now: Stance, was: Stance, from: Stance, act: sim.Act, ix: u8, t: f32, moving: bool, swing: Swing, set: bool }
 
-pub struct Cast { strands: Vec<Strand>, actors: Vec<Actor> }
+pub struct Cast { strands: Vec<Vec<Strand>>, actors: Vec<Actor> }
 
 pub fn Cast.new() -> Cast {
     let actors: Vec<Actor> = []
     for _ in 0..sim.HEROES { actors.push(blank_actor()) }
-    Cast { strands: wei_strands(), actors: move actors }
+    let strands: Vec<Vec<Strand>> = []
+    for id in 0..sim.HEROES { strands.push(hero_strands(id)) }
+    Cast { strands: move strands, actors: move actors }
 }
 
 /// Every bone's way from its first place to its place in the world, but for the ones on springs.
@@ -32,41 +41,46 @@ fn stand(s: Stance, base: Mat) -> [Mat; 60] {
     bones
 }
 
-/// Moves the champion in `seat` on by one step of the sim. `m` is the move they are in the middle of and
+/// Moves champion `id`, who plays in `seat`, on by one step of the sim. `m` is the move they are in the middle of and
 /// `base` is where they stand and face.
-pub fn Cast.step(mut c: Cast, seat: u64, u: sim.Unit, m: sim.Move, base: Mat, time: f32, dt: f32) {
+pub fn Cast.step(mut c: Cast, seat: u64, id: u64, u: sim.Unit, m: sim.Move, base: Mat, time: f32, dt: f32) {
     let moving = u.vel.len2() > 0.01
     let a = std.mem.replace(mut c.actors[seat], blank_actor())
+    if a.id != id {
+        a.set = false
+        a.swing = Swing.new()
+    }
     let began = !a.set || u.act != a.act || u.act_ix != a.ix || u.act_t < a.t || (u.act is .Guard && moving != a.moving)
     if began {
-        a.from = if a.set { a.now } else { wei_stance(sim.Unit { act_t: 9.0 }, m, Stance {}, time) }
+        a.from = if a.set { a.now } else { hero_stance(id, sim.Unit { act_t: 9.0 }, m, Stance {}, time) }
         a.act = u.act
         a.ix = u.act_ix
         a.moving = moving
     }
+    a.id = id
     a.t = u.act_t
-    let next = wei_stance(u, m, a.from, time)
+    let next = hero_stance(id, u, m, a.from, time)
     a.was = if a.set { a.now.unwound(next) } else { next }
     a.now = next
     a.set = true
     let bones = stand(next, base)
     let gust = 1.0 + 0.6 * std.f32.sin(time * 1.3 + u.home.x)
-    a.swing.step(c.strands, mut bones, v3(0.0 - 0.9 * gust, 0.0, 0.7 * gust), base.t.y - u.z, dt)
+    a.swing.step(c.strands[id], mut bones, v3(0.0 - 0.9 * gust, 0.0, 0.7 * gust), base.t.y - u.z, dt)
     c.actors[seat] = move a
 }
-priv fn blank_actor() -> Actor { Actor { now: Stance {}, was: Stance {}, from: Stance {}, act: .Idle, ix: 0, t: 0.0, moving: false, swing: Swing.new(), set: false } }
+priv fn blank_actor() -> Actor { Actor { id: 0, now: Stance {}, was: Stance {}, from: Stance {}, act: .Idle, ix: 0, t: 0.0, moving: false, swing: Swing.new(), set: false } }
 
 /// The bones of the champion in `seat`, `alpha` of the way from the step before to the last one.
 pub fn Cast.bones(c: Cast, seat: u64, base: Mat, alpha: f32) -> [Mat; 60] {
     let bones = stand(c.actors[seat].was.mix(c.actors[seat].now, alpha), base)
-    c.actors[seat].swing.bend(c.strands, mut bones, alpha)
+    c.actors[seat].swing.bend(c.strands[c.actors[seat].id], mut bones, alpha)
     bones
 }
 
 /// `alpha` is how far the picture is from the step before to the last one, and an `opacity` below 1 fades them.
 pub fn Cast.draw(c: Cast, mut f: Frame, seat: u64, id: u64, base: Mat, team: V3, alpha: f32, opacity: f32, flash: f32) {
     let bones = c.bones(seat, base, alpha)
-    let out: Vec<Bone> = Vec.with_capacity<Bone>(WEI_BONES)
-    for k in 0..WEI_BONES { out.push(bone(bones[k])) }
+    let out: Vec<Bone> = Vec.with_capacity<Bone>(hero_bones(id))
+    for k in 0..hero_bones(id) { out.push(bone(bones[k])) }
     f.put_model(id, out, team, opacity, 0.0, flash)
 }
