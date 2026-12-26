@@ -5,6 +5,8 @@
 ///   ASHEN_SCREEN      select, play (default), board, pause or end
 ///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then
 ///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..3 casts that skill just before
+///   ASHEN_YAW, ASHEN_PITCH, ASHEN_DIST place the camera; ASHEN_X and ASHEN_Y (metres) move your champion first
+///   ASHEN_COST=1      also print what the frame costs: instances, draw ranges, triangles, and build time
 ///   ASHEN_SMOKE=secs  open the window, start a match, play itself for that long, then exit
 namespace game
 
@@ -242,6 +244,11 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
             stage.time = w.time
         }
         let u = w.units[w.heroes[seat].unit.ix.to_u64()]
+        // Look at any place on the map, not just where the match has led.
+        let i = w.heroes[seat].unit.ix.to_u64()
+        let spot = sim.v2(env_num("ASHEN_X", u.pos.x.to_f64()).to_f32(), env_num("ASHEN_Y", u.pos.y.to_f64()).to_f32())
+        w.units[i].pos = spot
+        w.units[i].prev = spot
         let yaw = env_num("ASHEN_YAW", u.facing.to_f64()).to_f32()
         upload_map(w, side)
         stage.follow(w, seat, yaw, env_num("ASHEN_PITCH", 0.42).to_f32(), env_num("ASHEN_DIST", 10.5).to_f32(), 1.0, true)
@@ -256,9 +263,30 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
             if what == "board" { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
         }
     }
+    if env_num("ASHEN_COST", 0.0) > 0.0 { cost(mut stage, w, id, side, seat, what)? }
     let _ = Host.capture(path)
     let r = present(mut stage, sw, sh)
     std.sys.Stdio.write_out(if r == 1 { "wrote $path\n" } else { "could not write $path\n" })?
+}
+
+/// Prints what the current frame holds, and how long the world takes to build: the median of 200 goes.
+priv fn cost(mut stage: scene.Stage, w: sim.World, id: u64, side: sim.Team, seat: u64, what: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let probe = scene.Frame.new()
+    let runs: Vec<u64> = []
+    std.mem.swap(mut stage.frame, mut probe)
+    for _ in 0..200u64 {
+        let t0 = std.perf.now_ns()
+        stage.frame.clear()
+        if what == "select" { stage.showcase(w, id, side) } else { stage.world(w, seat, 1.0) }
+        stage.frame.seal()
+        runs.push(std.perf.now_ns() - t0)
+    }
+    std.mem.swap(mut stage.frame, mut probe)
+    runs.sort()
+    let tris: u64 = 0
+    for r in probe.ranges { tris += scene.build_mesh(r.mesh.to_u64()).idx.len() / 3 * r.count.to_u64() }
+    tris += 2 * (scene.GRID - 1) * (scene.GRID - 1)
+    std.sys.Stdio.write_out("${probe.insts.len()} instances, ${probe.ranges.len()} ranges, $tris triangles, ${runs[100] / 1000} us (best ${runs[0] / 1000})\n")?
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {

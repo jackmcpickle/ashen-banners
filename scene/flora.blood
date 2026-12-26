@@ -1,0 +1,386 @@
+/// Trees, undergrowth and rock. Leaves are single flat shapes that borrow the crown's own normals,
+/// so a tree shades as one soft mass with a ragged edge. Everything stands on y = 0. Foliage takes
+/// its colour from the instance; bark and stone bring their own.
+namespace scene
+
+const BARK: V3 = V3 { x: 0.095, y: 0.058, z: 0.036 }
+
+/// A mass of leaves: a dark heart, then `n` leaves over it, lit from `mid` outward.
+priv fn clump(mut m: Mesh, c: V3, r: V3, n: u64, leaf: f32, mid: V3, mut rng: sim.Rng) {
+    m.tint(0.42, AS_LEAF)
+    m.ball(Mat.at(c).scale(r.x * 0.76, r.y * 0.72, r.z * 0.76), 5, 8, 0.10, 3)
+    for k in 0..n {
+        // Even spread over the ball, thin underneath.
+        let h = 1.0 - (k.to_f32() + 0.5) / n.to_f32() * 1.62
+        let a = k.to_f32() * 2.39996 + rng.span(-0.25, 0.25)
+        let s = std.f32.sqrt(sim.fmax(1.0 - h * h, 0.0))
+        let d = v3(std.f32.cos(a) * s, h, std.f32.sin(a) * s)
+        let p = c.add(v3(d.x * r.x, d.y * r.y, d.z * r.z).mul(rng.span(0.74, 0.98)))
+        let n_soft = d.mul(0.55).add(p.sub(mid).norm()).add(v3(0.0, 0.25, 0.0)).norm()
+        // Each leaf lies along the surface and hangs a little.
+        let along = d.cross(v3(0.0, 1.0, 0.2)).norm().mul(rng.span(-1.0, 1.0)).add(v3(0.0, -0.55, 0.0)).add(d.mul(0.75)).norm()
+        let side = along.cross(n_soft).norm().mul(leaf * rng.span(0.24, 0.36))
+        m.tint((0.74 + h * 0.24) * rng.span(0.82, 1.22), AS_LEAF)
+        m.leaf(p.sub(along.mul(leaf * 0.4)), along.mul(leaf * rng.span(0.85, 1.35)), side, n_soft, false)
+    }
+}
+
+/// A spreading broadleaf, 5 m tall. Plum, maple and ginkgo differ only in colour.
+pub fn broadleaf(mut m: Mesh) {
+    let rng = sim.Rng.new(51)
+    let o = Mat.id()
+    m.own(BARK, AS_WOOD)
+    m.tube(o, [v3(0.0, -0.3, 0.0), v3(0.02, 0.25, 0.0), v3(0.12, 1.1, 0.05), v3(0.02, 2.0, 0.02), v3(-0.10, 2.9, -0.04)], [0.34, 0.21, 0.15, 0.13, 0.08], 8)
+    m.tube(o, [v3(0.08, 1.7, 0.03), v3(0.55, 2.3, 0.35), v3(1.05, 2.8, 0.55)], [0.10, 0.075, 0.04], 6)
+    m.tube(o, [v3(0.03, 1.9, 0.0), v3(-0.50, 2.4, 0.30), v3(-1.05, 2.9, 0.45)], [0.09, 0.07, 0.04], 6)
+    m.tube(o, [v3(0.0, 2.0, 0.0), v3(0.05, 2.6, -0.55), v3(0.10, 3.0, -1.00)], [0.08, 0.06, 0.03], 6)
+    for k in 0..4u64 {
+        let a = k.to_f32() * 1.6 + 0.4
+        m.tube(o, [v3(std.f32.cos(a) * 0.10, 0.28, std.f32.sin(a) * 0.10), v3(std.f32.cos(a) * 0.38, 0.04, std.f32.sin(a) * 0.38), v3(std.f32.cos(a) * 0.62, -0.10, std.f32.sin(a) * 0.62)], [0.10, 0.075, 0.02], 5)
+    }
+    let mid = v3(0.0, 2.9, 0.0)
+    clump(mut m, v3(-0.05, 3.95, -0.05), v3(1.15, 0.80, 1.15), 84, 0.62, mid, mut rng)
+    clump(mut m, v3(1.10, 3.15, 0.50), v3(0.92, 0.62, 0.86), 56, 0.58, mid, mut rng)
+    clump(mut m, v3(-1.15, 3.30, 0.45), v3(0.90, 0.62, 0.90), 56, 0.58, mid, mut rng)
+    clump(mut m, v3(0.10, 3.30, -1.15), v3(0.95, 0.64, 0.82), 56, 0.58, mid, mut rng)
+    clump(mut m, v3(0.15, 2.90, 1.25), v3(0.66, 0.42, 0.60), 34, 0.50, mid, mut rng)
+}
+
+pub fn broadleaf_far(mut m: Mesh) {
+    m.own(BARK, AS_WOOD)
+    m.drum(Mat.id(), 0.20, 0.10, -0.2, 3.0, 5, true)
+    for (k, p) in [(0u64, v3(-0.05, 3.95, -0.05)), (1, v3(1.10, 3.15, 0.50)), (2, v3(-1.15, 3.30, 0.45)), (3, v3(0.10, 3.30, -1.15))] {
+        let from = m.verts.len()
+        m.tint(0.92, AS_LEAF)
+        let r: f32 = if k == 0 { 1.22 } else { 0.98 }
+        m.ball(Mat.at(p).scale(r, r * 0.70, r), 4, 7, 0.14, k + 31)
+        m.grade(from, p.y - r * 0.6, p.y + r * 0.6, 0.62, 1.16)
+    }
+}
+
+/// A tall pine with drooping boughs, 7 m.
+pub fn pine(mut m: Mesh) {
+    let rng = sim.Rng.new(77)
+    m.own(BARK.mul(0.9), AS_WOOD)
+    m.tube(Mat.id(), [v3(0.0, -0.3, 0.0), v3(0.0, 0.3, 0.0), v3(0.05, 2.5, 0.03), v3(0.0, 5.0, 0.0), v3(0.0, 6.6, 0.0)], [0.30, 0.19, 0.14, 0.08, 0.02], 7)
+    for t in 0..7u64 {
+        let f = t.to_f32() / 6.0
+        let y = 1.45 + t.to_f32() * 0.80
+        let r = 1.72 * (1.0 - f * 0.80)
+        m.tint(0.42, AS_LEAF)
+        m.drum(Mat.id(), r * 0.62, 0.05, y - 0.05, y + 0.95, 7, true)
+        let n: u64 = 9 - t / 2
+        for k in 0..n {
+            let a = (k.to_f32() + (t % 2).to_f32() * 0.5) / n.to_f32() * sim.TAU + rng.span(-0.12, 0.12)
+            let (s, c) = std.f32.sin_cos(a)
+            let l = r * rng.span(0.88, 1.12)
+            let out = v3(c, 0.0, s)
+            let across = v3(-s, 0.0, c)
+            let up = out.mul(0.55).add(v3(0.0, 0.85, 0.0)).norm()
+            let root = out.mul(0.10).add(v3(0.0, y + 0.45, 0.0))
+            let tip = out.mul(l).add(v3(0.0, -0.52 - f * 0.05, 0.0))
+            let k0 = rng.span(0.78, 1.18)
+            m.tint(k0, AS_LEAF)
+            m.leaf(root, tip, across.mul(l * 0.24), up, true)
+            // Two side sprays from half-way out.
+            for z in 0..2u64 {
+                let sg: f32 = if z == 0 { 1.0 } else { -1.0 }
+                m.tint(k0 * 0.86, AS_LEAF)
+                m.leaf(root.add(tip.mul(0.34)), tip.mul(0.52).add(across.mul(sg * l * 0.36)), out.mul(l * 0.12), up, true)
+            }
+        }
+    }
+    m.tint(1.1, AS_LEAF)
+    for k in 0..4u64 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 1.57)
+        m.leaf(v3(0.0, 6.35, 0.0), v3(c * 0.12, 0.75, s * 0.12), v3(-s * 0.10, 0.0, c * 0.10), v3(c * 0.7, 0.7, s * 0.7), false)
+    }
+}
+
+pub fn pine_far(mut m: Mesh) {
+    m.own(BARK, AS_WOOD)
+    m.drum(Mat.id(), 0.18, 0.10, -0.2, 2.0, 5, true)
+    for t in 0..4u64 {
+        let f = t.to_f32()
+        let from = m.verts.len()
+        m.tint(0.95, AS_LEAF)
+        m.drum(Mat.id().rot_y(f * 0.6), 1.62 - f * 0.34, 0.08, 1.15 + f * 1.30, 3.35 + f * 1.25, 7, true)
+        m.grade(from, 1.15 + f * 1.30, 3.35 + f * 1.25, 0.70, 1.10)
+    }
+}
+
+/// A stand of bamboo: upright culms with pale joints, bowing only at the top.
+pub fn bamboo(mut m: Mesh) {
+    let rng = sim.Rng.new(91)
+    for k in 0..7u64 {
+        let a = k.to_f32() * 2.4
+        let d = 0.16 + (k % 4).to_f32() * 0.17
+        let foot = v3(std.f32.cos(a) * d, -0.1, std.f32.sin(a) * d)
+        let bow = v3(std.f32.cos(a + 0.4), 0.0, std.f32.sin(a + 0.4))
+        let tall = 4.6 + (k * 3 % 5).to_f32() * 0.42
+        let r = 0.052 - (k % 3).to_f32() * 0.007
+        let p = foot
+        for j in 0..7u64 {
+            let f = (j + 1).to_f32() / 7.0
+            let q = foot.add(v3(0.0, tall * f * (1.0 - f * f * 0.05), 0.0)).add(bow.mul(f * f * f * 0.95))
+            let b = bone(p, p.sub(q).norm().mul(-1.0), v3(1.0, 0.0, 0.0))
+            let l = q.sub(p).length()
+            m.own(v3(0.150, 0.235, 0.060).mul(0.80 + (j % 2).to_f32() * 0.12 + f * 0.25), AS_WOOD)
+            m.drum(b, r * (1.0 - f * 0.55), r * (1.06 - f * 0.55), -l, 0.0, 5, true)
+            m.own(v3(0.34, 0.38, 0.18), AS_WOOD)
+            m.drum(b, r * (1.30 - f * 0.55), r * (1.30 - f * 0.55), -l - 0.012, -l + 0.022, 5, true)
+            p = q
+            if j < 3 { continue }
+            // Sprays of slim leaves from the upper joints.
+            for z in 0..5u64 {
+                let b1 = a + j.to_f32() * 1.9 + z.to_f32() * 1.26
+                let out = v3(std.f32.cos(b1), 0.0, std.f32.sin(b1))
+                let along = out.mul(rng.span(0.45, 0.75)).add(v3(0.0, rng.span(-0.42, -0.05), 0.0))
+                m.tint(rng.span(0.80, 1.30), AS_LEAF)
+                m.leaf(q.add(out.mul(0.05)), along, v3(-out.z, 0.0, out.x).mul(0.055), v3(out.x * 0.4, 0.9, out.z * 0.4).norm(), true)
+            }
+        }
+    }
+}
+
+/// A river willow: a leaning trunk and curtains of narrow leaves.
+pub fn willow(mut m: Mesh) {
+    let rng = sim.Rng.new(133)
+    let o = Mat.id()
+    m.own(BARK.mul(1.15), AS_WOOD)
+    m.tube(o, [v3(0.0, -0.3, 0.0), v3(0.05, 0.3, 0.0), v3(0.30, 1.4, 0.05), v3(0.45, 2.4, 0.0), v3(0.40, 3.3, 0.0)], [0.38, 0.25, 0.19, 0.15, 0.08], 8)
+    let mid = v3(0.4, 2.6, 0.0)
+    clump(mut m, v3(0.40, 3.75, 0.0), v3(1.45, 0.62, 1.40), 70, 0.55, mid, mut rng)
+    for k in 0..34u64 {
+        let a = k.to_f32() * 2.4
+        let d = 0.85 + (k % 4).to_f32() * 0.28
+        let (s, c) = std.f32.sin_cos(a)
+        let p = v3(0.40 + c * d, 3.75 - d * 0.28, s * d)
+        let n = v3(c, 0.35, s).norm()
+        let long: u64 = 3 + k % 3
+        for j in 0..long {
+            m.tint(rng.span(0.78, 1.08) * (1.05 - j.to_f32() * 0.05), AS_LEAF)
+            let step = v3(c * 0.07 * (1.0 - j.to_f32() * 0.3), -0.52, s * 0.07 * (1.0 - j.to_f32() * 0.3))
+            m.leaf(p, step.mul(1.12), v3(-s, 0.0, c).mul(0.115 - j.to_f32() * 0.012), n, true)
+            p = p.add(step)
+        }
+    }
+}
+
+/// What the fires left: a black trunk with bare forks.
+pub fn snag(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(v3(0.034, 0.028, 0.027), AS_WOOD)
+    m.tube(o, [v3(0.0, -0.3, 0.0), v3(0.03, 0.3, 0.0), v3(-0.08, 1.4, 0.06), v3(0.10, 2.6, 0.0), v3(0.02, 3.8, -0.10), v3(0.16, 4.9, -0.05)], [0.34, 0.21, 0.16, 0.12, 0.07, 0.008], 7)
+    m.tube(o, [v3(-0.05, 1.5, 0.05), v3(-0.60, 2.3, 0.25), v3(-0.75, 3.1, 0.50), v3(-1.20, 3.7, 0.55)], [0.09, 0.065, 0.040, 0.004], 6)
+    m.tube(o, [v3(-0.66, 2.6, 0.32), v3(-1.10, 2.8, 0.10), v3(-1.50, 3.2, 0.00)], [0.045, 0.030, 0.003], 5)
+    m.tube(o, [v3(0.08, 2.4, 0.0), v3(0.65, 3.0, -0.25), v3(0.90, 3.8, -0.20), v3(1.25, 4.3, -0.45)], [0.080, 0.055, 0.032, 0.003], 6)
+    m.tube(o, [v3(0.75, 3.3, -0.22), v3(1.20, 3.4, 0.10), v3(1.55, 3.8, 0.20)], [0.038, 0.024, 0.003], 5)
+    m.tube(o, [v3(0.04, 3.5, -0.08), v3(-0.25, 4.1, -0.45), v3(-0.30, 4.7, -0.70)], [0.050, 0.030, 0.003], 5)
+    // A few leaves that won't let go.
+    let rng = sim.Rng.new(7)
+    for p in [v3(-1.20, 3.7, 0.55), v3(-1.50, 3.2, 0.0), v3(1.25, 4.3, -0.45), v3(1.55, 3.8, 0.20), v3(-0.30, 4.7, -0.70)] {
+        for _ in 0..4u64 {
+            m.tint(rng.span(0.7, 1.2), AS_LEAF)
+            let a = rng.span(0.0, sim.TAU)
+            let (s, c) = std.f32.sin_cos(a)
+            m.leaf(p.add(v3(c * 0.10, rng.span(-0.12, 0.10), s * 0.10)), v3(c * 0.16, -0.16, s * 0.16), v3(-s * 0.06, 0.0, c * 0.06), v3(c * 0.4, 0.9, s * 0.4), true)
+        }
+    }
+}
+
+/// A round shrub about 1.1 m high.
+pub fn bush(mut m: Mesh) {
+    let rng = sim.Rng.new(17)
+    let mid = v3(0.0, 0.1, 0.0)
+    clump(mut m, v3(0.0, 0.48, 0.0), v3(0.66, 0.54, 0.62), 52, 0.40, mid, mut rng)
+    clump(mut m, v3(0.48, 0.30, 0.30), v3(0.44, 0.36, 0.44), 28, 0.35, mid, mut rng)
+    clump(mut m, v3(-0.38, 0.28, -0.34), v3(0.44, 0.34, 0.42), 26, 0.35, mid, mut rng)
+}
+
+/// Fronds that arch out of a crown, knee high.
+pub fn fern(mut m: Mesh) {
+    for k in 0..9u64 {
+        let a = k.to_f32() * 0.698 + (k % 2).to_f32() * 0.16
+        let (s, c) = std.f32.sin_cos(a)
+        let l = 0.62 + (k * 5 % 3).to_f32() * 0.14
+        let out = v3(c, 0.0, s)
+        let p = v3(0.0, 0.0, 0.0)
+        for j in 0..4u64 {
+            let f = j.to_f32()
+            let step = out.mul(l * 0.27).add(v3(0.0, 0.27 - f * 0.135, 0.0))
+            m.tint(0.62 + f * 0.15, AS_LEAF)
+            m.leaf(p, step.mul(1.5), v3(-s, 0.0, c).mul(0.120 - f * 0.018), v3(c * 0.35, 0.94, s * 0.35), true)
+            p = p.add(step)
+        }
+    }
+}
+
+/// A tuft of blades, 0.4 m high, dark at the root.
+pub fn grass(mut m: Mesh) {
+    let rng = sim.Rng.new(23)
+    for k in 0..11u64 {
+        let a = k.to_f32() * 2.4
+        let (s, c) = std.f32.sin_cos(a)
+        let d = 0.03 + (k % 5).to_f32() * 0.055
+        let h = rng.span(0.24, 0.46)
+        let lean = rng.span(0.05, 0.22)
+        let p = v3(c * d, -0.02, s * d)
+        let n = v3(c * 0.25, 0.95, s * 0.25)
+        let w = v3(-s, 0.0, c).mul(0.020)
+        m.tint(0.62, AS_LEAF)
+        let i0 = m.vert(p.sub(w), n)
+        let i1 = m.vert(p.add(w), n)
+        m.tint(rng.span(1.0, 1.35), AS_LEAF)
+        let i2 = m.vert(p.add(v3(c * lean, h, s * lean)), n)
+        for t in [i0, i1, i2, i0, i2, i1] { m.idx.push(t) }
+    }
+}
+
+/// Reeds and cattails at the water's edge, up to 1.7 m.
+pub fn reeds(mut m: Mesh) {
+    let rng = sim.Rng.new(29)
+    for k in 0..12u64 {
+        let a = k.to_f32() * 2.4
+        let (s, c) = std.f32.sin_cos(a)
+        let d = 0.05 + (k % 5).to_f32() * 0.09
+        let h = rng.span(0.9, 1.6)
+        let p = v3(c * d, -0.3, s * d)
+        let out = v3(c * 0.16, 0.0, s * 0.16)
+        m.tint(rng.span(0.75, 1.2), AS_LEAF)
+        m.leaf(p, v3(0.0, h, 0.0).add(out), v3(-s, 0.0, c).mul(0.030), v3(c * 0.5, 0.85, s * 0.5), true)
+        if k % 4 == 0 {
+            let q = p.add(v3(0.04, 0.0, 0.03))
+            m.own(v3(0.20, 0.22, 0.08), AS_WOOD)
+            m.drum(Mat.at(q), 0.010, 0.008, 0.0, h * 1.12, 4, true)
+            m.own(v3(0.15, 0.070, 0.030), AS_CLOTH)
+            m.drum(Mat.at(q), 0.030, 0.026, h * 1.00, h * 1.20, 6, true)
+        }
+    }
+}
+
+/// Five blossoms on stems. The petals take the instance's colour.
+pub fn flowers(mut m: Mesh) {
+    for k in 0..6u64 {
+        let a = k.to_f32() * 2.4
+        let (s, c) = std.f32.sin_cos(a)
+        let d = 0.06 + (k % 3).to_f32() * 0.10
+        let h = 0.24 + (k * 5 % 4).to_f32() * 0.055
+        let p = v3(c * d, 0.0, s * d)
+        m.own(v3(0.055, 0.115, 0.030), AS_LEAF)
+        m.leaf(p, v3(c * 0.05, h * 1.05, s * 0.05), v3(-s, 0.0, c).mul(0.010), v3(0.0, 1.0, 0.0), true)
+        m.leaf(p, v3(c * 0.16, h * 0.5, s * 0.16), v3(-s, 0.0, c).mul(0.028), v3(0.0, 1.0, 0.0), true)
+        let top = p.add(v3(c * 0.05, h, s * 0.05))
+        for j in 0..5u64 {
+            let (ps, pc) = std.f32.sin_cos(j.to_f32() * 1.2566 + a)
+            m.tint(1.0 - (j % 2).to_f32() * 0.12, AS_LEAF)
+            m.leaf(top, v3(pc * 0.085, 0.026, ps * 0.085), v3(-ps, 0.0, pc).mul(0.030), v3(pc * 0.3, 0.95, ps * 0.3), true)
+        }
+        m.own(v3(0.75, 0.50, 0.10), AS_PLAIN)
+        m.ball(Mat.at(top.add(v3(0.0, 0.010, 0.0))).scale(0.016, 0.014, 0.016), 3, 5, 0.0, 1)
+    }
+}
+
+/// Lily pads that lie on the water, with one flower open.
+pub fn lilies(mut m: Mesh) {
+    for k in 0..5u64 {
+        let a = k.to_f32() * 2.4
+        let d = 0.10 + k.to_f32() * 0.14
+        let r = 0.20 + (k % 3).to_f32() * 0.06
+        let c = v3(std.f32.cos(a) * d, 0.012 + k.to_f32() * 0.004, std.f32.sin(a) * d)
+        m.tint(0.85 + (k % 2).to_f32() * 0.25, AS_LEAF)
+        // A disc with a notch.
+        for j in 0..9u64 {
+            let b0 = a + 0.2 + j.to_f32() * 0.65
+            let b1 = b0 + 0.65
+            m.tri(c, c.add(v3(std.f32.cos(b0) * r, 0.006, std.f32.sin(b0) * r)), c.add(v3(std.f32.cos(b1) * r, 0.006, std.f32.sin(b1) * r)), v3(c.x, -5.0, c.z))
+        }
+    }
+    let f = v3(0.02, 0.03, 0.03)
+    for j in 0..10u64 {
+        let (s, c) = std.f32.sin_cos(j.to_f32() * 0.628)
+        let up: f32 = if j % 2 == 0 { 0.055 } else { 0.110 }
+        m.own(v3(0.72, 0.42, 0.50).mul(if j % 2 == 0 { 0.9 } else { 1.1 }), AS_LEAF)
+        m.leaf(f, v3(c * 0.115, up, s * 0.115), v3(-s, 0.0, c).mul(0.034), v3(c * 0.4, 0.9, s * 0.4), true)
+    }
+}
+
+/// A weathered boulder about a metre across.
+pub fn rock(mut m: Mesh) {
+    let from = m.verts.len()
+    m.tint(1.0, AS_STONE)
+    m.ball(Mat.id().move_by(0.0, 0.22, 0.0).rot_x(0.2).scale(0.98, 0.72, 0.86), 6, 9, 0.11, 3)
+    m.ball(Mat.id().move_by(0.62, 0.08, 0.38).rot_y(0.8).scale(0.44, 0.34, 0.40), 5, 7, 0.12, 8)
+    m.grade(from, -0.3, 0.9, 0.58, 1.12)
+}
+
+/// One mass of cliff: leaning, jointed columns with broken tops, about 3 m wide and 6 high.
+pub fn crag(mut m: Mesh, seed: u64) {
+    let rng = sim.Rng.new(seed)
+    let n: u64 = 8
+    for k in 0..n {
+        let a = k.to_f32() / n.to_f32() * sim.TAU + rng.span(-0.25, 0.25)
+        let d: f32 = if k == 0 { 0.0 } else { rng.span(0.60, 1.15) }
+        let r = rng.span(0.62, 1.00)
+        let tall = rng.span(3.0, 5.0) * (if k == 0 { 1.28 } else { 1.0 })
+        let at = Mat.id().move_by(std.f32.cos(a) * d, 0.0, std.f32.sin(a) * d).rot_y(rng.span(0.0, 3.0)).rot_z(rng.span(-0.07, 0.07)).rot_x(rng.span(-0.07, 0.07))
+        // Strata: every bed is a little out of line with the one below, with a ledge between.
+        let y: f32 = -0.8
+        let wide = r
+        while y < tall {
+            let h = rng.span(0.75, 1.55)
+            let top = sim.fmin(y + h, tall + 0.2)
+            let bed = at.move_by(rng.span(-0.09, 0.09), 0.0, rng.span(-0.09, 0.09)).rot_y(rng.span(-0.18, 0.18))
+            m.tint(rng.span(0.82, 1.14), AS_STONE)
+            m.drum(bed, wide * rng.span(0.98, 1.08), wide * rng.span(0.86, 0.96), y, top, 6, false)
+            wide = wide * rng.span(0.86, 0.97)
+            y = top - 0.02
+        }
+    }
+    // Scree at the foot hides the join with the ground.
+    for k in 0..9u64 {
+        let a = k.to_f32() * 0.698 + rng.span(-0.2, 0.2)
+        let d = rng.span(1.45, 2.05)
+        let s = rng.span(0.18, 0.46)
+        m.tint(rng.span(0.75, 1.05), AS_STONE)
+        m.ball(Mat.id().move_by(std.f32.cos(a) * d, s * 0.22, std.f32.sin(a) * d).rot_y(a).scale(s, s * 0.72, s * 0.86), 4, 6, 0.16, seed + k)
+    }
+    m.grade(0, -0.4, 5.6, 0.66, 1.12)
+}
+
+/// A fallen trunk with moss and shelf fungus, beside its stump.
+pub fn log(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(BARK, AS_WOOD)
+    m.tube(o, [v3(-1.25, 0.16, 0.0), v3(-0.4, 0.20, 0.05), v3(0.5, 0.19, 0.0), v3(1.2, 0.15, -0.08)], [0.20, 0.21, 0.19, 0.16], 9)
+    m.tube(o, [v3(0.2, 0.30, 0.05), v3(0.35, 0.62, 0.20), v3(0.32, 0.80, 0.28)], [0.060, 0.040, 0.006], 5)
+    m.own(v3(0.30, 0.20, 0.11), AS_WOOD)
+    for s in 0..2u64 { m.drum(o.move_by(if s == 0 { 1.22 } else { -1.27 }, if s == 0 { 0.15 } else { 0.16 }, if s == 0 { -0.08 } else { 0.0 }).rot_z(sim.PI * 0.5), 0.135, 0.135, -0.015, 0.015, 9, true) }
+    m.tint(1.0, AS_LEAF)
+    for k in 0..4u64 { m.ball(o.move_by(-0.85 + k.to_f32() * 0.52, 0.33, 0.02).scale(0.28, 0.075, 0.15), 4, 7, 0.10, k + 3) }
+    m.own(v3(0.46, 0.26, 0.12), AS_SKIN)
+    for k in 0..4u64 { m.drum(o.move_by(-0.55 + k.to_f32() * 0.17, 0.17 + (k % 2).to_f32() * 0.07, 0.20), 0.075, 0.045, 0.0, 0.035, 8, true) }
+}
+
+/// Far mountains that ring the field, in two hazy ridges.
+pub fn far_range(mut m: Mesh) {
+    for ridge in 0..2u64 {
+        let r: f32 = if ridge == 0 { 122.0 } else { 165.0 }
+        let tall: f32 = if ridge == 0 { 22.0 } else { 46.0 }
+        let n: u64 = 84
+        let pts: Vec<V3> = []
+        for j in 0..4u64 {
+            let f = j.to_f32() / 3.0
+            for i in 0..n {
+                let a = i.to_f32() / n.to_f32() * sim.TAU
+                let (s, c) = std.f32.sin_cos(a)
+                let seed = 40.0 * (ridge + 1).to_f32()
+                let peak = 0.35 + noise(c * 4.0 + seed, s * 4.0 + seed) * 0.75 + (noise(c * 14.0 + seed, s * 14.0 + seed) - 0.5) * 0.45
+                let d = r + f * f * 26.0 + (noise(c * 9.0 + f * 3.0 + seed, s * 9.0 + seed) - 0.5) * 9.0
+                pts.push(v3(80.0 + c * d, -4.0 + (tall * peak + 4.0) * f, -80.0 + s * d))
+            }
+        }
+        m.own(if ridge == 0 { v3(0.085, 0.092, 0.088) } else { v3(0.125, 0.140, 0.165) }, AS_STONE)
+        m.sheet(pts, n, true, v3(80.0, -900.0, -80.0))
+    }
+}

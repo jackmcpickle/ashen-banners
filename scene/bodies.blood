@@ -1,0 +1,734 @@
+/// The bodies of champions, troops and beasts, one mesh per moving part. `pose.blood` puts them
+/// together. Sizes are in metres before a unit's own size is applied. Parts in the tint of their
+/// instance show the side a body fights for; everything else is painted.
+namespace scene
+
+/// The parts every champion has. Mesh `M_HERO + id * PARTS + part`.
+pub const CHEST: u64 = 0
+pub const HIPS: u64 = 1
+pub const HEAD: u64 = 2
+/// Upper arm with its pauldron. Outward is +z; the left one is turned round, so front matches back.
+pub const UPPER: u64 = 3
+pub const FORE: u64 = 4
+pub const SHIN: u64 = 5
+/// One hanging plate of the skirt, a metre long, facing +x.
+pub const PANEL: u64 = 6
+pub const PARTS: u64 = 7
+
+const BRASS: V3 = V3 { x: 0.62, y: 0.38, z: 0.10 }
+const STEEL: V3 = V3 { x: 0.46, y: 0.49, z: 0.54 }
+const IRON: V3 = V3 { x: 0.17, y: 0.165, z: 0.175 }
+const LEATHER: V3 = V3 { x: 0.13, y: 0.070, z: 0.038 }
+const INK: V3 = V3 { x: 0.022, y: 0.018, z: 0.022 }
+const FLESH: V3 = V3 { x: 0.50, y: 0.29, z: 0.185 }
+const IVORY: V3 = V3 { x: 0.58, y: 0.50, z: 0.36 }
+
+priv fn ring(y: f32, rx: f32, rz: f32) -> Ring { Ring { y, rx, rz } }
+priv fn ring_at(y: f32, rx: f32, rz: f32, x: f32) -> Ring { Ring { y, rx, rz, x } }
+
+/// The bare form of a trunk, `w` times as broad and `d` times as deep, with a neck.
+priv fn trunk(mut m: Mesh, w: f32, d: f32, c: V3, mat: f32, neck: V3) {
+    let o = Mat.id()
+    m.own(c, mat)
+    m.loft(o, [
+        ring(-0.04, 0.118 * d, 0.150 * w), ring(0.08, 0.112 * d, 0.138 * w), ring_at(0.20, 0.128 * d, 0.158 * w, 0.004),
+        ring_at(0.32, 0.150 * d, 0.192 * w, 0.010), ring_at(0.42, 0.150 * d, 0.212 * w, 0.006), ring_at(0.50, 0.122 * d, 0.200 * w, -0.006),
+        ring_at(0.555, 0.085 * d, 0.125 * w, -0.010), ring_at(0.58, 0.060, 0.066, -0.006),
+    ], 16)
+    m.own(neck, AS_SKIN)
+    m.loft(o, [ring_at(0.54, 0.056, 0.060, -0.008), ring_at(0.68, 0.050, 0.052, 0.004)], 10)
+}
+
+/// A face looking along +x: jaw, nose, brows and eyes. `jaw` widens it.
+priv fn face(mut m: Mesh, skin: V3, hair: V3, jaw: f32) {
+    let o = Mat.id()
+    m.own(skin, AS_SKIN)
+    m.loft(o, [
+        ring_at(0.015, 0.030, 0.026 * jaw, 0.052), ring_at(0.035, 0.058, 0.046 * jaw, 0.036), ring_at(0.075, 0.084, 0.066 * jaw, 0.018),
+        ring_at(0.125, 0.100, 0.080, 0.006), ring_at(0.180, 0.106, 0.087, 0.0), ring_at(0.235, 0.103, 0.086, -0.004),
+        ring_at(0.285, 0.080, 0.068, -0.008), ring_at(0.312, 0.038, 0.032, -0.010), ring_at(0.318, 0.0, 0.0, -0.010),
+    ], 16)
+    // Nose, ears.
+    m.loft(o.move_by(0.100, 0.0, 0.0), [ring_at(0.103, 0.016, 0.016, 0.004), ring_at(0.112, 0.022, 0.017, 0.006), ring_at(0.140, 0.013, 0.009, 0.004), ring_at(0.172, 0.006, 0.007, 0.0)], 8)
+    for s in 0..2u64 {
+        let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+        m.ball(o.move_by(-0.008, 0.150, z * 0.086).scale(0.018, 0.028, 0.010), 5, 7, 0.0, 1)
+    }
+    for s in 0..2u64 {
+        let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+        m.paint(0.62, 0.58, 0.52, PAINT)
+        m.ball(o.move_by(0.090, 0.156, z * 0.037).rot_y(z * -0.35).scale(0.010, 0.0085, 0.019), 5, 8, 0.0, 1)
+        m.own(INK, AS_PLAIN)
+        m.ball(o.move_by(0.0965, 0.156, z * 0.036).scale(0.007, 0.0088, 0.0085), 5, 6, 0.0, 1)
+        // Upper lid and brow.
+        m.block(o.move_by(0.094, 0.166, z * 0.037).rot_y(z * -0.35).rot_x(z * 0.16), 0.010, 0.022, -0.002, 0.003, 1.0, 1.0)
+        m.own(hair, AS_CLOTH)
+        m.block(o.move_by(0.097, 0.178, z * 0.038).rot_y(z * -0.35).rot_x(z * -0.20), 0.012, 0.026, -0.004, 0.005, 1.0, 0.8)
+    }
+    m.own(skin.mul(0.55), AS_SKIN)
+    m.block(o.move_by(0.095, 0.078, 0.0), 0.007, 0.024, -0.003, 0.003, 1.0, 1.0)
+}
+
+/// Hair or a cowl that covers the skull and leaves the face free, from angle `open` either side.
+priv fn cap(mut m: Mesh, y0: f32, open: f32, fat: f32) {
+    let o = Mat.id()
+    let r: [Ring; 6] = [
+        ring_at(y0, 0.088 + fat, 0.080 + fat, -0.018), ring_at(0.12, 0.104 + fat, 0.086 + fat, -0.012), ring_at(0.19, 0.110 + fat, 0.091 + fat, -0.007),
+        ring_at(0.25, 0.106 + fat, 0.089 + fat, -0.007), ring_at(0.30, 0.080 + fat, 0.070 + fat, -0.010), ring_at(0.335 + fat, 0.012, 0.012, -0.010),
+    ]
+    m.plate(o, r, open, sim.TAU - open, 15, 0.016)
+}
+
+/// The dome over the brow that closes `cap` in front.
+priv fn brow(mut m: Mesh, y: f32, fat: f32) {
+    m.loft(Mat.id(), [ring_at(y, 0.112 + fat, 0.092 + fat, -0.004), ring_at(0.25, 0.108 + fat, 0.090 + fat, -0.005), ring_at(0.30, 0.082 + fat, 0.070 + fat, -0.009), ring_at(0.335 + fat, 0.0, 0.0, -0.010)], 16)
+}
+
+/// Rows of overlapping plates round a loft, each row standing a little proud of the one below.
+priv fn lames(mut m: Mesh, at: Mat, top: Ring, foot: Ring, rows: u64, a0: f32, a1: f32, c: V3, edge: V3) {
+    for k in 0..rows {
+        let f = k.to_f32() / rows.to_f32()
+        let g = (k + 1).to_f32() / rows.to_f32() + 0.10 / rows.to_f32()
+        let r0 = blend(top, foot, f)
+        let r1 = blend(top, foot, g)
+        m.own(c.mul(1.0 - f * 0.18), AS_METAL)
+        m.plate(at, [r0, Ring { rx: r1.rx + 0.014, rz: r1.rz + 0.014, ..r1 }], a0, a1, 9, 0.012)
+        m.own(edge, AS_METAL)
+        m.plate(at, [Ring { rx: r1.rx + 0.018, rz: r1.rz + 0.018, y: r1.y + 0.012, ..r1 }, Ring { rx: r1.rx + 0.018, rz: r1.rz + 0.018, y: r1.y - 0.004, ..r1 }], a0, a1, 9, 0.014)
+    }
+}
+
+priv fn blend(a: Ring, b: Ring, t: f32) -> Ring {
+    Ring { y: sim.mix(a.y, b.y, t), rx: sim.mix(a.rx, b.rx, t), rz: sim.mix(a.rz, b.rz, t), x: sim.mix(a.x, b.x, t), z: sim.mix(a.z, b.z, t), sq: sim.mix(a.sq, b.sq, t) }
+}
+
+/// A sleeve down to the elbow, 0.30 long.
+priv fn sleeve(mut m: Mesh, r0: f32, r1: f32) {
+    m.loft(Mat.id(), [ring(0.045, r0 * 0.55, r0 * 0.55), ring(0.015, r0 * 0.95, r0), ring(-0.06, r0 * 1.02, r0 * 1.04), ring(-0.20, r1 * 1.05, r1 * 1.05), ring(-0.31, r1 * 0.9, r1 * 0.9), ring(-0.325, r1 * 0.4, r1 * 0.4)], 12)
+}
+
+/// A shoulder plate in `rows` lames that hangs outward over the upper arm.
+priv fn pauldron(mut m: Mesh, size: f32, rows: u64, c: V3, edge: V3) {
+    let at = Mat.id().move_by(0.0, 0.035, 0.012).rot_x(-0.42)
+    lames(mut m, at, ring(0.055 * size, 0.055 * size, 0.045 * size), ring(-0.135 * size, 0.118 * size, 0.108 * size), rows, -0.35, sim.PI + 0.35, c, edge)
+    m.own(c, AS_METAL)
+    m.ball(at.move_by(0.0, 0.040 * size, 0.0).scale(0.066 * size, 0.034 * size, 0.056 * size), 6, 12, 0.0, 1)
+}
+
+priv fn hand(mut m: Mesh, c: V3, mat: f32) {
+    m.own(c, mat)
+    let at = Mat.id().move_by(0.004, -0.305, 0.0)
+    m.loft(at, [ring(0.045, 0.026, 0.024), ring(0.015, 0.036, 0.034), ring(-0.022, 0.043, 0.036), ring(-0.048, 0.034, 0.030), ring(-0.056, 0.0, 0.0)], 9)
+    m.ball(at.move_by(0.030, -0.004, 0.022).scale(0.016, 0.026, 0.014), 4, 6, 0.0, 1)
+}
+
+priv fn forearm(mut m: Mesh, r0: f32, r1: f32) {
+    m.loft(Mat.id(), [ring(0.03, r0 * 0.6, r0 * 0.6), ring(0.0, r0, r0), ring(-0.09, r0 * 1.06, r0 * 1.04), ring(-0.20, r1 * 1.1, r1 * 1.1), ring(-0.275, r1, r1)], 11)
+}
+
+/// A boot from the knee to the ground, 0.44 below.
+priv fn boot(mut m: Mesh, c: V3, k: f32, sole: V3) {
+    let o = Mat.id()
+    m.own(c, AS_CLOTH)
+    m.loft(o, [ring(0.045, 0.040 * k, 0.040 * k), ring(0.01, 0.066 * k, 0.064 * k), ring_at(-0.10, 0.070 * k, 0.066 * k, -0.010), ring_at(-0.24, 0.056 * k, 0.052 * k, -0.008), ring_at(-0.36, 0.050 * k, 0.046 * k, 0.0), ring_at(-0.43, 0.058 * k, 0.050 * k, 0.006)], 11)
+    // Foot, toe forward.
+    let f = o.move_by(0.0, -0.462, 0.0).rot_z(-sim.PI * 0.5)
+    m.loft(f, [Ring { y: -0.075, rx: 0.030, rz: 0.036 * k, x: -0.044, sq: 0.3 }, Ring { y: -0.045, rx: 0.052, rz: 0.048 * k, x: -0.052, sq: 0.3 }, Ring { y: 0.05, rx: 0.050, rz: 0.050 * k, x: -0.046, sq: 0.2 }, Ring { y: 0.14, rx: 0.034, rz: 0.054 * k, x: -0.030, sq: 0.2 }, Ring { y: 0.20, rx: 0.020, rz: 0.036 * k, x: -0.022, sq: 0.1 }], 10)
+    m.own(sole, AS_CLOTH)
+    m.slab(o.move_by(0.062, -0.475, 0.0), 0.140, 0.052 * k, 0.0, 0.022, 0.006)
+}
+
+/// A belt round the hips with a clasp.
+priv fn belt(mut m: Mesh, w: f32, d: f32, c: V3, clasp: V3) {
+    let o = Mat.id()
+    m.own(c, AS_CLOTH)
+    m.loft(o, [ring(-0.055, 0.128 * d, 0.162 * w), ring(-0.035, 0.140 * d, 0.172 * w), ring(0.045, 0.136 * d, 0.164 * w), ring(0.062, 0.120 * d, 0.148 * w)], 18)
+    m.own(clasp, AS_METAL)
+    m.drum(o.move_by(0.128 * d, 0.005, 0.0).rot_z(-sim.PI * 0.5), 0.052, 0.040, 0.0, 0.026, 14, true)
+    m.drum(o.move_by(0.128 * d, 0.005, 0.0).rot_z(-sim.PI * 0.5), 0.022, 0.012, 0.024, 0.042, 10, true)
+}
+
+/// The seat of the trousers, under the belt and skirt.
+priv fn seat(mut m: Mesh, w: f32, d: f32, c: V3) {
+    m.own(c, AS_CLOTH)
+    m.loft(Mat.id(), [ring(0.03, 0.115 * d, 0.148 * w), ring(-0.06, 0.128 * d, 0.168 * w), ring(-0.14, 0.108 * d, 0.150 * w), ring(-0.19, 0.050 * d, 0.075 * w)], 14)
+}
+
+/// A curved hanging plate: `w` wide at the waist and `wide` at the hem, from height y0 to y1.
+priv fn hang(mut m: Mesh, at: Mat, w: f32, wide: f32, y0: f32, y1: f32, out: f32, thick: f32) {
+    let n: u64 = 5
+    let a: Vec<V3> = []
+    let b: Vec<V3> = []
+    for j in 0..3u64 {
+        let f = j.to_f32() * 0.5
+        let hw = sim.mix(w, wide, f) * 0.5
+        for i in 0..n {
+            let s = i.to_f32() / (n - 1).to_f32() * 2.0 - 1.0
+            let p = v3(out - s * s * hw * 0.55, sim.mix(y0, y1, f), s * hw)
+            a.push(at.point(p))
+            b.push(at.point(p.sub(v3(thick, 0.0, s * thick * 0.4))))
+        }
+    }
+    m.skin_pair(a, b, n, at.point(v3(-3.0, (y0 + y1) * 0.5, 0.0)))
+}
+
+pub fn hero_part(id: u64, part: u64) -> Mesh {
+    let m = Mesh.new()
+    match id {
+        0 => warden(mut m, part)
+        1 => swallow(mut m, part)
+        2 => ox(mut m, part)
+        3 => reader(mut m, part)
+        4 => crane(mut m, part)
+        _ => oracle(mut m, part)
+    }
+    move m
+}
+
+/// Wei Shan: river-blue scale over navy, silver edges, and a crest that breaks like a wave.
+priv fn warden(mut m: Mesh, part: u64) {
+    let o = Mat.id()
+    let navy = v3(0.018, 0.045, 0.085)
+    let sea = v3(0.040, 0.215, 0.310)
+    let foam = v3(0.60, 0.68, 0.70)
+    match part {
+        CHEST => {
+            trunk(mut m, 1.06, 1.04, navy, AS_CLOTH, FLESH)
+            lames(mut m, o, ring_at(0.475, 0.158, 0.215, 0.004), ring_at(0.04, 0.128, 0.152, 0.004), 5, -1.25, 1.25, sea, foam)
+            lames(mut m, o, ring_at(0.475, 0.150, 0.215, -0.004), ring_at(0.04, 0.128, 0.152, 0.0), 5, sim.PI - 1.2, sim.PI + 1.2, sea, foam)
+            // Collar, and the round mirror plate over the heart.
+            m.own(foam, AS_METAL)
+            m.plate(o, [ring_at(0.585, 0.088, 0.100, 0.0), ring_at(0.535, 0.122, 0.165, 0.0), ring_at(0.470, 0.165, 0.205, 0.004)], -1.9, 1.9, 13, 0.014)
+            m.own(BRASS, AS_METAL)
+            m.drum(o.move_by(0.158, 0.355, 0.0).rot_z(-sim.PI * 0.5 + 0.12), 0.070, 0.058, 0.0, 0.022, 18, true)
+            m.own(foam, AS_METAL)
+            m.ball(o.move_by(0.172, 0.355, 0.0).scale(0.018, 0.045, 0.045), 6, 14, 0.0, 1)
+            // A team scarf, knotted at the left.
+            m.tint(1.0, AS_CLOTH)
+            m.loft(o, [ring_at(0.560, 0.080, 0.088, 0.0), ring_at(0.585, 0.098, 0.106, 0.0), ring_at(0.615, 0.094, 0.098, 0.0), ring_at(0.632, 0.070, 0.074, 0.0)], 14)
+        }
+        HIPS => {
+            seat(mut m, 1.05, 1.05, navy)
+            belt(mut m, 1.05, 1.05, v3(0.085, 0.045, 0.028), BRASS)
+        }
+        HEAD => {
+            face(mut m, FLESH, INK, 1.05)
+            m.own(INK, AS_CLOTH)
+            m.loft(o, [ring_at(0.058, 0.024, 0.030, 0.082), ring_at(0.020, 0.024, 0.026, 0.080), ring_at(-0.045, 0.004, 0.006, 0.076)], 8)
+            m.own(STEEL, AS_METAL)
+            brow(mut m, 0.198, 0.016)
+            m.plate(o, [ring_at(0.205, 0.128, 0.110, -0.006), ring_at(0.12, 0.132, 0.116, -0.010), ring_at(0.02, 0.150, 0.140, -0.022)], 0.98, sim.TAU - 0.98, 15, 0.012)
+            m.own(BRASS, AS_METAL)
+            m.plate(o, [ring_at(0.224, 0.134, 0.114, -0.004), ring_at(0.196, 0.136, 0.116, -0.004)], -1.7, 1.7, 13, 0.012)
+            // The crest rises from the brow and curls over behind.
+            m.own(v3(0.045, 0.33, 0.43), AS_METAL)
+            m.blade(o, [v3(0.118, 0.225, 0.0), v3(0.128, 0.330, 0.0), v3(0.085, 0.435, 0.0), v3(0.000, 0.500, 0.0), v3(-0.095, 0.505, 0.0), v3(-0.165, 0.455, 0.0), v3(-0.180, 0.390, 0.0), v3(-0.130, 0.425, 0.0), v3(-0.070, 0.420, 0.0), v3(-0.030, 0.345, 0.0)], 0.020)
+            m.own(foam, AS_METAL)
+            m.blade(o.move_by(0.004, 0.010, 0.0), [v3(0.132, 0.330, 0.0), v3(0.088, 0.442, 0.0), v3(0.000, 0.508, 0.0), v3(-0.098, 0.513, 0.0), v3(-0.172, 0.460, 0.0), v3(-0.095, 0.488, 0.0), v3(0.000, 0.482, 0.0), v3(0.072, 0.420, 0.0)], 0.026)
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                m.own(foam, AS_METAL)
+                m.blade(o.move_by(0.025, 0.215, z * 0.118).rot_x(z * 0.35), [v3(0.03, -0.02, 0.0), v3(0.0, 0.050, 0.0), v3(-0.075, 0.105, 0.0), v3(-0.150, 0.110, 0.0), v3(-0.080, 0.045, 0.0), v3(-0.050, -0.02, 0.0)], 0.010)
+            }
+        }
+        UPPER => {
+            m.own(navy, AS_CLOTH)
+            sleeve(mut m, 0.066, 0.052)
+            pauldron(mut m, 1.18, 4, sea, foam)
+            m.tint(1.0, AS_CLOTH)
+            m.drum(o, 0.063, 0.060, -0.265, -0.225, 12, true)
+        }
+        FORE => {
+            m.own(navy, AS_CLOTH)
+            forearm(mut m, 0.052, 0.040)
+            lames(mut m, o, ring(-0.02, 0.058, 0.058), ring(-0.235, 0.050, 0.050), 3, 0.0, sim.TAU, sea.mul(0.9), foam)
+            hand(mut m, FLESH, AS_SKIN)
+        }
+        SHIN => {
+            boot(mut m, navy, 1.0, INK)
+            m.own(STEEL, AS_METAL)
+            m.plate(o, [ring_at(0.055, 0.060, 0.050, 0.008), ring_at(-0.02, 0.082, 0.074, 0.004), ring_at(-0.12, 0.084, 0.076, -0.006), ring_at(-0.34, 0.066, 0.056, 0.006)], -1.35, 1.35, 9, 0.012)
+            m.own(foam, AS_METAL)
+            m.ball(o.move_by(0.060, 0.012, 0.0).scale(0.034, 0.046, 0.046), 6, 10, 0.0, 1)
+        }
+        _ => {
+            m.own(navy, AS_CLOTH)
+            hang(mut m, o, 0.17, 0.235, 0.0, -0.96, 0.0, 0.012)
+            for k in 0..3u64 {
+                let f = k.to_f32()
+                m.own(sea.mul(1.0 - f * 0.12), AS_METAL)
+                hang(mut m, o, 0.178 + f * 0.020, 0.200 + f * 0.020, -f * 0.20, -0.235 - f * 0.20, 0.022, 0.012)
+                m.own(foam, AS_METAL)
+                hang(mut m, o, 0.202 + f * 0.020, 0.204 + f * 0.020, -0.215 - f * 0.20, -0.242 - f * 0.20, 0.028, 0.012)
+            }
+            m.tint(1.0, AS_CLOTH)
+            hang(mut m, o, 0.228, 0.238, -0.86, -1.0, 0.010, 0.014)
+        }
+    }
+}
+
+/// Luo Qing: a duellist in crimson and black, slim, with gold pins and swallow-tail lines.
+priv fn swallow(mut m: Mesh, part: u64) {
+    let o = Mat.id()
+    let rose = v3(0.330, 0.030, 0.095)
+    let night = v3(0.030, 0.022, 0.042)
+    let pink = v3(0.70, 0.26, 0.34)
+    match part {
+        CHEST => {
+            trunk(mut m, 0.88, 0.90, night, AS_CLOTH, FLESH.mul(1.12))
+            // A fitted jacket, crossed left over right and open at the throat.
+            m.own(rose, AS_CLOTH)
+            m.plate(o, [ring_at(0.535, 0.092, 0.150, -0.008), ring_at(0.470, 0.140, 0.190, 0.0), ring_at(0.360, 0.150, 0.186, 0.012), ring_at(0.240, 0.132, 0.158, 0.008), ring_at(0.120, 0.112, 0.134, 0.0), ring_at(-0.02, 0.122, 0.146, 0.0)], 0.10, sim.TAU - 0.35, 22, 0.012)
+            m.own(pink, AS_CLOTH)
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                m.tube(o, [v3(0.128, 0.265, z * -0.030), v3(0.158, 0.365, z * 0.030), v3(0.138, 0.480, z * 0.078), v3(0.040, 0.580, z * 0.082), v3(-0.055, 0.600, z * 0.030)], [0.012, 0.014, 0.014, 0.014, 0.012], 7)
+            }
+            m.own(BRASS, AS_METAL)
+            m.plate(o, [ring_at(0.205, 0.134, 0.156, 0.006), ring_at(0.120, 0.124, 0.146, 0.0)], -0.9, 0.9, 11, 0.012)
+            m.tint(1.0, AS_CLOTH)
+            m.loft(o, [ring(0.090, 0.116, 0.140), ring(0.070, 0.130, 0.154), ring(0.000, 0.132, 0.158), ring(-0.02, 0.118, 0.146)], 16)
+        }
+        HIPS => {
+            seat(mut m, 0.94, 0.95, night)
+            belt(mut m, 0.92, 0.92, night, BRASS)
+        }
+        HEAD => {
+            face(mut m, FLESH.mul(1.12), INK, 0.88)
+            m.own(v3(0.50, 0.07, 0.07), AS_SKIN)
+            m.block(o.move_by(0.098, 0.079, 0.0), 0.007, 0.017, -0.004, 0.005, 1.0, 0.7)
+            m.own(INK, AS_CLOTH)
+            cap(mut m, 0.03, 0.92, 0.008)
+            brow(mut m, 0.222, 0.006)
+            // Locks that frame the face, and the knot the tail springs from.
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                m.tube(o, [v3(0.075, 0.265, z * 0.045), v3(0.092, 0.190, z * 0.082), v3(0.070, 0.080, z * 0.094), v3(0.058, -0.030, z * 0.086)], [0.018, 0.017, 0.012, 0.003], 7)
+            }
+            m.ball(o.move_by(-0.075, 0.325, 0.0).scale(0.058, 0.062, 0.058), 8, 12, 0.0, 1)
+            m.own(BRASS, AS_METAL)
+            m.drum(o.move_by(-0.050, 0.300, 0.0).rot_z(0.55), 0.052, 0.046, 0.0, 0.024, 14, true)
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                let pin = o.move_by(-0.075, 0.325, 0.0).rot_x(z * 1.05).rot_z(-0.2)
+                m.drum(pin, 0.006, 0.006, 0.0, 0.150, 6, true)
+                // Swallows' wings at the pin heads.
+                m.blade(pin.move_by(0.0, 0.140, 0.0), [v3(0.0, -0.02, 0.0), v3(0.060, 0.045, 0.0), v3(0.012, 0.026, 0.0), v3(0.0, 0.070, 0.0), v3(-0.012, 0.026, 0.0), v3(-0.060, 0.045, 0.0)], 0.007)
+            }
+        }
+        UPPER => {
+            m.own(rose, AS_CLOTH)
+            sleeve(mut m, 0.054, 0.042)
+            // A folded wing on the shoulder.
+            m.own(night, AS_CLOTH)
+            for k in 0..3u64 {
+                let f = k.to_f32()
+                m.plate(o.move_by(0.0, 0.030, 0.006).rot_x(-0.55 + f * 0.10), [ring(0.050, 0.030, 0.030), ring(-0.02 - f * 0.010, 0.080 - f * 0.004, 0.066), ring(-0.085 - f * 0.040, 0.064 - f * 0.012, 0.076)], 0.0, sim.PI, 9, 0.010)
+            }
+            m.own(BRASS, AS_METAL)
+            m.drum(o, 0.049, 0.047, -0.240, -0.222, 12, true)
+        }
+        FORE => {
+            m.own(night, AS_CLOTH)
+            forearm(mut m, 0.043, 0.033)
+            m.tint(1.0, AS_CLOTH)
+            for k in 0..3u64 { m.drum(o.rot_x(0.22), 0.045 - k.to_f32() * 0.003, 0.043 - k.to_f32() * 0.003, -0.10 - k.to_f32() * 0.055, -0.075 - k.to_f32() * 0.055, 10, true) }
+            hand(mut m, FLESH.mul(1.12), AS_SKIN)
+        }
+        SHIN => {
+            boot(mut m, night, 0.84, v3(0.16, 0.02, 0.04))
+            m.own(rose, AS_CLOTH)
+            m.loft(o, [ring(0.030, 0.062, 0.060), ring(0.010, 0.069, 0.066), ring(-0.030, 0.068, 0.064), ring(-0.045, 0.058, 0.055)], 11)
+        }
+        _ => {
+            // Narrow leaves of the coat, pointed like tail feathers.
+            m.own(rose, AS_CLOTH)
+            hang(mut m, o, 0.130, 0.150, 0.0, -0.62, 0.0, 0.012)
+            m.own(night, AS_CLOTH)
+            hang(mut m, o, 0.152, 0.060, -0.60, -1.0, 0.0, 0.012)
+            m.own(BRASS, AS_METAL)
+            hang(mut m, o, 0.152, 0.154, -0.585, -0.625, 0.006, 0.014)
+        }
+    }
+}
+
+/// Bao Tie: a wall of black iron with an ox's horns, brass rivets and a mantle of hide.
+priv fn ox(mut m: Mesh, part: u64) {
+    let o = Mat.id()
+    let hide = v3(0.115, 0.055, 0.026)
+    let fur = v3(0.150, 0.085, 0.045)
+    let plate = v3(0.130, 0.120, 0.120)
+    match part {
+        CHEST => {
+            trunk(mut m, 1.42, 1.42, hide, AS_CLOTH, FLESH.mul(0.85))
+            // Barrel cuirass with a boss on the belly.
+            m.own(plate, AS_METAL)
+            m.plate(o, [ring_at(0.500, 0.170, 0.255, 0.0), ring_at(0.400, 0.232, 0.312, 0.008), ring_at(0.280, 0.248, 0.304, 0.018), ring_at(0.140, 0.222, 0.262, 0.024), ring_at(0.010, 0.186, 0.230, 0.012)], 0.0, sim.TAU, 24, 0.016)
+            m.own(BRASS, AS_METAL)
+            m.plate(o, [ring_at(0.300, 0.256, 0.312, 0.018), ring_at(0.262, 0.254, 0.308, 0.020)], 0.0, sim.TAU, 24, 0.014)
+            m.drum(o.move_by(0.232, 0.150, 0.0).rot_z(-sim.PI * 0.5 - 0.16), 0.105, 0.088, 0.0, 0.028, 18, true)
+            m.own(plate.mul(1.5), AS_METAL)
+            m.ball(o.move_by(0.250, 0.146, 0.0).scale(0.040, 0.070, 0.070), 7, 14, 0.0, 1)
+            for k in 0..6u64 {
+                let a = (k.to_f32() - 2.5) * 0.42
+                m.own(BRASS, AS_METAL)
+                m.ball(o.move_by(0.012 + std.f32.cos(a) * 0.226, 0.415, std.f32.sin(a) * 0.306).scale(0.018, 0.018, 0.018), 5, 7, 0.0, 1)
+            }
+            // Mantle: tufts of hide round the neck.
+            m.own(fur, AS_CLOTH)
+            m.loft(o, [ring_at(0.475, 0.170, 0.255, -0.02), ring_at(0.525, 0.208, 0.290, -0.03), ring_at(0.590, 0.180, 0.225, -0.035), ring_at(0.620, 0.110, 0.130, -0.02)], 16)
+            for k in 0..22u64 {
+                let a = k.to_f32() / 22.0 * sim.TAU
+                let c = std.f32.cos(a)
+                let s = std.f32.sin(a)
+                m.own(fur.mul(0.75 + (k % 3).to_f32() * 0.25), AS_CLOTH)
+                m.drum(o.move_by(c * 0.190 - 0.03, 0.555, s * 0.268).rot_y(-a).rot_z(-2.15 - (k % 2).to_f32() * 0.25), 0.044, 0.0, 0.0, 0.155 + (k % 3).to_f32() * 0.025, 5, true)
+            }
+        }
+        HIPS => {
+            seat(mut m, 1.38, 1.42, hide)
+            belt(mut m, 1.42, 1.50, LEATHER, BRASS)
+            m.tint(1.0, AS_CLOTH)
+            m.loft(o, [ring(0.055, 0.176, 0.220), ring(0.075, 0.206, 0.250), ring(0.115, 0.206, 0.250), ring(0.130, 0.176, 0.220)], 18)
+        }
+        HEAD => {
+            face(mut m, FLESH.mul(0.85), fur, 1.25)
+            // Great square beard in two plaits.
+            m.own(fur.mul(0.55), AS_CLOTH)
+            m.loft(o, [Ring { y: 0.095, rx: 0.050, rz: 0.090, x: 0.060 }, Ring { y: 0.030, rx: 0.064, rz: 0.098, x: 0.066 }, Ring { y: -0.050, rx: 0.052, rz: 0.080, x: 0.070 }, Ring { y: -0.130, rx: 0.020, rz: 0.034, x: 0.064 }], 12)
+            m.own(plate, AS_METAL)
+            brow(mut m, 0.182, 0.026)
+            cap(mut m, 0.00, 1.10, 0.026)
+            m.own(BRASS, AS_METAL)
+            m.plate(o, [ring_at(0.216, 0.146, 0.126, -0.004), ring_at(0.180, 0.148, 0.128, -0.004)], 0.0, sim.TAU, 20, 0.012)
+            m.block(o.move_by(0.138, 0.100, 0.0), 0.012, 0.016, 0.0, 0.125, 1.0, 1.2)
+            // The ring in the ox's nose hangs from the brow plate.
+            m.drum(o.move_by(0.0, 0.338, 0.0), 0.050, 0.018, 0.0, 0.055, 10, true)
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                m.own(IVORY, AS_STONE)
+                m.tube(o, [v3(-0.005, 0.250, z * 0.100), v3(-0.010, 0.268, z * 0.200), v3(0.010, 0.320, z * 0.285), v3(0.050, 0.420, z * 0.310), v3(0.085, 0.510, z * 0.275)], [0.048, 0.044, 0.036, 0.022, 0.004], 9)
+                m.own(BRASS, AS_METAL)
+                m.tube(o, [v3(-0.005, 0.248, z * 0.108), v3(-0.007, 0.256, z * 0.140)], [0.055, 0.053], 10)
+            }
+        }
+        UPPER => {
+            m.own(hide, AS_CLOTH)
+            sleeve(mut m, 0.094, 0.076)
+            let at = o.move_by(0.0, 0.05, 0.02).rot_x(-0.36)
+            lames(mut m, at, ring(0.095, 0.105, 0.090), ring(-0.200, 0.180, 0.168), 3, -0.5, sim.PI + 0.5, plate, BRASS)
+            m.own(plate, AS_METAL)
+            m.ball(at.move_by(0.0, 0.070, 0.0).scale(0.122, 0.066, 0.105), 7, 14, 0.0, 1)
+            m.own(IVORY, AS_STONE)
+            for k in 0..3u64 { m.drum(at.move_by((k.to_f32() - 1.0) * 0.095, 0.085, 0.070).rot_x(0.85), 0.027, 0.0, 0.0, 0.125 + (if k == 1 { 0.05 } else { 0.0 }), 8, true) }
+        }
+        FORE => {
+            m.own(hide, AS_CLOTH)
+            forearm(mut m, 0.076, 0.062)
+            lames(mut m, o, ring(0.0, 0.080, 0.080), ring(-0.225, 0.092, 0.092), 2, 0.0, sim.TAU, plate, BRASS)
+            hand(mut m, plate.mul(1.2), AS_METAL)
+            m.ball(o.move_by(0.004, -0.315, 0.0).scale(0.058, 0.060, 0.054), 7, 10, 0.0, 1)
+        }
+        SHIN => {
+            boot(mut m, hide, 1.45, INK)
+            m.own(plate, AS_METAL)
+            m.plate(o, [ring_at(0.080, 0.080, 0.075, 0.006), ring_at(0.0, 0.114, 0.108, 0.0), ring_at(-0.16, 0.112, 0.106, -0.006), ring_at(-0.38, 0.096, 0.088, 0.004)], -1.9, 1.9, 13, 0.014)
+            m.own(BRASS, AS_METAL)
+            m.plate(o, [ring_at(-0.335, 0.104, 0.096, 0.003), ring_at(-0.375, 0.106, 0.098, 0.004)], -1.9, 1.9, 13, 0.012)
+        }
+        _ => {
+            m.own(hide, AS_CLOTH)
+            hang(mut m, o, 0.24, 0.30, 0.0, -0.88, 0.0, 0.014)
+            m.own(plate, AS_METAL)
+            hang(mut m, o, 0.255, 0.285, -0.02, -0.46, 0.026, 0.020)
+            hang(mut m, o, 0.270, 0.300, -0.42, -0.80, 0.016, 0.020)
+            m.own(BRASS, AS_METAL)
+            hang(mut m, o, 0.290, 0.294, -0.42, -0.47, 0.036, 0.018)
+            hang(mut m, o, 0.306, 0.310, -0.77, -0.82, 0.028, 0.018)
+            m.tint(1.0, AS_CLOTH)
+            hang(mut m, o, 0.306, 0.300, -0.82, -1.0, 0.004, 0.014)
+        }
+    }
+}
+
+/// Shen Yu: an old scholar in storm-indigo robes, gold hems, a tall winged hat and a white beard.
+priv fn reader(mut m: Mesh, part: u64) {
+    let o = Mat.id()
+    let storm = v3(0.060, 0.048, 0.230)
+    let deep = v3(0.024, 0.020, 0.095)
+    let snow = v3(0.62, 0.62, 0.66)
+    let old = v3(0.46, 0.29, 0.20)
+    match part {
+        CHEST => {
+            trunk(mut m, 0.94, 0.98, deep, AS_CLOTH, old)
+            m.own(storm, AS_CLOTH)
+            m.plate(o, [ring_at(0.560, 0.090, 0.130, -0.010), ring_at(0.500, 0.138, 0.205, -0.004), ring_at(0.360, 0.162, 0.214, 0.010), ring_at(0.180, 0.146, 0.180, 0.006), ring_at(-0.02, 0.136, 0.164, 0.0)], 0.22, sim.TAU - 0.22, 22, 0.014)
+            // Broad collar bands down the front, and a cloud collar in team silk over the shoulders.
+            m.own(BRASS, AS_METAL)
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                m.tube(o, [v3(0.138, -0.01, z * 0.034), v3(0.158, 0.180, z * 0.040), v3(0.172, 0.360, z * 0.048), v3(0.128, 0.500, z * 0.070), v3(0.030, 0.592, z * 0.082), v3(-0.060, 0.605, z * 0.026)], [0.013, 0.014, 0.015, 0.015, 0.015, 0.013], 7)
+            }
+            m.tint(1.0, AS_CLOTH)
+            for k in 0..8u64 {
+                let a = (k.to_f32() + 0.5) / 8.0 * sim.TAU
+                m.plate(o, [ring_at(0.575, 0.082, 0.098, -0.006), ring_at(0.520, 0.140, 0.202, -0.006), ring_at(0.455, 0.176, 0.236, -0.004), ring_at(0.415, 0.182, 0.240, -0.004)], a - 0.34, a + 0.34, 5, 0.012)
+            }
+        }
+        HIPS => {
+            m.own(deep, AS_CLOTH)
+            m.loft(o, [ring(0.04, 0.128, 0.156), ring(-0.10, 0.140, 0.172), ring(-0.40, 0.150, 0.180), ring(-0.70, 0.165, 0.195), ring(-0.74, 0.10, 0.12)], 16)
+            belt(mut m, 0.98, 1.02, BRASS, v3(0.10, 0.36, 0.30))
+            // Jade pendants on a cord.
+            m.own(v3(0.10, 0.36, 0.30), AS_STONE)
+            m.drum(o.move_by(0.155, -0.200, 0.075).rot_z(-sim.PI * 0.5), 0.030, 0.030, -0.006, 0.008, 12, true)
+        }
+        HEAD => {
+            face(mut m, old, snow, 0.90)
+            m.own(snow, AS_CLOTH)
+            cap(mut m, 0.02, 1.05, 0.004)
+            // Beard to the breastbone, in three locks, and long moustaches.
+            m.loft(o, [ring_at(0.060, 0.030, 0.050, 0.076), ring_at(0.010, 0.038, 0.052, 0.080), ring_at(-0.120, 0.030, 0.042, 0.092), ring_at(-0.260, 0.014, 0.020, 0.092), ring_at(-0.330, 0.0, 0.0, 0.086)], 11)
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                m.tube(o, [v3(0.110, 0.096, z * 0.010), v3(0.112, 0.080, z * 0.046), v3(0.104, 0.000, z * 0.068), v3(0.104, -0.110, z * 0.064)], [0.010, 0.013, 0.010, 0.002], 7)
+            }
+            // Scholar's hat: stepped crown, gold band, and two stiff wings.
+            m.own(deep, AS_CLOTH)
+            m.loft(o, [Ring { y: 0.205, rx: 0.118, rz: 0.100, x: -0.004, sq: 0.10 }, Ring { y: 0.330, rx: 0.120, rz: 0.104, x: -0.008, sq: 0.25 }, Ring { y: 0.345, rx: 0.090, rz: 0.080, x: -0.022, sq: 0.35 }, Ring { y: 0.500, rx: 0.086, rz: 0.084, x: -0.040, sq: 0.45 }, Ring { y: 0.520, rx: 0.060, rz: 0.060, x: -0.042, sq: 0.45 }], 16)
+            m.own(BRASS, AS_METAL)
+            m.plate(o, [ring_at(0.236, 0.128, 0.110, -0.004), ring_at(0.204, 0.128, 0.110, -0.004)], 0.0, sim.TAU, 18, 0.012)
+            m.blade(o.move_by(0.128, 0.270, 0.0).rot_y(sim.PI * 0.5), [v3(0.0, 0.060, 0.0), v3(0.028, 0.0, 0.0), v3(0.0, -0.040, 0.0), v3(-0.028, 0.0, 0.0)], 0.012)
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                m.own(deep, AS_CLOTH)
+                m.blade(o.move_by(-0.075, 0.265, z * 0.080).rot_y(z * -1.35).rot_z(0.10), [v3(0.0, -0.018, 0.0), v3(0.200, -0.026, 0.0), v3(0.300, 0.000, 0.0), v3(0.290, 0.040, 0.0), v3(0.190, 0.036, 0.0), v3(0.0, 0.018, 0.0)], 0.010)
+            }
+        }
+        UPPER => {
+            m.own(storm, AS_CLOTH)
+            m.loft(o, [ring(0.045, 0.040, 0.040), ring(0.010, 0.070, 0.074), ring(-0.12, 0.078, 0.080), ring(-0.31, 0.088, 0.080), ring(-0.33, 0.060, 0.055)], 13)
+        }
+        FORE => {
+            // A sleeve that opens into a bell and hangs behind the wrist.
+            m.own(old, AS_SKIN)
+            forearm(mut m, 0.036, 0.030)
+            m.own(storm, AS_CLOTH)
+            m.plate(o, [Ring { y: 0.040, rx: 0.074, rz: 0.070 }, Ring { y: -0.080, rx: 0.098, rz: 0.080, x: -0.018 }, Ring { y: -0.180, rx: 0.138, rz: 0.090, x: -0.050 }, Ring { y: -0.240, rx: 0.165, rz: 0.094, x: -0.075 }], 0.0, sim.TAU, 16, 0.010)
+            m.own(BRASS, AS_METAL)
+            m.plate(o, [Ring { y: -0.215, rx: 0.160, rz: 0.098, x: -0.066 }, Ring { y: -0.245, rx: 0.171, rz: 0.099, x: -0.076 }], 0.0, sim.TAU, 16, 0.010)
+            hand(mut m, old, AS_SKIN)
+        }
+        SHIN => boot(mut m, deep, 0.92, INK)
+        _ => {
+            m.own(storm, AS_CLOTH)
+            hang(mut m, o, 0.155, 0.285, 0.0, -0.97, 0.0, 0.012)
+            m.own(BRASS, AS_METAL)
+            hang(mut m, o, 0.276, 0.288, -0.90, -0.935, 0.008, 0.014)
+            m.own(snow, AS_CLOTH)
+            hang(mut m, o, 0.286, 0.292, -0.965, -1.0, 0.006, 0.014)
+        }
+    }
+}
+
+/// Han Lian: white coat, black sleeves, a cloak of crane feathers on one shoulder, a wide hat.
+priv fn crane(mut m: Mesh, part: u64) {
+    let o = Mat.id()
+    let white = v3(0.58, 0.58, 0.54)
+    let black = v3(0.030, 0.030, 0.038)
+    let red = v3(0.48, 0.035, 0.025)
+    match part {
+        CHEST => {
+            trunk(mut m, 0.92, 0.92, white.mul(0.8), AS_CLOTH, FLESH.mul(0.95))
+            m.own(white, AS_CLOTH)
+            m.plate(o, [ring_at(0.555, 0.086, 0.128, -0.008), ring_at(0.480, 0.138, 0.196, 0.0), ring_at(0.350, 0.150, 0.194, 0.010), ring_at(0.180, 0.128, 0.156, 0.004), ring_at(-0.02, 0.126, 0.152, 0.0)], 0.12, sim.TAU - 0.24, 20, 0.012)
+            m.own(black, AS_CLOTH)
+            m.tube(o, [v3(0.132, 0.060, -0.050), v3(0.156, 0.300, 0.010), v3(0.140, 0.470, 0.072), v3(0.040, 0.585, 0.080), v3(-0.060, 0.600, 0.0), v3(0.040, 0.585, -0.080), v3(0.135, 0.480, -0.060), v3(0.158, 0.350, -0.005)], [0.012, 0.013, 0.014, 0.014, 0.013, 0.014, 0.013, 0.010], 7)
+            // Quiver slung across the back, full of white fletching.
+            let q = o.move_by(-0.175, 0.300, 0.030).rot_x(-0.42)
+            m.own(LEATHER, AS_WOOD)
+            m.drum(q, 0.052, 0.066, -0.270, 0.260, 12, true)
+            m.own(BRASS, AS_METAL)
+            m.drum(q, 0.071, 0.071, 0.225, 0.262, 12, true)
+            m.drum(q, 0.058, 0.058, -0.275, -0.240, 12, true)
+            for k in 0..6u64 {
+                let a = k.to_f32() * 1.05
+                let f = q.move_by(std.f32.cos(a) * 0.034, 0.250, std.f32.sin(a) * 0.034)
+                m.own(LEATHER, AS_WOOD)
+                m.drum(f, 0.005, 0.005, 0.0, 0.110, 5, true)
+                m.own(if k % 3 == 0 { red } else { white }, AS_CLOTH)
+                m.blade(f.rot_y(a), [v3(0.0, 0.040, 0.0), v3(0.024, 0.066, 0.0), v3(0.022, 0.130, 0.0), v3(0.0, 0.145, 0.0), v3(-0.022, 0.130, 0.0), v3(-0.024, 0.066, 0.0)], 0.004)
+            }
+            m.own(LEATHER, AS_CLOTH)
+            m.tube(o, [v3(-0.120, 0.120, 0.120), v3(0.060, 0.170, 0.140), v3(0.158, 0.300, 0.040), v3(0.125, 0.460, -0.110), v3(0.0, 0.540, -0.160), v3(-0.120, 0.450, -0.100)], [0.012, 0.012, 0.012, 0.012, 0.012, 0.012], 6)
+            // Feathers in three rows, over the left shoulder and down the back.
+            for row in 0..3u64 {
+                let r = 2 - row
+                for k in 0..7u64 {
+                    let a = -0.75 - k.to_f32() * 0.36 - (r % 2).to_f32() * 0.16
+                    let f = r.to_f32()
+                    let at = o.move_by(std.f32.cos(a) * (0.095 + f * 0.038) - 0.01, 0.565 - f * 0.060, std.f32.sin(a) * (0.120 + f * 0.062)).rot_y(-a).rot_z(0.62 - f * 0.18).rot_x(sim.PI)
+                    let l = 0.17 + f * 0.05
+                    m.own(if r == 2 { black } else { white.mul(1.0 - f * 0.10) }, AS_CLOTH)
+                    m.blade(at.rot_y(sim.PI * 0.5), [v3(-0.022, 0.0, 0.0), v3(0.022, 0.0, 0.0), v3(0.046, l * 0.45, 0.0), v3(0.036, l * 0.8, 0.0), v3(0.0, l, 0.0), v3(-0.036, l * 0.8, 0.0), v3(-0.046, l * 0.45, 0.0)], 0.011)
+                }
+            }
+        }
+        HIPS => {
+            seat(mut m, 0.96, 0.96, black)
+            belt(mut m, 0.95, 0.95, black, red)
+            m.tint(1.0, AS_CLOTH)
+            m.loft(o, [ring(0.055, 0.112, 0.142), ring(0.072, 0.128, 0.156), ring(0.135, 0.126, 0.154), ring(0.150, 0.110, 0.140)], 16)
+        }
+        HEAD => {
+            face(mut m, FLESH.mul(0.95), INK, 0.95)
+            m.own(INK, AS_CLOTH)
+            cap(mut m, 0.0, 0.95, 0.006)
+            brow(mut m, 0.225, 0.004)
+            // Hair tied low at the nape.
+            m.tube(o, [v3(-0.100, 0.130, 0.0), v3(-0.135, 0.030, 0.0), v3(-0.150, -0.120, 0.0), v3(-0.140, -0.270, 0.0)], [0.030, 0.034, 0.028, 0.004], 8)
+            m.tint(1.0, AS_CLOTH)
+            m.tube(o, [v3(-0.118, 0.080, 0.0), v3(-0.130, 0.045, 0.0)], [0.038, 0.038], 9)
+            // The hat: straw above, dark lining below, a crane's red crown on top.
+            let h = o.move_by(-0.010, 0.240, 0.0).rot_z(-0.10)
+            m.own(v3(0.44, 0.33, 0.16), AS_CLOTH)
+            m.plate(h, [ring(0.150, 0.020, 0.020), ring(0.110, 0.090, 0.090), ring(0.055, 0.205, 0.205), ring(-0.005, 0.345, 0.345), ring(-0.020, 0.355, 0.355)], 0.0, sim.TAU, 28, 0.014)
+            m.own(black, AS_CLOTH)
+            m.plate(h, [ring(0.002, 0.338, 0.338), ring(-0.026, 0.362, 0.362)], 0.0, sim.TAU, 28, 0.012)
+            m.own(red, AS_CLOTH)
+            m.loft(h, [ring(0.120, 0.074, 0.074), ring(0.150, 0.046, 0.046), ring(0.195, 0.012, 0.012), ring(0.205, 0.0, 0.0)], 12)
+        }
+        UPPER => {
+            m.own(white, AS_CLOTH)
+            sleeve(mut m, 0.060, 0.048)
+        }
+        FORE => {
+            m.own(black, AS_CLOTH)
+            forearm(mut m, 0.046, 0.034)
+            m.own(LEATHER.mul(1.5), AS_CLOTH)
+            m.plate(o, [ring(-0.050, 0.054, 0.052), ring(-0.225, 0.044, 0.042)], 0.0, sim.TAU, 12, 0.008)
+            m.own(red, AS_CLOTH)
+            for k in 0..3u64 { m.drum(o, 0.054 - k.to_f32() * 0.003, 0.053 - k.to_f32() * 0.003, -0.090 - k.to_f32() * 0.050, -0.078 - k.to_f32() * 0.050, 11, true) }
+            hand(mut m, FLESH.mul(0.95), AS_SKIN)
+        }
+        SHIN => {
+            boot(mut m, black, 0.86, INK)
+            m.own(white, AS_CLOTH)
+            m.loft(o, [ring(0.040, 0.058, 0.056), ring(0.015, 0.068, 0.066), ring(-0.110, 0.070, 0.066), ring(-0.125, 0.058, 0.054)], 11)
+        }
+        _ => {
+            // Long primaries: white, with black tips.
+            m.own(white, AS_CLOTH)
+            hang(mut m, o, 0.150, 0.200, 0.0, -0.74, 0.0, 0.012)
+            m.own(black, AS_CLOTH)
+            hang(mut m, o, 0.204, 0.110, -0.72, -1.0, 0.004, 0.012)
+        }
+    }
+}
+
+/// Gu Moran: ash-grey rags, a cowl over a mask of bone, and embers in every hem.
+priv fn oracle(mut m: Mesh, part: u64) {
+    let o = Mat.id()
+    let ash = v3(0.085, 0.078, 0.080)
+    let soot = v3(0.028, 0.024, 0.026)
+    let rust = v3(0.240, 0.070, 0.022)
+    match part {
+        CHEST => {
+            trunk(mut m, 0.98, 0.96, soot, AS_CLOTH, soot)
+            // Wrappings, wound slantwise.
+            for k in 0..6u64 {
+                let y = 0.02 + k.to_f32() * 0.070
+                let w: f32 = 0.150 + (if k > 2 { (k - 2).to_f32() * 0.020 } else { 0.0 })
+                m.own(ash.mul(0.8 + (k % 2).to_f32() * 0.4), AS_CLOTH)
+                m.plate(o.rot_x(if k % 2 == 0 { 0.10 } else { -0.08 }), [ring_at(y + 0.066, 0.140 + k.to_f32() * 0.005, w + 0.010, 0.004), ring_at(y, 0.138 + k.to_f32() * 0.005, w, 0.004)], 0.0, sim.TAU, 18, 0.012)
+            }
+            // A mantle of torn cloth over ribs of bone.
+            m.own(ash, AS_CLOTH)
+            m.loft(o, [ring_at(0.430, 0.180, 0.262, -0.01), ring_at(0.505, 0.162, 0.235, -0.014), ring_at(0.575, 0.110, 0.140, -0.014), ring_at(0.620, 0.076, 0.082, -0.01)], 16)
+            for k in 0..14u64 {
+                let a = k.to_f32() / 14.0 * sim.TAU
+                let at = o.move_by(std.f32.cos(a) * 0.168 - 0.01, 0.450, std.f32.sin(a) * 0.250).rot_y(-a).rot_z(0.20).rot_x(sim.PI).rot_y(sim.PI * 0.5)
+                let l = 0.13 + (k % 3).to_f32() * 0.045
+                m.own(ash.mul(0.75 + (k % 2).to_f32() * 0.25), AS_CLOTH)
+                m.blade(at, [v3(-0.055, -0.02, 0.0), v3(0.055, -0.02, 0.0), v3(0.042, l * 0.6, 0.0), v3(0.006, l, 0.0), v3(-0.030, l * 0.72, 0.0)], 0.010)
+            }
+            m.own(IVORY, AS_STONE)
+            for k in 0..3u64 {
+                for s in 0..2u64 {
+                    let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                    let y = 0.400 - k.to_f32() * 0.075
+                    m.tube(o, [v3(0.176, y - 0.035, z * 0.018), v3(0.172, y, z * 0.080), v3(0.120, y + 0.030, z * 0.160), v3(0.040, y + 0.040, z * 0.205)], [0.007, 0.013, 0.013, 0.006], 6)
+                }
+            }
+        }
+        HIPS => {
+            m.own(soot, AS_CLOTH)
+            m.loft(o, [ring(0.04, 0.122, 0.152), ring(-0.10, 0.136, 0.170), ring(-0.45, 0.140, 0.165), ring(-0.48, 0.08, 0.10)], 14)
+            m.tint(1.0, AS_CLOTH)
+            m.loft(o, [ring(-0.050, 0.130, 0.164), ring(-0.030, 0.146, 0.178), ring(0.050, 0.142, 0.170), ring(0.070, 0.122, 0.150)], 16)
+            m.own(IVORY, AS_STONE)
+            m.ball(o.move_by(0.150, 0.010, 0.0).scale(0.030, 0.045, 0.042), 7, 10, 0.0, 1)
+        }
+        HEAD => {
+            // The mask: long, pale, with a hollow for each eye.
+            m.own(IVORY, AS_STONE)
+            m.loft(o, [ring_at(-0.030, 0.020, 0.014, 0.090), ring_at(0.020, 0.050, 0.036, 0.062), ring_at(0.080, 0.080, 0.060, 0.034), ring_at(0.150, 0.096, 0.080, 0.016), ring_at(0.220, 0.092, 0.080, 0.010), ring_at(0.270, 0.050, 0.045, 0.004)], 14)
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                m.own(INK, AS_PLAIN)
+                m.ball(o.move_by(0.096, 0.155, z * 0.038).rot_x(z * -0.35).scale(0.018, 0.016, 0.026), 6, 9, 0.0, 1)
+                m.own(rust, AS_CLOTH)
+                m.block(o.move_by(0.094, 0.030, z * 0.030).rot_z(-0.24).rot_x(z * -0.10), 0.005, 0.006, 0.0, 0.095, 1.0, 0.6)
+            }
+            m.own(IVORY.mul(0.8), AS_STONE)
+            m.loft(o.move_by(0.106, 0.0, 0.0), [ring(0.080, 0.012, 0.008), ring(0.165, 0.008, 0.008), ring(0.175, 0.0, 0.0)], 7)
+            // A deep cowl with a peak that falls back.
+            m.own(ash, AS_CLOTH)
+            m.plate(o, [ring_at(-0.060, 0.135, 0.150, -0.030), ring_at(0.050, 0.138, 0.134, -0.022), ring_at(0.160, 0.146, 0.128, -0.010), ring_at(0.250, 0.144, 0.120, -0.008), ring_at(0.320, 0.118, 0.090, -0.020), ring_at(0.375, 0.060, 0.045, -0.050), ring_at(0.392, 0.012, 0.010, -0.075)], 0.62, sim.TAU - 0.62, 19, 0.016)
+            m.loft(o, [ring_at(0.255, 0.146, 0.106, 0.004), ring_at(0.320, 0.118, 0.088, -0.018), ring_at(0.376, 0.060, 0.044, -0.050), ring_at(0.392, 0.0, 0.0, -0.075)], 14)
+            m.tube(o, [v3(-0.060, 0.330, 0.0), v3(-0.160, 0.335, 0.0), v3(-0.235, 0.270, 0.0), v3(-0.260, 0.170, 0.0)], [0.075, 0.050, 0.028, 0.004], 9)
+            // Antlers of charred wood.
+            m.own(soot.mul(1.6), AS_WOOD)
+            for s in 0..2u64 {
+                let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+                m.tube(o, [v3(0.020, 0.300, z * 0.072), v3(-0.005, 0.400, z * 0.140), v3(-0.050, 0.490, z * 0.165), v3(-0.060, 0.600, z * 0.215)], [0.020, 0.016, 0.012, 0.002], 6)
+                m.tube(o, [v3(-0.005, 0.400, z * 0.140), v3(0.055, 0.470, z * 0.170), v3(0.075, 0.545, z * 0.160)], [0.014, 0.010, 0.002], 6)
+                m.tube(o, [v3(-0.050, 0.490, z * 0.165), v3(-0.110, 0.540, z * 0.145), v3(-0.150, 0.610, z * 0.150)], [0.012, 0.008, 0.002], 6)
+            }
+        }
+        UPPER => {
+            m.own(soot, AS_CLOTH)
+            sleeve(mut m, 0.060, 0.048)
+            m.own(ash, AS_CLOTH)
+            for k in 0..5u64 {
+                let a = k.to_f32() / 4.0 * sim.PI
+                m.blade(o.move_by(std.f32.cos(a) * 0.055, 0.030, 0.010 + std.f32.sin(a) * 0.060).rot_y(-a).rot_z(0.22).rot_x(sim.PI).rot_y(sim.PI * 0.5), [v3(-0.045, -0.02, 0.0), v3(0.045, -0.02, 0.0), v3(0.036, 0.120, 0.0), v3(0.0, 0.205, 0.0), v3(-0.032, 0.140, 0.0)], 0.010)
+            }
+        }
+        FORE => {
+            m.own(soot.mul(1.4), AS_CLOTH)
+            forearm(mut m, 0.046, 0.034)
+            for k in 0..4u64 {
+                m.own(if k % 2 == 0 { ash } else { ash.mul(1.5) }, AS_CLOTH)
+                m.drum(o.rot_x(if k % 2 == 0 { 0.18 } else { -0.15 }), 0.050 - k.to_f32() * 0.002, 0.047 - k.to_f32() * 0.002, -0.095 - k.to_f32() * 0.048, -0.055 - k.to_f32() * 0.048, 11, true)
+            }
+            hand(mut m, v3(0.30, 0.27, 0.25), AS_SKIN)
+        }
+        SHIN => {
+            boot(mut m, soot, 0.90, INK)
+            m.own(ash, AS_CLOTH)
+            for k in 0..3u64 { m.drum(o.rot_x(if k % 2 == 0 { 0.12 } else { -0.12 }), 0.070 - k.to_f32() * 0.004, 0.066 - k.to_f32() * 0.004, -0.16 - k.to_f32() * 0.09, -0.11 - k.to_f32() * 0.09, 11, true) }
+        }
+        _ => {
+            // Torn strips, scorched at the hem.
+            m.own(ash.mul(0.8), AS_CLOTH)
+            hang(mut m, o, 0.150, 0.215, 0.0, -0.78, 0.0, 0.012)
+            for k in 0..4u64 {
+                let z = (k.to_f32() - 1.5) * 0.056
+                let l = 0.15 + (k * 7 % 3).to_f32() * 0.045
+                m.own(rust, AS_CLOTH)
+                m.blade(o.move_by(-0.008 - sim.fabs(z) * 0.3, -0.76, z).rot_x(sim.PI).rot_y(sim.PI * 0.5), [v3(-0.030, -0.01, 0.0), v3(0.030, -0.01, 0.0), v3(0.020, l * 0.6, 0.0), v3(0.0, l, 0.0), v3(-0.018, l * 0.55, 0.0)], 0.009)
+            }
+        }
+    }
+}

@@ -1,0 +1,745 @@
+/// What people put up: keeps, towers, gates, shrines, and the clutter that gives each road its own
+/// trade. Roof tiles and cloth take the colour of a side; lamps and lit windows glow in it.
+namespace scene
+
+const MASONRY: V3 = V3 { x: 0.270, y: 0.262, z: 0.245 }
+const BASALT: V3 = V3 { x: 0.105, y: 0.092, z: 0.092 }
+const TIMBER: V3 = V3 { x: 0.190, y: 0.088, z: 0.042 }
+const VERMILION: V3 = V3 { x: 0.360, y: 0.060, z: 0.032 }
+const PALE: V3 = V3 { x: 0.460, y: 0.420, z: 0.330 }
+
+/// A swept tiled roof on a square plan, `w` to the eaves and `top` at the ridge, with lifted
+/// corners, ribs, and a rafter-dark underside.
+priv fn roof(mut m: Mesh, at: Mat, w: f32, y0: f32, y1: f32, top: f32, lift_by: f32, ribs: u64) {
+    let cols: u64 = 9
+    let rows: u64 = 5
+    for k in 0..4u64 {
+        let f = at.rot_y(k.to_f32() * sim.PI * 0.5)
+        let out: Vec<V3> = []
+        let under: Vec<V3> = []
+        for j in 0..rows {
+            let v = j.to_f32() / (rows - 1).to_f32()
+            for i in 0..cols {
+                let p = slope(w, y0, y1, top, lift_by, i.to_f32() / (cols - 1).to_f32() * 2.0 - 1.0, v)
+                out.push(f.point(p))
+                under.push(f.point(p.add(v3(-0.06, -0.11, 0.0))))
+            }
+        }
+        m.tint(1.0, AS_ROOF)
+        m.sheet(out, cols, false, f.point(v3(0.0, y0 - 4.0, 0.0)))
+        m.own(TIMBER.mul(0.55), AS_WOOD)
+        m.sheet(under, cols, false, f.point(v3(w * 2.0, y1 + 9.0, 0.0)))
+        // Fascia along the eave.
+        m.own(PALE.mul(0.6), AS_WOOD)
+        for i in 0..cols - 1 { m.quad(out[i], out[i + 1], under[i + 1], under[i], f.point(v3(0.0, y0, 0.0))) }
+        m.tint(0.62, AS_ROOF)
+        for i in 0..ribs {
+            let u = (i.to_f32() + 0.5) / ribs.to_f32() * 2.0 - 1.0
+            let path: Vec<V3> = []
+            for j in 0..4u64 { path.push(slope(w, y0, y1, top, lift_by, u, j.to_f32() / 3.0).add(v3(0.0, 0.025, 0.0))) }
+            m.tube(f, path, [0.045, 0.042, 0.038, 0.034], 5)
+        }
+        // The hip, with a curl at its foot.
+        m.own(PALE.mul(0.45), AS_ROOF)
+        let hip: Vec<V3> = [slope(w, y0, y1, top, lift_by, 1.0, 0.0).add(v3(w * 0.055, w * 0.090, w * 0.055))]
+        for j in 0..4u64 { hip.push(slope(w, y0, y1, top, lift_by, 1.0, j.to_f32() / 3.0).add(v3(0.0, 0.05, 0.0))) }
+        m.tube(f, hip, [0.030, 0.075, 0.075, 0.070, 0.065], 6)
+    }
+}
+
+priv fn slope(w: f32, y0: f32, y1: f32, top: f32, lift_by: f32, u: f32, v: f32) -> V3 {
+    let hw = sim.mix(w, top, v)
+    let bend = v * (0.42 + 0.58 * v)
+    v3(hw, y0 + (y1 - y0) * bend + lift_by * u * u * u * u * (1.0 - v) * (1.0 - v), u * hw)
+}
+
+/// Courses of rough stone with chamfered edges, leaning in as they rise.
+priv fn battered(mut m: Mesh, at: Mat, w0: f32, w1: f32, y0: f32, y1: f32, rows: u64, c: V3) {
+    for k in 0..rows {
+        let f = k.to_f32() / rows.to_f32()
+        let g = (k + 1).to_f32() / rows.to_f32()
+        m.own(c.mul(0.84 + (k % 3).to_f32() * 0.10), AS_STONE)
+        let w = sim.mix(w0, w1, f)
+        m.slab(at, w, w, sim.mix(y0, y1, f), sim.mix(y0, y1, g), 0.055)
+    }
+}
+
+/// A window of lit paper behind a lattice, in the frame's +x face.
+priv fn window(mut m: Mesh, at: Mat, hw: f32, y0: f32, y1: f32, bars: u64) {
+    m.lamp(v3(0.90, 0.66, 0.36))
+    m.block(at, 0.020, hw, y0, y1, 1.0, 1.0)
+    m.own(TIMBER.mul(0.6), AS_WOOD)
+    for k in 0..bars + 1 { m.block(at.move_by(0.030, 0.0, -hw + 2.0 * hw * k.to_f32() / bars.to_f32()), 0.022, 0.022, y0, y1, 1.0, 1.0) }
+    for y in [y0, (y0 + y1) * 0.5, y1] { m.block(at.move_by(0.034, y, 0.0), 0.026, hw + 0.03, -0.030, 0.030, 1.0, 1.0) }
+}
+
+priv fn rail(mut m: Mesh, at: Mat, x: f32, y: f32, hz: f32, c: V3) {
+    m.own(c, AS_WOOD)
+    m.block(at.move_by(x, y + 0.36, 0.0), 0.040, hz + 0.05, -0.030, 0.030, 1.0, 1.0)
+    m.block(at.move_by(x, y + 0.18, 0.0), 0.025, hz, -0.020, 0.020, 1.0, 1.0)
+    for k in 0..5u64 { m.block(at.move_by(x, y, -hz + hz * 0.5 * k.to_f32()), 0.035, 0.035, 0.0, 0.42, 1.0, 1.0) }
+}
+
+/// The fire that shows who holds a tower.
+priv fn beacon(mut m: Mesh, at: Mat, y: f32, k: f32) {
+    m.own(BRASS, AS_METAL)
+    m.loft(at.move_by(0.0, y, 0.0), [ring(0.0, 0.16 * k, 0.16 * k), ring(0.10 * k, 0.20 * k, 0.20 * k), ring(0.30 * k, 0.42 * k, 0.42 * k), ring(0.42 * k, 0.50 * k, 0.50 * k), ring(0.46 * k, 0.44 * k, 0.44 * k)], 12)
+    m.tint(0.55, GLOW)
+    for j in 0..5u64 {
+        let a = j.to_f32() * 1.2566
+        let r: f32 = if j == 0 { 0.0 } else { 0.18 * k }
+        m.drum(at.move_by(std.f32.cos(a) * r, y + 0.40 * k, std.f32.sin(a) * r).rot_z(std.f32.cos(a) * -0.18).rot_x(std.f32.sin(a) * 0.18), 0.17 * k, 0.0, 0.0, (if j == 0 { 1.05 } else { 0.66 + (j % 2).to_f32() * 0.16 }) * k, 6, true)
+    }
+}
+
+/// Jade's watchtower: pale stone, red posts, two swept roofs.
+pub fn tower_jade(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(MASONRY, AS_STONE)
+    m.slab(o, 2.05, 2.05, -0.4, 0.28, 0.08)
+    battered(mut m, o, 1.82, 1.36, 0.28, 2.90, 6, MASONRY)
+    m.own(TIMBER, AS_WOOD)
+    m.slab(o, 1.66, 1.66, 2.86, 3.04, 0.05)
+    m.block(o, 1.12, 1.12, 3.0, 5.2, 1.0, 1.0)
+    for k in 0..4u64 {
+        let f = o.rot_y(k.to_f32() * sim.PI * 0.5)
+        m.own(VERMILION, AS_WOOD)
+        m.drum(f.move_by(1.22, 0.0, 1.22), 0.13, 0.115, 3.0, 5.1, 9, true)
+        m.block(f.move_by(1.22, 4.72, 0.0), 0.10, 1.22, 0.0, 0.18, 1.0, 1.0)
+        rail(mut m, f, 1.56, 3.04, 1.54, VERMILION)
+        window(mut m, f.move_by(1.13, 0.0, 0.0), 0.58, 3.55, 4.55, 6)
+        window(mut m, f.move_by(0.83, 0.0, 0.0), 0.34, 6.35, 6.95, 4)
+        // Brackets under the eaves.
+        m.own(TIMBER.mul(1.3), AS_WOOD)
+        for z in [-0.75f32, 0.0, 0.75] { m.block(f.move_by(1.38, 4.90, z).rot_z(0.5), 0.22, 0.06, -0.06, 0.06, 1.0, 1.0) }
+    }
+    roof(mut m, o, 2.40, 4.95, 6.20, 0.84, 0.42, 9)
+    m.own(TIMBER, AS_WOOD)
+    m.block(o, 0.82, 0.82, 6.0, 7.25, 1.0, 1.0)
+    roof(mut m, o, 1.62, 7.05, 8.10, 0.24, 0.32, 6)
+    beacon(mut m, o, 8.02, 1.0)
+}
+
+/// Cinder's: black basalt, iron straps, a jutting fighting deck and horns round the fire.
+pub fn tower_cinder(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(BASALT, AS_STONE)
+    m.slab(o, 2.10, 2.10, -0.4, 0.34, 0.12)
+    battered(mut m, o, 1.80, 1.30, 0.34, 4.55, 7, BASALT)
+    for k in 0..4u64 {
+        let f = o.rot_y(k.to_f32() * sim.PI * 0.5)
+        // Buttresses at the corners, tipped with iron.
+        m.own(BASALT.mul(1.25), AS_STONE)
+        m.block(f.move_by(1.55, 0.0, 1.55).rot_y(-sim.PI * 0.25), 0.62, 0.30, 0.0, 3.4, 0.35, 0.80)
+        m.own(IRON, AS_METAL)
+        m.drum(f.move_by(1.42, 3.30, 1.42).rot_y(-sim.PI * 0.25).rot_z(-0.35), 0.16, 0.0, 0.0, 1.15, 5, false)
+        m.own(IRON.mul(0.9), AS_METAL)
+        for y in [1.35f32, 2.75] { m.block(f.move_by(1.80 - y * 0.108, y, 0.0), 0.05, 1.62 - y * 0.10, -0.09, 0.09, 1.0, 1.0) }
+        // The deck, on heavy joists, with a hoarding of sharpened boards.
+        m.own(TIMBER.mul(0.55), AS_WOOD)
+        for z in [-1.0f32, 0.0, 1.0] { m.block(f.move_by(1.45, 4.45, z), 0.50, 0.09, -0.10, 0.10, 1.0, 1.0) }
+        for j in 0..9u64 {
+            let z = (j.to_f32() - 4.0) * 0.42
+            m.own(TIMBER.mul(0.50 + (j % 3).to_f32() * 0.12), AS_WOOD)
+            m.block(f.move_by(1.86, 4.55, z).rot_z(-0.10), 0.045, 0.19, 0.0, 0.80 + (j % 2).to_f32() * 0.14, 1.0, 0.92)
+            m.drum(f.move_by(1.94, 5.32 + (j % 2).to_f32() * 0.14, z).rot_z(-0.10).scale(0.25, 1.0, 1.0), 0.18, 0.0, 0.0, 0.24, 4, false)
+        }
+        window(mut m, f.move_by(1.31, 0.0, 0.0), 0.12, 3.15, 4.05, 1)
+        window(mut m, f.move_by(1.01, 0.0, 0.0), 0.42, 5.45, 6.05, 3)
+        // War cloth down each face.
+        m.tint(1.0, AS_CLOTH)
+        m.blade(f.move_by(1.99, 4.40, 0.0).rot_y(sim.PI * 0.5), [v3(-0.42, 0.0, 0.0), v3(0.42, 0.0, 0.0), v3(0.42, -1.70, 0.0), v3(0.0, -2.20, 0.0), v3(-0.42, -1.70, 0.0)], 0.030)
+    }
+    m.own(TIMBER.mul(0.5), AS_WOOD)
+    m.slab(o, 1.92, 1.92, 4.52, 4.68, 0.04)
+    m.block(o, 1.0, 1.0, 4.6, 6.5, 1.0, 1.0)
+    roof(mut m, o, 1.92, 6.20, 7.90, 0.42, 0.20, 7)
+    m.own(IRON, AS_METAL)
+    m.block(o, 0.44, 0.44, 7.8, 8.10, 1.15, 1.15)
+    for k in 0..4u64 {
+        let f = o.rot_y((k.to_f32() + 0.5) * sim.PI * 0.5)
+        m.tube(f, [v3(0.42, 7.85, 0.0), v3(0.78, 8.15, 0.0), v3(0.88, 8.65, 0.0), v3(0.68, 9.20, 0.0)], [0.12, 0.10, 0.065, 0.005], 6)
+    }
+    beacon(mut m, o, 8.02, 1.0)
+}
+
+/// A stair up the middle of one face.
+priv fn stair(mut m: Mesh, f: Mat, x: f32, hz: f32, rise: f32, steps: u64, c: V3) {
+    for k in 0..steps {
+        m.own(c.mul(0.95 + (k % 2).to_f32() * 0.14), AS_STONE)
+        m.slab(f.move_by(x + (steps - k).to_f32() * 0.21, 0.0, 0.0), 0.22, hz, -0.3, rise * (k + 1).to_f32() / steps.to_f32(), 0.03)
+    }
+}
+
+pub fn citadel_jade(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(MASONRY.mul(1.08), AS_STONE)
+    m.slab(o, 4.50, 4.50, -0.4, 0.55, 0.10)
+    battered(mut m, o, 4.05, 3.72, 0.55, 2.45, 4, MASONRY)
+    m.own(MASONRY.mul(1.2), AS_STONE)
+    m.slab(o, 3.95, 3.95, 2.42, 2.62, 0.06)
+    for k in 0..4u64 {
+        let f = o.rot_y(k.to_f32() * sim.PI * 0.5)
+        stair(mut m, f, 3.70, 0.95, 2.45, 7, MASONRY)
+        for j in 0..4u64 {
+            m.own(VERMILION, AS_WOOD)
+            let z = (j.to_f32() - 1.5) * 2.0
+            m.drum(f.move_by(3.15, 0.0, z), 0.20, 0.175, 2.6, 5.75, 10, true)
+            m.own(MASONRY.mul(1.25), AS_STONE)
+            m.drum(f.move_by(3.15, 0.0, z), 0.32, 0.26, 2.58, 2.80, 10, true)
+            m.own(TIMBER.mul(1.4), AS_WOOD)
+            m.block(f.move_by(3.45, 5.48, z).rot_z(0.45), 0.36, 0.08, -0.08, 0.08, 1.0, 1.0)
+        }
+        m.own(VERMILION, AS_WOOD)
+        m.block(f.move_by(3.15, 5.30, 0.0), 0.12, 3.15, 0.0, 0.28, 1.0, 1.0)
+        for s in 0..2u64 { rail(mut m, f.move_by(0.0, 0.0, if s == 0 { 2.45 } else { -2.45 }), 3.72, 2.62, 1.15, VERMILION) }
+        window(mut m, f.move_by(2.42, 0.0, 0.0), 0.62, 2.7, 4.7, 4)
+        window(mut m, f.move_by(2.42, 0.0, 1.6), 0.50, 3.3, 4.6, 4)
+        window(mut m, f.move_by(2.42, 0.0, -1.6), 0.50, 3.3, 4.6, 4)
+        window(mut m, f.move_by(1.76, 0.0, 0.0), 1.05, 8.15, 9.05, 8)
+        window(mut m, f.move_by(1.11, 0.0, 0.0), 0.60, 11.45, 12.1, 5)
+        rail(mut m, f, 2.05, 7.62, 2.0, VERMILION)
+        // Long banners between the pillars.
+        m.tint(1.0, AS_CLOTH)
+        for s in 0..2u64 { m.blade(f.move_by(3.30, 5.20, if s == 0 { 2.0 } else { -2.0 }).rot_y(sim.PI * 0.5), [v3(-0.34, 0.0, 0.0), v3(0.34, 0.0, 0.0), v3(0.34, -1.50, 0.0), v3(0.0, -1.85, 0.0), v3(-0.34, -1.50, 0.0)], 0.025) }
+    }
+    m.own(TIMBER, AS_WOOD)
+    m.block(o, 2.40, 2.40, 2.6, 6.2, 1.0, 1.0)
+    roof(mut m, o, 4.75, 5.55, 7.75, 1.95, 0.75, 15)
+    m.own(TIMBER, AS_WOOD)
+    m.slab(o, 2.15, 2.15, 7.50, 7.66, 0.03)
+    m.block(o, 1.74, 1.74, 7.6, 9.7, 1.0, 1.0)
+    roof(mut m, o, 3.30, 9.30, 11.20, 1.20, 0.60, 11)
+    m.own(TIMBER, AS_WOOD)
+    m.block(o, 1.10, 1.10, 11.0, 12.6, 1.0, 1.0)
+    roof(mut m, o, 2.15, 12.20, 14.00, 0.16, 0.45, 7)
+    m.own(BRASS, AS_METAL)
+    m.loft(o, [ring(13.85, 0.26, 0.26), ring(14.05, 0.30, 0.30), ring(14.15, 0.14, 0.14), ring(14.30, 0.20, 0.20), ring(14.36, 0.08, 0.08)], 12)
+    m.tint(1.0, GLOW)
+    m.ball(o.move_by(0.0, 14.75, 0.0).scale(0.42, 0.55, 0.42), 7, 12, 0.0, 1)
+}
+
+/// The Cinder keep: a stepped forge-fort of basalt with fire in its slits and a crown of horns.
+pub fn citadel_cinder(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(BASALT.mul(1.15), AS_STONE)
+    m.slab(o, 4.55, 4.55, -0.4, 0.55, 0.16)
+    battered(mut m, o, 4.10, 3.30, 0.55, 5.30, 7, BASALT)
+    for k in 0..4u64 {
+        let f = o.rot_y(k.to_f32() * sim.PI * 0.5)
+        // Round bastions at the corners, each with its own spike roof.
+        let b = f.move_by(3.35, 0.0, 3.35)
+        m.own(BASALT.mul(1.18), AS_STONE)
+        m.drum(b, 1.05, 0.78, -0.3, 5.9, 10, false)
+        m.own(IRON, AS_METAL)
+        for y in [1.6f32, 3.4, 5.1] { m.drum(b, 1.08 - y * 0.043, 1.08 - y * 0.043, y, y + 0.16, 10, false) }
+        m.own(BASALT, AS_STONE)
+        for j in 0..6u64 { m.block(b.rot_y(j.to_f32() * 1.047).move_by(0.78, 5.85, 0.0), 0.12, 0.20, 0.0, 0.42, 1.0, 1.0) }
+        m.tint(0.9, AS_ROOF)
+        m.drum(b, 0.92, 0.0, 6.15, 8.40, 10, true)
+        m.own(IRON, AS_METAL)
+        m.drum(b, 0.05, 0.0, 8.2, 9.2, 5, true)
+        // The maw: a doorway full of furnace light.
+        m.lamp(v3(1.0, 0.62, 0.34))
+        m.blade(f.move_by(4.02, 0.60, 0.0).rot_y(sim.PI * 0.5), [v3(-0.80, 0.0, 0.0), v3(0.80, 0.0, 0.0), v3(0.72, 1.35, 0.0), v3(0.0, 2.10, 0.0), v3(-0.72, 1.35, 0.0)], 0.06)
+        m.own(IRON, AS_METAL)
+        for z in [-0.48f32, 0.0, 0.48] { m.block(f.move_by(4.08, 0.0, z), 0.05, 0.05, 0.5, 2.55 - sim.fabs(z) * 0.9, 1.0, 1.0) }
+        m.tube(f, [v3(4.15, 0.5, 1.02), v3(4.10, 1.70, 1.00), v3(4.05, 2.55, 0.45), v3(4.05, 3.05, 0.0), v3(4.05, 2.55, -0.45), v3(4.10, 1.70, -1.00), v3(4.15, 0.5, -1.02)], [0.16, 0.14, 0.12, 0.15, 0.12, 0.14, 0.16], 6)
+        for z in [-2.0f32, 2.0] { window(mut m, f.move_by(3.72, 0.0, z).rot_z(0.17), 0.13, 2.6, 3.9, 1) }
+        window(mut m, f.move_by(2.12, 0.0, 0.0), 1.15, 6.75, 7.65, 5)
+        // Buttress fins up to the second tier.
+        m.own(BASALT.mul(1.3), AS_STONE)
+        for z in [-1.35f32, 1.35] { m.block(f.move_by(3.35, 0.0, z), 0.75, 0.22, 0.4, 6.6, 0.25, 0.7) }
+        m.tint(1.0, AS_CLOTH)
+        m.blade(f.move_by(3.56, 5.60, 0.0).rot_y(sim.PI * 0.5).rot_x(-0.10), [v3(-0.62, 0.0, 0.0), v3(0.62, 0.0, 0.0), v3(0.62, -1.60, 0.0), v3(0.30, -2.05, 0.0), v3(0.0, -1.70, 0.0), v3(-0.30, -2.05, 0.0), v3(-0.62, -1.60, 0.0)], 0.03)
+    }
+    battered(mut m, o, 2.45, 2.05, 5.30, 8.40, 4, BASALT.mul(1.1))
+    roof(mut m, o, 3.05, 8.10, 10.50, 1.10, 0.30, 11)
+    m.own(BASALT, AS_STONE)
+    m.block(o, 1.15, 1.15, 10.2, 12.4, 0.85, 0.85)
+    for k in 0..4u64 {
+        let f = o.rot_y(k.to_f32() * sim.PI * 0.5)
+        window(mut m, f.move_by(1.06, 0.0, 0.0), 0.30, 11.0, 11.9, 2)
+        m.own(IRON, AS_METAL)
+        m.tube(f.rot_y(sim.PI * 0.25), [v3(1.10, 11.9, 0.0), v3(1.85, 12.6, 0.0), v3(2.05, 13.7, 0.0), v3(1.55, 15.1, 0.0)], [0.26, 0.22, 0.14, 0.01], 7)
+        m.tube(f, [v3(0.95, 12.2, 0.0), v3(1.30, 12.8, 0.0), v3(1.30, 13.5, 0.0), v3(1.02, 14.2, 0.0)], [0.16, 0.13, 0.08, 0.008], 6)
+    }
+    m.own(IRON, AS_METAL)
+    m.loft(o, [ring(12.3, 0.98, 0.98), ring(12.6, 1.12, 1.12), ring(13.2, 1.30, 1.30), ring(13.3, 1.10, 1.10)], 10)
+    beacon(mut m, o, 13.0, 2.0)
+}
+
+/// The arch over each road out of a stronghold. Its feet stand where the verge ends.
+pub fn gate(mut m: Mesh) {
+    let o = Mat.id()
+    for s in 0..2u64 {
+        let z: f32 = if s == 0 { 5.3 } else { -5.3 }
+        m.own(MASONRY, AS_STONE)
+        m.slab(o.move_by(0.0, 0.0, z), 0.66, 0.66, -0.5, 0.45, 0.08)
+        m.slab(o.move_by(0.0, 0.0, z), 0.50, 0.50, 0.45, 0.80, 0.06)
+        m.own(VERMILION, AS_WOOD)
+        m.drum(o.move_by(0.0, 0.0, z).rot_x(if s == 0 { -0.030 } else { 0.030 }), 0.33, 0.27, 0.75, 6.4, 14, true)
+        m.own(BRASS, AS_METAL)
+        for y in [0.95f32, 4.35] { m.drum(o.move_by(0.0, 0.0, z * (1.0 - y * 0.006)), 0.345, 0.345, y, y + 0.16, 14, true) }
+        // Smaller props before and behind.
+        m.own(VERMILION.mul(0.8), AS_WOOD)
+        for x in [-0.95f32, 0.95] { m.drum(o.move_by(x, 0.0, z).rot_z(x * 0.045), 0.13, 0.11, -0.3, 2.6, 8, true) }
+        m.block(o.move_by(0.0, 2.15, z), 1.15, 0.08, 0.0, 0.16, 1.0, 1.0)
+        // A paper lantern hangs inside each post.
+        m.own(TIMBER, AS_WOOD)
+        m.block(o.move_by(0.0, 4.55, z * 0.86), 0.02, 0.02, -0.55, 0.0, 1.0, 1.0)
+        m.tint(1.0, GLOW)
+        m.loft(o.move_by(0.0, 3.62, z * 0.86), [ring(-0.32, 0.10, 0.10), ring(-0.22, 0.22, 0.22), ring(0.0, 0.29, 0.29), ring(0.24, 0.22, 0.22), ring(0.34, 0.10, 0.10)], 10)
+        m.own(TIMBER.mul(0.5), AS_WOOD)
+        for y in [3.29f32, 3.92] { m.drum(o.move_by(0.0, 0.0, z * 0.86), 0.12, 0.12, y, y + 0.06, 10, true) }
+    }
+    m.own(VERMILION, AS_WOOD)
+    m.block(o, 0.17, 5.95, 4.62, 4.98, 1.0, 1.0)
+    // The top beam lifts at its ends.
+    m.own(VERMILION.mul(1.1), AS_WOOD)
+    for k in 0..8u64 {
+        let u = (k.to_f32() + 0.5) / 4.0 - 1.0
+        m.block(o.move_by(0.0, 5.95 + u * u * u * u * 0.40, u * 6.4).rot_x(-u * u * u * 0.22), 0.25, 0.84, 0.0, 0.42, 1.0, 1.0)
+    }
+    let out: Vec<V3> = []
+    let back: Vec<V3> = []
+    for j in 0..5u64 {
+        let x = (j.to_f32() - 2.0) * 0.44
+        for i in 0..13u64 {
+            let u = i.to_f32() / 6.0 - 1.0
+            let p = v3(x, 6.98 - x * x * 0.62 + u * u * u * u * 0.52, u * 6.9)
+            out.push(p)
+            back.push(p.sub(v3(0.0, 0.11, 0.0)))
+        }
+    }
+    m.tint(1.0, AS_ROOF)
+    m.skin_pair(out, back, 13, v3(0.0, -40.0, 0.0))
+    m.tint(0.6, AS_ROOF)
+    let ridge: Vec<V3> = []
+    for i in 0..9u64 {
+        let u = i.to_f32() / 4.0 - 1.0
+        ridge.push(v3(0.0, 7.06 + u * u * u * u * 0.56, u * 7.0))
+    }
+    m.tube(o, ridge, [0.10, 0.12, 0.13, 0.13, 0.13, 0.13, 0.13, 0.12, 0.10], 7)
+    // The name board.
+    m.own(BRASS, AS_METAL)
+    m.block(o, 0.215, 1.22, 5.04, 5.90, 1.0, 1.0)
+    m.tint(0.55, AS_WOOD)
+    m.block(o, 0.235, 1.08, 5.14, 5.80, 1.0, 1.0)
+    m.own(BRASS, AS_METAL)
+    mark_of_banners(mut m, o.move_by(0.24, 5.47, 0.0), 0.62)
+    mark_of_banners(mut m, o.move_by(-0.24, 5.47, 0.0), 0.62)
+}
+
+/// The sign on every banner: a rising ember over three waves. Faces ±x.
+priv fn mark_of_banners(mut m: Mesh, at: Mat, k: f32) {
+    let f = at.rot_y(sim.PI * 0.5)
+    m.blade(f, [v3(0.0, 0.42 * k, 0.0), v3(0.17 * k, 0.12 * k, 0.0), v3(0.12 * k, -0.08 * k, 0.0), v3(-0.12 * k, -0.08 * k, 0.0), v3(-0.17 * k, 0.12 * k, 0.0)], 0.015)
+    for j in 0..3u64 {
+        let y = (-0.18 - j.to_f32() * 0.12) * k
+        let w = (0.36 - j.to_f32() * 0.07) * k
+        m.blade(f, [v3(-w, y + 0.02 * k, 0.0), v3(-w * 0.4, y + 0.06 * k, 0.0), v3(w * 0.3, y, 0.0), v3(w, y + 0.05 * k, 0.0), v3(w * 0.4, y - 0.05 * k, 0.0), v3(-w * 0.3, y, 0.0)], 0.012)
+    }
+}
+
+/// A tall war banner on a pole, the cloth across z, 5.2 m.
+pub fn banner(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(TIMBER.mul(0.8), AS_WOOD)
+    m.drum(o, 0.065, 0.045, -0.4, 5.1, 7, true)
+    m.block(o.move_by(0.06, 4.80, 0.0), 0.035, 0.74, -0.035, 0.035, 1.0, 1.0)
+    m.own(BRASS, AS_METAL)
+    m.blade(o.move_by(0.0, 5.05, 0.0), [v3(-0.05, 0.0, 0.0), v3(0.05, 0.0, 0.0), v3(0.10, 0.18, 0.0), v3(0.0, 0.48, 0.0), v3(-0.10, 0.18, 0.0)], 0.030)
+    for s in 0..2u64 { m.ball(o.move_by(0.06, 4.80, if s == 0 { 0.76 } else { -0.76 }).scale(0.060, 0.060, 0.060), 5, 8, 0.0, 1) }
+    let out: Vec<V3> = []
+    let back: Vec<V3> = []
+    let cols: u64 = 9
+    for j in 0..9u64 {
+        let v = j.to_f32() / 8.0
+        for i in 0..cols {
+            let u = i.to_f32() / (cols - 1).to_f32() * 2.0 - 1.0
+            // A swallow-tailed hem; the cloth bellies a little.
+            let len: f32 = 2.75 + sim.fabs(u) * 0.55
+            let x = 0.08 + std.f32.sin(v * 5.0 + u * 1.3) * 0.075 * v + std.f32.sin(u * 7.0) * 0.022
+            let p = v3(x, 4.77 - v * len, u * (0.64 - v * 0.05))
+            out.push(p)
+            back.push(p.sub(v3(0.022, 0.0, 0.0)))
+        }
+    }
+    let from = m.verts.len()
+    m.tint(1.0, AS_FLAG)
+    m.skin_pair(out, back, cols, v3(-9.0, 3.5, 0.0))
+    // Border and hem in a deeper shade.
+    for i in from..m.verts.len() {
+        let v = m.verts[i]
+        if sim.fabs(v.pz) > 0.52 || v.py > 4.68 || v.py < 2.15 { m.verts[i] = Vert { r: 0.42, g: 0.42, b: 0.42, ..v } }
+    }
+    m.own(PALE.mul(1.5), AS_FLAG)
+    mark_of_banners(mut m, o.move_by(0.155, 3.55, 0.0), 1.05)
+    mark_of_banners(mut m, o.move_by(-0.005, 3.55, 0.0), 1.05)
+}
+
+/// A stone lantern, lit in the colour of its instance.
+pub fn lantern(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(MASONRY.mul(0.95), AS_STONE)
+    m.loft(o, [Ring { y: -0.2, rx: 0.34, rz: 0.34, sq: 0.1 }, Ring { y: 0.10, rx: 0.33, rz: 0.33, sq: 0.1 }, Ring { y: 0.24, rx: 0.18, rz: 0.18 }, Ring { y: 0.60, rx: 0.115, rz: 0.115 }, Ring { y: 1.00, rx: 0.120, rz: 0.120 }, Ring { y: 1.12, rx: 0.27, rz: 0.27 }, Ring { y: 1.24, rx: 0.30, rz: 0.30 }], 10)
+    m.tint(0.6, GLOW)
+    m.block(o, 0.165, 0.165, 1.24, 1.58, 1.0, 1.0)
+    m.own(MASONRY.mul(0.80), AS_STONE)
+    for k in 0..4u64 { m.block(o.rot_y((k.to_f32() + 0.5) * sim.PI * 0.5).move_by(0.245, 0.0, 0.0), 0.040, 0.040, 1.24, 1.60, 1.0, 1.0) }
+    for k in 0..4u64 {
+        let f = o.rot_y(k.to_f32() * sim.PI * 0.5)
+        let out: Vec<V3> = []
+        for j in 0..4u64 { for i in 0..5u64 { out.push(f.point(slope(0.46, 1.58, 1.94, 0.05, 0.11, i.to_f32() * 0.5 - 1.0, j.to_f32() / 3.0))) } }
+        m.sheet(out, 5, false, v3(0.0, 0.0, 0.0))
+        m.tri(f.point(v3(0.46, 1.66, 0.46)), f.point(v3(0.46, 1.66, -0.46)), f.point(v3(0.0, 1.56, 0.0)), v3(0.0, 9.0, 0.0))
+    }
+    m.loft(o, [ring(1.90, 0.060, 0.060), ring(1.98, 0.085, 0.085), ring(2.08, 0.050, 0.050), ring(2.16, 0.0, 0.0)], 8)
+    // Moss on the weather side.
+    m.own(v3(0.070, 0.115, 0.035), AS_LEAF)
+    m.ball(o.move_by(-0.20, 0.10, 0.16).scale(0.17, 0.07, 0.15), 4, 7, 0.10, 3)
+}
+
+/// Cracked wall: slabs that plainly don't belong, with light leaking through.
+pub fn cracked_wall(mut m: Mesh) {
+    let o = Mat.id()
+    for k in 0..7u64 {
+        let f = k.to_f32()
+        let at = o.move_by(std.f32.sin(f * 2.3) * 0.22, 0.0, (f - 3.0) * 0.72).rot_y(f * 0.6).rot_z(std.f32.sin(f * 4.1) * 0.10)
+        let tall = 2.7 + std.f32.sin(f * 1.7) * 0.6
+        m.own(v3(0.250, 0.232, 0.222).mul(0.88 + (k % 3).to_f32() * 0.10), AS_STONE)
+        m.drum(at, 0.62, 0.55, -0.4, tall * 0.48, 6, false)
+        m.drum(at.move_by(0.05, 0.0, -0.04).rot_y(0.35), 0.54, 0.38, tall * 0.48 - 0.02, tall, 6, false)
+    }
+    m.lamp(v3(0.45, 0.72, 1.0))
+    for k in 0..6u64 {
+        let f = k.to_f32()
+        for s in 0..2u64 {
+            let x: f32 = if s == 0 { 0.52 } else { -0.52 }
+            m.block(o.move_by(x, 0.20 + (k % 3).to_f32() * 0.55, f * 0.72 - 1.80).rot_x(if k % 2 == 0 { 0.30 } else { -0.34 }), 0.10, 0.026, 0.0, 0.85, 1.0, 0.3)
+            m.block(o.move_by(x, 0.62 + (k % 3).to_f32() * 0.50, f * 0.72 - 1.80).rot_x(if k % 2 == 0 { -0.95 } else { 0.90 }), 0.09, 0.018, 0.0, 0.42, 1.0, 0.3)
+        }
+    }
+    m.own(v3(0.20, 0.185, 0.178), AS_STONE)
+    for k in 0..8u64 { m.ball(o.move_by(if k % 2 == 0 { 0.85 } else { -0.80 }, 0.05, k.to_f32() * 0.58 - 2.0).rot_y(k.to_f32()).scale(0.24, 0.17, 0.20), 4, 6, 0.15, k + 2) }
+}
+
+/// A seal stone, its runes lit.
+pub fn seal_stone(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(v3(0.250, 0.245, 0.250), AS_STONE)
+    m.slab(o, 0.74, 0.74, -0.3, 0.16, 0.05)
+    m.slab(o, 0.56, 0.56, 0.16, 0.36, 0.05)
+    m.loft(o, [Ring { y: 0.34, rx: 0.26, rz: 0.44, sq: 0.8 }, Ring { y: 1.30, rx: 0.22, rz: 0.38, sq: 0.8 }, Ring { y: 2.15, rx: 0.19, rz: 0.32, sq: 0.7 }, Ring { y: 2.45, rx: 0.12, rz: 0.20, sq: 0.5 }, Ring { y: 2.58, rx: 0.02, rz: 0.04 }], 16)
+    m.tint(1.0, GLOW)
+    for s in 0..2u64 {
+        let f = if s == 0 { o } else { o.rot_y(sim.PI) }
+        for k in 0..4u64 {
+            let y = 0.70 + k.to_f32() * 0.40
+            let x = 0.262 - k.to_f32() * 0.018
+            m.block(f.move_by(x, y, 0.0), 0.015, 0.17 - k.to_f32() * 0.02, 0.0, 0.035, 1.0, 1.0)
+            m.block(f.move_by(x, y, if k % 2 == 0 { 0.09 } else { -0.09 }), 0.015, 0.018, 0.0, 0.24, 1.0, 1.0)
+            m.block(f.move_by(x, y + 0.11, if k % 2 == 0 { -0.06 } else { 0.06 }).rot_x(0.7), 0.015, 0.014, 0.0, 0.14, 1.0, 1.0)
+        }
+    }
+    // Chains, broken years ago.
+    m.own(IRON, AS_METAL)
+    for k in 0..10u64 {
+        let a = k.to_f32() * 0.628
+        m.drum(o.move_by(std.f32.cos(a) * 0.40, 0.95 + std.f32.sin(a * 2.0) * 0.12, std.f32.sin(a) * 0.52).rot_y(-a).rot_x(if k % 2 == 0 { 0.0 } else { 1.57 }).scale(1.0, 0.4, 1.0), 0.062, 0.062, -0.05, 0.05, 6, true)
+    }
+}
+
+/// A round pool with a kerb. The water glows in the instance's colour.
+pub fn well(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(MASONRY, AS_STONE)
+    m.drum(o, 2.15, 2.10, -0.3, 0.14, 20, true)
+    for k in 0..14u64 {
+        let a = k.to_f32() / 14.0 * sim.TAU
+        m.own(v3(0.320, 0.330, 0.350).mul(0.85 + (k % 3).to_f32() * 0.10), AS_STONE)
+        m.slab(o.rot_y(a).move_by(1.55, 0.0, 0.0), 0.24, 0.355, 0.0, 0.50 + (k % 3).to_f32() * 0.05, 0.05)
+    }
+    m.tint(0.8, GLOW)
+    m.drum(o, 1.36, 1.36, 0.20, 0.34, 20, true)
+    m.own(MASONRY.mul(1.15), AS_STONE)
+    // A lotus of stone in the middle, holding a light.
+    for k in 0..8u64 {
+        let f = o.rot_y(k.to_f32() * 0.785).move_by(0.16, 0.32, 0.0).rot_z(-0.55)
+        m.blade(f.rot_y(sim.PI * 0.5), [v3(-0.10, 0.0, 0.0), v3(0.10, 0.0, 0.0), v3(0.12, 0.22, 0.0), v3(0.0, 0.46, 0.0), v3(-0.12, 0.22, 0.0)], 0.035)
+    }
+    m.tint(1.2, GLOW)
+    m.ball(o.move_by(0.0, 0.62, 0.0).scale(0.15, 0.19, 0.15), 6, 10, 0.0, 1)
+}
+
+/// A broken fluted column.
+pub fn ruin(mut m: Mesh) {
+    let o = Mat.id()
+    let old = v3(0.265, 0.258, 0.270)
+    m.own(old, AS_STONE)
+    m.slab(o, 0.72, 0.72, -0.3, 0.24, 0.05)
+    m.loft(o, [ring(0.22, 0.62, 0.62), ring(0.34, 0.66, 0.66), ring(0.46, 0.52, 0.52)], 14)
+    m.drum(o, 0.46, 0.44, 0.44, 1.55, 11, false)
+    m.drum(o.move_by(0.03, 0.0, -0.02).rot_y(0.3), 0.44, 0.42, 1.57, 2.55, 11, false)
+    m.drum(o.move_by(-0.04, 0.0, 0.03).rot_z(0.05), 0.42, 0.34, 2.55, 3.15, 7, false)
+    m.drum(o.move_by(0.08, 0.0, 0.10).rot_z(-0.12), 0.24, 0.10, 3.10, 3.50, 5, false)
+    m.own(v3(0.065, 0.120, 0.035), AS_LEAF)
+    for k in 0..12u64 {
+        // Ivy winding up.
+        let a = k.to_f32() * 0.75
+        let y = 0.35 + k.to_f32() * 0.20
+        m.ball(o.move_by(std.f32.cos(a) * 0.46, y, std.f32.sin(a) * 0.46).scale(0.13, 0.12, 0.13), 3, 6, 0.15, k + 3)
+    }
+}
+
+/// Two metres of old paving, almost flush with the ground.
+pub fn flags(mut m: Mesh) {
+    let rng = sim.Rng.new(61)
+    let y: f32 = -1.0
+    for r in 0..3u64 {
+        let x = -1.0 + (if r == 1 { 0.0 } else { 0.0 })
+        for k in 0..3u64 {
+            let cut: f32 = if r == 1 { [0.45f32, 0.80, 0.75][k] } else if r == 0 { [0.80f32, 0.50, 0.70][k] } else { [0.62f32, 0.78, 0.60][k] }
+            m.tint(rng.span(0.82, 1.14), AS_STONE)
+            m.slab(Mat.id().move_by(x + cut * 0.5, 0.0, y + 0.333), cut * 0.5 - 0.022, 0.311, -0.08, rng.span(0.022, 0.046), 0.020)
+            x += cut
+        }
+        y += 0.6667
+    }
+}
+
+/// A bay of the plank bridge that carries a road over the river, 1 m along x, 6.4 across.
+pub fn planks(mut m: Mesh) {
+    let rng = sim.Rng.new(67)
+    for k in 0..4u64 {
+        m.own(v3(0.150, 0.098, 0.062).mul(rng.span(0.75, 1.20)), AS_WOOD)
+        m.slab(Mat.id().move_by(-0.375 + k.to_f32() * 0.25, rng.span(-0.010, 0.010), rng.span(-0.07, 0.07)), 0.115, 3.15, -0.05, 0.045, 0.014)
+    }
+    // Kerb logs, low enough to step over.
+    m.own(TIMBER.mul(0.75), AS_WOOD)
+    for s in 0..2u64 {
+        let z: f32 = if s == 0 { 3.10 } else { -3.10 }
+        m.drum(Mat.id().move_by(0.0, 0.11, z).rot_z(sim.PI * 0.5), 0.085, 0.085, -0.5, 0.5, 8, true)
+        m.drum(Mat.id().move_by(0.0, 0.0, z * 1.02), 0.12, 0.10, -1.2, 0.26, 7, true)
+    }
+}
+
+/// A wayside shrine: a little house on a post, with offerings and a light.
+pub fn shrine(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(MASONRY, AS_STONE)
+    m.slab(o, 0.62, 0.55, -0.3, 0.22, 0.05)
+    m.slab(o, 0.40, 0.36, 0.22, 0.75, 0.04)
+    m.own(VERMILION, AS_WOOD)
+    for x in [-0.32f32, 0.32] { for z in [-0.30f32, 0.30] { m.block(o.move_by(x, 0.0, z), 0.035, 0.035, 0.75, 1.55, 1.0, 1.0) } }
+    m.own(TIMBER, AS_WOOD)
+    m.block(o.move_by(-0.06, 0.0, 0.0), 0.24, 0.27, 0.75, 1.50, 1.0, 1.0)
+    m.tint(0.55, GLOW)
+    m.block(o.move_by(0.19, 0.0, 0.0), 0.015, 0.16, 0.86, 1.34, 1.0, 1.0)
+    roof(mut m, o, 0.66, 1.48, 2.10, 0.06, 0.16, 3)
+    // Rope and paper streamers, bowls, a jar.
+    m.own(PALE, AS_CLOTH)
+    m.tube(o, [v3(0.36, 1.46, -0.32), v3(0.39, 1.36, -0.12), v3(0.39, 1.36, 0.12), v3(0.36, 1.46, 0.32)], [0.030, 0.042, 0.042, 0.030], 6)
+    for k in 0..3u64 { m.block(o.move_by(0.40, 1.12, (k.to_f32() - 1.0) * 0.17), 0.008, 0.035, 0.0, 0.24, 1.0, 0.8) }
+    m.own(v3(0.30, 0.13, 0.07), AS_STONE)
+    m.loft(o.move_by(0.48, 0.22, 0.24), [ring(0.0, 0.06, 0.06), ring(0.08, 0.095, 0.095), ring(0.17, 0.06, 0.06), ring(0.22, 0.070, 0.070)], 9)
+    m.loft(o.move_by(0.46, 0.22, -0.18), [ring(0.0, 0.05, 0.05), ring(0.07, 0.11, 0.11)], 9)
+}
+
+/// Sharpened stakes, lashed and leaning, 3 m along z.
+pub fn stakes(mut m: Mesh) {
+    let rng = sim.Rng.new(71)
+    let o = Mat.id()
+    for k in 0..9u64 {
+        let z = (k.to_f32() - 4.0) * 0.36 + rng.span(-0.06, 0.06)
+        let h = rng.span(1.55, 2.15)
+        let at = o.move_by(0.0, 0.0, z).rot_z(-0.36 + rng.span(-0.08, 0.08)).rot_x(rng.span(-0.09, 0.09))
+        m.own(TIMBER.mul(rng.span(0.65, 1.05)), AS_WOOD)
+        m.drum(at, 0.090, 0.075, -0.4, h, 7, true)
+        m.own(PALE.mul(0.55), AS_WOOD)
+        m.drum(at, 0.075, 0.0, h, h + 0.32, 7, true)
+    }
+    m.own(TIMBER.mul(0.6), AS_WOOD)
+    for y in [0.55f32, 1.15] { m.drum(o.move_by(y * 0.37 - 0.08, y, 0.0).rot_x(sim.PI * 0.5), 0.060, 0.060, -1.75, 1.75, 6, true) }
+}
+
+/// Weapons left where a line broke: spears, a sword, a split shield, a torn pennant.
+pub fn relics(mut m: Mesh) {
+    let o = Mat.id()
+    for k in 0..4u64 {
+        let f = k.to_f32()
+        let at = o.move_by(std.f32.cos(f * 2.1) * 0.45, 0.0, std.f32.sin(f * 2.1) * 0.55).rot_y(f * 1.7).rot_z(0.16 + f * 0.09)
+        m.own(TIMBER.mul(0.8), AS_WOOD)
+        m.drum(at, 0.022, 0.018, -0.2, 1.75 - f * 0.28, 6, true)
+        m.own(IRON.mul(2.0), AS_METAL)
+        if k != 2 { m.blade(at.move_by(0.0, 1.73 - f * 0.28, 0.0), [v3(-0.02, 0.0, 0.0), v3(-0.065, 0.10, 0.0), v3(0.0, 0.40, 0.0), v3(0.065, 0.10, 0.0), v3(0.02, 0.0, 0.0)], 0.016) }
+        else {
+            m.own(v3(0.30, 0.055, 0.035), AS_FLAG)
+            m.blade(at.move_by(0.0, 1.16, 0.0), [v3(0.0, 0.0, 0.0), v3(0.42, -0.06, 0.0), v3(0.30, -0.18, 0.0), v3(0.48, -0.32, 0.0), v3(0.0, -0.38, 0.0)], 0.012)
+        }
+    }
+    m.own(TIMBER.mul(1.2), AS_WOOD)
+    m.drum(o.move_by(0.55, 0.10, -0.30).rot_z(1.15).rot_x(0.3), 0.36, 0.34, -0.03, 0.03, 12, true)
+    m.own(IRON.mul(1.4), AS_METAL)
+    m.ball(o.move_by(0.58, 0.12, -0.30).rot_z(1.15).scale(0.10, 0.08, 0.10), 5, 8, 0.0, 1)
+    m.blade(o.move_by(-0.50, 0.0, 0.20).rot_z(0.20), [v3(-0.035, 0.0, 0.0), v3(0.035, 0.0, 0.0), v3(0.035, 0.62, 0.0), v3(-0.035, 0.62, 0.0)], 0.012)
+    m.own(BRASS, AS_METAL)
+    m.block(o.move_by(-0.625, 0.61, 0.20).rot_z(0.20), 0.13, 0.025, 0.0, 0.05, 1.0, 1.0)
+}
+
+/// A two-wheeled cart with sacks and a barrel, one shaft down.
+pub fn cart(mut m: Mesh) {
+    let o = Mat.id().move_by(0.0, 0.62, 0.0).rot_z(-0.10)
+    m.own(TIMBER.mul(1.25), AS_WOOD)
+    for k in 0..5u64 { m.block(o.move_by(0.0, 0.0, (k.to_f32() - 2.0) * 0.21), 0.98, 0.095, 0.0, 0.055, 1.0, 1.0) }
+    for s in 0..2u64 {
+        let z: f32 = if s == 0 { 0.56 } else { -0.56 }
+        m.own(TIMBER, AS_WOOD)
+        m.block(o.move_by(0.0, 0.20, z), 0.98, 0.030, 0.0, 0.14, 1.0, 1.0)
+        for x in [-0.85f32, 0.0, 0.85] { m.block(o.move_by(x, 0.0, z), 0.035, 0.035, 0.0, 0.40, 1.0, 1.0) }
+        m.block(o.move_by(1.55, 0.0, z * 0.75).rot_z(-0.06), 0.75, 0.035, -0.03, 0.03, 1.0, 1.0)
+        // Wheel: rim, hub and spokes.
+        let w = Mat.id().move_by(-0.12, 0.56, z * 1.30).rot_x(sim.PI * 0.5)
+        m.own(TIMBER.mul(0.7), AS_WOOD)
+        m.plate(w, [ring(-0.045, 0.56, 0.56), ring(0.045, 0.56, 0.56)], 0.0, sim.TAU, 17, 0.080)
+        m.drum(w, 0.095, 0.095, -0.075, 0.075, 8, true)
+        for k in 0..4u64 { m.block(w.rot_y(k.to_f32() * 0.785), 0.50, 0.028, -0.025, 0.025, 1.0, 1.0) }
+    }
+    m.own(v3(0.36, 0.28, 0.16), AS_CLOTH)
+    m.ball(o.move_by(-0.55, 0.24, 0.22).scale(0.32, 0.22, 0.24), 5, 8, 0.05, 2)
+    m.ball(o.move_by(-0.50, 0.24, -0.26).rot_y(0.6).scale(0.30, 0.20, 0.23), 5, 8, 0.05, 4)
+    m.ball(o.move_by(-0.55, 0.52, 0.0).rot_y(0.3).scale(0.30, 0.19, 0.22), 5, 8, 0.05, 6)
+    m.own(TIMBER.mul(1.1), AS_WOOD)
+    m.loft(o.move_by(0.32, 0.05, 0.10), [ring(0.0, 0.21, 0.21), ring(0.18, 0.255, 0.255), ring(0.40, 0.255, 0.255), ring(0.58, 0.21, 0.21)], 12)
+    m.own(IRON, AS_METAL)
+    for y in [0.14f32, 0.44] { m.drum(o.move_by(0.32, 0.05, 0.10), 0.262, 0.262, y, y + 0.05, 12, true) }
+}
+
+/// A rick of straw round a pole, with sheaves leaning on it.
+pub fn rick(mut m: Mesh) {
+    let o = Mat.id()
+    let straw = v3(0.42, 0.30, 0.10)
+    let from = m.verts.len()
+    m.own(straw, AS_CLOTH)
+    m.loft(o, [ring(-0.1, 0.72, 0.72), ring(0.35, 0.90, 0.90), ring(0.95, 0.84, 0.84), ring(1.50, 0.50, 0.50), ring(1.95, 0.12, 0.12)], 14)
+    let rng = sim.Rng.new(83)
+    for k in 0..46u64 {
+        let a = k.to_f32() * 2.4
+        let (s, c) = std.f32.sin_cos(a)
+        let y = 0.25 + (k % 9).to_f32() * 0.17
+        let r = 0.93 - sim.fmax(y - 0.9, 0.0) * 0.62
+        m.own(straw.mul(rng.span(0.75, 1.35)), AS_CLOTH)
+        m.leaf(v3(c * r * 0.96, y + 0.18, s * r * 0.96), v3(c * 0.10, -0.42, s * 0.10), v3(-s, 0.0, c).mul(0.055), v3(c, 0.35, s).norm(), false)
+    }
+    m.own(TIMBER, AS_WOOD)
+    m.drum(o, 0.045, 0.030, 1.8, 2.35, 6, true)
+    for k in 0..3u64 {
+        let a = 0.6 + k.to_f32() * 0.75
+        let at = o.move_by(std.f32.cos(a) * 1.12, 0.0, std.f32.sin(a) * 1.12).rot_y(-a).rot_z(0.24)
+        m.own(straw.mul(1.15), AS_CLOTH)
+        m.loft(at, [ring(-0.05, 0.17, 0.17), ring(0.42, 0.075, 0.075), ring(0.62, 0.13, 0.13), ring(0.92, 0.21, 0.21)], 9)
+        m.own(VERMILION, AS_CLOTH)
+        m.drum(at, 0.088, 0.088, 0.38, 0.45, 9, true)
+    }
+    m.grade(from, 0.0, 1.8, 0.72, 1.12)
+}
+
+/// A paper lantern on a crooked post.
+pub fn post_lamp(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(TIMBER.mul(0.8), AS_WOOD)
+    m.tube(o, [v3(0.0, -0.3, 0.0), v3(0.02, 1.2, 0.0), v3(0.0, 2.35, 0.0), v3(0.16, 2.72, 0.0), v3(0.48, 2.80, 0.0)], [0.070, 0.058, 0.050, 0.042, 0.030], 7)
+    m.block(o.move_by(0.46, 2.52, 0.0), 0.010, 0.010, 0.0, 0.28, 1.0, 1.0)
+    m.tint(0.6, GLOW)
+    m.loft(o.move_by(0.46, 2.22, 0.0), [ring(-0.26, 0.09, 0.09), ring(-0.18, 0.18, 0.18), ring(0.0, 0.225, 0.225), ring(0.18, 0.18, 0.18), ring(0.26, 0.09, 0.09)], 11)
+    m.own(TIMBER.mul(0.45), AS_WOOD)
+    for y in [1.93f32, 2.46] { m.drum(o.move_by(0.46, 0.0, 0.0), 0.105, 0.105, y, y + 0.05, 10, true) }
+    m.own(VERMILION, AS_CLOTH)
+    m.drum(o.move_by(0.46, 0.0, 0.0), 0.012, 0.045, 1.94, 1.70, 6, true)
+}
+
+/// An iron basket of coals on three legs.
+pub fn brazier(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(IRON.mul(0.8), AS_METAL)
+    for k in 0..3u64 { m.tube(o.rot_y(k.to_f32() * 2.094), [v3(0.44, -0.05, 0.0), v3(0.20, 0.50, 0.0), v3(0.24, 0.90, 0.0), v3(0.40, 1.22, 0.0)], [0.035, 0.030, 0.030, 0.022], 6) }
+    m.plate(o, [ring(0.72, 0.16, 0.16), ring(0.84, 0.30, 0.30), ring(1.04, 0.38, 0.38)], 0.0, sim.TAU, 13, 0.030)
+    m.tint(0.5, GLOW)
+    for k in 0..6u64 {
+        let a = k.to_f32() * 1.047
+        let r: f32 = if k == 0 { 0.0 } else { 0.17 }
+        m.drum(o.move_by(std.f32.cos(a) * r, 0.92, std.f32.sin(a) * r).rot_z(std.f32.cos(a) * -0.20).rot_x(std.f32.sin(a) * 0.20), 0.13, 0.0, 0.0, if k == 0 { 0.78 } else { 0.40 + (k % 3).to_f32() * 0.10 }, 6, true)
+    }
+}
+
+/// A guardian lion sitting on a plinth, facing +x.
+pub fn guardian(mut m: Mesh) {
+    let o = Mat.id()
+    m.tint(0.80, AS_STONE)
+    m.slab(o, 0.95, 0.66, -0.4, 0.30, 0.07)
+    m.tint(0.95, AS_STONE)
+    m.slab(o, 0.80, 0.52, 0.30, 0.95, 0.06)
+    m.tint(0.80, AS_STONE)
+    m.slab(o, 0.88, 0.60, 0.95, 1.10, 0.05)
+    let b = o.move_by(-0.10, 1.10, 0.0)
+    m.tint(1.0, AS_STONE)
+    // Haunches, chest, head.
+    m.loft(b, [ring_at(0.0, 0.42, 0.36, -0.18), ring_at(0.25, 0.40, 0.38, -0.12), ring_at(0.60, 0.34, 0.34, 0.06), ring_at(0.95, 0.30, 0.30, 0.16), ring_at(1.15, 0.20, 0.22, 0.20)], 12)
+    m.ball(b.move_by(0.30, 1.25, 0.0).scale(0.32, 0.30, 0.31), 7, 11, 0.0, 1)
+    m.loft(b.move_by(0.56, 1.16, 0.0).rot_z(-sim.PI * 0.5), [Ring { y: -0.10, rx: 0.17, rz: 0.21, sq: 0.4 }, Ring { y: 0.12, rx: 0.13, rz: 0.17, sq: 0.4 }], 12)
+    m.tint(0.50, AS_STONE)
+    m.block(b.move_by(0.70, 1.06, 0.0), 0.02, 0.15, 0.0, 0.05, 1.0, 1.0)
+    m.tint(1.08, AS_STONE)
+    // Curled mane.
+    for k in 0..20u64 {
+        let a = (k % 10).to_f32() * 0.628
+        let r: f32 = if k < 10 { 0.34 } else { 0.25 }
+        m.ball(b.move_by(0.18 - (if k < 10 { 0.0 } else { 0.18 }), 1.24 + std.f32.cos(a) * r, std.f32.sin(a) * r).scale(0.12, 0.11, 0.11), 4, 7, 0.0, 1)
+    }
+    for s in 0..2u64 {
+        let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+        m.tint(1.0, AS_STONE)
+        m.tube(b, [v3(0.28, 0.72, z * 0.24), v3(0.38, 0.36, z * 0.25), v3(0.40, 0.06, z * 0.25)], [0.14, 0.105, 0.110], 8)
+        m.ball(b.move_by(0.50, 0.07, z * 0.25).scale(0.16, 0.09, 0.12), 5, 8, 0.0, 1)
+        m.ball(b.move_by(-0.16, 0.20, z * 0.32).scale(0.32, 0.25, 0.14), 6, 9, 0.0, 1)
+        m.drum(b.move_by(0.24, 1.46, z * 0.20).rot_x(z * 0.4), 0.075, 0.0, 0.0, 0.18, 6, true)
+        m.tint(0.45, AS_STONE)
+        m.ball(b.move_by(0.585, 1.32, z * 0.12).scale(0.030, 0.035, 0.045), 4, 7, 0.0, 1)
+    }
+    m.tint(1.0, AS_STONE)
+    m.tube(b, [v3(-0.50, 0.10, 0.0), v3(-0.72, 0.45, 0.0), v3(-0.62, 0.85, 0.0), v3(-0.46, 0.98, 0.0)], [0.08, 0.12, 0.13, 0.02], 8)
+}
+
+/// A spike of living rock, for magic that breaks the ground. Two metres, pointing up.
+pub fn spike(mut m: Mesh) {
+    let from = m.verts.len()
+    m.tint(1.0, AS_STONE)
+    m.drum(Mat.id().rot_z(0.06), 0.42, 0.24, -0.6, 0.85, 5, false)
+    m.drum(Mat.id().move_by(0.03, 0.0, 0.02).rot_y(0.5).rot_z(-0.05), 0.26, 0.0, 0.80, 2.05, 5, false)
+    m.drum(Mat.id().move_by(0.32, 0.0, 0.18).rot_z(-0.38), 0.22, 0.0, -0.4, 1.10, 5, false)
+    m.drum(Mat.id().move_by(-0.28, 0.0, -0.20).rot_z(0.42), 0.20, 0.0, -0.4, 0.90, 5, false)
+    m.grade(from, 0.0, 2.0, 0.6, 1.25)
+}
+
+/// One flight feather, 0.7 m along +x.
+pub fn feather(mut m: Mesh) {
+    let o = Mat.id()
+    m.tint(1.0, AS_CLOTH)
+    m.blade(o, [v3(-0.26, 0.010, 0.0), v3(-0.10, 0.085, 0.0), v3(0.22, 0.090, 0.0), v3(0.44, 0.0, 0.0), v3(0.26, -0.050, 0.0), v3(-0.10, -0.060, 0.0), v3(-0.26, -0.010, 0.0)], 0.012)
+    m.tint(0.5, AS_CLOTH)
+    m.block(o.move_by(0.0, 0.0, 0.0).rot_z(-sim.PI * 0.5), 0.008, 0.016, -0.34, 0.40, 1.0, 1.0)
+}
+
+/// The great bell of heaven, mouth down, 2 m high, hung from the origin.
+pub fn great_bell(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(v3(0.46, 0.30, 0.09), AS_METAL)
+    m.plate(o, [ring(-0.10, 0.10, 0.10), ring(-0.16, 0.42, 0.42), ring(-0.40, 0.62, 0.62), ring(-1.10, 0.72, 0.72), ring(-1.65, 0.84, 0.84), ring(-1.95, 1.02, 1.02)], 0.0, sim.TAU, 25, 0.07)
+    m.own(BRASS, AS_METAL)
+    for y in [-0.46f32, -1.18, -1.72] { m.plate(o, [ring(y + 0.05, 0.66 + sim.fabs(y) * 0.125, 0.66 + sim.fabs(y) * 0.125), ring(y - 0.05, 0.67 + sim.fabs(y) * 0.125, 0.67 + sim.fabs(y) * 0.125)], 0.0, sim.TAU, 25, 0.06) }
+    m.tube(o, [v3(-0.22, -0.14, 0.0), v3(-0.18, 0.14, 0.0), v3(0.18, 0.14, 0.0), v3(0.22, -0.14, 0.0)], [0.06, 0.07, 0.07, 0.06], 7)
+    m.lamp(v3(0.45, 0.60, 1.0))
+    for k in 0..8u64 { m.block(o.rot_y(k.to_f32() * 0.785).move_by(0.745, -1.05, 0.0), 0.030, 0.045, 0.0, 0.42, 1.0, 0.5) }
+    m.ball(o.move_by(0.0, -1.95, 0.0).scale(0.17, 0.22, 0.17), 6, 9, 0.0, 1)
+}
