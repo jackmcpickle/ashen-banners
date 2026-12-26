@@ -48,7 +48,7 @@ pub fn listen_news(mut notes: Vec<Note>, w: sim.World, team: sim.Team, seat: u8)
         }
         if line.len() > 0 { notes.push(Note { text: move line, col, t: 0.0 }) }
     }
-    while notes.len() > 5 { let _ = try notes.remove(0) }
+    if notes.len() > 5 { notes.drop_front(notes.len() - 5) }
 }
 
 pub fn draw_notes(mut fr: Frame, f: Fonts, notes: Vec<Note>, w: f32, k: f32) {

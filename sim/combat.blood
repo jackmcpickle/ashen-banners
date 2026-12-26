@@ -270,6 +270,19 @@ pub fn World.land(mut w: World, i: u64, m: Move) {
     }
 }
 
+/// Drops item `k`; the last item takes its place.
+priv fn drop_at<T>(mut v: Vec<T>, k: u64) {
+    let last = v.len() - 1
+    v.swap(k, last)
+    v.truncate(last)
+}
+
+/// Whether the shot has already gone through this body.
+priv fn Shot.passed(s: Shot, body: Ref) -> bool {
+    for r in s.struck { if r == body { return true } }
+    false
+}
+
 pub fn World.step_shots(mut w: World) {
     let k: u64 = 0
     let found: Vec<u64> = []
@@ -291,16 +304,20 @@ pub fn World.step_shots(mut w: World) {
         } else {
             w.near(s.pos, s.radius, mut found)
             for t in found {
-                if gone || t.to_u32() == s.last || !w.hostile(s.team, t) { continue }
+                let body = w.ref_of(t)
+                if gone || s.passed(body) || !w.hostile(s.team, t) { continue }
                 let _ = w.strike(t, Blow { from: s.from, team: s.team, hero: s.hero, origin: s.pos.sub(s.dir), damage: s.damage, school: s.school, impact: s.impact, shove: 3.0, slow: s.slow })
-                w.shots[k].last = t.to_u32()
-                if w.shots[k].pierce == 0 || w.units[t].kind.fixed() { gone = true } else { w.shots[k].pierce -= 1 }
+                if w.shots[k].pierce == 0 || w.units[t].kind.fixed() { gone = true } else {
+                    let left = w.shots[k].pierce - 1
+                    w.shots[k].pierce = left
+                    w.shots[k].struck[left.to_u64()] = body
+                }
             }
             if w.map.tile_at(s.pos) is .Cliff | .Cracked | .Sealed { gone = true }
         }
         w.shots[k].pos = s.pos.add(w.shots[k].dir.mul(s.speed * DT))
         w.shots[k].life -= DT
-        if gone || w.shots[k].life <= 0.0 { let _ = try w.shots.swap_remove(k) } else { k += 1 }
+        if gone || w.shots[k].life <= 0.0 { drop_at(mut w.shots, k) } else { k += 1 }
     }
 }
 
@@ -322,6 +339,6 @@ pub fn World.step_zones(mut w: World) {
                 let _ = w.strike(t, Blow { from: z.from, team: z.team, hero: z.hero, origin: z.pos, damage: z.damage, school: z.school, impact: 4.0, slow: z.slow, stun: z.stun })
             }
         }
-        if z.life <= 0.0 { let _ = try w.zones.swap_remove(k) } else { k += 1 }
+        if z.life <= 0.0 { drop_at(mut w.zones, k) } else { k += 1 }
     }
 }

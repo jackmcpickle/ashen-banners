@@ -8,13 +8,18 @@ citadel. Written in [Blood](https://github.com/anomalyco/blood), drawn with Meta
 
 Needs an Apple Silicon Mac, macOS 15 or later, the Xcode Command Line Tools and Blood 0.0.23.
 
+[mise](https://mise.jdx.dev) installs Blood and the lint tools at the versions in `mise.toml`, with the
+checksums in `mise.lock`.
+
 ```sh
 xcode-select --install     # once
-curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh --version 0.0.23
-sh tools/app.sh && open "build/Ashen Banners.app"
+mise trust && mise install # in the project folder
+mise x -- sh tools/app.sh && open "build/Ashen Banners.app"
 ```
 
-Or, from the project folder, `blood run --release game.main`.
+Or `mise x -- blood pkg fetch` once, then `mise x -- blood run --release game.main`. In a shell with `mise activate`, `mise x --` is not
+needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
+`mise x -- prek install` enables the git hooks, once per clone.
 
 | Input | Does |
 |---|---|
@@ -55,6 +60,7 @@ Or, from the project folder, `blood run --release game.main`.
 | `headless/` | bot matches without graphics, for balance |
 | `scene/` | turns a match into meshes, animation, effects and HUD |
 | `game/` | the program, and the native host in `game/native` (Metal on macOS, a software renderer for captures on Linux) |
+| `tools/` | the picture gate, contact sheets, the font baker, and build and test scripts |
 
 ## Tests
 
@@ -62,11 +68,13 @@ Or, from the project folder, `blood run --release game.main`.
 |---|---|
 | `blood test` | rules, map, maths, meshes, whole frames, and the struct layouts shared with C |
 | `sh tools/bots.sh 10` | 40 bot matches: no stalemates, a fair map, and a fast enough step |
-| `sh tools/golden.sh "$PWD/build/ashen" "$PWD/shots"`, then `python3 tools/golden.py shots` | six pictures against `tests/golden` (needs Pillow). Build first with `blood build game.main -o build/ashen` |
+| `sh tools/golden.sh "$PWD/build/ashen" "$PWD/shots"`, then `blood run tools.golden.main -- shots` | six pictures against `tests/golden`. Build first with `blood build game.main -o build/ashen` |
 | `ASHEN_SMOKE=20 build/ashen` | a live window that plays itself |
 
 The `mac` workflow runs all of them on every push. When a change of look is meant, regenerate the
-references with the Linux software renderer: 320x180 PNGs of the same six pictures.
+references with the Linux software renderer: take the pictures there with `sh tools/golden.sh BINARY DIR ppm`,
+then `blood run tools.refs.main -- DIR`.
 
 `game/main.blood` lists the other capture settings. Fonts: Barlow Condensed and Marcellus SC, both
-under the SIL Open Font License (`assets/OFL-*.txt`).
+under the SIL Open Font License (`assets/OFL-*.txt`). After changing a font or the
+character set, rebake with `blood run --release tools.font.main -- assets`.

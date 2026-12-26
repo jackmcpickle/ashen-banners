@@ -1,0 +1,62 @@
+namespace tools.font
+
+/// A square of side `s`, drawn clockwise or the other way.
+priv fn square(x: f64, y: f64, s: f64, clockwise: bool, mut out: Vec<Edge>) {
+    let p = [(x, y), (x + s, y), (x + s, y + s), (x, y + s)]
+    for k in 0..4u64 {
+        let (a, b) = if clockwise { (p[k], p[(k + 1) % 4]) } else { (p[(k + 1) % 4], p[k]) }
+        out.push(Edge { x0: a.0, y0: a.1, x1: b.0, y1: b.1 })
+    }
+}
+
+priv fn inked(edges: [Edge]) -> u64 {
+    let n: u64 = 0
+    for on in fill(edges, 0.0, 0.0, 40, 40).ink { if on { n += 1 } }
+    n
+}
+
+test "overlapping shapes join and reversed ones cut holes" {
+    let edges: Vec<Edge> = []
+    square(0.0, 0.0, 20.0, true, mut edges)
+    assert inked(edges) == 400
+    square(10.0, 10.0, 20.0, true, mut edges)
+    assert inked(edges) == 700
+    let ring: Vec<Edge> = []
+    square(0.0, 0.0, 20.0, true, mut ring)
+    square(5.0, 5.0, 10.0, false, mut ring)
+    assert inked(ring) == 300
+}
+
+test "distances cross 128 at the edge and fade evenly to both sides" {
+    let edges: Vec<Edge> = []
+    square(8.0, 8.0, 64.0, true, mut edges)
+    let .Some(f) = field(edges) else { fail Refused { why: "blank" } }
+    assert f.w == 28 && f.h == 28 && f.left == -4.0 && f.top == -4.0
+    let row = [f.texels[14 * 28 + x] for x in 0..28u64]
+    assert row[0] < 20 && row[5] < 128 && row[6] > 128 && row[13] == 255
+    for x in 1..14u64 { assert row[x] >= row[x - 1] }
+    // One atlas pixel is a sixth of the reach, 21 levels.
+    assert row[8] - row[7] == 21
+    assert field([]) is .None
+}
+
+test "both fonts load, with the widths the game was laid out for" {
+    provide { std.sys.Host } {
+        let body = Ttf.open(std.sys.Fs.read("assets/BarlowCondensed-SemiBold.ttf")?)?
+        let title = Ttf.open(std.sys.Fs.read("assets/MarcellusSC-Regular.ttf")?)?
+        assert body.asc == 1000.0 && body.desc == 200.0 && title.upem == 2048.0
+        let atlas = Atlas.new()
+        atlas.add(0, body, 34)?
+        assert atlas.text.contains("font 0 34 34.00 7.00\ng 0 32 0 0 0 0 0 0 6.80\n")
+        for ch in 33..127u64 {
+            let edges: Vec<Edge> = []
+            title.outline(title.glyph(ch), Place {}, mut edges)?
+            assert edges.len() > 0
+        }
+    }
+}
+
+test "something that is not a font is refused" {
+    assert (try Ttf.open([])).is_err()
+    assert (try Ttf.open(Vec.filled<u8>(64, 0))).is_err()
+}

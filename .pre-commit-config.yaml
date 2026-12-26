@@ -1,0 +1,47 @@
+# Run by prek. Enable once per clone with `mise x -- prek install`.
+# Every hook is local and runs a tool pinned in mise.toml, so nothing is fetched from a hook repo.
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: typos
+        name: typos
+        language: system
+        entry: sh hooks/run.sh typos --force-exclude
+        types: [text]
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        language: system
+        entry: sh hooks/run.sh gitleaks git --staged --redact --no-banner .
+        always_run: true
+        pass_filenames: false
+      - id: shellcheck
+        name: shellcheck
+        language: system
+        entry: sh hooks/run.sh shellcheck
+        files: \.sh$
+      - id: actionlint
+        name: actionlint
+        language: system
+        entry: sh hooks/run.sh actionlint
+        files: ^\.github/workflows/.*\.ya?ml$
+      - id: zizmor
+        name: zizmor
+        language: system
+        # --offline keeps it quick when GH_TOKEN is set; CI runs the online audits.
+        entry: sh hooks/run.sh zizmor --offline --persona=pedantic .github
+        files: ^\.github/
+        pass_filenames: false
+      - id: blood-check
+        name: blood check
+        language: system
+        entry: sh hooks/blood-check.sh
+        files: \.blood$
+        always_run: true
+        require_serial: true
+      - id: commit-msg
+        name: conventional commit message
+        language: system
+        entry: sh hooks/commit-msg.sh
+        stages: [commit-msg]

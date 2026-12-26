@@ -11,6 +11,7 @@ namespace game
 @derive(Copy, Eq)
 enum Screen { Select, Play, Pause, End }
 
+@derive(Copy)
 pub struct NoWindow { code: i32 }
 
 priv fn env_num(name: str, or: f64) -> f64 needs { std.sys.Env } {

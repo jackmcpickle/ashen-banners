@@ -1,0 +1,182 @@
+/// `blood run --release tools.font.main -- DIR`: bakes the two UI fonts into one signed-distance
+/// atlas, DIR/font.r8 and DIR/font.txt. Only run it on `assets` when the fonts or the character
+/// set change.
+namespace tools.font
+
+const ATLAS_W: u64 = 1024
+const ATLAS_H: u64 = 320
+/// Glyphs are drawn this many times larger, then averaged down.
+const UP: u64 = 4
+/// How far the distances reach, in atlas pixels, and in the larger drawing.
+const SPREAD: u64 = 6
+const REACH: u64 = SPREAD * UP
+
+/// The larger drawing of one glyph, with room round it for the distances: true is ink.
+pub struct Mask { w: u64, h: u64, ink: Vec<bool> }
+
+/// One glyph's distances, 128 on its edge, and where they sit relative to the pen.
+pub struct Field { w: u64, h: u64, left: f64, top: f64, texels: Vec<u8> }
+
+@derive(Copy)
+struct Crossing { x: f64, turn: i64 }
+
+/// Fills the outline by the nonzero rule, so that overlapping shapes join. (left, top) is the
+/// corner of the drawing inside its margin.
+pub fn fill(edges: [Edge], left: f64, top: f64, w: u64, h: u64) -> Mask {
+    let m = Mask { w: w + REACH * 2, h: h + REACH * 2, ink: [] }
+    m.ink = Vec.filled<bool>(m.w * m.h, false)
+    for row in 0..h {
+        let y = top + row.to_f64() + 0.5
+        let hits: Vec<Crossing> = []
+        for e in edges {
+            if (e.y0 <= y) == (e.y1 <= y) { continue }
+            let x = e.x0 + (y - e.y0) / (e.y1 - e.y0) * (e.x1 - e.x0) - left
+            hits.push(Crossing { x, turn: if e.y1 > e.y0 { 1 } else { -1 } })
+        }
+        hits.sort_by({ (a: Crossing, b: Crossing) -> Ordering => a.x.cmp(b.x) })
+        let turns: i64 = 0
+        let k: u64 = 0
+        for col in 0..w {
+            while k < hits.len() && hits[k].x <= col.to_f64() + 0.5 {
+                turns += hits[k].turn
+                k += 1
+            }
+            if turns != 0 { m.ink[(row + REACH) * m.w + col + REACH] = true }
+        }
+    }
+    move m
+}
+
+/// For each cell, how many rows away the nearest cell in its column with `ink` is, up to REACH.
+priv fn rows_to(m: Mask, ink: bool) -> Vec<u64> {
+    let far = Vec.filled<u64>(m.w * m.h, REACH)
+    for x in 0..m.w {
+        let down: u64 = REACH
+        let up: u64 = REACH
+        for y in 0..m.h {
+            let (a, b) = (y * m.w + x, (m.h - 1 - y) * m.w + x)
+            down = if m.ink[a] == ink { 0 } else { std.num.min(down + 1, REACH) }
+            up = if m.ink[b] == ink { 0 } else { std.num.min(up + 1, REACH) }
+            far[a] = std.num.min(far[a], down)
+            far[b] = std.num.min(far[b], up)
+        }
+    }
+    move far
+}
+
+/// Distance from every cell to the nearest one of the other kind, positive in ink, averaged down
+/// to atlas pixels.
+pub fn distances(m: Mask) -> Vec<u8> {
+    let to_ink = rows_to(m, true)
+    let to_gap = rows_to(m, false)
+    let (w, h) = (m.w / UP, m.h / UP)
+    let sums = Vec.filled<f64>(w * h, 0.0)
+    for y in 0..h * UP {
+        for x in 0..w * UP {
+            let ink = m.ink[y * m.w + x]
+            let best = REACH * REACH
+            let first = if x < REACH { 0 } else { x - REACH }
+            for c in first..std.num.min(x + REACH, m.w) {
+                let rows = if ink { to_gap[y * m.w + c] } else { to_ink[y * m.w + c] }
+                let cols = if c < x { x - c } else { c - x }
+                best = std.num.min(best, rows * rows + cols * cols)
+            }
+            let d = std.f64.sqrt(best.to_f64())
+            sums[y / UP * w + x / UP] += if ink { d } else { 0.0 - d }
+        }
+    }
+    [texel(s) for s in sums]
+}
+
+priv fn texel(sum: f64) -> u8 {
+    std.f64.clamp(sum / (UP * UP * REACH).to_f64() * 127.0 + 128.0, 0.0, 255.0).to_u8()
+}
+
+/// Draws the outline, given in the larger scale with y down from the top of the line.
+/// None for a blank such as the space.
+pub fn field(edges: [Edge]) -> Option<Field> {
+    if edges.len() == 0 { return .None }
+    let (l, t, r, b) = (edges[0].x0, edges[0].y0, edges[0].x0, edges[0].y0)
+    for e in edges {
+        l = std.f64.min(l, e.x0)
+        t = std.f64.min(t, e.y0)
+        r = std.f64.max(r, e.x0)
+        b = std.f64.max(b, e.y0)
+    }
+    // Start on a whole atlas pixel, so that offsets are whole numbers.
+    let up = UP.to_f64()
+    let left = std.f64.floor(l / up) * up
+    let top = std.f64.floor(t / up) * up
+    let m = fill(edges, left, top, std.f64.ceil(r - left).to_u64(), std.f64.ceil(b - top).to_u64())
+    let pad = SPREAD.to_f64()
+    .Some(Field { w: m.w / UP, h: m.h / UP, left: left / up - pad, top: top / up - pad, texels: distances(m) })
+}
+
+pub struct Atlas { texels: Vec<u8>, text: str, x: u64 = 1, y: u64 = 1, row: u64 = 0 }
+
+pub fn Atlas.new() -> Atlas {
+    Atlas { texels: Vec.filled<u8>(ATLAS_W * ATLAS_H, 0), text: "atlas $ATLAS_W $ATLAS_H $SPREAD\n" }
+}
+
+/// Places a field in the next free spot, left to right in rows, and returns its corner.
+priv fn Atlas.place(mut a: Atlas, f: Field) -> (u64, u64) fails { Refused } {
+    if a.x + f.w + 1 > ATLAS_W {
+        a.x = 1
+        a.y += a.row + 1
+        a.row = 0
+    }
+    if a.y + f.h >= ATLAS_H || f.w + 2 > ATLAS_W { fail Refused { why: "the glyphs do not fit the atlas" } }
+    for y in 0..f.h { for x in 0..f.w { a.texels[(a.y + y) * ATLAS_W + a.x + x] = f.texels[y * f.w + x] } }
+    let corner = (a.x, a.y)
+    a.x += f.w + 1
+    a.row = std.num.max(a.row, f.h)
+    corner
+}
+
+/// Adds printable ASCII from one font at `size` pixels to the em.
+pub fn Atlas.add(mut a: Atlas, id: u64, font: Ttf, size: u64) fails { Refused } {
+    let up = UP.to_f64()
+    let em = (size * UP).to_f64()
+    let asc = std.f64.ceil(font.asc * em / font.upem)
+    let desc = std.f64.ceil(font.desc * em / font.upem)
+    a.text.push("font $id $size ${tools.hundredths(asc / up)} ${tools.hundredths(desc / up)}\n")
+    let k = em / font.upem
+    for ch in 32..127u64 {
+        let g = font.glyph(ch)
+        if g == 0 { fail Refused { why: "it has no glyph for character $ch" } }
+        let edges: Vec<Edge> = []
+        font.outline(g, Place { a: k, d: 0.0 - k, f: asc }, mut edges)?
+        let spot: str = match field(edges) {
+            .None => "0 0 0 0 0 0"
+            .Some(f) => {
+                let (x, y) = a.place(f)?
+                "$x $y ${f.w} ${f.h} ${tools.hundredths(f.left)} ${tools.hundredths(f.top)}"
+            }
+        }
+        a.text.push("g $id $ch $spot ${tools.hundredths(font.advance(g) * size.to_f64() / font.upem)}\n")
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: blood run --release tools.font.main -- DIR")
+        return 2
+    }
+    let atlas = Atlas.new()
+    let id: u64 = 0
+    for f in [("assets/BarlowCondensed-SemiBold.ttf", 34u64), ("assets/MarcellusSC-Regular.ttf", 44)] {
+        try { atlas.add(id, Ttf.open(std.sys.Fs.read(f.0)?)?, f.1)? } catch {
+            Refused { why } => {
+                std.sys.Stdio.eprintln("font: cannot bake ${f.0}: $why")
+                return 1
+            }
+            _ => ?
+        }
+        id += 1
+    }
+    std.sys.Fs.write("${args[0]}/font.r8", atlas.texels)?
+    std.sys.write_text("${args[0]}/font.txt", atlas.text)?
+    std.sys.Stdio.write_out("used ${atlas.y + atlas.row} of $ATLAS_H rows\n")?
+    0
+}

@@ -1,0 +1,7 @@
+/// `tools`: the picture gate, contact sheets, PNG conversion and the font baker.
+/// Run from the project folder. Never shipped with the game.
+Package {
+    name: "tools"
+    caps: [.Fs, .Env, .Stdio]
+    deps: [Dep { name: "image", source: .Blood, caps: [] }]
+}

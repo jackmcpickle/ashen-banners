@@ -1,0 +1,11 @@
+[files]
+# Hidden paths hold the workflows, so check them too.
+ignore-hidden = false
+extend-exclude = [".git/", "mise.lock"]
+
+[default.extend-identifiers]
+PNGs = "PNGs"
+
+[default.extend-words]
+criticals = "criticals"
+loca = "loca" # the TrueType glyph location table

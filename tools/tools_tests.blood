@@ -1,0 +1,92 @@
+namespace tools
+
+const PIXELS: u64 = 57600
+
+priv fn flat(w: u32, h: u32, v: u8) -> image.Image {
+    let pixels = Vec.filled<u8>(w.to_u64() * h.to_u64() * 4, v)
+    for k in 0..pixels.len() / 4 { pixels[k * 4 + 3] = 255 }
+    image.Image { w, h, pixels: move pixels }
+}
+
+/// Lifts one channel of a square whose corner is (x, y).
+priv fn stain(mut p: image.Image, x: u64, y: u64, side: u64, channel: u64, by: u8) {
+    for v in y..y + side { for u in x..x + side { p.pixels[(v * p.w.to_u64() + u) * 4 + channel] += by } }
+}
+
+test "the same picture does not drift, at any size" {
+    let want = flat(320, 180, 90)
+    for scale in 1..5u32 {
+        let d = drift(want, flat(320 * scale, 180 * scale, 90))?
+        assert d.mean == 0.0 && d.patch == 0 && d.ok()
+    }
+}
+
+test "the mean limit is 4 of 255, inclusive" {
+    let want = flat(320, 180, 90)
+    let at = drift(want, flat(1280, 720, 94))?
+    assert at.mean == 4.0 && at.patch == 4 && at.ok()
+    let over = flat(320, 180, 94)
+    over.pixels[0] = 95
+    assert !drift(want, over)?.ok()
+    assert !drift(want, flat(1280, 720, 85))?.ok()
+}
+
+test "one bad patch in one channel fails a picture whose mean is fine" {
+    let want = flat(320, 180, 90)
+    let shot = flat(320, 180, 90)
+    stain(mut shot, 100, 60, 20, 2, 40)
+    let at = drift(want, shot)?
+    assert at.patch == 40 && at.ok()
+    stain(mut shot, 100, 60, 20, 2, 1)
+    let over = drift(want, shot)?
+    assert over.patch == 41 && over.mean < 1.0 && !over.ok()
+}
+
+test "the mean counts colour channels only" {
+    let shot = flat(320, 180, 90)
+    stain(mut shot, 0, 0, 180, 0, 16)
+    assert drift(flat(320, 180, 90), shot)?.mean == (180 * 180 * 16u64).to_f64() / (PIXELS * 3).to_f64()
+}
+
+test "a reference of the wrong size is refused" {
+    assert (try drift(flat(640, 360, 90), flat(640, 360, 90))).is_err()
+}
+
+test "the gate fails on a missing, altered or damaged capture, and with no references" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("refs")?
+        std.sys.Fs.make_dir_all("shots")?
+        assert !golden.gate("refs", "shots")?.ok
+
+        std.sys.Fs.write("refs/a.png", image.png_encode(flat(320, 180, 90))?)?
+        std.sys.Fs.write("refs/b.png", image.png_encode(flat(320, 180, 20))?)?
+        std.sys.Fs.write("shots/a.png", image.png_encode(flat(1280, 720, 91))?)?
+        let gone = golden.gate("refs", "shots")?
+        assert !gone.ok
+        assert gone.text == "a  mean 1.00  worst patch 1  ok\nb  missing\n"
+
+        std.sys.Fs.write("shots/b.ppm", image.ppm_encode(flat(1280, 720, 20))?)?
+        assert golden.gate("refs", "shots")?.ok
+
+        std.sys.Fs.write("shots/b.ppm", image.ppm_encode(flat(1280, 720, 25))?)?
+        let off = golden.gate("refs", "shots")?
+        assert !off.ok && off.text.contains("b  mean 5.00  worst patch 5  DIFFERS")
+
+        std.sys.Fs.write("shots/b.ppm", std.bytes.of_str("P6 1280 720 255 cut short"))?
+        let cut = golden.gate("refs", "shots")?
+        assert !cut.ok && cut.text.contains("b  UNREADABLE")
+    }
+}
+
+test "a sheet has two cells to a row and a black one to spare" {
+    let shots = [flat(1280, 720, 10), flat(1280, 720, 20), flat(1280, 720, 30)]
+    let s = sheet.sheet(shots)?
+    assert s.w == 1920 && s.h == 1080
+    let ink = [s.pixels[(p.1 * 1920 + p.0) * 4] for p in [(0u64, 0u64), (1919, 539), (959, 1079), (960, 540)]]
+    assert ink == [10, 20, 30, 0]
+}
+
+test "two decimals" {
+    assert hundredths(6.796875) == "6.80" && hundredths(-6.0) == "-6.00" && hundredths(0.05) == "0.05"
+    assert hundredths(-0.001) == "0.00" && hundredths(12.0) == "12.00"
+}

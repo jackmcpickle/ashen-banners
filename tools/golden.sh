@@ -1,5 +1,5 @@
 #!/bin/sh
-# golden.sh BINARY OUTDIR: takes the pictures that tools/golden.py compares.
+# golden.sh BINARY OUTDIR: takes the pictures that tools/golden.blood compares.
 bin=$1; out=$2; ext=${3:-png}; mkdir -p "$out"; r=0
 shot() { name=$1; shift; env "$@" ASHEN_SHOT="$out/$name.$ext" "$bin" || r=1; }
 shot select ASHEN_SCREEN=select ASHEN_HERO=0

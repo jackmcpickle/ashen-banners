@@ -34,7 +34,7 @@ pub enum School { Steel, Spirit, Siege, True }
 pub enum Act { Idle, Run, Light, Heavy, Skill, Dash, Guard, Stagger, Launched, Down, Dead }
 
 /// Names a unit slot for as long as the same unit lives in it.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Ref { ix: u32, gen: u32 }
 
 pub const NOBODY: Ref = Ref { ix: 0xffffffff, gen: 0 }
@@ -113,11 +113,12 @@ pub struct Shot {
     damage: f32
     school: School
     impact: f32 = 2.0
-    /// How many more bodies it can pass through.
+    /// How many more bodies it can pass through, at most as many as `struck` holds.
     pierce: u32 = 0
     /// Homes on this unit when set, and hits nothing else.
     seek: Ref = Ref { ix: 0xffffffff, gen: 0 }
-    last: u32 = 0xffffffff
+    /// Whom it has passed through already. Filled from the back as `pierce` runs down.
+    struck: [Ref; 5] = [NOBODY, NOBODY, NOBODY, NOBODY, NOBODY]
     kind: ShotKind = ShotKind.Arrow
     slow: f32 = 0.0
 }

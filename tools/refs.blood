@@ -1,0 +1,22 @@
+/// `blood run tools.refs.main -- DIR`: replaces tests/golden with DIR/*.ppm shrunk to reference size.
+/// DIR must come from the software renderer on Linux, or the gate would compare Metal with itself.
+namespace tools.refs
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, image.Error } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: blood run tools.refs.main -- DIR")
+        return 2
+    }
+    let done: u64 = 0
+    for e in std.sys.Fs.list(args[0])? {
+        if !e.name.ends_with(".ppm") { continue }
+        let name: view str = e.name[0..e.name.len() - 4]
+        let shot = tools.open_picture(std.sys.Fs.read("${args[0]}/${e.name}")?)?
+        let small = image.resample(shot, tools.REF_W, tools.REF_H, .Box)?
+        std.sys.Fs.write("tests/golden/$name.png", image.png_encode(small)?)?
+        done += 1
+    }
+    std.sys.Stdio.write_out("wrote $done references\n")?
+    if done > 0 { 0 } else { 1 }
+}
