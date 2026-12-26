@@ -1,0 +1,326 @@
+/// The bake for models that wear textures: thins the sculpt, unwraps what is left, and keeps the rest
+/// of the detail in a colour map and a normal map that every level shares.
+///
+///   let pieces = std.tasks.par_map_dynamic(numbers, 1, { k => begin(piece(k), 1.0) })
+///   let asset = dress("thing", pieces, Plan { counts: [45000, 12000, 3000, 0] }, 1024)?
+namespace tools.sculpt
+
+pub struct Piece { full: Raw, folds: Vec<Fold> }
+
+/// Works out how to thin a part's plain shape. Do it where the part is made, in parallel.
+pub fn begin(move m: Raw, unit: f32) -> Piece {
+    // Decoration takes no part.
+    let base = m.clone()
+    base.tri.truncate(std.num.min(m.decor, m.tri.len() / 3) * 3)
+    base.norm.truncate(base.tri.len() / 3)
+    if m.sheet.x > 0.0 { one_side(mut base) }
+    let f = folds(base, unit, true)
+    Piece { full: move m, folds: move f }
+}
+
+/// Leaves only the front of a sheet. Its back is made from it at the end, so that the two never cross.
+priv fn one_side(mut m: Raw) {
+    let tri: Vec<u32> = []
+    for t in 0..m.tri.len() / 3 { if front_of(m, t) { for e in 0..3u64 { tri.push(m.tri[t * 3 + e]) } } }
+    m.tri = move tri
+}
+priv fn front_of(m: Raw, t: u64) -> bool { m.spot[m.tri[t * 3].to_u64()].face + m.spot[m.tri[t * 3 + 1].to_u64()].face + m.spot[m.tri[t * 3 + 2].to_u64()].face > 2.5 }
+/// How many of the thinned part's triangles the model has for each one.
+priv fn copies(m: Raw) -> u64 { (if m.twin { 2 } else { 1u64 }) * (if m.sheet.x > 0.0 { 2 } else { 1u64 }) }
+
+/// The folds up to `err` as a table: where each vertex ends up.
+priv fn gather(n: u64, folds: [Fold], err: f32) -> Vec<u32> {
+    let map: Vec<u32> = [i.to_u32() for i in 0..n]
+    let used: u64 = 0
+    while used < folds.len() && folds[used].err <= err { used += 1 }
+    for k in 0..used { map[folds[used - 1 - k].from.to_u64()] = map[folds[used - 1 - k].to.to_u64()] }
+    move map
+}
+
+/// The error that leaves `count` triangles in all. Each part is its triangles, folds, care and copies.
+priv fn budget(parts: [(u64, Vec<Fold>, f32, u64)], count: u64) -> f32 {
+    let all: Vec<(f32, u32)> = []
+    let total: u64 = 0
+    for p in parts {
+        total += p.0 * p.3
+        for f in p.1 { all.push((f.err * p.2, f.gone * p.3.to_u32())) }
+    }
+    all.sort_by({ (a: (f32, u32), b: (f32, u32)) -> Ordering => a.0.cmp(b.0) })
+    let err: f32 = 0.0
+    for f in all {
+        if total <= count { break }
+        total -= f.1.to_u64()
+        err = f.0
+    }
+    err
+}
+
+/// The part with its folds applied and nothing left over.
+priv fn thinned(p: Piece, err: f32) -> Raw {
+    let map = gather(p.full.spot.len(), p.folds, err / ab(p.full.care))
+    if err < 0.0 { return Raw { twin: p.full.twin, sheet: p.full.sheet, ..Raw.new() } }
+    let out = Raw { spot: [], coat: [], skin: [], tri: [], norm: [], care: ab(p.full.care), last: p.full.last, fine: p.full.fine, sheet: p.full.sheet, twin: p.full.twin, swap: p.full.swap }
+    let name = Vec.filled<u32>(map.len(), NONE)
+    for t in 0..std.num.min(p.full.decor, p.full.tri.len() / 3) {
+        if p.full.sheet.x > 0.0 && !front_of(p.full, t) { continue }
+        let q = [map[p.full.tri[t * 3].to_u64()], map[p.full.tri[t * 3 + 1].to_u64()], map[p.full.tri[t * 3 + 2].to_u64()]]
+        if q[0] == q[1] || q[1] == q[2] || q[2] == q[0] { continue }
+        for i in q {
+            let k = i.to_u64()
+            if name[k] == NONE {
+                name[k] = out.spot.len().to_u32()
+                out.spot.push(p.full.spot[k])
+                out.coat.push(p.full.coat[k])
+                out.skin.push(p.full.skin[k])
+            }
+            out.tri.push(name[k])
+        }
+    }
+    move out
+}
+
+/// Smooth normals for the corners of every triangle. Only edges sharper than a right angle part them.
+priv fn soften(m: Raw) -> Vec<scene.V3> {
+    let n = m.tri.len() / 3
+    let fan: Vec<Vec<u32>> = []
+    for _ in 0..m.spot.len() { fan.push([]) }
+    let face: Vec<scene.V3> = []
+    for t in 0..n {
+        for e in 0..3u64 { fan[m.tri[t * 3 + e].to_u64()].push(t.to_u32()) }
+        let (a, b, c) = (m.spot[m.tri[t * 3].to_u64()].p, m.spot[m.tri[t * 3 + 1].to_u64()].p, m.spot[m.tri[t * 3 + 2].to_u64()].p)
+        face.push(b.sub(a).cross(c.sub(a)))
+    }
+    let out: Vec<scene.V3> = []
+    for t in 0..n {
+        for e in 0..3u64 {
+            let sum = v(0.0, 0.0, 0.0)
+            let me = face[t].norm()
+            for f in fan[m.tri[t * 3 + e].to_u64()] {
+                let k = face[f.to_u64()]
+                if k.norm().dot(me) > -0.10 { sum = sum.add(k.mul(1.0 / std.f32.sqrt(hi(k.length(), 1.0e-14)))) }
+            }
+            // Along the middle, the other half pulls as hard the other way.
+            if m.twin && m.spot[m.tri[t * 3 + e].to_u64()].p.z == 0.0 { sum.z = 0.0 }
+            out.push(if sum.length() > 0.0 { sum.norm() } else { me })
+        }
+    }
+    move out
+}
+
+/// The size of the separate piece that each triangle belongs to, corner to corner.
+priv fn sizes(m: Raw) -> Vec<f32> {
+    let root: Vec<u32> = [i.to_u32() for i in 0..m.spot.len()]
+    for t in 0..m.tri.len() / 3 {
+        let a = top_of(mut root, m.tri[t * 3])
+        for e in 1..3u64 {
+            let b = top_of(mut root, m.tri[t * 3 + e])
+            if a != b { root[b.to_u64()] = a }
+        }
+    }
+    let low = Vec.filled<scene.V3>(root.len(), v(1.0e9, 1.0e9, 1.0e9))
+    let high = Vec.filled<scene.V3>(root.len(), v(-1.0e9, -1.0e9, -1.0e9))
+    for i in 0..m.spot.len() {
+        let r = top_of(mut root, i.to_u32()).to_u64()
+        low[r] = min3(low[r], m.spot[i].p)
+        high[r] = max3(high[r], m.spot[i].p)
+    }
+    let out: Vec<f32> = []
+    for t in 0..m.tri.len() / 3 {
+        let r = top_of(mut root, m.tri[t * 3]).to_u64()
+        out.push(high[r].sub(low[r]).length())
+    }
+    move out
+}
+priv fn top_of(mut root: Vec<u32>, i: u32) -> u32 {
+    let k = i
+    while root[k.to_u64()] != k {
+        root[k.to_u64()] = root[root[k.to_u64()].to_u64()]
+        k = root[k.to_u64()]
+    }
+    k
+}
+
+/// The bone that a mirror image hangs from.
+fn other_bone(b: u8, swap: u64) -> u8 { if b.to_u64() >= scene.B_LOOSE { (b.to_u64() + swap).to_u8() } else { scene.other_side(b.to_u64()).to_u8() } }
+
+/// Adds a whole part to `out`, and its mirror image if it has one, to see what hides what.
+priv fn spread(m: Raw, mut out: Rough) {
+    for half_ in 0..(if m.twin { 2 } else { 1u64 }) {
+        let first = out.verts.len().to_u32()
+        for k in 0..m.spot.len() {
+            let (p, n) = (m.spot[k].p, m.spot[k].n)
+            if half_ == 1 {
+                p.z = 0.0 - p.z
+                n.z = 0.0 - n.z
+            }
+            out.verts.push(Loose { p, n, coat: m.coat[k], skin: m.skin[k] })
+        }
+        for t in m.tri { out.idx.push(first + t) }
+    }
+}
+
+/// Adds one part to `out`, with its mirror image if it is half of a pair and its back if it is a sheet.
+/// A texture place goes in the colour, which textured models don't need.
+priv fn put_part(low: Low, charts: [Chart], scale: f32, size: f32, mut out: Rough) {
+    let m = low.raw
+    for copy in 0..copies(m) {
+        // First the mirror image, if there is one, then the backs of sheets.
+        let far = m.twin && copy % 2 == 1
+        let back = m.sheet.x > 0.0 && copy >= copies(m) / 2
+        let made: Map<(u32, u32, i32), u32> = Map.new<(u32, u32, i32), u32>()
+        for t in 0..m.tri.len() / 3 {
+            let c = low.chart[t]
+            // The GPU takes a triangle's material from its first corner, so put the commonest there.
+            let mats = [m.coat[m.tri[t * 3].to_u64()].mat, m.coat[m.tri[t * 3 + 1].to_u64()].mat, m.coat[m.tri[t * 3 + 2].to_u64()].mat]
+            let turn: u64 = if mats[0] != mats[1] && mats[0] != mats[2] && mats[1] == mats[2] { 1 } else { 0 }
+            for e0 in 0..3u64 {
+                let e = t * 3 + (if far == back { (e0 + turn) % 3 } else { (turn + 3 - e0) % 3 })
+                let i = m.tri[e]
+                let n = low.soft[e]
+                let key = std.f32.round(n.x * 60.0).to_i32() * 40000 + std.f32.round(n.y * 60.0).to_i32() * 200 + std.f32.round(n.z * 60.0).to_i32()
+                let ix = match made.lookup((i, c, key)) {
+                    .Some(x) => x
+                    .None => {
+                        let chart = charts[c.to_u64()]
+                        let s = m.spot[i.to_u64()]
+                        let (x, y) = chart.lay(s, m.sheet)
+                        let coat = m.coat[i.to_u64()]
+                        coat.col = v((chart.u + x * chart.dense * scale) / size, (chart.v + y * chart.dense * scale) / size, 0.0)
+                        let skin = m.skin[i.to_u64()]
+                        let p = s.p
+                        if back {
+                            p = p.sub(s.n.mul(0.0035))
+                            n = n.mul(-1.0)
+                        }
+                        if far {
+                            p.z = 0.0 - p.z
+                            n.z = 0.0 - n.z
+                            for k in 0..4u64 { skin.bone[k] = other_bone(skin.bone[k], m.swap) }
+                        }
+                        let name = out.verts.len().to_u32()
+                        out.verts.push(Loose { p, n, coat, skin })
+                        made.insert((i, c, key), name)
+                        name
+                    }
+                }
+                out.idx.push(ix)
+            }
+        }
+    }
+}
+
+/// Every part thinned to one level of at most `count` triangles, less what can't be seen from anywhere,
+/// and the error that took.
+priv fn whittle(pieces: [Piece], level: u64, count: u64, plan: Plan) -> (Vec<Raw>, f32) needs { std.tasks.Tasks } {
+    let extra: f32 = 1.3
+    while true {
+        let parts: Vec<(u64, Vec<Fold>, f32, u64)> = []
+        for p in pieces {
+            let n: u64 = 0
+            if p.full.last >= level { for t in 0..std.num.min(p.full.decor, p.full.tri.len() / 3) { if p.full.sheet.x == 0.0 || front_of(p.full, t) { n += 1 } } }
+            parts.push((n, if n > 0 { p.folds.clone() } else { [] }, ab(p.full.care), copies(p.full)))
+        }
+        let err = budget(parts, (count.to_f32() * extra).to_u64())
+        let raws: Vec<Raw> = [thinned(p, if p.full.last >= level { err } else { -1.0 }) for p in pieces]
+        let all = Rough { verts: [], idx: [] }
+        for m in raws { spread(m, mut all) }
+        let tree = Tree.build(all)
+        let look = std.tasks.par_map_dynamic(all.verts, 512, { q => tree.open(q.p, q.n, plan).1 })
+        let (at, total) = (0u64, 0u64)
+        for m in mut raws {
+            let tri: Vec<u32> = []
+            for t in 0..m.tri.len() / 3 {
+                let q = [at + m.tri[t * 3].to_u64(), at + m.tri[t * 3 + 1].to_u64(), at + m.tri[t * 3 + 2].to_u64()]
+                if m.sheet.x > 0.0 || look[q[0]] || look[q[1]] || look[q[2]] || tree.middle_open(all, [q[0].to_u32(), q[1].to_u32(), q[2].to_u32()], plan) { for e in 0..3u64 { tri.push(m.tri[t * 3 + e]) } }
+            }
+            at += m.spot.len() * (if m.twin { 2 } else { 1 })
+            total += tri.len() / 3 * copies(m)
+            m.tri = move tri
+        }
+        if total <= count || extra < 0.3 { return (move raws, err) }
+        extra *= lo(count.to_f32() / total.to_f32(), 0.99)
+    }
+    ([], 0.0)
+}
+
+/// How much texture each level gets for its size, next to the finest. Coarse levels have charts of their
+/// own, so that they needn't keep the seams of finer ones.
+const SHARE: [f32; 4] = [1.0, 0.42, 0.20, 0.12]
+
+/// Bakes a textured model whose maps are `texels` square.
+pub fn dress(name: str, pieces: [Piece], plan: Plan, texels: u64) -> scene.Asset needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let t0 = std.perf.now_ns()
+    for k in 0..pieces.len() { if pieces[k].full.care < 0.0 { std.sys.Stdio.write_out("$name: part $k has holes. Give it a larger room or more slack.\n")? } }
+    let charts: Vec<Chart> = []
+    let lows: Vec<Low> = []
+    let errs: Vec<f32> = []
+    for l in 0..4u64 {
+        if plan.counts[l] == 0 { break }
+        let (raws, err) = whittle(pieces, l, plan.counts[l], plan)
+        errs.push(err)
+        for m in move raws {
+            let first = charts.len()
+            let chart = cut_out(m, lows.len(), mut charts)
+            for c in first..charts.len() { charts[c].dense *= SHARE[l] }
+            let soft = soften(m)
+            lows.push(Low { raw: move m, chart: move chart, soft: move soft })
+        }
+    }
+    // Baked at twice the size and shrunk, which smooths every edge.
+    let scale = fit(mut charts, texels)
+    let double: Vec<Chart> = [Chart { u: c.u * 2.0, v: c.v * 2.0, ..c } for c in charts]
+    let t1 = std.perf.now_ns()
+    let which: Vec<u64> = [k for k in 0..lows.len()]
+    let prints = std.tasks.par_map_dynamic(which, 1, { k => print(lows[k], pieces[k % pieces.len()].full, double, scale * 2.0, texels * 2, hi(APART, errs[k / pieces.len()] * 1.5), plan.unit) })
+    let sheet = lay_out(prints, texels * 2).half()
+    let kinds: Vec<bool> = [false, true]
+    let maps = std.tasks.par_map_dynamic(kinds, 1, { normals => blocks(sheet, normals) })
+    std.sys.Stdio.write_out("$name: ${charts.len()} charts, ${scale.to_u64()} texels a metre; thin ${(t1 - t0) / 1000000} ms, bake ${(std.perf.now_ns() - t1) / 1000000} ms\n")?
+
+    let levels: Vec<scene.Level> = []
+    for l in 0..errs.len() {
+        let all = Rough { verts: [], idx: [] }
+        for k in l * pieces.len()..(l + 1) * pieces.len() { put_part(lows[k], charts, scale, texels.to_f32(), mut all) }
+        let tree = Tree.build(all)
+        let look = std.tasks.par_map_dynamic(all.verts, 512, { q => tree.open(q.p, q.n, plan) })
+        levels.push(finish(all, look, all.idx, true))
+        let (cracks, turned, needles) = faults(levels[l])
+        std.sys.Stdio.write_out("  level $l: ${levels[l].idx.len() / 3} triangles, ${levels[l].verts.len()} vertices, within ${tools.hundredths((errs[l] * 1000.0).to_f64())} mm; $cracks open edges, $turned facing away, $needles needles\n")?
+    }
+    scene.Asset { levels: move levels, maps: move maps }
+}
+
+/// What could go wrong in a level: edges with a triangle on one side only, triangles that face away from
+/// their own normals, and triangles 50 times longer than they are high.
+pub fn faults(l: scene.Level) -> (u64, u64, u64) {
+    // Vertices that a seam parts are one place.
+    let place: Map<(i32, i32, i32), u32> = Map.new<(i32, i32, i32), u32>()
+    let name: Vec<u32> = []
+    for q in l.verts {
+        let key = (std.f32.round(q.x * 40000.0).to_i32(), std.f32.round(q.y * 40000.0).to_i32(), std.f32.round(q.z * 40000.0).to_i32())
+        let k = place.lookup(key) ?? name.len().to_u32()
+        place.insert(key, k)
+        name.push(k)
+    }
+    let edges: Map<(u32, u32), i64> = Map.new<(u32, u32), i64>()
+    let (turned, needles) = (0u64, 0u64)
+    for t in 0..l.idx.len() / 3 {
+        let q = [l.verts[l.idx[t * 3].to_u64()], l.verts[l.idx[t * 3 + 1].to_u64()], l.verts[l.idx[t * 3 + 2].to_u64()]]
+        let (a, b, c) = (v(q[0].x, q[0].y, q[0].z), v(q[1].x, q[1].y, q[1].z), v(q[2].x, q[2].y, q[2].z))
+        let k = b.sub(a).cross(c.sub(a))
+        let sum = v(0.0, 0.0, 0.0)
+        for p in q { sum = sum.add(v(p.normal[0].to_f32(), p.normal[1].to_f32(), p.normal[2].to_f32())) }
+        if k.dot(sum) < 0.0 { turned += 1 }
+        let long = hi(b.sub(a).length(), hi(c.sub(b).length(), a.sub(c).length()))
+        if k.length() < long * long * 0.02 { needles += 1 }
+        for e in 0..3u64 {
+            let (i, j) = (name[l.idx[t * 3 + e].to_u64()], name[l.idx[t * 3 + (e + 1) % 3].to_u64()])
+            let (key, way): ((u32, u32), i64) = if i < j { ((i, j), 1) } else { ((j, i), -1) }
+            edges.insert(key, (edges.lookup(key) ?? 0) + way)
+        }
+    }
+    let cracks: u64 = 0
+    for w in edges.values_view() { if w != 0 { cracks += 1 } }
+    (cracks, turned, needles)
+}
+

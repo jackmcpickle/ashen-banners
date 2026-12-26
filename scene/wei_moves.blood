@@ -34,7 +34,7 @@ pub fn wei_strands() -> Vec<Strand> {
     for k in 0..5u64 {
         let (mid, wide, long) = wei_panel(k)
         out.push(Strand {
-            bone: WEI_PANEL + k * 2, from: B_HIPS, n: 2, pace: 1.7, hang: 0.75, clear: 0.020, wide: wide * 0.13
+            bone: WEI_PANEL + k * 2, from: B_HIPS, n: 2, pace: 1.7, hang: 0.75, clear: 0.045, wide: wide * 0.13
             joint: [skirt(mid, 1.050, 0.034), skirt(mid, 1.050 - long * 0.52, 0.034), skirt(mid, 1.050 - long, 0.024), none]
         })
     }

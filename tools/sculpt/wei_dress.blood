@@ -16,7 +16,7 @@ fn lacquer(c: scene.V3, s: Spot) -> Paint { Paint { col: c.mul(1.0 + 1.6 * s.edg
 
 priv fn throat(p: scene.V3) -> f32 {
     // Inside the V of the collar: negative.
-    hi(ab(p.z + 0.004) - 0.42 * (p.y - 1.395), 0.0 - p.x - 0.01)
+    hi(ab(p.z) - 0.42 * (p.y - 1.395), 0.0 - p.x - 0.01)
 }
 
 fn wei_chest() -> Raw {
@@ -127,7 +127,7 @@ fn wei_cuirass() -> Raw {
     studs.paint({ s => gold(s) })
     studs.weigh({ s => trunk_skin(s.p) })
     m.weigh({ s => trunk_skin(s.p) })
-    m.add(move studs)
+    m.adorn(move studs)
     move m
 }
 
@@ -235,7 +235,7 @@ fn wei_arm_guard() -> Raw {
             let one = Raw.new()
             one.stud(v(s * r, 0.0 - t, c * r), v(s, 0.0, c), 0.0046, 0.0036, 6)
             one.paint({ z => gold(z) })
-            m.add(move one)
+            m.adorn(move one)
         }
     } }
     m.place(place)
@@ -273,7 +273,7 @@ fn wei_bracer() -> Raw {
             let one = Raw.new()
             one.stud(v(s * r, 0.0 - t - top, c * r + 0.004), v(s, 0.0, c), 0.0050, 0.0040, 6)
             one.paint({ z => gold(z) })
-            m.add(move one)
+            m.adorn(move one)
         }
     }
     m.place(scene.first_place(scene.B_ARM_R + 1))
@@ -317,6 +317,7 @@ fn wei_disc() -> Raw {
         if r > 0.0430 || q.y < -0.0075 || r < 0.0078 { gold(s) } else { Paint { col: v(0.130, 0.215, 0.155).mul(1.0 + 0.5 * s.edge - 0.6 * s.dent), mat: scene.PLAIN, gloss: 0.9 } }
     })
     m.bind(scene.B_SPINE)
+    m.fine = 2.0
     move m
 }
 
@@ -344,13 +345,15 @@ fn tasset(mid: f32, wide: f32, long: f32, bone: u64, cell: f32) -> Raw {
             let one = Raw.new()
             one.stud(p, v(0.0, 0.0, 1.0), 0.0046, 0.0036, 6)
             one.paint({ z => gold(z) })
-            m.add(move one)
+            m.adorn(move one)
         }
     } }
     for s in mut m.spot { s = bent(s, mid, ACROSS) }
     for n in 0..m.norm.len() {
         let t = m.spot[m.tri[n * 3].to_u64()]
         m.norm[n] = bend_way(m.norm[n], mid - t.u / ACROSS)
+        // Bending turned it inside out.
+        m.tri.swap(n * 3 + 1, n * 3 + 2)
     }
     m.bind(bone)
     move m
@@ -402,7 +405,7 @@ fn panel(mid: f32, wide: f32, long: f32, seed: f32, bone: u64) -> Raw {
                     let one = strokes(flat, side, { u, w => hang_panel(u, w, mid, wide, long, seed) })
                     let pale = 1.0 - 0.22 * row.to_f32()
                     one.paint({ _ => Paint { col: thread.mul(pale), mat: scene.CLOTH, gloss: 0.7 } })
-                    m.add(move one)
+                    m.adorn(move one)
                 }
             }
         }
@@ -453,7 +456,7 @@ fn wei_trousers() -> Raw {
         // Full over the thigh, fullest at the knee, then tucked under its own weight into the boot.
         let wide = 0.130 + 0.050 * bump(0.38, 0.27, t) - 0.060 * step(0.47, 0.545, t) - 0.055 * step(0.10, -0.06, t)
         let a = std.f32.atan2(q.z, q.x)
-        let drift = noise(p.mul(9.0)) * 2.4
+        let drift = noise(half(p).mul(9.0)) * 2.4
         // Slack rings pile up above the boot and round the back of the knee; long folds fall from the hip.
         let ring_ = 1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(t * 27.0 + std.f32.cos(a + 0.6) * 1.3 + drift)), 0.75)
         let sag = 0.0150 * ring_ * step(0.24, 0.40, t) * step(0.550, 0.50, t)

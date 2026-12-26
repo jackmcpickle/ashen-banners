@@ -24,6 +24,17 @@ struct Hit { z: f32, t: u32, a: f32, b: f32 }
 const SHADE: u64 = 2048
 const UP: u64 = 2
 
+/// A texture set read back. Size 0 is none.
+pub struct Worn { size: u64, col: Vec<scene.V3>, tilt: Vec<scene.V3> }
+
+/// Blends the four texels round a place.
+priv fn taste(t: [scene.V3], size: u64, u: f32, v_: f32) -> scene.V3 {
+    let (x, y) = (hi(u * size.to_f32() - 0.5, 0.0), hi(v_ * size.to_f32() - 0.5, 0.0))
+    let (i, j) = (std.num.min(x.to_u64(), size - 2), std.num.min(y.to_u64(), size - 2))
+    let (a, b) = (sat(x - i.to_f32()), sat(y - j.to_f32()))
+    t[j * size + i].mix(t[j * size + i + 1], a).mix(t[(j + 1) * size + i].mix(t[(j + 1) * size + i + 1], a), b)
+}
+
 struct Skinned { p: Vec<scene.V3>, n: Vec<scene.V3> }
 
 /// Fills `out` with the nearest triangle at each pixel. Points are in pixels, with depth in z.
@@ -61,7 +72,13 @@ priv fn times(a: scene.V3, b: scene.V3) -> scene.V3 { v(a.x * b.x, a.y * b.y, a.
 priv fn srgb(x: f32) -> f32 { if x < 0.0031 { x * 12.92 } else { 1.055 * std.f32.pow(x, 1.0 / 2.4) - 0.055 } }
 
 /// Draws `l` bent by `pose`, one matrix a bone from the first pose to the present one; none leaves it as sculpted.
-pub fn picture(l: scene.Level, pose: [scene.Mat], c: View) -> image.Image needs { std.tasks.Tasks } {
+pub fn picture(l: scene.Level, maps: [scene.Map], pose: [scene.Mat], c: View) -> image.Image needs { std.tasks.Tasks } {
+    let skin = Worn { size: 0, col: [], tilt: [] }
+    for m in maps {
+        skin.size = m.w.to_u64()
+        if m.kind == 0 { skin.col = unpack(m) }
+        if m.kind == 1 { skin.tilt = unpack(m) }
+    }
     let s = Skinned { p: [], n: [] }
     for q in l.verts {
         let at = v(q.x, q.y, q.z)
@@ -112,7 +129,7 @@ pub fn picture(l: scene.Level, pose: [scene.Mat], c: View) -> image.Image needs 
             for j in 0..UP * UP {
                 let (px, py) = (x * UP + j % UP, y * UP + j / UP)
                 let ray = cam.fwd.add(cam.right.mul((px.to_f32() + 0.5 - w.to_f32() * 0.5) / k)).add(cam.up.mul((h.to_f32() * 0.5 - py.to_f32() - 0.5) / k)).norm()
-                sum = sum.add(tone(shade(l, s, hits[py * w + px], flat, c, ray, sun, side, top, dark, wide)))
+                sum = sum.add(tone(shade(l, skin, s, hits[py * w + px], flat, c, ray, sun, side, top, dark, wide)))
             }
             let q = sum.mul(1.0 / (UP * UP).to_f32())
             for z in [q.x, q.y, q.z] { line.push((srgb(z) * 255.0 + 0.5).to_u8()) }
@@ -138,7 +155,10 @@ priv fn lit_at(p: scene.V3, n: scene.V3, c: View, sun: scene.V3, side: scene.V3,
     sum / 9.0
 }
 
-priv fn shade(l: scene.Level, s: Skinned, hit: Hit, flat: [scene.V3], c: View, ray: scene.V3, sun: scene.V3, side: scene.V3, top: scene.V3, dark: [Hit], wide: f32) -> scene.V3 {
+/// A textured vertex's place in its maps.
+priv fn corner_place(m: scene.Point) -> scene.V3 { v((m.color[0].to_u32() | m.color[1].to_u32() << 8).to_f32() / 65535.0, (m.color[2].to_u32() | m.color[3].to_u32() << 8).to_f32() / 65535.0, 0.0) }
+
+priv fn shade(l: scene.Level, skin: Worn, s: Skinned, hit: Hit, flat: [scene.V3], c: View, ray: scene.V3, sun: scene.V3, side: scene.V3, top: scene.V3, dark: [Hit], wide: f32) -> scene.V3 {
     let sky = v(0.195, 0.315, 0.500)
     let ground = v(0.130, 0.115, 0.090)
     let glare = v(3.15, 2.45, 1.75)
@@ -158,6 +178,9 @@ priv fn shade(l: scene.Level, s: Skinned, hit: Hit, flat: [scene.V3], c: View, r
     let (p, n, q, col) = (v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.0))
     let (open, gloss, glow) = (0.0f32, 0.0f32, 0.0f32)
     let ix = [i0, i1, i2]
+    let mapped = skin.size > 0
+    let place = v(0.0, 0.0, 0.0)
+    let dyed = v(0.0, 0.0, 0.0)
     for e in 0..3u64 {
         let m = l.verts[ix[e]]
         p = p.add(s.p[ix[e]].mul(w[e]))
@@ -165,12 +188,34 @@ priv fn shade(l: scene.Level, s: Skinned, hit: Hit, flat: [scene.V3], c: View, r
         q = q.add(v(m.x, m.y, m.z).mul(w[e]))
         let k = v(m.color[0].to_f32() / 255.0, m.color[1].to_f32() / 255.0, m.color[2].to_f32() / 255.0)
         let dye = v(1.0, 1.0, 1.0).mix(c.team, m.surface[1].to_f32() / 255.0)
-        col = col.add(times(times(k, k), dye).mul(w[e]))
-        open += m.color[3].to_f32() / 255.0 * w[e]
+        if mapped {
+            place = place.add(corner_place(m).mul(w[e]))
+            dyed = dyed.add(dye.mul(w[e]))
+            open += m.normal[3].to_f32() / 127.0 * w[e]
+        } else {
+            col = col.add(times(times(k, k), dye).mul(w[e]))
+            open += m.color[3].to_f32() / 255.0 * w[e]
+        }
         gloss += m.surface[2].to_f32() / 256.0 * w[e]
         glow += m.surface[3].to_f32() / 255.0 * w[e]
     }
     n = n.norm()
+    let flat_n = n
+    if mapped {
+        col = times(taste(skin.col, skin.size, place.x, place.y), dyed)
+        let t = taste(skin.tilt, skin.size, place.x, place.y)
+        // As `tilted` in shade.inc has it, but from the whole triangle.
+        let (e1, e2) = (s.p[i1].sub(s.p[i0]), s.p[i2].sub(s.p[i0]))
+        let (d1, d2) = (corner_place(l.verts[i1]).sub(corner_place(l.verts[i0])), corner_place(l.verts[i2]).sub(corner_place(l.verts[i0])))
+        let (a, b) = (e2.cross(n), n.cross(e1))
+        let hand: f32 = if e1.cross(e2).dot(n) < 0.0 { -1.0 } else { 1.0 }
+        let (x, y) = (a.mul(d1.x).add(b.mul(d2.x)).mul(hand), a.mul(d1.y).add(b.mul(d2.y)).mul(hand))
+        let size = hi(x.dot(x), y.dot(y))
+        if size > 1.0e-20 {
+            let q = 1.0 / std.f32.sqrt(size)
+            n = x.mul(q * t.x).add(y.mul(q * t.y)).add(n.mul(std.f32.sqrt(hi(1.0 - t.x * t.x - t.y * t.y, 0.04)))).norm()
+        }
+    }
     let kind = l.verts[i0].surface[0]
     if c.clay {
         kind = 11
@@ -198,7 +243,7 @@ priv fn shade(l: scene.Level, s: Skinned, hit: Hit, flat: [scene.V3], c: View, r
     mirror = lo(mirror * (0.5 + gloss), 1.0)
     let eye = ray.mul(0.0 - 1.0)
     let ndl = n.dot(sun)
-    let lit = sat((ndl + wrap) / (1.0 + wrap)) * mix(1.0, lit_at(p, n, c, sun, side, top, dark, wide), sat(ndl * 6.0 + 0.6))
+    let lit = sat((ndl + wrap) / (1.0 + wrap)) * mix(1.0, lit_at(p, flat_n, c, sun, side, top, dark, wide), sat(ndl * 6.0 + 0.6))
     let light = glare.mul(lit)
     if kind == 4 { light = times(light, v(1.25, 0.85, 0.75).mix(v(1.0, 1.0, 1.0), sat(ndl * 2.0))) }
     let amb = ground.mix(sky, n.y * 0.5 + 0.5).add(glare.mul(0.035 * (1.0 + n.dot(v(sun.x, 0.0, sun.z))))).mul(open)

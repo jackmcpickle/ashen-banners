@@ -5,14 +5,17 @@ namespace tools.sculpt
 /// A mesh as it was sculpted, for a quick look before the slow work of thinning it.
 pub fn draft(parts: [Raw], rays: u64) -> scene.Level needs { std.tasks.Tasks } {
     let m = Rough { verts: [], idx: [] }
-    for p in parts { level_of(Part { raw: p.clone(), folds: [] }, 0.0, 0, mut m) }
+    for p in parts {
+        level_of(Part { raw: p.clone(), folds: [] }, 0.0, 0, mut m)
+        if p.twin { level_of(Part { raw: p.mirrored({ b => other_bone(b.to_u8(), p.swap).to_u64() }), folds: [] }, 0.0, 0, mut m) }
+    }
     let tree = Tree.build(m)
     let look = std.tasks.par_map_dynamic(m.verts, 512, { q => tree.open(q.p, q.n, Plan { counts: [0; 4], rays }) })
-    finish(m, look, m.idx)
+    finish(m, look, m.idx, false)
 }
 
 /// How many parts he has.
-const WEI_PARTS: u64 = 38
+const WEI_PARTS: u64 = 33
 
 /// The head's parts are sculpted round its own centre.
 priv fn on_head(move m: Raw) -> Raw {
@@ -27,43 +30,59 @@ priv fn on_head(move m: Raw) -> Raw {
     })
     move m
 }
+priv fn half_of(move m: Raw, cell: f32) -> Raw {
+    m.halve(cell)
+    move m
+}
 priv fn both(move m: Raw) -> Raw {
-    let o = m.mirrored({ b => scene.other_side(b) })
-    m.add(move o)
+    m.pair()
     move m
 }
 
 fn wei_part(k: u64) -> Raw {
     let f = wei_face()
     match k {
-        0 => on_head(face(f))
+        0 => half_of(on_head(face(f)), 0.0020)
         1 => on_head(eyes(f))
-        2 => on_head(teeth())
-        3 => on_head(brows(f))
+        2 => half_of(on_head(teeth()), 0.0019)
+        3 => half_of(on_head(brows(f)), 0.0015)
         4 => on_head(wei_hair())
-        5 => on_head(wei_beard())
+        5 => half_of(on_head(wei_beard()), 0.0021)
         6 => on_head(wei_band())
         7 => on_head(wei_ring())
-        8 => wei_chest()
-        9 => wei_robe()
-        10 => wei_collar()
-        11 => wei_cuirass()
-        12 => wei_straps()
+        8 => half_of(wei_chest(), 0.0030)
+        9 => half_of(wei_robe(), 0.0044)
+        10 => half_of(wei_collar(), 0.0026)
+        11 => half_of(wei_cuirass(), 0.0027)
+        12 => half_of(wei_straps(), 0.0024)
         13 => both(wei_pauldron())
         14 => both(wei_arm_guard())
         15 => both(wei_bracer())
         16 => both(arm_and_fist(f.skin))
         17 => wei_sash()
         18 => wei_disc()
-        19 => wei_trousers()
+        19 => half_of(wei_trousers(), 0.0044)
         20 => both(wei_boot())
         21 => glaive_shaft()
         22 => glaive_blade()
         23 => glaive_socket()
         24 => glaive_tassel()
         25 | 26 => wei_ends(k - 25)
-        27 | 28 => wei_tail(k - 27)
-        _ => wei_skirt(k - 29)
+        27 => {
+            let m = wei_tail(0)
+            m.pair()
+            m.swap = 3
+            move m
+        }
+        28 => wei_skirt(0)
+        29 => half_of(wei_skirt(9), 0.0027)
+        // Side and back panels, then front and side tassets: each stands for a pair.
+        _ => {
+            let m = wei_skirt([1u64, 3, 5, 7][k - 30])
+            m.pair()
+            m.swap = if k < 32 { 2 } else { 1 }
+            move m
+        }
     }
 }
 
@@ -74,6 +93,16 @@ fn wei_raw(k: u64) -> Raw {
     move m
 }
 
+/// Bakes him in full: the file the game loads.
+fn wei_bake(path: str, texels: u64) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..WEI_PARTS + 1]
+    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(wei_raw(k), 1.0) })
+    let a = dress("wei", pieces, Plan { counts: [45000, 12000, 3000, 0] }, texels)?
+    let bytes = pack(a)
+    std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
+    std.sys.Fs.write(path, bytes)?
+}
+
 fn wei_draft(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let which: Vec<u64> = [k for k in 0..WEI_PARTS + 1]
     let parts = std.tasks.par_map_dynamic(which, 1, { k => wei_raw(k) })
@@ -82,7 +111,7 @@ fn wei_draft(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     std.sys.Stdio.write_out("${l.idx.len() / 3} triangles\n")?
     let all: Vec<scene.Level> = []
     all.push(move l)
-    std.sys.Fs.write(path, pack(scene.Asset { levels: move all }))?
+    std.sys.Fs.write(path, pack(scene.Asset { levels: move all, maps: [] }))?
 }
 
 /// The part of a picture from (x, y), `w` by `h`, resized to `size` square.
@@ -130,14 +159,16 @@ fn wei_show(model: str, path: str, what: str, level: u64, reference: str) needs 
     ] }
     let clay = what.contains("clay")
     let team = if what.contains("cinder") { v(0.46, 0.075, 0.030) } else { v(0.045, 0.30, 0.19) }
-    if what.contains("undertow") {
+    if what == "levels" {
+        for one in a.levels { pics.push(picture(one, a.maps, settled(scene.wei_undertow(), v(-0.5, 0.0, 0.8)), View { eye: v(5.4, 1.30, -0.9), at: v(0.25, 0.80, 0.0), fov: 0.34, w: size, h: size, team })) }
+    } else if what.contains("undertow") {
         let pose = settled(scene.wei_undertow(), v(-3.0, 1.2, 4.5))
         let sheet = tools.open_picture(std.sys.Fs.read(reference)?)?
         pics.push(crop(sheet, 0, 300, 520, size)?)
         for eye in [v(5.4, 1.30, -0.9), v(3.0, 1.6, 4.4), v(-4.2, 1.8, 3.2)] {
-            pics.push(picture(l, pose, View { eye, at: v(0.25, 0.80, 0.0), fov: 0.34, clay, w: size, h: size, team }))
+            pics.push(picture(l, a.maps, pose, View { eye, at: v(0.25, 0.80, 0.0), fov: 0.34, clay, w: size, h: size, team }))
         }
-    } else { for c in see { pics.push(picture(l, [], View { clay, w: size, h: size, team, fov: 0.42, ..c })) } }
+    } else { for c in see { pics.push(picture(l, a.maps, [], View { clay, w: size, h: size, team, fov: 0.42, ..c })) } }
     std.sys.Fs.write(path, image.png_encode(strip(pics, 2))?)?
 }
 
@@ -160,6 +191,7 @@ namespace tools.sculpt.wei
 pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
+        if args[0] == "bake" { tools.sculpt.wei_bake(args[1], std.num.parse_u64(args[2])?)? }
         if args[0] == "draft" { tools.sculpt.wei_draft(args[1])? }
         if args[0] == "show" { tools.sculpt.wei_show(args[1], args[2], args[3], std.num.parse_u64(args[4])?, args[5])? }
     }

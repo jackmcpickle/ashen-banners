@@ -89,15 +89,18 @@ priv fn pull(mut heap: Vec<Try>) -> Try {
 
 /// The folds that take `m` down to almost nothing, cheapest first. `unit` is 1 for things the size of
 /// a person; larger things can lose larger details.
-pub fn folds(m: Raw, unit: f32) -> Vec<Fold> {
+pub fn folds(m: Raw, unit: f32, textured: bool) -> Vec<Fold> {
     let n = m.spot.len()
     let u = unit.to_f64()
+    // A texture keeps colour and shading, so only shape and material count.
+    let tone: f64 = if textured { 0.0 } else { WORTH_COLOR }
+    let bend: f64 = if textured { WORTH_NORMAL * 0.35 } else { WORTH_NORMAL }
     let marks: Vec<[f64; 9]> = Vec.with_capacity<[f64; 9]>(n)
     for i in 0..n {
         let (s, c) = (m.spot[i], m.coat[i])
         marks.push([
-            s.n.x.to_f64() * WORTH_NORMAL * u, s.n.y.to_f64() * WORTH_NORMAL * u, s.n.z.to_f64() * WORTH_NORMAL * u
-            std.f32.sqrt(hi(c.col.x, 0.0)).to_f64() * WORTH_COLOR * u, std.f32.sqrt(hi(c.col.y, 0.0)).to_f64() * WORTH_COLOR * u, std.f32.sqrt(hi(c.col.z, 0.0)).to_f64() * WORTH_COLOR * u
+            s.n.x.to_f64() * bend * u, s.n.y.to_f64() * bend * u, s.n.z.to_f64() * bend * u
+            std.f32.sqrt(hi(c.col.x, 0.0)).to_f64() * tone * u, std.f32.sqrt(hi(c.col.y, 0.0)).to_f64() * tone * u, std.f32.sqrt(hi(c.col.z, 0.0)).to_f64() * tone * u
             (c.mat * 0.37 - std.f32.floor(c.mat * 0.37)).to_f64() * WORTH_MAT * u, c.dye.to_f64() * WORTH_COLOR * u, (c.glow + c.gloss * 0.3).to_f64() * WORTH_COLOR * u
         ])
     }
@@ -145,7 +148,8 @@ pub fn folds(m: Raw, unit: f32) -> Vec<Fold> {
             open[b.to_u64()] = true
             let (p, q) = (m.spot[a.to_u64()].p, m.spot[b.to_u64()].p)
             let way = q.sub(p)
-            let k = way.cross(m.norm[t]).norm()
+            let third = m.spot[tri[t * 3 + (e + 2) % 3].to_u64()].p.sub(p)
+            let k = way.cross(way.cross(third).norm()).norm()
             let w = way.dot(way).to_f64()
             for i in [a, b] {
                 cost[i.to_u64()].plane(k.x.to_f64(), k.y.to_f64(), k.z.to_f64(), -(k.dot(p).to_f64()), w * 2.0)
@@ -170,7 +174,7 @@ pub fn folds(m: Raw, unit: f32) -> Vec<Fold> {
         let t = pull(mut heap)
         let (a, b) = (t.from.to_u64(), t.to.to_u64())
         if turn[a] != t.turn || fan[b].is_empty() || fan[a].is_empty() { continue }
-        if open[a] && !open[b] { continue }
+        if open[a] && !open[b] || (m.twin && m.spot[a].p.z == 0.0 && m.spot[b].p.z != 0.0) { continue }
         // Folding must not pinch the surface or turn a triangle over.
         around(fan[a], tri, t.from, mut ring_a)
         if !ring_a.contains(t.to) { continue }
@@ -195,12 +199,16 @@ pub fn folds(m: Raw, unit: f32) -> Vec<Fold> {
             let now = q[1].sub(q[0]).cross(q[2].sub(q[0]))
             // Needles shade badly, so hold on to some width.
             let long = hi(q[1].sub(q[0]).length(), hi(q[2].sub(q[1]).length(), q[0].sub(q[2]).length()))
-            if was.dot(now) < 0.35 * was.length() * now.length() || now.length() < long * long * 0.03 && now.length() < was.length() {
+            if was.dot(now) < 0.25 * was.length() * now.length() || now.length() < long * long * 0.02 && now.length() < was.length() {
                 bad = true
                 break
             }
         }
-        if bad { continue }
+        if bad {
+            // It may do once its neighbours have changed.
+            if t.err < 0.15 * unit { push(mut heap, Try { err: t.err * 1.5 + 0.0003 * unit, ..t }) }
+            continue
+        }
         top = hi(top, t.err)
         out.push(Fold { from: t.from, to: t.to, err: top, gone })
         let mine = std.mem.take(mut fan[a])

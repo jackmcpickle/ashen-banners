@@ -116,7 +116,8 @@ pub fn face(k: Face) -> Raw {
         if mouth(q) < 0.0012 && q.x < 0.088 { c = v(0.020, 0.004, 0.004) }
         Paint { col: c, mat: scene.SKIN, gloss: 0.5 + 0.2 * red }
     })
-    m.care = 2.6
+    m.care = 2.0
+    m.fine = 2.3
     move m
 }
 
@@ -134,7 +135,8 @@ pub fn eyes(k: Face) -> Raw {
         let lit = step(0.0017, 0.0011, spark)
         Paint { col: c.mix(v(0.9, 0.9, 0.9), lit), mat: scene.SKIN, gloss: 0.95, glow: 0.10 * lit }
     })
-    m.care = 5.0
+    m.care = 3.0
+    m.fine = 3.0
     m.last = 1
     move m
 }
@@ -164,6 +166,7 @@ pub fn brows(k: Face) -> Raw {
         c.oval(half(p)) + std.f32.sin(n.t * 26.0 + n.side * 1500.0) * 0.00035
     })
     m.paint({ s => Paint { col: k.hair.mul(1.0 + s.edge - 0.5 * s.dent), mat: scene.PLAIN, gloss: 0.2 } })
+    m.fine = 2.0
     m.care = 2.0
     move m
 }

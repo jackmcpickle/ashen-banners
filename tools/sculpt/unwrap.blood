@@ -1,0 +1,181 @@
+/// Lays a mesh out flat for a texture: cuts it into charts that each face roughly one way, and packs
+/// the charts into a square.
+namespace tools.sculpt
+
+/// A piece of the surface, seen from along its own Z. `t` holds its corner in texture space.
+@derive(Copy)
+pub struct Chart {
+    part: u64
+    at: scene.Mat
+    /// Its least X and Y, and size, in metres.
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+    /// Texels a metre, before all are scaled to fit.
+    dense: f32
+    /// Where it lies in the texture, in texels.
+    u: f32 = 0.0
+    v: f32 = 0.0
+}
+
+/// Texels left empty round each chart, so that shrunken copies don't mix neighbours.
+const MARGIN: f32 = 3.0
+
+/// The place in a chart of a spot of its part, in metres from its corner.
+pub fn Chart.lay(c: Chart, s: Spot, sheet: sim.V2) -> (f32, f32) {
+    if sheet.x > 0.0 { return (s.u * sheet.x, s.v * sheet.y) }
+    let q = s.p.sub(c.at.t)
+    (q.dot(c.at.x) - c.x, q.dot(c.at.y) - c.y)
+}
+
+/// Cuts `m` into charts: gives the chart of each triangle, and adds the charts to `out`.
+pub fn cut_out(m: Raw, part: u64, mut out: Vec<Chart>) -> Vec<u32> {
+    let n = m.tri.len() / 3
+    if m.sheet.x > 0.0 {
+        out.push(Chart { part, at: scene.Mat.id(), x: 0.0, y: 0.0, w: m.sheet.x, h: m.sheet.y, dense: m.fine })
+        return Vec.filled<u32>(n, (out.len() - 1).to_u32())
+    }
+    let ways: Vec<scene.V3> = []
+    let size: Vec<f32> = []
+    let edges: Map<(u32, u32), u32> = Map.new<(u32, u32), u32>()
+    let next = Vec.filled<u32>(n * 3, NONE)
+    for t in 0..n {
+        let (a, b, c) = (m.spot[m.tri[t * 3].to_u64()].p, m.spot[m.tri[t * 3 + 1].to_u64()].p, m.spot[m.tri[t * 3 + 2].to_u64()].p)
+        let k = b.sub(a).cross(c.sub(a))
+        ways.push(k.norm())
+        size.push(k.length() * 0.5)
+        for e in 0..3u64 {
+            let (i, j) = (m.tri[t * 3 + e], m.tri[t * 3 + (e + 1) % 3])
+            if edges.lookup((j, i)) is .Some(o) {
+                next[t * 3 + e] = o / 3
+                next[o.to_u64()] = t.to_u32()
+            } else { edges.insert((i, j), (t * 3 + e).to_u32()) }
+        }
+    }
+    let mine = Vec.filled<u32>(n, NONE)
+    let order: Vec<u32> = [t.to_u32() for t in 0..n]
+    order.sort_by({ (a: u32, b: u32) -> Ordering => size[b.to_u64()].cmp(size[a.to_u64()]) })
+    let count: u32 = 0
+    let sums: Vec<scene.V3> = []
+    for seed in order {
+        if mine[seed.to_u64()] != NONE { continue }
+        let sum = ways[seed.to_u64()].mul(size[seed.to_u64()])
+        mine[seed.to_u64()] = count
+        // Spread to neighbours that face the same way, nearest in facing first.
+        let front: Vec<(f32, u32)> = []
+        reach_out(next, mine, ways, sum.norm(), seed, mut front)
+        while !front.is_empty() {
+            let best: u64 = 0
+            for k in 1..front.len() { if front[k].0 > front[best].0 { best = k } }
+            let t = front[best].1.to_u64()
+            front.swap(best, front.len() - 1)
+            front.truncate(front.len() - 1)
+            if mine[t] != NONE || ways[t].dot(sum.norm()) < 0.52 { continue }
+            mine[t] = count
+            sum = sum.add(ways[t].mul(size[t]))
+            reach_out(next, mine, ways, sum.norm(), t.to_u32(), mut front)
+        }
+        sums.push(sum)
+        count += 1
+    }
+    // Crumbs join the neighbour they share the longest border with, unless they'd be seen edge on.
+    for turn in 0..8u64 {
+        let area = Vec.filled<f32>(count.to_u64(), 0.0)
+        let many = Vec.filled<u32>(count.to_u64(), 0)
+        for t in 0..n {
+            area[mine[t].to_u64()] += size[t]
+            many[mine[t].to_u64()] += 1
+        }
+        for t in 0..n {
+            let c = mine[t].to_u64()
+            if area[c] > (if turn < 4 { 0.00025 } else { 0.0008 }) { continue }
+            for e in 0..3u64 {
+                let o = next[t * 3 + e]
+                if o == NONE || mine[o.to_u64()] == mine[t] { continue }
+                let to = mine[o.to_u64()].to_u64()
+                if area[to] > area[c] && ways[t].dot(sums[to].norm()) > (if turn < 4 { 0.30 } else { -0.05 }) {
+                    mine[t] = to.to_u32()
+                    break
+                }
+            }
+        }
+    }
+    // Frame each chart, turned so that its box is smallest.
+    let names = Vec.filled<u32>(count.to_u64(), NONE)
+    let lists: Vec<Vec<u32>> = []
+    for _ in 0..count { lists.push([]) }
+    for t in 0..n { lists[mine[t].to_u64()].push(t.to_u32()) }
+    for c in 0..count.to_u64() {
+        if lists[c].is_empty() { continue }
+        let z = sums[c].norm()
+        let base = scene.Mat { x: (if ab(z.y) < 0.8 { v(0.0, 1.0, 0.0) } else { v(1.0, 0.0, 0.0) }).cross(z).norm(), y: z, z, t: v(0.0, 0.0, 0.0) }
+        base.y = z.cross(base.x)
+        let best = Chart { part, at: base, x: 0.0, y: 0.0, w: 1.0e9, h: 1.0, dense: m.fine }
+        for k in 0..18u64 {
+            let at = base.rot_z(k.to_f32() * sim.PI / 36.0)
+            let (x0, y0, x1, y1) = (1.0e9f32, 1.0e9f32, -1.0e9f32, -1.0e9f32)
+            for t in lists[c] {
+                for e in 0..3u64 {
+                    let p = m.spot[m.tri[t.to_u64() * 3 + e].to_u64()].p
+                    x0 = lo(x0, p.dot(at.x))
+                    x1 = hi(x1, p.dot(at.x))
+                    y0 = lo(y0, p.dot(at.y))
+                    y1 = hi(y1, p.dot(at.y))
+                }
+            }
+            if (x1 - x0) * (y1 - y0) < best.w * best.h { best = Chart { at, x: x0, y: y0, w: x1 - x0, h: y1 - y0, ..best } }
+        }
+        names[c] = out.len().to_u32()
+        out.push(best)
+    }
+    for t in 0..n { mine[t] = names[mine[t].to_u64()] }
+    move mine
+}
+priv fn reach_out(next: [u32], mine: [u32], ways: [scene.V3], way: scene.V3, t: u32, mut front: Vec<(f32, u32)>) {
+    for e in 0..3u64 {
+        let o = next[t.to_u64() * 3 + e]
+        if o != NONE && mine[o.to_u64()] == NONE { front.push((ways[o.to_u64()].dot(way), o)) }
+    }
+}
+
+/// Packs the charts into a square `size` texels wide at the largest scale that fits, and gives that
+/// scale in texels a metre.
+pub fn fit(mut charts: Vec<Chart>, size: u64) -> f32 {
+    let order: Vec<u64> = [k for k in 0..charts.len()]
+    let area: f32 = 0.0
+    for c in charts { area += c.w * c.h * c.dense * c.dense }
+    order.sort_by({ (a: u64, b: u64) -> Ordering => (charts[b].h * charts[b].dense).cmp(charts[a].h * charts[a].dense) })
+    let scale = std.f32.sqrt((size * size).to_f32() / area)
+    while !packs(mut charts, order, size, scale) { scale *= 0.985 }
+    scale
+}
+priv fn packs(mut charts: Vec<Chart>, order: [u64], size: u64, scale: f32) -> bool {
+    // How high each column is filled.
+    let top = Vec.filled<f32>(size, 0.0)
+    for k in order {
+        let c = charts[k]
+        let w = std.f32.ceil(c.w * c.dense * scale + MARGIN * 2.0).to_u64()
+        let h = std.f32.ceil(c.h * c.dense * scale + MARGIN * 2.0)
+        if w > size { return false }
+        let (best, at) = (1.0e9f32, 0u64)
+        let x: u64 = 0
+        while x + w <= size {
+            let high: f32 = 0.0
+            for i in x..x + w {
+                if top[i] > high { high = top[i] }
+                if high >= best { break }
+            }
+            if high < best {
+                best = high
+                at = x
+            }
+            x += 2
+        }
+        if best + h > size.to_f32() { return false }
+        for i in at..at + w { top[i] = best + h }
+        charts[k].u = at.to_f32() + MARGIN
+        charts[k].v = best + MARGIN
+    }
+    true
+}
