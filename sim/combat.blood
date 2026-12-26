@@ -17,6 +17,7 @@ pub struct Blow {
     stun: f32 = 0.0
     burn: f32 = 0.0
     leech: f32 = 0.0
+    via: Via = Via.Attack
 }
 
 /// How well a school bites into a hide.
@@ -46,7 +47,13 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     if w.live(b.from) is .Some(f) { if w.units[f].bless_t > 0.0 { dmg *= 1.2 } }
     // From the 25th minute walls weaken, so that no match drags on for ever.
     if t.kind is .Tower | .Citadel { dmg *= 1.0 + fmax(w.time - 1500.0, 0.0) / 240.0 }
-    let crit = b.hero != NO_HERO && w.rng.unit() < 0.08 && !t.kind.fixed()
+    // What the striker carries. Blows made by an item set off nothing more.
+    let h = b.hero.to_u64()
+    let armed = b.hero != NO_HERO && !(b.via is .Item)
+    if armed && t.hp < t.max_hp * FALTER && !t.kind.fixed() { dmg *= 1.0 + w.effect(h, .Execute) }
+    let burn = if armed && b.via is .Skill { fmax(b.burn, w.effect(h, .Burn) * w.spirit_of(h)) } else { b.burn }
+    let leech = if armed { b.leech + w.effect(h, .Leech) } else { b.leech }
+    let crit = armed && w.rng.unit() < 0.08 + w.effect(h, .Crit) && !t.kind.fixed()
     if crit { dmg *= 1.75 }
     // Raised guard covers the front half.
     let blocked = t.act is .Guard && fabs(wrap_angle(dir.mul(0.0 - 1.0).angle() - t.facing)) < 1.45 && b.stun < 0.45
@@ -61,7 +68,7 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
         w.units[i].last_hero = b.hero
         w.units[i].last_t = 0.0
         if w.live(b.from) is .Some(f) {
-            if b.leech > 0.0 { w.units[f].hp = fmin(w.units[f].hp + hurt * b.leech, w.units[f].max_hp) }
+            if leech > 0.0 { w.heal(f, hurt * leech) }
         }
         w.add_fury(b.hero.to_u64(), if t.hide is .Hero { 2.2 } else { 0.45 })
     }
@@ -76,8 +83,8 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
             w.units[i].slow = fmax(t.slow, b.slow)
             w.units[i].slow_t = 1.6
         }
-        if b.burn > 0.0 {
-            w.units[i].burn = b.burn
+        if burn > 0.0 {
+            w.units[i].burn = burn
             w.units[i].burn_t = 3.0
         }
         w.units[i].poise += b.impact
@@ -102,7 +109,15 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     }
     let what: What = if blocked { .Block } else if crit { .Crit } else { .Hit }
     w.emit(Event { what, pos: t.pos, z: t.z + 1.1 * t.radius / 0.45, value: dmg, dir: dir.angle(), hero: b.hero, team: b.team, size: b.impact / 10.0 })
-    if w.units[i].hp <= 0.0 { w.fell(i, b) }
+    if t.hero != NO_HERO && !(b.via is .Item) {
+        let back = w.effect(t.hero.to_u64(), .Thorns)
+        if back > 0.0 { if w.live(b.from) is .Some(f) {
+            if !w.units[f].kind.fixed() { let _ = w.strike(f, Blow { from: w.ref_of(i), team: t.team, hero: t.hero, origin: t.pos, damage: dmg * back, school: .True, via: .Item }) }
+        } }
+    }
+    let saved = w.units[i].hp <= 0.0 && t.hero != NO_HERO && w.stand(t.hero.to_u64(), i)
+    if w.units[i].hp <= 0.0 && !saved { w.fell(i, b) }
+    if armed && b.via is .Attack { w.surge(h, i, b) }
     hurt
 }
 
@@ -226,6 +241,7 @@ pub fn World.land(mut w: World, i: u64, m: Move) {
     let blow = Blow {
         from, team: u.team, hero: u.hero, origin: u.pos, damage: base * m.mult, school: m.school, impact: m.impact,
         lift: m.lift, shove: m.shove, slow: m.slow, stun: m.stun, burn: m.burn, leech: m.leech,
+        via: if special { .Skill } else { .Attack },
     }
     match m.shape {
         .Arc | .Ring | .Rush => {
@@ -250,7 +266,7 @@ pub fn World.land(mut w: World, i: u64, m: Move) {
                 w.shots.push(Shot {
                     pos: u.pos.add(dir.mul(0.8)), dir, speed, life: m.range / speed, team: u.team, from, hero: u.hero,
                     damage: base * m.mult, school: m.school, impact: m.impact, pierce: m.pierce, kind: m.shot, slow: m.slow,
-                    radius: if m.shot is .Lance | .Ember { 1.0 } else { 0.6 },
+                    radius: if m.shot is .Lance | .Ember { 1.0 } else { 0.6 }, via: if special { .Skill } else { .Attack },
                 })
             }
             w.emit(Event { what: .Shot, pos: u.pos, dir: u.facing, hero: u.hero, team: u.team })
@@ -306,7 +322,7 @@ pub fn World.step_shots(mut w: World) {
             for t in found {
                 let body = w.ref_of(t)
                 if gone || s.passed(body) || !w.hostile(s.team, t) { continue }
-                let _ = w.strike(t, Blow { from: s.from, team: s.team, hero: s.hero, origin: s.pos.sub(s.dir), damage: s.damage, school: s.school, impact: s.impact, shove: 3.0, slow: s.slow })
+                let _ = w.strike(t, Blow { from: s.from, team: s.team, hero: s.hero, origin: s.pos.sub(s.dir), damage: s.damage, school: s.school, impact: s.impact, shove: 3.0, slow: s.slow, via: s.via })
                 if w.shots[k].pierce == 0 || w.units[t].kind.fixed() { gone = true } else {
                     let left = w.shots[k].pierce - 1
                     w.shots[k].pierce = left
@@ -333,10 +349,10 @@ pub fn World.step_zones(mut w: World) {
             w.near(z.pos, z.radius, mut found)
             for t in found {
                 if w.units[t].team == z.team {
-                    if z.heal > 0.0 && w.units[t].kind is .Hero { w.units[t].hp = fmin(w.units[t].hp + z.heal, w.units[t].max_hp) }
+                    if z.heal > 0.0 && w.units[t].kind is .Hero { w.heal(t, z.heal) }
                     continue
                 }
-                let _ = w.strike(t, Blow { from: z.from, team: z.team, hero: z.hero, origin: z.pos, damage: z.damage, school: z.school, impact: 4.0, slow: z.slow, stun: z.stun })
+                let _ = w.strike(t, Blow { from: z.from, team: z.team, hero: z.hero, origin: z.pos, damage: z.damage, school: z.school, impact: 4.0, slow: z.slow, stun: z.stun, via: .Skill })
             }
         }
         if z.life <= 0.0 { drop_at(mut w.zones, k) } else { k += 1 }

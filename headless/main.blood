@@ -15,6 +15,11 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
     let kills: Vec<u32> = Vec.filled<u32>(sim.HEROES, 0)
     let deaths: Vec<u32> = Vec.filled<u32>(sim.HEROES, 0)
     let wins: Vec<u32> = Vec.filled<u32>(sim.HEROES, 0)
+    // Per item: bought, carried at the end, and carried by a winner.
+    let bought: Vec<u32> = Vec.filled<u32>(sim.ITEMS, 0)
+    let used: Vec<u32> = Vec.filled<u32>(sim.ITEMS, 0)
+    let carried: Vec<u32> = Vec.filled<u32>(sim.ITEMS, 0)
+    let carried_won: Vec<u32> = Vec.filled<u32>(sim.ITEMS, 0)
     for g in 0..games {
         // Rotate seats so that every champion plays both sides and every lane.
         let picks: [u8; 6] = [0, 1, 2, 3, 4, 5]
@@ -33,6 +38,11 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
             let a = std.perf.now_ns()
             w.step()
             worst = std.num.max(worst, std.perf.now_ns() - a)
+            for e in w.events {
+                let k = e.ix.to_u64()
+                if e.what is .Bought { bought[k] = bought[k] + 1 }
+                if e.what is .ItemUsed { used[k] = used[k] + 1 }
+            }
             if w.tick % 600 == 0 {
                 let n: u64 = 0
                 for u in w.units { if u.alive { n += 1 } }
@@ -63,10 +73,19 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
             kills[id] = kills[id] + h.kills
             deaths[id] = deaths[id] + h.deaths
             if w.winner is .Some(t) && t == h.team { wins[id] = wins[id] + 1 }
-            if games == 1 { line.push("  ${sim.hero_name(id)} lv${h.level} ${h.kills}/${h.deaths}/${h.assists} KO ${h.kos} forged ${h.forged[0]}${h.forged[1]}${h.forged[2]}\n") }
+            let pack = ""
+            for s in h.items {
+                if s == sim.NO_ITEM { continue }
+                let k = s.to_u64()
+                carried[k] = carried[k] + 1
+                if w.winner is .Some(t) && t == h.team { carried_won[k] = carried_won[k] + 1 }
+                pack.push(", ${sim.item_name(k)}")
+            }
+            if games == 1 { line.push("  ${sim.hero_name(id)} lv${h.level} ${h.kills}/${h.deaths}/${h.assists} KO ${h.kos} gold ${h.gold.to_u64()}$pack\n") }
         }
         std.sys.Stdio.write_out(line)?
     }
     std.sys.Stdio.write_out("Jade won $jade of $games\n")?
     for id in 0..sim.HEROES { std.sys.Stdio.write_out("  ${sim.hero_name(id)}: ${wins[id]} wins  ${kills[id]} kills  ${deaths[id]} deaths\n")? }
+    for k in 0..sim.ITEMS { std.sys.Stdio.write_out("item $k bought ${bought[k]} used ${used[k]} carried ${carried[k]} won ${carried_won[k]}  ${sim.item_name(k)}\n")? }
 }

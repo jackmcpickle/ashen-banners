@@ -108,7 +108,7 @@ pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
             }
             .Swing => {
                 let id = w.heroes[ev.hero.to_u64()].id.to_u64()
-                if id != 3 && id != 4 && ev.value < 7.0 {
+                if id != 3 && id != 4 && ev.value < 8.5 {
                     let heavy = ev.ix >= 10
                     let step = (ev.ix % 10).to_f32()
                     let sgn: f32 = if ev.ix % 2 == 0 { 1.0 } else { 0.0 - 1.0 }
@@ -143,6 +143,10 @@ pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
             .LevelUp | .Bought => {
                 e.add(Spark { shape: RING, pos: floor_at, life: 0.8, size: 0.6, grow: 4.0, col: v3(1.0, 0.82, 0.35), flat: true })
                 e.burst(at, 16, 6.0, v3(1.0, 0.82, 0.35), 0.3, 0.7)
+            }
+            .ItemUsed => {
+                e.add(Spark { shape: RING, pos: floor_at, life: 0.5, size: 1.0, grow: 9.0, col: glow, flat: true })
+                e.burst(at, 20, 7.0, glow, 0.3, 0.6)
             }
             .Shrine | .Warp | .Secret => {
                 e.add(Spark { shape: RING, pos: floor_at, life: 0.9, size: 0.8, grow: 7.0, col: v3(0.45, 0.72, 1.0), flat: true })
