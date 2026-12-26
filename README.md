@@ -19,6 +19,7 @@ mise x -- sh tools/app.sh && open "build/Ashen Banners.app"
 
 Or `mise x -- blood run --release game.main`. In a shell with `mise activate`, `mise x --` is not
 needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
+`mise x -- prek install` enables the git hooks, once per clone.
 
 | Input | Does |
 |---|---|
