@@ -9,6 +9,7 @@
 ///   ASHEN_PIXELS=2560x1600 the size to draw a capture at   ASHEN_TIME=n  draw it n times and print the time each stage takes
 ///   ASHEN_STEP=0..4   draw the scene with fewer pixels, as the game does when the GPU can't keep up
 ///   ASHEN_SMOKE=secs  open the window, start a match, play itself for that long, then exit
+///   ASHEN_LOG=1       while playing, print frames that came late and why, and a summary every ten seconds
 namespace game
 
 @derive(Copy, Eq)

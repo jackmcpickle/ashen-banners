@@ -43,7 +43,7 @@ FN float screen_door(float2 px) { return bayer2(px * 0.5f) * 0.25f + bayer2(px) 
 
 // What a vertex is made of. Its mat value is the surface, plus 20 when its colour is painted rather
 // than tinted by the instance: 1 glow, 3 cloth, 4 skin, 5 metal, 6 stone, 7 wood, 8 leaf, 9 ground,
-// 10 flag, 11 plain, 12 roof, 13 falling water. The older 0 (tinted) and 2 (painted) name no surface, so the guess that
+// 10 flag, 11 plain, 12 roof, 13 falling water, 14 hair. The older 0 (tinted) and 2 (painted) name no surface, so the guess that
 // scene/frame.blood makes for the whole mesh stands in; 0 is no guess.
 FN bool is_painted(float mat) { return mat > 19.5f || (mat > 1.5f && mat < 2.5f); }
 FN int surface_of(float mat, float guess, float3 color) {
@@ -135,6 +135,12 @@ FN Look look_of(int kind) {
         k.shine = 0.35f;
         k.mirror = 0.12f;
     }
+    else if (kind == 14) {
+        k.wrap = 0.30f;
+        k.gloss = 38.0f;
+        k.shine = 0.0f;
+        k.sheen = 0.45f;
+    }
     else if (kind == 13) {
         k.wrap = 0.6f;
         k.shine = 0.05f;
@@ -201,6 +207,10 @@ FN float3 detail_of(int kind, float3 albedo, float3 n, float3 q, float3 p, float
         float rib = fabs(fract(side * 2.6f) - 0.5f) * 2.0f;
         float tile = mix(0.80f, 0.62f + 0.34f * smoothstep(0.0f, 0.35f, course) + 0.22f * smoothstep(0.1f, 0.9f, rib), near);
         c = albedo * tile * (0.92f + 0.22f * vnoise3(q * 1.9f, AIR));
+    }
+    else if (kind == 14) {
+        float lock = vnoise(V2((q.x + q.z) * 60.0f, q.y * 5.0f), AIR);
+        c = albedo * (0.72f + 0.56f * lock);
     }
     else if (kind == 13) {
         // Threads of water racing down from the lip, breaking to white at the foot (local y 0).
@@ -398,7 +408,7 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     if (bare > 0.5f) { albedo = detail_of(kind, albedo, n, q, p, smoothstep(38.0f, 10.0f, far), AIR); }
     Look k = look_of(kind);
     // Snow lies on what faces up, and rain on what's flat. Not on bodies, flags or falling water.
-    float2 cover = kind == 3 || kind == 4 || kind == 5 || kind == 10 || kind == 13 || kind == 1 || misc.z > 0.5f ? V2(0.0f, 0.0f) : ground_cover(p);
+    float2 cover = kind == 3 || kind == 4 || kind == 5 || kind == 14 || kind == 10 || kind == 13 || kind == 1 || misc.z > 0.5f ? V2(0.0f, 0.0f) : ground_cover(p);
     float wet = 0.0f;
     float3 mirror_n = n;
     if (cover.x > 0.0f) {
@@ -442,6 +452,20 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     float nv = max(dot(n, v), 0.0f);
     float spec = pow(max(dot(n, normalize(sun + v)), 0.0f), k.gloss) * lit;
     c = c + mix(V3(1.0f, 1.0f, 1.0f), albedo * 1.8f, k.mirror) * G.sun_color.xyz * (spec * k.shine);
+    if (kind == 14) {
+        // Light runs across hair in two bands, a clear one and a deeper one in the hair's own colour.
+        float3 strand = normalize(V3(0.0f, 1.0f, 0.0f) - n * n.y + V3(0.0001f, 0.0f, 0.0f));
+        float3 h = normalize(sun + v);
+        float a = dot(normalize(strand + n * 0.10f), h);
+        float b = dot(normalize(strand - n * 0.16f), h);
+        float bright = pow(max(1.0f - a * a, 0.0f), 60.0f);
+        float deep = pow(max(1.0f - b * b, 0.0f), 16.0f);
+        c = c + (G.sun_color.xyz * lit + G.sky.xyz * 0.5f + glow.light * 0.3f) * (V3(0.05f, 0.05f, 0.05f) * bright + albedo * 0.7f * deep);
+    }
+    if (kind == 4) {
+        // Skin glows a little where light grazes it, and warms in its creases.
+        c = c + albedo * V3(0.55f, 0.20f, 0.12f) * amb * (1.0f - finish.x) + albedo * V3(1.0f, 0.55f, 0.42f) * (pow(1.0f - nv, 3.0f) * 0.35f) * (light + amb);
+    }
     float3 r = n * (2.0f * dot(n, v)) - v;
     c = c + albedo * mix(G.ground.xyz * 1.5f, G.sky.xyz * 2.4f, smoothstep(-0.25f, 0.45f, r.y)) * (k.mirror * finish.x);
     c = c + G.sky.xyz * (pow(1.0f - nv, 3.5f) * k.sheen * 0.6f * finish.x);

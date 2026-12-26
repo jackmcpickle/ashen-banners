@@ -447,8 +447,12 @@ int32_t ab_capture(const uint8_t *path, size_t n) {
     return shot_path ? 0 : -1;
 }
 
+static int grown;
 static id<MTLBuffer> room(id<MTLBuffer> __strong *slot, size_t bytes) {
-    if (!*slot || (*slot).length < bytes) *slot = [device newBufferWithLength:MAX(bytes * 3 / 2, (size_t)65536) options:MTLResourceStorageModeShared];
+    if (!*slot || (*slot).length < bytes) {
+        *slot = [device newBufferWithLength:MAX(bytes * 3 / 2, (size_t)65536) options:MTLResourceStorageModeShared];
+        grown++;
+    }
     return *slot;
 }
 
@@ -857,7 +861,10 @@ static void show_slowest(int n, void (^draw)(id<MTLCommandBuffer>, int)) {
             [all addObject:cb];
         }
         [all.lastObject waitUntilCompleted];
-        if (k < 0) continue;
+        if (k < 0) {
+            if (k < 3 - WARM) fprintf(stderr, "%s %.2f%s", k == -WARM ? "  first frames:" : "", (all.lastObject.GPUEndTime - all[0].GPUStartTime) * 1000, k == 2 - WARM ? "\n" : ",");
+            continue;
+        }
         for (int s = 0; s < STAGE_COUNT; s++) {
             ms[k][s] = (all[s].GPUEndTime - all[s].GPUStartTime) * 1000;
             if (s) ms[k][STAGE_COUNT] += MAX(all[s].GPUStartTime - all[s - 1].GPUEndTime, 0) * 1000;
@@ -907,6 +914,31 @@ static void time_frames(int n, double looking, void (^draw)(id<MTLCommandBuffer>
     }
     show_slowest(n, draw);
     fprintf(stderr, "  cpu: culling and copying %.2f ms\n", looking);
+}
+
+// ASHEN_LOG=1 prints every live frame that came late, with what it was doing, and a line every ten
+// seconds. `grew` counts buffers that had to be made larger.
+static void log_frame(double cpu, int grew) {
+    static double last, shown, worst, sum;
+    static int frames, late;
+    static long all;
+    double now = CACurrentMediaTime() * 1000, gap = last ? now - last : 0, gpu = atomic_load(&took);
+    last = now;
+    all++;
+    if (!shown) shown = now;
+    if (!gap) return;
+    frames++;
+    sum += gap;
+    worst = MAX(worst, gap);
+    if (gap > 20) {
+        late++;
+        fprintf(stderr, "late: frame %ld after %.1f ms; host %.1f ms, last gpu frame %.1f ms, size step %d, %d buffers grew%s\n", all, gap, cpu, gpu, pace.step, grew, still.drawing ? ", redrawing the wide shadows" : "");
+    }
+    if (now - shown < 10000) return;
+    fprintf(stderr, "%d frames, %.1f ms on average, worst %.1f, %d late; last gpu frame %.1f ms, size step %d\n", frames, sum / frames, worst, late, gpu, pace.step);
+    shown = now;
+    worst = sum = 0;
+    frames = late = 0;
 }
 
 int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq,
@@ -982,6 +1014,8 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         }
         if (drawable) [cb presentDrawable:drawable];
         [cb commit];
+        if (drawable && getenv("ASHEN_LOG")) log_frame((CACurrentMediaTime() - began) * 1000, grown);
+        grown = 0;
         if (!back) return 0;
         [cb waitUntilCompleted];
         if (cb.error) {
