@@ -394,3 +394,31 @@ test "the bridge carries feet over the river, and wading never goes deep" {
     assert stones.len() > 40
     for (piece, m) in stones { assert piece == K_FOOT || sim.fabs(m.t.y - bridge_rise(m.t.x)) < 0.03 }
 }
+
+test "dressing a model doubles only the corners that two sides share, and keeps its shape" {
+    let m = Mesh.new()
+    m.own(v3(0.25, 0.25, 0.25), STONE)
+    m.block(Mat.id(), 1.0, 1.0, 0.0, 2.0, 1.0, 1.0)
+    let (verts, idx) = to_model(m)
+    let grey = v3(0.5, 0.5, 0.5)
+    let (out, order, span) = dress(verts, idx, Wear { tile: T_ROCK }, grey, 0.0)
+    assert order.len() == idx.len() && out.len() == verts.len() && span >= 2.0
+    for k in 0..idx.len() {
+        let (a, b) = (verts[idx[k].to_u64()], out[order[k].to_u64()])
+        assert a.x == b.x && a.y == b.y && a.z == b.z
+        // Half as bright as the tile's average, kept as a square root; whole weight on the one bone.
+        assert b.bones[0] == 0 && b.weights[0] == 255 && b.bones[1] > 176 && b.bones[1] < 184
+    }
+}
+
+test "a tile file is read whole or not at all" {
+    // Four texels square, one level: a white block, then flat normals.
+    let d: Vec<u8> = [0x41, 0x42, 0x54, 0x31, 4, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0]
+    for _ in 0..4u64 { d.push(0xff) }
+    for _ in 0..20u64 { d.push(0) }
+    let t = try Tile.parse(d)
+    let .Ok(good) = t else { return assert false }
+    assert good.colour.len() == 8 && good.normal.len() == 16 && close(good.mean.x, 1.0)
+    d.push(0)
+    assert (try Tile.parse(d)).is_err()
+}

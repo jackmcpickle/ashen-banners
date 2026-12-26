@@ -195,7 +195,9 @@ pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
             let (along, across) = bridge_place(x, y)
             let t: sim.Tile = if (sim.fabs(along) < 6.9 && sim.fabs(across) < 3.9) || in_cove(x, y) { .Water } else { map.tile_at(p) }
             let deep = (match t { .Cliff => cliff[c], .Water => if in_cove(x, y) { 5 } else { std.num.max(wet[c], 1) }, _ => solid[c] }).to_f32()
-            raw.push(tile_height(t, x, y, deep))
+            // The paved road lies on level ground.
+            let paved = sim.fabs(along) > 6.9 && sim.fabs(along) < ROAD_L && sim.fabs(across) < 3.7
+            raw.push(if paved { 0.015 } else { tile_height(t, x, y, deep) })
             // Jade's half is green summer, Cinder's is burnt autumn, blending along the river.
             tint.push(ground_color(map, lanes, t, x, y, dry[c].to_f32()))
         }
@@ -628,22 +630,13 @@ priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
     let across = sim.v2(-n.y, n.x)
     g.props.push(Prop { mesh: KIT_MESH + K_BRIDGE, m: Mat.at(lift(mid, 0.0)).rot_y(FORD_YAW), col: plain, r: 12.0 })
     let deck = Mat.at(lift(mid, 0.0)).rot_y(FORD_YAW)
+    for piece in [K_ROAD, K_WALLS] { g.props.push(Prop { mesh: KIT_MESH + piece, m: deck, col: plain, r: 27.0 }) }
     for (piece, m) in bridge_stones() { g.props.push(Prop { mesh: KIT_MESH + piece, m: deck.mul(m), col: plain, r: 1.4 }) }
     for k in 0..23u64 { claim(mut taken, mid.add(n.mul(k.to_f32() - 11.0)), 3.7) }
     for t in 0..2u64 {
         let k: f32 = if t == 0 { -1.0 } else { 1.0 }
         let flag = if t == 0 { v3(0.012, 0.300, 0.270) } else { v3(0.420, 0.024, 0.020) }
-        for i in 0..8u64 {
-            let s = 11.6 + i.to_f32() * 2.0
-            for j in 0..3u64 {
-                // The paving frays toward its far end.
-                if i > 4 && r.unit() < (i - 4).to_f32() * 0.22 { continue }
-                let p = mid.add(n.mul(k * s)).add(across.mul((j.to_f32() - 1.0) * 2.0))
-                let turn = (r.next() % 4).to_f32() * sim.PI * 0.5
-                g.props.push(Prop { mesh: KIT_MESH + K_PAVE + r.next() % 3, m: g.mat(p, FORD_YAW + turn, 0.0), col: v3(0.238, 0.218, 0.208).mul(r.span(0.90, 1.08)), r: 1.7, far: 90.0 })
-                claim(mut taken, p, 1.0)
-            }
-        }
+        for i in 0..16u64 { claim(mut taken, mid.add(n.mul(k * (11.0 + i.to_f32()))), 3.3) }
         for (s, out) in [(11.9f32, 4.5f32), (11.9, -4.5), (19.0, 5.9), (19.0, -5.9), (25.5, 6.1), (25.5, -6.1)] {
             let p = mid.add(n.mul(k * s)).add(across.mul(out))
             g.props.push(Prop { mesh: KIT_MESH + K_PENNANT, m: g.mat(p, FORD_YAW + (if t == 0 { 0.35 } else { sim.PI - 0.35 }), 0.0), col: flag, r: 3.0, girth: 0.6, top: 4.3 })
@@ -659,7 +652,8 @@ priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
             claim(mut taken, p, 1.6)
         }
         let berth = mid.add(up.mul(9.2)).add(side.mul(10.2))
-        g.props.push(Prop { mesh: KIT_MESH + K_JUNK, m: Mat.at(lift(berth, RIVER + 0.02)).rot_y(yaw + sim.PI).scale(1.12, 1.12, 1.12), col: flag, r: 7.0, girth: 2.4, top: 6.5 })
+        let afloat = Mat.at(lift(berth, RIVER + 0.02)).rot_y(yaw + sim.PI).scale(1.12, 1.12, 1.12)
+        for piece in [K_JUNK, K_HULL] { g.props.push(Prop { mesh: KIT_MESH + piece, m: afloat, col: flag, r: 7.0, girth: 2.4, top: 6.5 }) }
         for (a, o, s) in [(2.2f32, 8.4f32, 1.25f32), (1.0, 7.0, 0.85), (16.2, 7.6, 1.35), (15.4, 9.4, 0.95), (17.4, 9.0, 0.8), (3.4, 12.6, 1.5), (13.6, 13.6, 1.4), (8.4, 14.6, 1.1)] {
             let p = mid.add(up.mul(a)).add(side.mul(o))
             if !map.tile_at(p).solid() { continue }

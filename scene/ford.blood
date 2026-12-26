@@ -7,8 +7,11 @@ pub const K_BRIDGE: u64 = 0
 /// Three boulders.
 pub const K_BOULDER: u64 = 1
 pub const K_PEBBLES: u64 = 4
-/// Three patterns of paving, each two metres square.
-pub const K_PAVE: u64 = 5
+/// The paved road, from one bank to the other and over the bridge; the bridge's walls and vaults; a
+/// junk's hull.
+pub const K_ROAD: u64 = 5
+pub const K_WALLS: u64 = 6
+pub const K_HULL: u64 = 7
 pub const K_BAMBOO: u64 = 8
 pub const K_PLUMES: u64 = 10
 pub const K_PENNANT: u64 = 11
@@ -49,9 +52,18 @@ const BRONZE: V3 = V3 { x: 0.560, y: 0.360, z: 0.120 }
 /// down to which each one serves.
 pub fn kit_levels(id: u64) -> Vec<f32> {
     match id {
-        K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 28 | 29 => [0.62, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.0], 5 | 6 | 7 => [0.13, 0.0]
+        K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 28 | 29 => [0.62, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
         8 | 9 => [0.72, 0.32, 0.13, 0.0], K_PLUMES => [0.22, 0.0], K_JUNK => [0.50, 0.0], K_CLOUD_PINE => [0.40, 0.0]
         K_MAPLE | K_PINE => [0.80, 0.37, 0.0], K_BUSH => [0.24, 0.075, 0.0], K_GROVE => [0.62, 0.0], _ => [0.0]
+    }
+}
+
+/// The tile a piece wears, if any.
+pub fn kit_wear(id: u64) -> Option<Wear> {
+    match id {
+        K_ROAD => .Some(Wear { tile: T_PAVING }), K_WALLS => .Some(Wear { tile: T_ASHLAR }), K_HULL => .Some(Wear { tile: T_TIMBER })
+        K_BRIDGE | K_PILLAR | K_RAIL | K_FOOT => .Some(Wear { tile: T_DRESSED }), K_DOCK | K_BOLLARD => .Some(Wear { tile: T_GRAIN })
+        1 | 2 | 3 => .Some(Wear { tile: T_ROCK, scale: 0.7 }), 14 | 15 | 16 => .Some(Wear { tile: T_ROCK, scale: 9.0 }), _ => .None
     }
 }
 
@@ -68,7 +80,8 @@ pub fn kit_part(id: u64, level: u64) -> Mesh {
     let close = level == 0
     match id {
         K_BRIDGE => bridge(mut m, close)
-        K_PEBBLES => pebble_bed(mut m, if close { 30 } else { 9 }), 5 | 6 | 7 => paving(mut m, id + 4, close)
+        K_PEBBLES => pebble_bed(mut m, if close { 30 } else { 9 })
+        K_ROAD => road(mut m, close), K_WALLS => bridge_faces(mut m, close), K_HULL => hull(mut m, close)
         8 | 9 => bamboo_stand(mut m, id + 5, [6u64, 6, 5, 4][level], [8u64, 7, 6, 4][level], 3 - level)
         K_PLUMES => plume_grass(mut m, if close { 26 } else { 9 }, if close { 7 } else { 3 }), K_PENNANT => pennant(mut m), K_DOCK => dock(mut m)
         K_JUNK => junk(mut m, close), K_FALLS => falls(mut m)
@@ -136,28 +149,41 @@ priv fn Mesh.flag(mut m: Mesh, a: V3, b: V3, c: V3, d: V3, cut: f32, deep: f32) 
     }
 }
 
-/// Two metres square of worn paving, three patterns.
-priv fn paving(mut m: Mesh, seed: u64, close: bool) {
-    let rng = sim.Rng.new(seed * 13)
-    let from = m.verts.len()
-    m.own(v3(0.10, 0.12, 0.045), SOIL)
-    if close { m.quad(v3(-1.0, 0.004, -1.0), v3(1.0, 0.004, -1.0), v3(1.0, 0.004, 1.0), v3(-1.0, 0.004, 1.0), v3(0.0, -1.0, 0.0)) }
-    let x: f32 = -1.0
-    while x < 0.99 {
-        let w = if x > 0.05 { 1.0 - x } else { rng.span(0.62, 0.98) }
-        let z: f32 = -1.0
-        while z < 0.99 {
-            let l = if z > -0.15 { 1.0 - z } else { rng.span(0.70, 1.20) }
-            let g: f32 = 0.016
-            let y = rng.span(0.028, 0.046)
-            m.tint(rng.span(0.86, 1.12), STONE)
-            if close { m.flag(v3(x + g, y, z + g), v3(x + w - g, y + rng.span(-0.006, 0.006), z + g), v3(x + w - g, y, z + l - g), v3(x + g, y + rng.span(-0.006, 0.006), z + l - g), 0.016, 0.06) }
-            else { m.quad(v3(x + g, y, z + g), v3(x + w - g, y, z + g), v3(x + w - g, y, z + l - g), v3(x + g, y, z + l - g), v3(0.0, -1.0, 0.0)) }
-            z += l
+/// How far the paving runs from the middle of the bridge.
+pub const ROAD_L: f32 = 26.0
+
+/// The road's surface. It frays at its ends and wavers at its edges beyond the bridge.
+priv fn road(mut m: Mesh, close: bool) {
+    let step_m: f32 = if close { 0.52 } else { 1.04 }
+    let cols: u64 = if close { 13 } else { 5 }
+    let n = std.f32.round(ROAD_L * 2.0 / step_m).to_u64()
+    let pts: Vec<V3> = []
+    for i in 0..n + 1 {
+        let x = -ROAD_L + i.to_f32() * step_m
+        let off = sim.fabs(x) > BRIDGE_L
+        for j in 0..cols {
+            let k = j.to_f32() / (cols - 1).to_f32() * 2.0 - 1.0
+            let wide = if off { 3.10 + (noise(x * 0.7, k * 3.0 + 9.0) - 0.4) * 0.8 } else { BRIDGE_W }
+            pts.push(v3(x, bridge_rise(x) + 0.045 - (if off && sim.fabs(k) > 0.99 { 0.07 } else { 0.0 }), k * wide))
         }
-        x += w
     }
-    m.dye(from, |p, _, c| c.mul(0.84 + grit(p, 1.7) * 0.32))
+    // Shade only: the tile brings the colour. Broad stains keep its repeat from showing.
+    let ids: Vec<u32> = []
+    for p in pts {
+        let g = noise(p.x * 0.31 + 4.0, p.z * 0.45) * 0.6 + noise(p.x * 1.1, p.z * 1.1 + 8.0) * 0.4
+        m.own(v3(1.0, 0.985, 0.965).mul(0.70 + g * 0.42), STONE)
+        ids.push(m.vert(p, v3((bridge_rise(p.x - 0.2) - bridge_rise(p.x + 0.2)) / 0.4, 1.0, 0.0)))
+    }
+    for i in 0..n {
+        for j in 0..cols - 1 {
+            // Slabs have gone missing toward the ends.
+            let x = sim.fabs(pts[i * cols + j].x)
+            if x > 19.0 && noise(i.to_f32() * 0.45, j.to_f32() * 0.5 + 30.0) < (x - 19.0) * 0.12 { continue }
+            let a = ids[i * cols + j]
+            let b = ids[(i + 1) * cols + j]
+            for k in [a, a + 1, b, a + 1, b + 1, b] { m.idx.push(k) }
+        }
+    }
 }
 
 // ---- The bridge
@@ -231,78 +257,60 @@ priv fn wall_curl(mut m: Mesh, at: Mat, r: f32, turn: f32, thick: f32) {
 
 priv fn bridge(mut m: Mesh, close: bool) {
     let rng = sim.Rng.new(405)
-    let from = m.verts.len()
-    // A dark bed shows between the slabs.
-    m.own(v3(0.085, 0.100, 0.042), SOIL)
-    let bed: Vec<V3> = []
-    for j in 0..2u64 { for i in 0..29u64 {
-        let x = -BRIDGE_L + i.to_f32() * BRIDGE_L / 14.0
-        bed.push(v3(x, bridge_rise(x) + 0.006, if j == 0 { -BRIDGE_W } else { BRIDGE_W }))
-    } }
-    m.sheet(bed, 29, false, v3(0.0, -9.0, 0.0))
-    // The road: courses of big worn slabs, narrower ones to either side of the carved bands.
-    let x: f32 = -BRIDGE_L
-    let row: u64 = 0
-    while x < BRIDGE_L - 0.05 {
-        let w = sim.fmin(rng.span(0.78, 1.04), BRIDGE_L - x)
-        if BRIDGE_L - x - w < 0.4 { w = BRIDGE_L - x }
-        let cuts: [f32; 7] = if row % 2 == 0 { [-3.12, -2.74, -2.16, -0.72, 0.74, 2.16, 2.74] } else { [-3.12, -2.74, -2.16, -1.30, 0.10, 2.16, 2.74] }
-        for k in 0..7u64 {
-            let z0 = cuts[k] + (if k == 3 || k == 4 { rng.span(-0.12, 0.12) } else { 0.0 })
-            let z1 = if k == 6 { 3.12 } else { cuts[k + 1] }
-            let band = k == 1 || k == 5
-            let g: f32 = 0.013
-            let y = rng.span(0.026, 0.044)
-            let a = bridge_rise(x + g) + y
-            let b = bridge_rise(x + w - g) + y
-            m.own((if band { v3(0.262, 0.232, 0.178) } else { v3(0.238, 0.218, 0.208) }).mul(rng.span(0.86, 1.10)), STONE)
-            if close { m.flag(v3(x + g, a, z0 + g), v3(x + w - g, b, z0 + g), v3(x + w - g, b, z1 - g), v3(x + g, a, z1 - g), 0.013, 0.05) }
-            else { m.quad(v3(x + g, a, z0 + g), v3(x + w - g, b, z0 + g), v3(x + w - g, b, z1 - g), v3(x + g, a, z1 - g), v3(x, -9.0, 0.0)) }
-        }
-        x += w
-        row += 1
-    }
-    m.dye(from, |p, n, c| weathered(p, n, c, -9.0, 0.35).mul(0.94 + grit(p, 0.7) * 0.16).mix(MOSS, std.f32.smoothstep(2.6, 3.15, sim.fabs(p.z)) * std.f32.smoothstep(0.48, 0.66, grit(p, 1.3)) * 0.7))
     if close {
-        m.own(v3(0.375, 0.325, 0.225), STONE)
+        m.own(v3(0.400, 0.345, 0.235), STONE)
         for s in 0..2u64 {
             let k: f32 = if s == 0 { 1.0 } else { -1.0 }
             scrollwork(mut m, -9.9, 9.9, k * 2.45, k)
         }
-        // The medallion: three waves chasing each other in a ring.
-        let y = bridge_rise(0.0) + 0.050
-        for r in [1.36f32, 1.22] {
-            let path: Vec<V3> = []
-            let w: Vec<f32> = []
-            for i in 0..37u64 {
-                let a = i.to_f32() / 36.0 * sim.TAU
-                let px = std.f32.cos(a) * r
-                path.push(v3(px, (bridge_rise(px) + 0.050) * 6.0, std.f32.sin(a) * r))
-                w.push(if r > 1.3 { 0.040 } else { 0.022 })
-            }
-            m.tube(Mat.id().scale(1.0, 1.0 / 6.0, 1.0), path, w, 5)
-        }
-        for k in 0..3u64 {
-            let a = k.to_f32() * 2.0944
-            let path: Vec<V3> = []
-            let w: Vec<f32> = []
-            for i in 0..12u64 {
-                let t = i.to_f32() / 11.0
-                let b = a + t * 3.0
-                let r = 1.06 - t * 0.70
-                path.push(v3(std.f32.cos(b) * r, y * 6.0, std.f32.sin(b) * r))
-                w.push(0.075 * std.f32.sin(sim.clampf(t * 1.1 + 0.12, 0.0, 1.0) * sim.PI) + 0.012)
-            }
-            m.tube(Mat.id().scale(1.0, 1.0 / 6.0, 1.0), path, w, 6)
-            curl(mut m, v3(std.f32.cos(a + 2.9) * 0.62, y, std.f32.sin(a + 2.9) * 0.62), 0.20, 1.0)
-        }
+        medallion(mut m)
     }
     bridge_walls(mut m, close, mut rng)
 }
 
-/// Spandrels, vaults, voussoirs and the piers that stand in the water.
-priv fn bridge_walls(mut m: Mesh, close: bool, mut rng: sim.Rng) {
-    let from = m.verts.len()
+/// Three waves chasing each other in a ring, pale on a dark disc four metres across, so that it reads
+/// from above.
+priv fn medallion(mut m: Mesh) {
+    let big: f32 = 1.95
+    let n: u64 = 40
+    m.own(v3(0.125, 0.122, 0.128), STONE)
+    let disc: Vec<V3> = []
+    for r in [0.0f32, 0.7, 1.4, 2.08] { for i in 0..n {
+        let (s, c) = std.f32.sin_cos(i.to_f32() / n.to_f32() * sim.TAU)
+        disc.push(v3(c * r, bridge_rise(c * r) + 0.056, s * r))
+    } }
+    m.sheet(disc, n, true, v3(0.0, -9.0, 0.0))
+    m.own(v3(0.470, 0.415, 0.300), STONE)
+    let low = Mat.id().scale(1.0, 1.0 / 6.0, 1.0)
+    for (r, w) in [(big, 0.085f32), (big - 0.22, 0.035), (0.20, 0.050)] {
+        let path: Vec<V3> = []
+        let wide: Vec<f32> = []
+        for i in 0..n + 1 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() / n.to_f32() * sim.TAU)
+            path.push(v3(c * r, (bridge_rise(c * r) + 0.062) * 6.0, s * r))
+            wide.push(w)
+        }
+        m.tube(low, path, wide, 5)
+    }
+    for k in 0..3u64 {
+        let a = k.to_f32() * 2.0944
+        let path: Vec<V3> = []
+        let wide: Vec<f32> = []
+        for i in 0..15u64 {
+            let t = i.to_f32() / 14.0
+            let (s, c) = std.f32.sin_cos(a + t * 2.9)
+            let r = 1.56 - t * 1.12
+            path.push(v3(c * r, (bridge_rise(c * r) + 0.062) * 6.0, s * r))
+            wide.push(0.165 * std.f32.sin(sim.clampf(t * 1.05 + 0.10, 0.0, 1.0) * sim.PI) + 0.016)
+        }
+        m.tube(low, path, wide, 6)
+        let (s, c) = std.f32.sin_cos(a + 2.55)
+        curl(mut m, v3(c * 1.16, bridge_rise(c * 1.16) + 0.062, s * 1.16), 0.30, 1.0)
+    }
+}
+
+/// The bridge's side walls and the vaults under it, in squared stone.
+priv fn bridge_faces(mut m: Mesh, close: bool) {
     let n: u64 = if close { 95 } else { 49 }
     let wide = BRIDGE_W + 0.12
     for s in 0..2u64 {
@@ -312,7 +320,7 @@ priv fn bridge_walls(mut m: Mesh, close: bool, mut rng: sim.Rng) {
             let x = -8.6 + 17.2 * i.to_f32() / (n - 1).to_f32()
             pts.push(v3(x, sim.mix(bridge_soffit(x), bridge_rise(x) - 0.06, j.to_f32() / 3.0), k * wide))
         } }
-        m.own(LIME.mul(0.88), STONE)
+        m.own(v3(1.0, 1.0, 1.0), STONE)
         m.sheet(pts, n, false, v3(0.0, 0.0, 0.0))
     }
     let vault: Vec<V3> = []
@@ -320,8 +328,19 @@ priv fn bridge_walls(mut m: Mesh, close: bool, mut rng: sim.Rng) {
         let x = -8.6 + 17.2 * i.to_f32() / (n - 1).to_f32()
         vault.push(v3(x, bridge_soffit(x), if j == 0 { -wide } else { wide }))
     } }
-    m.own(LIME.mul(0.55), STONE)
+    m.own(v3(0.62, 0.62, 0.62), STONE)
     m.sheet(vault, n, false, v3(0.0, 9.0, 0.0))
+    // Wet and green toward the water.
+    m.dye(0, |p, _, c| {
+        let low = std.f32.smoothstep(RIVER + 0.55, RIVER - 0.05, p.y)
+        v3(c.x * (1.0 - low * 0.62), c.y * (1.0 - low * 0.45), c.z * (1.0 - low * 0.74)).mul(0.82 + grit(p, 1.1) * 0.30)
+    })
+}
+
+/// String courses, voussoirs and the piers that stand in the water.
+priv fn bridge_walls(mut m: Mesh, close: bool, mut rng: sim.Rng) {
+    let from = m.verts.len()
+    let wide = BRIDGE_W + 0.12
     for s in 0..2u64 {
         let k: f32 = if s == 0 { 1.0 } else { -1.0 }
         // String course under the rail.
@@ -635,12 +654,16 @@ priv fn dock(mut m: Mesh) {
     }
 }
 
-/// A river junk, 9 m from rudder to dragon, floating with its waterline at y = 0. The sails' crest
-/// and the awning take the instance's colour.
-priv fn junk(mut m: Mesh, close: bool) {
-    let o = Mat.id()
-    let stations: u64 = if close { 25 } else { 11 }
+/// The junk's planked shell.
+priv fn hull(mut m: Mesh, close: bool) {
     let ribs: u64 = if close { 15 } else { 9 }
+    m.own(v3(0.78, 0.66, 0.56), WOODEN)
+    m.sheet(hull_points(if close { 25 } else { 11 }, ribs), ribs, false, v3(0.0, 1.0, 0.0))
+    m.dye(0, |p, _, c| c.mul(sim.mix(0.42, 1.0, std.f32.smoothstep(0.02, 0.22, p.y)) * (0.88 + grit(p, 1.2) * 0.22)))
+}
+
+/// Rings of points along the hull, from the stern to the bow.
+priv fn hull_points(stations: u64, ribs: u64) -> Vec<V3> {
     // Hull: a deep belly, high stern, higher bow.
     let hull: Vec<V3> = []
     for j in 0..stations {
@@ -658,14 +681,16 @@ priv fn junk(mut m: Mesh, close: bool) {
             hull.push(v3(x + 0.35 * std.f32.smoothstep(0.7, 1.0, t) * (1.0 - s), sim.mix(sheer, keel, s), k * beam))
         }
     }
-    let from = m.verts.len()
-    m.own(v3(0.150, 0.082, 0.046), WOODEN)
-    m.sheet(hull, ribs, false, v3(0.0, 1.0, 0.0))
-    // Strakes: planks in bands, dark at the waterline.
-    m.dye(from, |p, _, c| {
-        let band = std.f32.floor(p.y * 6.5 + sim.fabs(p.x) * 0.4)
-        c.mul(0.78 + sim.fabs(std.f32.sin(band * 2.7)) * 0.42).mul(if p.y < 0.10 { 0.55 } else { 1.0 })
-    })
+    move hull
+}
+
+/// A river junk, 9 m from rudder to dragon, floating with its waterline at y = 0. The sails' crest
+/// and the awning take the instance's colour.
+priv fn junk(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    let stations: u64 = if close { 25 } else { 11 }
+    let ribs: u64 = if close { 15 } else { 9 }
+    let hull = hull_points(stations, ribs)
     // Rails along the sheer line, and rubbing strakes.
     for s in 0..2u64 {
         let k = if s == 0 { 0u64 } else { ribs - 1 }

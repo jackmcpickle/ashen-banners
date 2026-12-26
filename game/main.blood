@@ -91,19 +91,7 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     }
     Host.mesh(scene.M_TERRAIN.to_u32(), land.verts, land.idx)
     Host.texture(2, scene.GRID.to_u32(), scene.GRID.to_u32(), 1, scene.height_picture(ground))
-    for k in 0..scene.KIT {
-        let until = scene.kit_levels(k)
-        let file = scene.kit_file(k)
-        if !file.is_empty() {
-            let made = scene.Asset.parse(std.sys.Fs.read("assets/ford/$file.abm")?)?
-            for level in 0..made.levels.len() { Host.model((scene.KIT_BASE + k).to_u32(), level.to_u32(), until[level], made.levels[level].verts, made.levels[level].idx) }
-            continue
-        }
-        for level in 0..until.len() {
-            let (verts, idx) = scene.to_model(scene.kit_part(k, level))
-            Host.model((scene.KIT_BASE + k).to_u32(), level.to_u32(), until[level], verts, idx)
-        }
-    }
+    load_scenery()?
     let stage = scene.Stage.new(move ground, move fonts)
     stage.frame.flatten_small()
     upload_map(w, side)
@@ -230,6 +218,37 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
             upload_still(stage, w)
         }
         if present(mut stage, sw, sh) == 0 { frames += 1 }
+    }
+}
+
+/// Uploads the scenery kits, sculpted or built here, and the tiles they wear.
+priv fn load_scenery() needs { std.sys.Fs, Host } fails { std.sys.IoError, std.Malformed } {
+    let means: Vec<scene.V3> = []
+    for t in 0..scene.TILES {
+        let tile = scene.Tile.parse(std.sys.Fs.read("assets/tiles/${scene.tile_file(t)}.abt")?)?
+        let set = (scene.TILE_SET + t).to_u32()
+        let _ = Host.paint(set, 0, tile.size, tile.size, tile.levels, tile.colour)
+        let _ = Host.paint(set, 1, tile.size, tile.size, tile.levels, tile.normal)
+        means.push(tile.mean)
+    }
+    for k in 0..scene.KIT {
+        let id = (scene.KIT_BASE + k).to_u32()
+        let until = scene.kit_levels(k)
+        let file = scene.kit_file(k)
+        let spans: f32 = 0.0
+        let made = if file.is_empty() { scene.kit_asset(k) } else { scene.Asset.parse(std.sys.Fs.read("assets/ford/$file.abm")?)? }
+        for level in 0..made.levels.len() {
+            if scene.kit_wear(k) is .Some(w) {
+                // Every level spans as many repeats as the first, since a model has one span.
+                let (verts, idx, span) = scene.dress(made.levels[level].verts, made.levels[level].idx, w, means[w.tile], if level == 0 { 0.0 } else { spans })
+                spans = span
+                Host.model(id, level.to_u32(), until[level], verts, idx)
+            } else { Host.model(id, level.to_u32(), until[level], made.levels[level].verts, made.levels[level].idx) }
+        }
+        if scene.kit_wear(k) is .Some(w) {
+            Host.dress(id, (scene.TILE_SET + w.tile).to_u32(), spans)
+            Host.painted(id)
+        }
     }
 }
 

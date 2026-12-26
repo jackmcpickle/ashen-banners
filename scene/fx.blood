@@ -649,6 +649,6 @@ pub fn reach_line(mut f: Frame, g: Ground, w: sim.World, c: sim.V2, r: f32, col:
         if !w.map.open_at(p) { continue }
         let y = sim.fmax(g.at(p), RIVER) + 0.09
         let out = lift(sim.from_angle(b), 0.0)
-        f.fx.push(inst(Mat { x: v3(-out.z, 0.0, out.x).mul(r * 0.040), y: out.mul(0.13), z: v3(0.0, 1.0, 0.0), t: lift(p, y) }, col, a, [STREAK, 0.0, 0.0, 0.0]))
+        f.fx.push(inst(Mat { x: v3(-out.z, 0.0, out.x).mul(r * 0.046), y: out.mul(0.24), z: v3(0.0, 1.0, 0.0), t: lift(p, y) }, col, a, [STREAK, 0.0, 0.0, 0.0]))
     }
 }

@@ -216,7 +216,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         if u.kind is .Tower && !(u.act is .Dead) {
             halo(mut s.frame, c, at.add(v3(0.0, 9.0, 0.0)), 2.0, team_ui(u.team), 0.65 * show)
             // Show the reach of a tower you're about to walk under.
-            if u.team != me.team && me.pos.dist(u.pos) < u.reach + 7.0 { reach_line(mut s.frame, s.ground, w, u.pos, u.reach + 2.2, v3(1.0, 0.16, 0.06), 0.85, s.time) }
+            if u.team != me.team && me.pos.dist(u.pos) < u.reach + 7.0 { reach_line(mut s.frame, s.ground, w, u.pos, u.reach + 2.2, v3(1.0, 0.16, 0.06), 1.0, s.time) }
         }
         if u.kind is .Citadel && !(u.act is .Dead) { halo(mut s.frame, c, at.add(v3(0.0, 14.7, 0.0)), 3.0, team_ui(u.team), 0.7 * show) }
         if u.burn_t > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 0.7, 0.0)), 0.7, v3(1.0, 0.35, 0.08), 0.35) }
