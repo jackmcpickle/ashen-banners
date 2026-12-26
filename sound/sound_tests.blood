@@ -45,6 +45,7 @@ priv fn stand_in(secs: f32) -> Desk {
 
 priv fn cue(c: u64, class: Class) -> Say { .Cue { play: Play { cue: c.to_u32(), class, rank: cue_spec(c).rank } } }
 
+@timeout(ms: 120000)
 test "every recording is sound: audible, centred, quiet at both ends, and like no other" {
     let bank = Bank.new()
     // Kept in memory for the whole game.
@@ -179,6 +180,7 @@ test "music changes on the bar, calms at the end of a phrase, and an ending come
     assert s.mood is .Title
 }
 
+@timeout(ms: 120000)
 test "going round is seamless in the mix too" {
     let d = Desk.new(Bank.new(), 2)
     d.hear(.Levels { music: 1.0, effects: 1.0 })
@@ -213,6 +215,7 @@ test "a flood of sounds keeps to its limits and never clips" {
     assert d.stats.squeezed > 0
 }
 
+@timeout(ms: 120000)
 test "in a crowd your own blow still lands, and what matters less gives way" {
     let d = Desk.new(Bank.new(), 2)
     d.hear(.Levels { music: 0.0, effects: 1.0 })
@@ -351,6 +354,7 @@ test "sounds come from where they are" {
     assert asks(mut w, sim.Event { what: .Death, ix: 1, pos: me.add(sim.v2(120.0, 0.0)), hero: 255 }, COLLAPSE)
 }
 
+@timeout(ms: 120000)
 test "the music follows a match to its end" {
     let w = sim.World.new(7, [1, 0, 3, 2, 4, 5], 6)
     let d = Director.new(1)

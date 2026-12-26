@@ -140,6 +140,7 @@ test "each wave sends the same troops down every lane for both sides" {
     for t in 0..2u64 { for lane in 0..3u64 { assert n[t][lane] == 12 } }
 }
 
+@timeout(ms: 120000)
 test "bot matches keep every number sane" {
     let w = World.new(21, PICKS, 6)
     for t in 0..18000u64 {

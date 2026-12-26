@@ -8,6 +8,8 @@ permissions: { contents: read }
 concurrency: { group: "mac-${{ github.ref }}", cancel-in-progress: true }
 env:
   MISE_AUTO_INSTALL: "false"
+  # If the runner's virtual GPU draws the river wrongly by itself (see "The river looks the same"):
+  # ASHEN_FALLBACK: "1"
 jobs:
   play:
     name: play
@@ -33,6 +35,9 @@ jobs:
         run: sh tools/bots.sh 10
       - name: Build the app and its disk image
         run: sh tools/dmg.sh
+      # "drawing without what only Apple's GPUs have" in the log is information, not a failure.
+      - name: The river looks the same with and without Apple's own GPU features
+        run: sh tools/fallback.sh "$PWD/build/Ashen Banners.app/Contents/MacOS/ashen" "$PWD/shots/river"
       - name: Metal pictures match the references
         run: |
           sh tools/golden.sh "$PWD/build/Ashen Banners.app/Contents/MacOS/ashen" "$PWD/shots"
