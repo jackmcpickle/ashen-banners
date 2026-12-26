@@ -1,0 +1,395 @@
+/// One tick of the match. The order here is the order things happen in the game.
+namespace sim
+
+pub fn World.step(mut w: World) {
+    w.events.clear()
+    w.tick += 1
+    if w.winner is .Some(_) {
+        // Let the dust settle without anyone taking further orders.
+        w.move_units()
+        return
+    }
+    w.time += DT
+    w.index()
+    let found: Vec<u64> = []
+    for h in 0..w.heroes.len() {
+        w.tick_hero(h)
+        if w.heroes[h].bot { w.think_bot(h, mut found) }
+        w.obey(h)
+    }
+    for i in 0..MAX_UNITS {
+        if !w.units[i].alive { continue }
+        w.tick_unit(i)
+        let u = w.units[i]
+        if u.act is .Dead { continue }
+        if u.kind is .Tower | .Citadel {
+            w.think_tower(i, mut found)
+        } else if !u.kind.fixed() && !(u.kind is .Hero) && u.act is .Idle | .Run {
+            if u.kind.troop() { w.think_soldier(i, mut found) } else { w.think_beast(i, mut found) }
+        }
+        if u.act is .Light | .Heavy | .Skill | .Dash { w.run_action(i) }
+    }
+    w.step_shots()
+    w.step_zones()
+    w.move_units()
+    w.step_places()
+    w.step_spawns()
+}
+
+priv fn World.tick_hero(mut w: World, h: u64) {
+    for k in 0..3u64 { w.heroes[h].cool[k] = fmax(w.heroes[h].cool[k] - DT, 0.0) }
+    w.heroes[h].dash_cool = fmax(w.heroes[h].dash_cool - DT, 0.0)
+    w.heroes[h].queued_t -= DT
+    if w.heroes[h].queued_t <= 0.0 { w.heroes[h].queued = 0 }
+    w.heroes[h].combo_t -= DT
+    if w.heroes[h].combo_t <= 0.0 { w.heroes[h].combo = 0 }
+    w.heroes[h].streak_t -= DT
+    if w.heroes[h].streak_t <= 0.0 { w.heroes[h].streak = 0 }
+    w.heroes[h].gold += 2.2 * DT
+    let i = w.heroes[h].unit.ix.to_u64()
+    let team = w.heroes[h].team
+    if w.heroes[h].respawn > 0.0 {
+        w.heroes[h].respawn -= DT
+        if w.heroes[h].respawn <= 0.0 {
+            let pos = hero_spawn(team, w.heroes[h].lane.to_u64())
+            let fresh = w.units[i]
+            w.units[i] = Unit {
+                gen: fresh.gen + 1, alive: true, kind: .Hero, team, hide: .Hero, hero: h.to_u8(), lane: fresh.lane, radius: 0.5,
+                pos, prev: pos, home: pos, facing: if team is .Jade { 0.78 } else { 0.0 - 2.35 },
+                max_hp: fresh.max_hp, hp: fresh.max_hp,
+            }
+            w.heroes[h].unit = w.ref_of(i)
+            w.heroes[h].plan = .March
+            w.heroes[h].path_t = 0.0
+            w.refresh_hero(h)
+            w.units[i].hp = w.units[i].max_hp
+        }
+        return
+    }
+    let d = hero_def(w.heroes[h].id.to_u64())
+    let home = w.units[i].pos.dist(fountain(team)) < 9.0
+    let regen: f32 = d.regen * (1.0 + w.heroes[h].level.to_f32() * 0.1) + (if home { w.units[i].max_hp * 0.16 } else if w.units[i].since_hit > 6.0 { w.units[i].max_hp * 0.008 } else { 0.0 })
+    w.units[i].hp = fmin(w.units[i].hp + regen * DT, w.units[i].max_hp)
+}
+
+/// Turns one hero's orders into actions, honouring combo windows and recovery.
+priv fn World.obey(mut w: World, h: u64) {
+    let .Some(i) = w.live(w.heroes[h].unit) else { return }
+    let o = w.heroes[h].orders
+    let id = w.heroes[h].id.to_u64()
+    let u = w.units[i]
+    if o.buy > 0 && o.buy < 4 && u.pos.dist(fountain(u.team)) < 9.0 {
+        let k = (o.buy - 1).to_u64()
+        let rank = w.heroes[h].forged[k]
+        if rank < 6 && w.heroes[h].gold >= forge_cost(rank) {
+            w.heroes[h].gold -= forge_cost(rank)
+            w.heroes[h].forged[k] = rank + 1
+            w.refresh_hero(h)
+            w.emit(Event { what: .Bought, pos: u.pos, hero: h.to_u8(), ix: o.buy })
+        }
+    }
+    if o.light || o.heavy {
+        w.heroes[h].queued = if o.heavy { 2 } else { 1 }
+        w.heroes[h].queued_t = 0.28
+    }
+    w.heroes[h].aim = o.aim
+    let walking = o.walk.len2() > 0.01
+
+    // Attacks open up for the next input a little before they end.
+    let swinging = u.act is .Light | .Heavy | .Skill
+    let free = u.act is .Idle | .Run | .Guard || (u.act is .Light && u.act_t > u.act_dur * 0.62) || (u.act is .Heavy && u.act_t > u.act_dur * 0.86)
+    let can_dash = free || (swinging && u.act_t > 0.12 && !(u.act is .Skill))
+    if o.dash && can_dash && w.heroes[h].dash_cool <= 0.0 {
+        let dir = if walking { o.walk.angle() } else { u.facing }
+        w.units[i].facing = dir
+        w.heroes[h].dash_cool = 1.1
+        w.act(i, .Dash, 0, 0.32)
+        return
+    }
+    if free && o.skill > 0 && o.skill < 4 {
+        let ready = if o.skill == 3 { w.heroes[h].fury >= 100.0 } else { w.heroes[h].cool[(o.skill - 1).to_u64()] <= 0.0 }
+        if ready {
+            let m = skill_move(id, o.skill)
+            if o.skill == 3 { w.heroes[h].fury = 0.0 } else {
+                w.heroes[h].cool[(o.skill - 1).to_u64()] = m.cooldown * (1.0 - w.heroes[h].forged[2].to_f32() * 0.04)
+            }
+            w.units[i].facing = o.aim
+            w.act(i, .Skill, o.skill, m.dur)
+            w.heroes[h].combo = 0
+            w.emit(Event { what: .Cast, pos: u.pos, dir: o.aim, hero: h.to_u8(), ix: o.skill, team: u.team, value: m.range })
+            return
+        }
+    }
+    if free && w.heroes[h].queued > 0 {
+        let heavy = w.heroes[h].queued == 2
+        let step = w.heroes[h].combo
+        let m = if heavy { heavy_move(id, step) } else { light_move(id, step) }
+        w.heroes[h].queued = 0
+        w.units[i].facing = o.aim
+        w.act(i, if heavy { .Heavy } else { .Light }, step, m.dur)
+        w.heroes[h].combo = if heavy || step + 1 >= chain_len(id) { 0 } else { step + 1 }
+        w.heroes[h].combo_t = m.dur + 0.45
+        w.emit(Event { what: .Swing, pos: u.pos, dir: o.aim, hero: h.to_u8(), ix: step + (if heavy { 10 } else { 0 }), team: u.team, value: m.range })
+        return
+    }
+    if u.act is .Idle | .Run | .Guard {
+        let pace = u.speed * (1.0 - (if u.slow_t > 0.0 { u.slow } else { 0.0 })) * (if u.bless_t > 0.0 { 1.12 } else { 1.0 })
+        if o.guard {
+            w.units[i].act = .Guard
+            w.units[i].facing = turn_toward(u.facing, o.aim, 14.0 * DT)
+            w.units[i].vel = o.walk.mul(pace * 0.35)
+        } else if walking {
+            w.units[i].act = .Run
+            w.units[i].facing = turn_toward(u.facing, o.walk.angle(), 13.0 * DT)
+            w.units[i].vel = o.walk.mul(pace)
+        } else {
+            w.units[i].act = .Idle
+            w.units[i].vel = v2(0.0, 0.0)
+        }
+    }
+}
+
+/// The move a unit is in the middle of.
+pub fn World.current_move(w: World, i: u64) -> Move {
+    let u = w.units[i]
+    if u.hero != NO_HERO {
+        let id = w.heroes[u.hero.to_u64()].id.to_u64()
+        return match u.act {
+            .Heavy => heavy_move(id, u.act_ix), .Skill => skill_move(id, u.act_ix), _ => light_move(id, u.act_ix)
+        }
+    }
+    if u.kind is .Sleeper | .Serpent && u.act is .Heavy {
+        return Move { shape: .Ring, dur: 1.9, at: 1.05, range: 8.0, mult: 1.6, impact: 40.0, lift: 9.0, shove: 9.0, lunge: 0.0, stun: 0.3 }
+    }
+    let boss = u.kind.boss()
+    Move { dur: u.act_dur, at: u.act_dur * 0.42, range: u.reach + 0.6, arc: if boss { 1.0 } else { 0.7 }, impact: if boss { 24.0 } else if u.kind is .Captain | .Clay { 9.0 } else { 1.5 }, shove: if boss { 8.0 } else { 2.0 }, lunge: 0.0 }
+}
+
+priv fn World.run_action(mut w: World, i: u64) {
+    let u = w.units[i]
+    if u.act is .Dash {
+        let k: f32 = 1.0 - u.act_t / u.act_dur * 0.6
+        w.units[i].vel = from_angle(u.facing).mul(24.0 * k)
+        if u.act_t >= u.act_dur { w.act(i, .Idle, 0, 0.0) }
+        return
+    }
+    let m = w.current_move(i)
+    let every = if m.hits > 1 { (m.dur * 0.9 - m.at) / (m.hits - 1).to_f32() } else { 1.0 }
+    // Long spins can be steered.
+    if u.hero != NO_HERO && m.dur > 1.2 && m.shape is .Ring | .Arc {
+        let o = w.heroes[u.hero.to_u64()].orders
+        w.units[i].facing = turn_toward(u.facing, if o.walk.len2() > 0.01 { o.walk.angle() } else { u.facing }, 5.0 * DT)
+    }
+    let go: f32 = if m.shape is .Rush { if u.act_t < m.dur * 0.8 { m.lunge } else { 0.0 } } else if m.hits > 1 { m.lunge } else if u.act_t < m.at + 0.06 { m.lunge } else { 0.0 }
+    w.units[i].vel = from_angle(u.facing).mul(go)
+
+    let light_foot = u.kind.troop() || u.kind.beast()
+    if light_foot && u.hits == 0 && u.act_t >= m.at {
+        w.units[i].hits = 1
+        if u.kind is .Archer {
+            if w.live(u.target) is .Some(_) {
+                w.shots.push(Shot { pos: u.pos, dir: from_angle(u.facing), speed: 22.0, life: 1.5, team: u.team, from: w.ref_of(i), damage: u.power, school: .Steel, impact: 1.0, seek: u.target, kind: .Arrow })
+            }
+        } else if u.kind.boss() {
+            w.land(i, m)
+        } else if w.live(u.target) is .Some(t) {
+            if w.gap_to(i, t) < u.reach + 1.0 {
+                let siege = u.kind is .Captain && w.units[t].kind.fixed()
+                let _ = w.strike(t, Blow { from: w.ref_of(i), team: u.team, origin: u.pos, damage: u.power, school: if siege { .Siege } else { .Steel }, impact: m.impact, shove: m.shove })
+            }
+        }
+    } else if !light_foot {
+        if m.shape is .Rush {
+            // A rush touches each body once: strike whoever is newly in the way.
+            if u.act_t >= m.at && (w.tick % 4 == 0) && u.act_t < m.dur * 0.85 { w.land(i, Move { mult: m.mult * 0.34, impact: m.impact * 0.5, ..m }) }
+        } else if u.hits < m.hits && u.act_t >= m.at + every * u.hits.to_f32() {
+            w.units[i].hits = u.hits + 1
+            let last = m.hits > 1 && u.hits + 1 == m.hits
+            w.land(i, if last { Move { mult: m.mult * 2.0, impact: m.impact * 2.5, shove: 10.0, lift: fmax(m.lift, 7.0), ..m } } else { m })
+        }
+    }
+    if w.units[i].act is .Light | .Heavy | .Skill && w.units[i].act_t >= u.act_dur { w.act(i, .Idle, 0, 0.0) }
+}
+
+priv fn World.gap_to(w: World, i: u64, t: u64) -> f32 { w.units[i].pos.dist(w.units[t].pos) - w.units[i].radius - w.units[t].radius }
+
+/// Timers and slow damage that every unit shares.
+priv fn World.tick_unit(mut w: World, i: u64) {
+    let u = w.units[i]
+    w.units[i].flash = fmax(u.flash - DT, 0.0)
+    w.units[i].since_hit += DT
+    w.units[i].last_t += DT
+    w.units[i].slow_t = fmax(u.slow_t - DT, 0.0)
+    w.units[i].shield_t = fmax(u.shield_t - DT, 0.0)
+    w.units[i].bless_t = fmax(u.bless_t - DT, 0.0)
+    w.units[i].poise = fmax(u.poise - u.max_poise * 0.35 * DT, 0.0)
+    if u.kind.fixed() {
+        if u.act is .Dead {
+            w.units[i].dead_t += DT
+            if u.dead_t > 6.0 { w.units[i].alive = false }
+        }
+        return
+    }
+    w.units[i].act_t += DT
+    if u.act is .Dead {
+        w.units[i].vel = v2(0.0, 0.0)
+        w.units[i].dead_t += DT
+        // Heroes keep their slot until they come back.
+        if u.dead_t > 1.6 && !(u.kind is .Hero) { w.units[i].alive = false }
+        return
+    }
+    if u.burn_t > 0.0 {
+        w.units[i].burn_t -= DT
+        w.units[i].hp -= u.burn * DT
+        if w.units[i].hp < 1.0 { w.units[i].hp = 1.0 }
+    }
+    if u.act is .Stagger && w.units[i].act_t >= u.act_dur { w.act(i, .Idle, 0, 0.0) }
+    if u.act is .Launched && u.z <= 0.0 && w.units[i].act_t > 0.1 { w.act(i, .Down, 0, if u.kind is .Hero { 0.35 } else { 0.8 }) }
+    if u.act is .Down && w.units[i].act_t >= u.act_dur { w.act(i, .Idle, 0, 0.0) }
+    if u.act is .Stagger | .Launched | .Down { w.units[i].vel = v2(0.0, 0.0) }
+}
+
+/// Integrates everybody, keeps bodies apart and out of the scenery.
+priv fn World.move_units(mut w: World) {
+    let found: Vec<u64> = []
+    for i in 0..MAX_UNITS {
+        if !w.units[i].alive { continue }
+        w.units[i].prev = w.units[i].pos
+        if w.units[i].kind.fixed() { continue }
+        let u = w.units[i]
+        if u.z > 0.0 || u.vz > 0.0 {
+            w.units[i].vz = u.vz - 30.0 * DT
+            w.units[i].z = fmax(u.z + w.units[i].vz * DT, 0.0)
+            if w.units[i].z <= 0.0 { w.units[i].vz = 0.0 }
+        }
+        w.units[i].push = u.push.mul(1.0 - 5.5 * DT)
+        let slow: f32 = if u.slow_t > 0.0 && !(u.kind is .Hero) { 1.0 - u.slow } else { 1.0 }
+        let wade: f32 = if w.map.tile_at(u.pos) is .Water && !(u.kind is .Serpent) { 0.82 } else { 1.0 }
+        let move_by = u.vel.mul(slow * wade).add(u.push).mul(DT)
+        let ghost = u.act is .Dash || (u.act is .Skill && u.hero != NO_HERO)
+        if !(u.act is .Dead) {
+            w.near(u.pos, u.radius, mut found)
+            for t in found {
+                if t == i || w.units[t].act is .Dead { continue }
+                let v = w.units[t]
+                if !v.kind.fixed() && (ghost || v.z > 0.4 || u.z > 0.4) { continue }
+                let away = u.pos.sub(v.pos)
+                let gap = away.length()
+                let overlap = u.radius + v.radius - gap
+                if overlap > 0.0 {
+                    let dir = if gap < 0.01 { from_angle((i * 7 % 13).to_f32()) } else { away.mul(1.0 / gap) }
+                    // The lighter body gives way; walls and towers never do.
+                    let give: f32 = if v.kind.fixed() { 1.0 } else { v.radius / (u.radius + v.radius) * 0.35 }
+                    // Slide round a tower instead of pressing into it.
+                    let side = if v.kind.fixed() { v2(0.0 - dir.y, dir.x).mul(u.speed * DT * (if i % 2 == 0 { 0.7 } else { 0.0 - 0.7 })) } else { v2(0.0, 0.0) }
+                    move_by = move_by.add(dir.mul(fmin(overlap * give, 0.25))).add(side)
+                }
+            }
+        }
+        let r = fmin(u.radius, 0.45)
+        let p = u.pos
+        if w.map.fits(v2(p.x + move_by.x, p.y), r) { p.x += move_by.x } else { w.units[i].push.x = 0.0 }
+        if w.map.fits(v2(p.x, p.y + move_by.y), r) { p.y += move_by.y } else { w.units[i].push.y = 0.0 }
+        // Someone pushed into a wall walks back out.
+        if !w.map.fits(p, r) { p = p.add(nearest_open(w.map, p).sub(p).mul(0.2)) }
+        w.units[i].pos = p
+        w.units[i].stride += p.sub(u.pos).length()
+        if u.act is .Idle | .Run && !(u.kind is .Hero) { w.units[i].act = if u.vel.len2() > 0.2 { .Run } else { .Idle } }
+    }
+}
+
+/// Shrines, hidden passages, and the moment a secret is found.
+priv fn World.step_places(mut w: World) {
+    w.warp_cool = fmax(w.warp_cool - DT, 0.0)
+    for k in 0..2u64 {
+        w.shrine[k] = fmax(w.shrine[k] - DT, 0.0)
+        w.warpath[k] = fmax(w.warpath[k] - DT, 0.0)
+    }
+    for h in 0..w.heroes.len() {
+        if w.live(w.heroes[h].unit) is .Some(i) {
+            let u = w.units[i]
+            let s = w.map.secret[cell_of(u.pos)]
+            if s == 0 { continue }
+            let t = u.team.ix()
+            let bit = 1u32 << s.to_u32()
+            if w.found[t] & bit == 0 {
+                w.found[t] = w.found[t] | bit
+                w.give_xp(h, 60.0)
+                w.heroes[h].gold += 100.0
+                w.emit(Event { what: .Secret, pos: u.pos, team: u.team, ix: s, hero: h.to_u8() })
+            }
+            if s == SECRET_MOONWELL_J || s == SECRET_MOONWELL_C {
+                let k = (s - SECRET_MOONWELL_J).to_u64()
+                if w.shrine[k] <= 0.0 {
+                    w.shrine[k] = 120.0
+                    w.units[i].hp = fmin(u.hp + u.max_hp * 0.5, u.max_hp)
+                    w.units[i].bless_t = 40.0
+                    w.add_fury(h, 50.0)
+                    w.emit(Event { what: .Shrine, pos: u.pos, hero: h.to_u8(), team: u.team })
+                }
+            }
+            if s == SECRET_GATE_J || s == SECRET_GATE_C {
+                let mouth = if s == SECRET_GATE_J { PASSAGE } else { mirror(PASSAGE) }
+                // Step onto the mouth itself to go under the river; you come out a stride short of the other.
+                if u.pos.dist(mouth) < 1.1 && w.warp_cool <= 0.0 {
+                    let out = mirror(mouth).add(if s == SECRET_GATE_J { v2(0.4, 1.9) } else { v2(0.0 - 0.4, 0.0 - 1.9) })
+                    w.warp_cool = 1.0
+                    w.units[i].pos = out
+                    w.units[i].prev = out
+                    w.heroes[h].path_t = 0.0
+                    w.emit(Event { what: .Warp, pos: u.pos, hero: h.to_u8(), team: u.team })
+                    w.emit(Event { what: .Warp, pos: out, hero: h.to_u8(), team: u.team })
+                }
+            }
+        }
+    }
+}
+
+priv fn World.step_spawns(mut w: World) {
+    let minute = w.time / 60.0
+    w.next_wave -= DT
+    if w.next_wave <= 0.0 {
+        w.next_wave = WAVE_EVERY
+        w.wave += 1
+        for t in 0..2u64 {
+            let team: Team = if t == 0 { .Jade } else { .Cinder }
+            for lane in 0..LANES {
+                let up = w.towers[t] & (1u32 << (lane + 3).to_u32()) != 0
+                // Losing the inner tower lets the other side send an extra captain down that lane.
+                let foe_up = w.towers[1 - t] & (1u32 << (lane + 3).to_u32()) != 0
+                let captains: u64 = 1 + (if foe_up { 0 } else { 1 }) + (if w.wave % 5 == 0 && up { 1 } else { 0 })
+                let start = w.fields[t * LANES + lane]
+                let dir = start.dir(v2(22.0, 22.0))
+                if t == 1 { dir = start.dir(mirror(v2(22.0, 22.0))) }
+                let gate = (if t == 0 { v2(22.0, 22.0) } else { mirror(v2(22.0, 22.0)) }).add(dir.mul(6.0))
+                let across = v2(0.0 - dir.y, dir.x)
+                for n in 0..11 + captains {
+                    let kind: Kind = if n < captains { .Captain } else if n < captains + 8 { .Spear } else { .Archer }
+                    let row = (n / 4).to_f32()
+                    let col = (n % 4).to_f32() - 1.5
+                    let pos = gate.add(across.mul(col * 1.2)).sub(dir.mul(row * 1.3))
+                    let _ = w.spawn(troop(kind, team, lane.to_u8(), pos, minute, w.warpath[t] > 0.0))
+                }
+            }
+        }
+        w.emit(Event { what: .Wave, pos: v2(80.0, 80.0), value: w.wave.to_f32() })
+    }
+    for c in 0..w.camps.len() {
+        let camp = w.camps[c]
+        if camp.wait > 0.0 {
+            if camp.kind is .Sleeper && !w.tomb_open { continue }
+            w.camps[c].wait -= DT
+            if w.camps[c].wait <= 0.0 {
+                for n in 0..camp.count {
+                    let a = n.to_f32() / camp.count.to_f32() * TAU
+                    let ring: f32 = if camp.count == 1 { 0.0 } else { 2.2 }
+                    let _ = w.spawn(Unit { facing: a, ..beast(camp.kind, c.to_u8(), camp.pos.add(from_angle(a).mul(ring)), minute) })
+                }
+            }
+        } else if w.tick % 30 == 0 {
+            let any = false
+            for u in w.units { if u.alive && u.kind.beast() && u.lane.to_u64() == c && !(u.act is .Dead) { any = true } }
+            if !any { w.camps[c].wait = camp.every }
+        }
+    }
+}

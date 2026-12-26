@@ -1,0 +1,5 @@
+/// `sim`: the whole game as pure, deterministic Blood. No FFI, no clock, no files.
+Package {
+    name: "sim"
+    caps: []
+}

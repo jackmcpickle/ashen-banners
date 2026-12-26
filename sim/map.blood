@@ -1,0 +1,218 @@
+/// The battlefield: a 160 m square, point-symmetric so both sides get the same ground.
+///
+/// Everything starts as cliff and forest, then lanes, the river, jungle trails and secret
+/// places are carved out of it. Jade holds the south-west corner, Cinder the north-east.
+namespace sim
+
+pub const SIZE: u64 = 160
+pub const SIZEF: f32 = 160.0
+pub const LANES: u64 = 3
+
+@derive(Copy, Eq)
+pub enum Tile { Cliff, Forest, Grass, Road, Water, Court, Thicket, Cave, Cracked, Sealed }
+
+pub fn Tile.solid(t: Tile) -> bool { t is .Cliff | .Forest | .Cracked | .Sealed }
+
+/// Secret places. A team finds one by walking into it.
+pub const SECRET_MOONWELL_J: u8 = 1
+pub const SECRET_MOONWELL_C: u8 = 2
+pub const SECRET_TOMB: u8 = 3
+pub const SECRET_POOL: u8 = 4
+pub const SECRET_GATE_J: u8 = 5
+pub const SECRET_GATE_C: u8 = 6
+
+pub struct Map {
+    tiles: Vec<Tile>
+    /// Bit `n` is set where the ground belongs to lane `n`. Bases belong to all lanes.
+    lanes: Vec<u8>
+    /// Which secret place a cell belongs to; 0 for none.
+    secret: Vec<u8>
+}
+
+pub fn cell(x: u64, y: u64) -> u64 { y * SIZE + x }
+
+pub fn coord(v: f32) -> u64 { clampf(v, 0.0, SIZEF - 1.0).to_u64() }
+
+pub fn cell_of(p: V2) -> u64 { cell(coord(p.x), coord(p.y)) }
+
+pub fn cell_center(c: u64) -> V2 {
+    v2((c % SIZE).to_f32() + 0.5, (c / SIZE).to_f32() + 0.5)
+}
+
+/// The same spot from the other side's point of view.
+pub fn mirror(p: V2) -> V2 { v2(SIZEF - p.x, SIZEF - p.y) }
+
+/// Lane `n` as a polyline from the Jade base to the Cinder base.
+pub fn lane_points(n: u64) -> Vec<V2> {
+    if n == 0 {
+        [v2(22.0, 22.0), v2(18.0, 60.0), v2(16.0, 100.0), v2(28.0, 132.0), v2(60.0, 144.0), v2(100.0, 142.0), v2(138.0, 138.0)]
+    } else if n == 1 {
+        [v2(22.0, 22.0), v2(48.0, 44.0), v2(58.0, 66.0), v2(80.0, 80.0), v2(102.0, 94.0), v2(112.0, 116.0), v2(138.0, 138.0)]
+    } else {
+        [v2(22.0, 22.0), v2(60.0, 18.0), v2(100.0, 16.0), v2(132.0, 28.0), v2(144.0, 60.0), v2(142.0, 100.0), v2(138.0, 138.0)]
+    }
+}
+
+pub fn river_points() -> Vec<V2> {
+    [v2(30.0, 130.0), v2(52.0, 112.0), v2(62.0, 92.0), v2(80.0, 80.0), v2(98.0, 68.0), v2(108.0, 48.0), v2(130.0, 30.0)]
+}
+
+/// Jungle clearings on Jade's half; the other half is their mirror image.
+pub fn clearings() -> [V2; 6] {
+    [v2(35.0, 57.0), v2(37.0, 84.0), v2(40.0, 104.0), v2(57.0, 35.0), v2(84.0, 37.0), v2(104.0, 38.0)]
+}
+
+pub const MOONWELL: V2 = V2 { x: 53.0, y: 82.0 }
+pub const TOMB: V2 = V2 { x: 15.0, y: 145.0 }
+pub const POOL: V2 = V2 { x: 145.0, y: 15.0 }
+pub const PASSAGE: V2 = V2 { x: 72.0, y: 52.0 }
+pub const SEAL: V2 = V2 { x: 60.0, y: 37.0 }
+pub const CITADEL: V2 = V2 { x: 19.0, y: 19.0 }
+pub const FOUNTAIN: V2 = V2 { x: 12.0, y: 12.0 }
+
+pub fn polyline_dist(p: V2, pts: Vec<V2>) -> f32 {
+    let best: f32 = 100000.0
+    for i in 1..pts.len() { best = fmin(best, seg_dist(p, pts[i - 1], pts[i])) }
+    best
+}
+
+priv fn Map.disc(mut m: Map, c: V2, r: f32, t: Tile, secret: u8) {
+    m.capsule(c, c, r, t, secret)
+}
+
+priv fn Map.capsule(mut m: Map, a: V2, b: V2, r: f32, t: Tile, secret: u8) {
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let c = cell(x, y)
+            if seg_dist(cell_center(c), a, b) <= r {
+                m.tiles[c] = t
+                if secret > 0 { m.secret[c] = secret }
+            }
+        }
+    }
+}
+
+/// Carves the same shape on both halves of the map.
+priv fn Map.both(mut m: Map, a: V2, b: V2, r: f32, t: Tile) {
+    m.capsule(a, b, r, t, 0)
+    m.capsule(mirror(a), mirror(b), r, t, 0)
+}
+
+pub fn Map.new() -> Map {
+    let n = SIZE * SIZE
+    let m = Map {
+        tiles: Vec.filled<Tile>(n, .Forest),
+        lanes: Vec.filled<u8>(n, 0),
+        secret: Vec.filled<u8>(n, 0),
+    }
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            if x < 7 || y < 7 || x >= SIZE - 7 || y >= SIZE - 7 { m.tiles[cell(x, y)] = .Cliff }
+        }
+    }
+
+    // Jungle clearings and the trails between them.
+    let cs = clearings()
+    for c in cs { m.both(c, c, 6.5, .Grass) }
+    m.both(v2(18.0, 64.0), cs[0], 2.6, .Grass)
+    m.both(cs[0], v2(50.0, 48.0), 2.6, .Grass)
+    m.both(cs[0], cs[1], 2.6, .Grass)
+    m.both(cs[1], cs[2], 2.6, .Grass)
+    m.both(cs[1], v2(16.0, 92.0), 2.4, .Grass)
+    m.both(cs[2], v2(52.0, 112.0), 2.8, .Grass)
+    m.both(v2(64.0, 18.0), cs[3], 2.6, .Grass)
+    m.both(cs[3], v2(48.0, 44.0), 2.6, .Grass)
+    m.both(cs[3], cs[4], 2.6, .Grass)
+    m.both(cs[4], cs[5], 2.6, .Grass)
+    m.both(cs[4], v2(92.0, 16.0), 2.4, .Grass)
+    m.both(cs[5], v2(108.0, 48.0), 2.8, .Grass)
+
+    // Hidden places come before the lanes so that lanes always stay open.
+    m.capsule(cs[1], MOONWELL, 1.8, .Cave, 0)
+    m.capsule(mirror(cs[1]), mirror(MOONWELL), 1.8, .Cave, 0)
+    m.disc(MOONWELL, 4.6, .Cave, SECRET_MOONWELL_J)
+    m.disc(mirror(MOONWELL), 4.6, .Cave, SECRET_MOONWELL_C)
+    m.both(v2(45.6, 83.0), v2(46.6, 83.0), 2.4, .Cracked)
+
+    m.both(v2(80.0, 41.0), PASSAGE, 1.7, .Thicket)
+    m.disc(PASSAGE, 3.2, .Cave, SECRET_GATE_J)
+    m.disc(mirror(PASSAGE), 3.2, .Cave, SECRET_GATE_C)
+
+    m.capsule(v2(28.0, 132.0), TOMB, 2.6, .Cave, 0)
+    m.disc(TOMB, 8.0, .Cave, SECRET_TOMB)
+    m.capsule(v2(22.6, 137.4), v2(23.4, 136.6), 2.9, .Sealed, 0)
+
+    m.capsule(v2(132.0, 28.0), POOL, 2.4, .Thicket, 0)
+    m.disc(POOL, 8.0, .Water, SECRET_POOL)
+
+    let river = river_points()
+    for c in 0..n {
+        let p = cell_center(c)
+        if polyline_dist(p, river) < 6.0 { m.tiles[c] = .Water }
+    }
+    for lane in 0..LANES {
+        let pts = lane_points(lane)
+        let bit: u8 = 1u8 << lane.to_u8()
+        for c in 0..n {
+            let d = polyline_dist(cell_center(c), pts)
+            if d < 5.4 {
+                let wet = m.tiles[c] is .Water
+                if d < 3.0 { m.tiles[c] = .Road } else if !wet { m.tiles[c] = .Grass }
+                m.lanes[c] = m.lanes[c] | bit
+            }
+        }
+    }
+    for side in 0..2u64 {
+        let base = if side == 0 { v2(22.0, 22.0) } else { mirror(v2(22.0, 22.0)) }
+        for c in 0..n {
+            if cell_center(c).dist(base) < 17.5 {
+                m.tiles[c] = .Court
+                m.lanes[c] = 7
+            }
+        }
+    }
+    // Pads so that a tower beside the road never stands in trees.
+    for i in 0..8u64 {
+        let t = tower_spot(i)
+        for c in 0..n {
+            let p = cell_center(c)
+            if (p.dist(t) < 3.4 || p.dist(mirror(t)) < 3.4) && m.tiles[c].solid() { m.tiles[c] = .Grass }
+        }
+    }
+    move m
+}
+
+/// Jade's towers: lane outer 0-2, lane inner 3-5, citadel guard 6-7.
+pub fn tower_spot(i: u64) -> V2 {
+    let spots: [V2; 8] = [
+        v2(22.0, 86.0), v2(66.0, 67.5), v2(86.0, 22.0),
+        v2(23.0, 54.0), v2(52.5, 43.0), v2(54.0, 23.0),
+        v2(24.0, 31.0), v2(31.0, 24.0),
+    ]
+    spots[i]
+}
+
+pub fn Map.tile_at(m: Map, p: V2) -> Tile {
+    if p.x < 0.0 || p.y < 0.0 || p.x >= SIZEF || p.y >= SIZEF { return .Cliff }
+    m.tiles[cell_of(p)]
+}
+
+pub fn Map.open_at(m: Map, p: V2) -> bool { !m.tile_at(p).solid() }
+
+/// Whether a body of radius `r` fits at `p`. Tests the centre and four compass points.
+pub fn Map.fits(m: Map, p: V2, r: f32) -> bool {
+    m.open_at(p) && m.open_at(v2(p.x - r, p.y)) && m.open_at(v2(p.x + r, p.y))
+        && m.open_at(v2(p.x, p.y - r)) && m.open_at(v2(p.x, p.y + r))
+}
+
+/// Opens every `from` cell within `r` of `p`. Returns how many changed.
+pub fn Map.open_near(mut m: Map, p: V2, r: f32, from: Tile) -> u64 {
+    let changed: u64 = 0
+    for c in 0..SIZE * SIZE {
+        if m.tiles[c] == from && cell_center(c).dist(p) <= r {
+            m.tiles[c] = .Cave
+            changed += 1
+        }
+    }
+    changed
+}

@@ -1,0 +1,7 @@
+/// `headless`: plays whole matches with six bots and no window, to test and balance the backend.
+Package {
+    name: "headless"
+    entry: "headless.main"
+    caps: [.Stdio, .Env]
+    deps: [Dep { name: "sim" }]
+}

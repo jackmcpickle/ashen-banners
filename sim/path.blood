@@ -1,0 +1,199 @@
+/// Pathing. Marching troops share one flow field per side and lane, so a hundred soldiers cost
+/// one array read each. Heroes and returning beasts ask for their own A* route.
+namespace sim
+
+/// A binary min-heap of cells.
+pub struct Heap { keys: Vec<f32>, vals: Vec<u32> }
+
+pub fn Heap.new() -> Heap { Heap { keys: [], vals: [] } }
+
+priv fn Heap.swap(mut h: Heap, a: u64, b: u64) {
+    let k = h.keys[a]
+    h.keys[a] = h.keys[b]
+    h.keys[b] = k
+    let v = h.vals[a]
+    h.vals[a] = h.vals[b]
+    h.vals[b] = v
+}
+
+pub fn Heap.push(mut h: Heap, key: f32, val: u32) {
+    h.keys.push(key)
+    h.vals.push(val)
+    let i = h.keys.len() - 1
+    while i > 0 && h.keys[i] < h.keys[(i - 1) / 2] {
+        h.swap(i, (i - 1) / 2)
+        i = (i - 1) / 2
+    }
+}
+
+pub fn Heap.pop(mut h: Heap) -> Option<u32> {
+    let n = h.keys.len()
+    if n == 0 { return .None }
+    let top = h.vals[0]
+    h.swap(0, n - 1)
+    h.keys.truncate(n - 1)
+    h.vals.truncate(n - 1)
+    let i: u64 = 0
+    while true {
+        let l = i * 2 + 1
+        if l >= n - 1 { break }
+        let s = if l + 1 < n - 1 && h.keys[l + 1] < h.keys[l] { l + 1 } else { l }
+        if h.keys[i] <= h.keys[s] { break }
+        h.swap(i, s)
+        i = s
+    }
+    .Some(top)
+}
+
+/// Neighbour `d` (0..8, even ones straight) of a cell, when the step is legal. A diagonal needs
+/// both of its straight neighbours open, so nobody cuts a corner through a cliff.
+pub fn neighbour(m: Map, c: u64, d: u64) -> Option<u64> {
+    let dx: [i64; 8] = [1, 1, 0, -1, -1, -1, 0, 1]
+    let dy: [i64; 8] = [0, 1, 1, 1, 0, -1, -1, -1]
+    let x = (c % SIZE).to_i64()
+    let y = (c / SIZE).to_i64()
+    let nx = x + dx[d]
+    let ny = y + dy[d]
+    let top = SIZE.to_i64()
+    if nx < 0 || ny < 0 || nx >= top || ny >= top { return .None }
+    let n = cell(nx.to_u64(), ny.to_u64())
+    if m.tiles[n].solid() { return .None }
+    if d % 2 == 1 {
+        if m.tiles[cell(nx.to_u64(), y.to_u64())].solid() || m.tiles[cell(x.to_u64(), ny.to_u64())].solid() { return .None }
+    }
+    .Some(n)
+}
+
+/// For every cell, the next cell on the way to the goal; the cell itself at the goal or where
+/// the goal can't be reached.
+pub struct Field { next: Vec<u32>, cost: Vec<f32> }
+
+const FAR: f32 = 1.0e9
+
+/// Dijkstra outward from `goal`. Ground off the lane costs more, so troops keep to the road.
+pub fn Field.build(m: Map, goal: V2, lane: u64) -> Field {
+    let n = SIZE * SIZE
+    let f = Field { next: Vec.with_capacity<u32>(n), cost: Vec.filled<f32>(n, FAR) }
+    for c in 0..n { f.next.push(c.to_u32()) }
+    let bit: u8 = 1u8 << lane.to_u8()
+    let heap = Heap.new()
+    let start = cell_of(goal)
+    f.cost[start] = 0.0
+    heap.push(0.0, start.to_u32())
+    let done: Vec<bool> = Vec.filled<bool>(n, false)
+    while heap.pop() is .Some(top) {
+        let c = top.to_u64()
+        if done[c] { continue }
+        done[c] = true
+        let terrain: f32 = if m.lanes[c] & bit != 0 { 1.0 } else { 7.0 }
+        // Hug the middle of the road a little.
+        let ground: f32 = if m.tiles[c] is .Road | .Court { terrain } else { terrain * 1.5 }
+        for d in 0..8u64 {
+            if neighbour(m, c, d) is .Some(k) {
+                let step: f32 = if d % 2 == 0 { 1.0 } else { 1.4142 }
+                let g = f.cost[c] + step * ground
+                if g < f.cost[k] {
+                    f.cost[k] = g
+                    f.next[k] = c.to_u32()
+                    heap.push(g, k.to_u32())
+                }
+            }
+        }
+    }
+    move f
+}
+
+/// Which way to walk from `p`. Looks a few cells ahead so that the march is smooth.
+pub fn Field.dir(f: Field, p: V2) -> V2 {
+    let c = cell_of(p)
+    for _ in 0..4u64 { c = f.next[c].to_u64() }
+    cell_center(c).sub(p).norm()
+}
+
+pub fn Field.reaches(f: Field, p: V2) -> bool { f.cost[cell_of(p)] < FAR }
+
+/// True when a straight walk from `a` to `b` stays on open ground.
+pub fn clear_line(m: Map, a: V2, b: V2) -> bool {
+    let d = b.sub(a)
+    let n = (d.length() * 2.5).to_u64() + 1
+    for i in 0..n + 1 {
+        if !m.fits(a.add(d.mul(i.to_f32() / n.to_f32())), 0.45) { return false }
+    }
+    true
+}
+
+/// The open cell nearest to `p`, searching outward up to 6 cells.
+pub fn nearest_open(m: Map, p: V2) -> V2 {
+    if m.fits(p, 0.45) { return p }
+    let best = p
+    let bd: f32 = 1000.0
+    let cx = coord(p.x).to_i64()
+    let cy = coord(p.y).to_i64()
+    for j in 0..13i64 {
+        for i in 0..13i64 {
+            let x = cx + i - 6
+            let y = cy + j - 6
+            if x < 0 || y < 0 || x >= SIZE.to_i64() || y >= SIZE.to_i64() { continue }
+            let q = cell_center(cell(x.to_u64(), y.to_u64()))
+            if m.fits(q, 0.45) && q.dist(p) < bd {
+                bd = q.dist(p)
+                best = q
+            }
+        }
+    }
+    best
+}
+
+/// A* from `a` to `b`, pulled straight. Returns waypoints in walking order ending at the goal,
+/// or nothing when there's no way through.
+pub fn find_path(m: Map, a: V2, b: V2) -> Vec<V2> {
+    let from = nearest_open(m, a)
+    let to = nearest_open(m, b)
+    if clear_line(m, from, to) { return [to] }
+    let n = SIZE * SIZE
+    let g: Vec<f32> = Vec.filled<f32>(n, FAR)
+    let prev: Vec<u32> = Vec.filled<u32>(n, 0xffffffff)
+    let done: Vec<bool> = Vec.filled<bool>(n, false)
+    let heap = Heap.new()
+    let start = cell_of(from)
+    let goal = cell_of(to)
+    g[start] = 0.0
+    heap.push(0.0, start.to_u32())
+    while heap.pop() is .Some(top) {
+        let c = top.to_u64()
+        if c == goal { break }
+        if done[c] { continue }
+        done[c] = true
+        for d in 0..8u64 {
+            if neighbour(m, c, d) is .Some(k) {
+                let step: f32 = if d % 2 == 0 { 1.0 } else { 1.4142 }
+                let ng = g[c] + step
+                if ng < g[k] {
+                    g[k] = ng
+                    prev[k] = c.to_u32()
+                    heap.push(ng + cell_center(k).dist(to), k.to_u32())
+                }
+            }
+        }
+    }
+    if g[goal] >= FAR { return [] }
+    let cells: Vec<V2> = [to]
+    let c = goal
+    while c != start {
+        cells.push(cell_center(c))
+        c = prev[c].to_u64()
+    }
+    cells.reverse()
+    // String pulling: from each corner, skip to the farthest point in plain sight.
+    let out: Vec<V2> = []
+    let at = from
+    let i: u64 = 0
+    while i < cells.len() {
+        let j = i
+        while j + 1 < cells.len() && clear_line(m, at, cells[j + 1]) { j += 1 }
+        at = cells[j]
+        out.push(at)
+        i = j + 1
+    }
+    move out
+}

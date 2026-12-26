@@ -1,0 +1,278 @@
+/// Minds: marching troops, jungle beasts, towers, and the bots that fill empty hero seats.
+namespace sim
+
+/// The best target within `r`: closest first, with troops preferring anything but towers.
+priv fn World.pick(w: World, i: u64, r: f32, mut found: Vec<u64>) -> Ref {
+    let u = w.units[i]
+    w.near(u.pos, r, mut found)
+    let best = NOBODY
+    let score: f32 = 1.0e9
+    for t in found {
+        if !w.hostile(u.team, t) { continue }
+        let k = w.units[t].kind
+        if k is .Wall | .Seal { continue }
+        // Troops and towers leave the jungle alone unless it bites first.
+        if w.units[t].team is .Wild && !(u.kind is .Hero) { continue }
+        let d = w.units[t].pos.dist(u.pos) - w.units[t].radius
+        let s = d + (if k is .Hero { if u.kind is .Tower { 30.0 } else { 2.5 } } else if k is .Tower | .Citadel { 5.0 } else { 0.0 })
+        if s < score {
+            score = s
+            best = w.ref_of(t)
+        }
+    }
+    best
+}
+
+priv fn World.gap(w: World, i: u64, t: u64) -> f32 {
+    w.units[i].pos.dist(w.units[t].pos) - w.units[i].radius - w.units[t].radius
+}
+
+pub fn World.think_soldier(mut w: World, i: u64, mut found: Vec<u64>) {
+    let u = w.units[i]
+    if (w.tick + i) % 12 == 0 {
+        let keep = match w.live(u.target) { .Some(t) => w.gap(i, t) < 9.0 && w.hostile(u.team, t), .None => false }
+        // Look again now and then even with a target, so nobody chases one hero across the map.
+        if !keep || (w.tick + i) % 72 == 0 { w.units[i].target = w.pick(i, 9.5, mut found) }
+    }
+    if w.live(w.units[i].target) is .Some(t) {
+        let to = w.units[t].pos.sub(u.pos)
+        w.units[i].facing = turn_toward(u.facing, to.angle(), 9.0 * DT)
+        if w.gap(i, t) <= u.reach {
+            w.units[i].vel = v2(0.0, 0.0)
+            w.act(i, .Light, 0, if u.kind is .Archer { 1.7 } else if u.kind is .Captain { 1.5 } else { 1.25 })
+        } else {
+            let walk = if clear_line(w.map, u.pos, w.units[t].pos) { to.norm() } else { w.fields[u.team.ix() * LANES + u.lane.to_u64()].dir(u.pos) }
+            w.units[i].vel = walk.mul(u.speed)
+        }
+        return
+    }
+    let dir = w.fields[u.team.ix() * LANES + u.lane.to_u64()].dir(u.pos)
+    w.units[i].vel = dir.mul(u.speed)
+    if dir.len2() > 0.01 { w.units[i].facing = turn_toward(u.facing, dir.angle(), 6.0 * DT) }
+}
+
+pub fn World.think_beast(mut w: World, i: u64, mut found: Vec<u64>) {
+    let u = w.units[i]
+    let camp = w.camps[u.lane.to_u64()]
+    let leash: f32 = if u.kind.boss() { 11.0 } else { 15.0 }
+    let away = u.pos.dist(camp.pos)
+    if away > leash { w.units[i].target = NOBODY }
+    let near_home = away < leash * 0.8
+    if near_home && (w.tick + i) % 15 == 0 && w.live(u.target) is .None {
+        w.near(u.pos, if u.kind.boss() { 7.5 } else { 5.0 }, mut found)
+        for t in found { if w.units[t].kind is .Hero { w.units[i].target = w.ref_of(t) } }
+    }
+    if w.live(w.units[i].target) is .Some(t) {
+        let to = w.units[t].pos.sub(u.pos)
+        w.units[i].facing = turn_toward(u.facing, to.angle(), 8.0 * DT)
+        if w.gap(i, t) <= u.reach - 0.4 {
+            w.units[i].vel = v2(0.0, 0.0)
+            // Bosses mix a wide slam into their swings.
+            let slam = u.kind.boss() && w.rng.unit() < 0.4
+            w.act(i, if slam { .Heavy } else { .Light }, 0, if slam { 1.9 } else if u.kind.boss() || u.kind is .Clay { 1.6 } else { 1.1 })
+        } else { w.units[i].vel = to.norm().mul(u.speed) }
+        return
+    }
+    let back = u.home.sub(u.pos)
+    if back.length() > 0.6 {
+        w.units[i].vel = back.norm().mul(u.speed)
+        w.units[i].facing = turn_toward(u.facing, back.angle(), 6.0 * DT)
+    } else { w.units[i].vel = v2(0.0, 0.0) }
+    if u.since_hit > 5.0 { w.units[i].hp = fmin(u.hp + u.max_hp * 0.08 * DT, u.max_hp) }
+}
+
+pub fn World.think_tower(mut w: World, i: u64, mut found: Vec<u64>) {
+    let u = w.units[i]
+    w.units[i].act_t += DT
+    if !(u.kind is .Citadel) && !w.exposed(i) && u.act_t < 0.0 { return }
+    if (w.tick + i) % 10 == 0 {
+        let keep = match w.live(u.target) { .Some(t) => w.gap(i, t) < u.reach, .None => false }
+        if !keep { w.units[i].target = w.pick(i, u.reach, mut found) }
+        // A champion who strikes a champion under the tower becomes its target.
+        w.near(u.pos, u.reach, mut found)
+        for t in found {
+            let v = w.units[t]
+            if v.kind is .Hero && v.team != u.team && v.act is .Light | .Heavy | .Skill {
+                for a in found { if w.units[a].kind is .Hero && w.units[a].team == u.team && w.units[a].since_hit < 0.4 { w.units[i].target = w.ref_of(t) } }
+            }
+        }
+    }
+    if w.units[i].act_t < 1.05 { return }
+    if w.live(w.units[i].target) is .Some(t) {
+        if w.gap(i, t) > u.reach { return }
+        w.units[i].act_t = 0.0
+        let seek = w.units[i].target
+        let k: f32 = if w.units[t].kind is .Hero { 1.0 } else { 1.5 }
+        w.shots.push(Shot { pos: u.pos, dir: v2(1.0, 0.0), speed: 24.0, life: 3.0, team: u.team, from: w.ref_of(i), damage: u.power * k * (1.0 + w.time / 1500.0), school: .Siege, impact: 6.0, seek, kind: .Ember })
+        w.emit(Event { what: .Shot, pos: u.pos, z: 6.0, team: u.team, ix: 1 })
+    }
+}
+
+/// Walks a bot along its own A* route, planning again when the goal moves or time passes.
+priv fn World.route(mut w: World, h: u64, i: u64, goal: V2) -> V2 {
+    let pos = w.units[i].pos
+    w.heroes[h].path_t -= DT * 6.0
+    if w.heroes[h].path_goal.dist(goal) > 3.0 || w.heroes[h].path_t <= 0.0 {
+        let p = find_path(w.map, pos, goal)
+        p.reverse()
+        w.heroes[h].path = move p
+        w.heroes[h].path_goal = goal
+        w.heroes[h].path_t = 3.0
+    }
+    while w.heroes[h].path.len() > 0 && w.heroes[h].path[w.heroes[h].path.len() - 1].dist(pos) < 0.9 {
+        let n = w.heroes[h].path.len()
+        w.heroes[h].path.truncate(n - 1)
+    }
+    let n = w.heroes[h].path.len()
+    if n == 0 { v2(0.0, 0.0) } else { w.heroes[h].path[n - 1].sub(pos).norm() }
+}
+
+/// How far down its lane the front is: the most advanced friendly troop, else the next tower.
+priv fn World.front(w: World, team: Team, lane: u8) -> V2 {
+    let f = team.ix() * LANES + lane.to_u64()
+    let best: f32 = 1.0e9
+    let at = tower_pos(team, 6)
+    for u in w.units {
+        if !u.alive || u.team != team || u.act is .Dead { continue }
+        let marches = u.kind.troop() && u.lane == lane
+        let holds = u.kind is .Tower && u.lane == lane
+        if marches || holds {
+            let c = w.fields[f].cost[cell_of(u.pos)]
+            if c < best {
+                best = c
+                at = if holds { nearest_open(w.map, u.pos.add(citadel_pos(team).sub(u.pos).norm().mul(3.0))) } else { u.pos }
+            }
+        }
+    }
+    at
+}
+
+/// Bots choose a plan a few times a second and steer every step in between.
+pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
+    let .Some(i) = w.live(w.heroes[h].unit) else { return }
+    w.heroes[h].think -= DT
+    if w.heroes[h].think > 0.0 {
+        // Presses last one step; walking and aim carry over.
+        w.heroes[h].orders = Orders { walk: w.heroes[h].orders.walk, aim: w.heroes[h].orders.aim, guard: w.heroes[h].orders.guard }
+        return
+    }
+    w.heroes[h].think = 0.12 + w.rng.unit() * 0.08
+    let u = w.units[i]
+    let team = u.team
+    let id = w.heroes[h].id.to_u64()
+    let life = u.hp / u.max_hp
+    let o = Orders { aim: w.heroes[h].orders.aim }
+    let ranged = id == 3 || id == 4
+    let base = fountain(team)
+
+    // Spend while standing at the forge.
+    if u.pos.dist(base) < 9.0 {
+        let want: u8 = ((w.heroes[h].forged[0] + w.heroes[h].forged[1] + w.heroes[h].forged[2]).to_u64() % 3).to_u8() + 1
+        o.buy = want
+    }
+
+    w.near(u.pos, 13.0, mut found)
+    let foes: u64 = 0
+    let foe_heroes: u64 = 0
+    let friends: u64 = 0
+    let tower: Option<u64> = .None
+    let mark: Option<u64> = .None
+    let md: f32 = 1.0e9
+    let crowd: u64 = 0
+    for t in found {
+        let v = w.units[t]
+        if t == i || v.act is .Dead { continue }
+        if v.team == team {
+            if !v.kind.fixed() { friends += 1 }
+            continue
+        }
+        if v.kind is .Tower | .Citadel { tower = .Some(t) }
+        if !w.hostile(team, t) { continue }
+        if v.team is .Wild && !(w.heroes[h].plan is .Hunt) && v.target.ix != i.to_u32() { continue }
+        let d = w.gap(i, t)
+        if d < 5.0 && !v.kind.fixed() { crowd += 1 }
+        if v.kind.fixed() { d += 6.0 } else { foes += 1 }
+        if v.kind is .Hero {
+            foe_heroes += 1
+            d -= if v.hp / v.max_hp < 0.4 { 5.0 } else { 1.5 }
+        }
+        if d < md {
+            md = d
+            mark = .Some(t)
+        }
+    }
+    // Under an enemy tower without troops to soak it is no place to be.
+    let danger = tower is .Some(_) && friends < 3 && !(w.warpath[team.ix()] > 0.0 && friends > 1)
+
+    if life < 0.30 || (w.heroes[h].plan is .Retreat && life < 0.92) {
+        w.heroes[h].plan = .Retreat
+    } else if w.heroes[h].plan is .Retreat { w.heroes[h].plan = .March }
+
+    if w.heroes[h].plan is .Retreat {
+        o.walk = w.route(h, i, base)
+        o.aim = o.walk.angle()
+        if foes > 0 && w.heroes[h].dash_cool <= 0.0 { o.dash = true }
+        if crowd > 0 && w.heroes[h].cool[1] <= 0.0 && id != 4 { o.skill = 2 }
+        w.heroes[h].orders = o
+        return
+    }
+
+    if mark is .Some(t) && !(danger && w.units[t].kind.fixed()) {
+        let v = w.units[t]
+        let to = v.pos.sub(u.pos)
+        let d = w.gap(i, t)
+        o.aim = to.angle()
+        let want: f32 = if ranged { 8.5 } else { 1.7 }
+        if d > want {
+            o.walk = if clear_line(w.map, u.pos, v.pos) || v.kind.fixed() { to.norm() } else { w.route(h, i, v.pos) }
+        } else if ranged && d < 4.0 { o.walk = to.norm().mul(0.0 - 1.0) }
+        if d < (if ranged { 13.0 } else { 2.6 }) {
+            let step = w.heroes[h].combo
+            if step >= 1 && w.rng.unit() < 0.12 + step.to_f32() * 0.13 { o.heavy = true } else { o.light = true }
+        }
+        let big = crowd >= 3 || v.kind is .Hero || v.kind.boss() || v.kind is .Clay
+        if big && w.heroes[h].cool[0] <= 0.0 && d < (if ranged { 14.0 } else { 5.0 }) { o.skill = 1 }
+        else if big && w.heroes[h].cool[1] <= 0.0 && d < 5.0 && (id != 2 || life < 0.7) { o.skill = 2 }
+        if w.heroes[h].fury >= 100.0 && d < (if ranged { 11.0 } else { 4.0 }) && (crowd >= 5 || (v.kind is .Hero && v.hp / v.max_hp < 0.75) || v.kind.boss()) { o.skill = 3 }
+        // Read a wind-up now and then: step out of it or raise a guard.
+        if v.kind is .Hero && v.act is .Heavy | .Skill && v.act_t < 0.25 && d < 4.0 && w.rng.unit() < 0.4 {
+            if w.heroes[h].dash_cool <= 0.0 { o.dash = true } else { o.guard = true }
+            o.light = false
+            o.heavy = false
+        }
+        if danger && d > want { o.walk = w.route(h, i, base) }
+        w.heroes[h].plan = if w.heroes[h].plan is .Hunt { .Hunt } else { .Fight }
+        w.heroes[h].orders = o
+        return
+    }
+
+    // Nothing to fight: hunt a nearby camp when the lane is quiet, otherwise join the front.
+    let front = w.front(team, u.lane)
+    let goal = front
+    let hunting = false
+    if !danger && life > 0.6 && w.heroes[h].level >= 2 && u.lane != 1 {
+        for k in 0..12u64 {
+            let c = w.camps[k]
+            if c.wait <= 0.0 && c.pos.dist(u.pos) < 24.0 && front.dist(u.pos) > 16.0 {
+                goal = c.pos
+                hunting = true
+            }
+        }
+    }
+    // A strong, healthy side goes for the serpent.
+    if life > 0.8 && w.heroes[h].level >= 8 && w.camps[13].wait <= 0.0 && u.lane == 2 && front.dist(u.pos) > 10.0 {
+        goal = POOL
+        hunting = true
+    }
+    w.heroes[h].plan = if hunting { .Hunt } else { .March }
+    if danger { goal = citadel_pos(team) }
+    // Go home to spend a fat purse when nothing is happening.
+    let rank = (w.heroes[h].forged[0] + w.heroes[h].forged[1] + w.heroes[h].forged[2]).to_u64()
+    if rank < 18 && w.heroes[h].gold > forge_cost((rank / 3).to_u8()) * 1.8 && foe_heroes == 0 { goal = base }
+    let hold: f32 = if hunting || goal.dist(base) < 1.0 { 1.0 } else { 2.5 }
+    if u.pos.dist(goal) > hold {
+        o.walk = w.route(h, i, goal)
+        o.aim = if o.walk.len2() > 0.01 { o.walk.angle() } else { o.aim }
+    }
+    w.heroes[h].orders = o
+}

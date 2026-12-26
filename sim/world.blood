@@ -1,0 +1,327 @@
+/// The state of one match, and the helpers that find and place units in it.
+namespace sim
+
+pub const DT: f32 = 0.016666668
+pub const MAX_UNITS: u64 = 560
+pub const MAX_LEVEL: u32 = 15
+pub const WAVE_EVERY: f32 = 28.0
+pub const CAMPS: u64 = 14
+const BUCKET: f32 = 4.0
+const BUCKETS: u64 = 40
+
+pub struct Hero {
+    id: u8
+    unit: Ref
+    team: Team
+    lane: u8
+    bot: bool
+    level: u32 = 1
+    xp: f32 = 0.0
+    gold: f32 = 300.0
+    fury: f32 = 0.0
+    cool: [f32; 3]
+    dash_cool: f32 = 0.0
+    combo: u8 = 0
+    combo_t: f32 = 0.0
+    /// An attack pressed slightly early: 0 none, 1 light, 2 heavy.
+    queued: u8 = 0
+    queued_t: f32 = 0.0
+    aim: f32 = 0.0
+    kills: u32 = 0
+    deaths: u32 = 0
+    assists: u32 = 0
+    kos: u32 = 0
+    streak: u32 = 0
+    streak_t: f32 = 0.0
+    respawn: f32 = 0.0
+    /// Ranks of edge, plate and spirit.
+    forged: [u8; 3]
+    think: f32 = 0.0
+    plan: Plan
+    path: Vec<V2>
+    path_goal: V2
+    path_t: f32 = 0.0
+    orders: Orders
+}
+
+/// What a bot is up to.
+@derive(Copy, Eq)
+pub enum Plan { March, Fight, Retreat, Hunt }
+
+@derive(Copy)
+pub struct Camp { pos: V2, kind: Kind, count: u32, wait: f32, every: f32 }
+
+pub struct World {
+    map: Map
+    units: Vec<Unit>
+    heroes: Vec<Hero>
+    shots: Vec<Shot>
+    zones: Vec<Zone>
+    events: Vec<Event>
+    camps: Vec<Camp>
+    /// `team * LANES + lane`.
+    fields: Vec<Field>
+    rng: Rng
+    time: f32
+    tick: u64
+    wave: u32
+    next_wave: f32
+    /// Bit `n` is set once a team has found secret `n`.
+    found: [u32; 2]
+    /// Seconds until each moonwell can bless again.
+    shrine: [f32; 2]
+    warp_cool: f32
+    seals_left: u32
+    tomb_open: bool
+    winner: Option<Team>
+    /// Towers standing: bit per tower number, by team.
+    towers: [u32; 2]
+    /// Seconds left of a boss blessing on a team's troops.
+    warpath: [f32; 2]
+    head: Vec<u32>
+    link: Vec<u32>
+    free_from: u64
+}
+
+pub fn World.ref_of(w: World, i: u64) -> Ref { Ref { ix: i.to_u32(), gen: w.units[i].gen } }
+
+/// The slot a reference points at, when that unit is still there and alive.
+pub fn World.live(w: World, r: Ref) -> Option<u64> {
+    if r.ix == 0xffffffff { return .None }
+    let i = r.ix.to_u64()
+    if w.units[i].alive && w.units[i].gen == r.gen && !(w.units[i].act is .Dead) { .Some(i) } else { .None }
+}
+
+pub fn World.emit(mut w: World, e: Event) { w.events.push(e) }
+
+pub fn World.count(w: World, team: Team, kind: Kind) -> u64 {
+    let n: u64 = 0
+    for u in w.units { if u.alive && !(u.act is .Dead) && u.team == team && u.kind == kind { n += 1 } }
+    n
+}
+
+/// Puts a unit in a free slot. Returns `.None` when the field is full.
+pub fn World.spawn(mut w: World, proto: Unit) -> Option<u64> {
+    for k in 0..MAX_UNITS {
+        let i = (w.free_from + k) % MAX_UNITS
+        if !w.units[i].alive {
+            let gen = w.units[i].gen + 1
+            w.units[i] = Unit { gen, alive: true, prev: proto.pos, home: proto.pos, ..proto }
+            w.free_from = (i + 1) % MAX_UNITS
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Troops grow slowly through the match so that lanes don't stall.
+pub fn troop(kind: Kind, team: Team, lane: u8, pos: V2, minute: f32, warpath: bool) -> Unit {
+    let grow = 1.0 + minute * 0.055
+    let k: f32 = if warpath { 1.45 } else { 1.0 }
+    let base = Unit { kind, team, lane, pos, facing: if team is .Jade { 0.8 } else { 0.0 - 2.35 } }
+    let u: Unit = match kind {
+        .Archer => Unit { hp: 130.0, power: 12.0, speed: 4.3, reach: 9.0, max_poise: 5.0, ..base }
+        .Captain => Unit { hp: 620.0, power: 30.0, speed: 4.1, reach: 2.3, radius: 0.62, armor: 20.0, hide: .Plate, max_poise: 24.0, ..base }
+        _ => Unit { hp: 210.0, power: 11.0, speed: 4.4, reach: 1.9, armor: 5.0, max_poise: 7.0, ..base }
+    }
+    let hp = u.hp * grow * k
+    Unit { hp, max_hp: hp, power: u.power * grow * k, bless_t: if warpath { 60.0 } else { 0.0 }, ..u }
+}
+
+pub fn beast(kind: Kind, camp: u8, pos: V2, minute: f32) -> Unit {
+    let grow = 1.0 + minute * 0.05
+    let base = Unit { kind, team: .Wild, lane: camp, pos, hide: .Beast }
+    let u: Unit = match kind {
+        .Wolf => Unit { hp: 230.0, power: 15.0, speed: 6.2, reach: 1.8, max_poise: 7.0, ..base }
+        .Bandit => Unit { hp: 280.0, power: 17.0, speed: 5.0, reach: 2.0, hide: .Flesh, max_poise: 9.0, ..base }
+        .Clay => Unit { hp: 950.0, power: 40.0, speed: 3.6, reach: 2.6, radius: 0.8, armor: 40.0, hide: .Plate, max_poise: 45.0, ..base }
+        .Sleeper => Unit { hp: 7200.0, power: 120.0, speed: 3.4, reach: 5.0, radius: 1.7, armor: 45.0, ward: 30.0, max_poise: 400.0, ..base }
+        _ => Unit { hp: 4300.0, power: 78.0, speed: 4.6, reach: 4.4, radius: 1.3, armor: 20.0, ward: 45.0, max_poise: 220.0, ..base }
+    }
+    let hp = u.hp * grow
+    Unit { hp, max_hp: hp, power: u.power * grow, ..u }
+}
+
+pub fn tower_pos(team: Team, slot: u64) -> V2 {
+    if team is .Jade { return tower_spot(slot) }
+    // Lanes 0 and 2 swap when the map turns over.
+    let m: u64 = if slot < 6 { (slot / 3) * 3 + (2 - slot % 3) } else { slot }
+    mirror(tower_spot(m))
+}
+
+/// `picks` holds six hero ids: three for Jade, then three for Cinder, by lane. `player` is the
+/// seat a person controls, or 6 for a match of bots.
+pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
+    let map = Map.new()
+    let fields: Vec<Field> = []
+    for team in 0..2u64 {
+        for lane in 0..LANES {
+            let goal = if team == 0 { mirror(CITADEL) } else { CITADEL }
+            fields.push(Field.build(map, goal, lane))
+        }
+    }
+    let w = World {
+        map: move map,
+        units: Vec.filled<Unit>(MAX_UNITS, Unit {}),
+        heroes: [], shots: [], zones: [], events: [], camps: [],
+        fields: move fields,
+        rng: Rng.new(seed),
+        time: 0.0, tick: 0, wave: 0, next_wave: 6.0,
+        found: [0, 0], shrine: [0.0, 0.0], warp_cool: 0.0,
+        seals_left: 2, tomb_open: false, winner: .None,
+        towers: [0xff, 0xff], warpath: [0.0, 0.0],
+        head: Vec.filled<u32>(BUCKETS * BUCKETS, 0xffffffff),
+        link: Vec.filled<u32>(MAX_UNITS, 0xffffffff),
+        free_from: 0,
+    }
+
+    for seat in 0..6u64 {
+        let team: Team = if seat < 3 { .Jade } else { .Cinder }
+        let id = picks[seat]
+        let lane = (seat % 3).to_u8()
+        let pos = hero_spawn(team, seat % 3)
+        w.heroes.push(Hero {
+            id, unit: NOBODY, team, lane, bot: seat != player,
+            cool: [0.0, 0.0, 0.0], forged: [0, 0, 0], plan: .March,
+            path: [], path_goal: pos, orders: Orders {},
+        })
+        if w.spawn(Unit { kind: .Hero, team, hide: .Hero, hero: seat.to_u8(), lane, pos, radius: 0.5 }) is .Some(i) {
+            w.heroes[seat].unit = w.ref_of(i)
+            w.refresh_hero(seat)
+            w.units[i].hp = w.units[i].max_hp
+            w.units[i].facing = if team is .Jade { 0.78 } else { 0.0 - 2.35 }
+        }
+    }
+
+    for t in 0..2u64 {
+        let team: Team = if t == 0 { .Jade } else { .Cinder }
+        for slot in 0..8u64 {
+            let inner = slot >= 3
+            let hp: f32 = if slot < 3 { 3000.0 } else if slot < 6 { 3900.0 } else { 3400.0 }
+            let lane = if slot < 6 { (slot % 3).to_u8() } else { 9 }
+            let _ = w.spawn(Unit {
+                kind: .Tower, team, hide: .Stone, lane, slot: slot.to_u8(), pos: tower_pos(team, slot), radius: 1.7,
+                hp, max_hp: hp, armor: 30.0, ward: 30.0, power: if inner { 105.0 } else { 85.0 }, speed: 0.0, reach: 13.0,
+            })
+        }
+        let pos = if t == 0 { CITADEL } else { mirror(CITADEL) }
+        let _ = w.spawn(Unit { kind: .Citadel, team, hide: .Stone, lane: 9, pos, radius: 3.6, hp: 6500.0, max_hp: 6500.0, armor: 35.0, ward: 35.0, power: 90.0, speed: 0.0, reach: 12.0 })
+        // The cracked wall in front of the moonwell, and one of the two seal stones.
+        let wall = v2(46.1, 83.0)
+        let _ = w.spawn(Unit { kind: .Wall, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { wall } else { mirror(wall) }, radius: 1.9, hp: 420.0, max_hp: 420.0, speed: 0.0 })
+        let _ = w.spawn(Unit { kind: .Seal, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { SEAL } else { mirror(SEAL) }, radius: 0.8, hp: 500.0, max_hp: 500.0, speed: 0.0 })
+    }
+
+    let kinds: [Kind; 6] = [.Wolf, .Clay, .Bandit, .Wolf, .Bandit, .Clay]
+    let sizes: [u32; 6] = [5, 2, 5, 5, 5, 2]
+    let cs = clearings()
+    for t in 0..2u64 {
+        for k in 0..6u64 {
+            let pos = if t == 0 { cs[k] } else { mirror(cs[k]) }
+            w.camps.push(Camp { pos, kind: kinds[k], count: sizes[k], wait: 14.0, every: 75.0 })
+        }
+    }
+    w.camps.push(Camp { pos: TOMB, kind: .Sleeper, count: 1, wait: 1.0, every: 300.0 })
+    w.camps.push(Camp { pos: POOL, kind: .Serpent, count: 1, wait: 60.0, every: 210.0 })
+    move w
+}
+
+pub fn hero_spawn(team: Team, k: u64) -> V2 {
+    let p = v2(14.0 + k.to_f32() * 2.4, 18.5 - k.to_f32() * 2.4).add(v2(0.0 - 1.5, 0.0 - 3.0))
+    if team is .Jade { p } else { mirror(p) }
+}
+
+pub fn fountain(team: Team) -> V2 { if team is .Jade { FOUNTAIN } else { mirror(FOUNTAIN) } }
+pub fn citadel_pos(team: Team) -> V2 { if team is .Jade { CITADEL } else { mirror(CITADEL) } }
+
+/// Works out a champion's numbers from level and forge ranks. Keeps missing health missing.
+pub fn World.refresh_hero(mut w: World, h: u64) {
+    let d = hero_def(w.heroes[h].id.to_u64())
+    let lv = (w.heroes[h].level - 1).to_f32()
+    let edge = w.heroes[h].forged[0].to_f32()
+    let plate = w.heroes[h].forged[1].to_f32()
+    let i = w.heroes[h].unit.ix.to_u64()
+    let hp = d.hp * (1.0 + lv * 0.085) + plate * 170.0
+    w.units[i].hp += hp - w.units[i].max_hp
+    w.units[i].max_hp = hp
+    w.units[i].armor = d.armor + lv * 2.2 + plate * 9.0
+    w.units[i].ward = d.ward + lv * 1.8 + plate * 7.0
+    w.units[i].power = d.power * (1.0 + lv * 0.075) + edge * 11.0
+    w.units[i].speed = d.speed
+    w.units[i].max_poise = d.poise * (1.0 + lv * 0.03)
+}
+
+pub fn World.spirit_of(w: World, h: u64) -> f32 {
+    let d = hero_def(w.heroes[h].id.to_u64())
+    d.spirit * (1.0 + (w.heroes[h].level - 1).to_f32() * 0.08) + w.heroes[h].forged[2].to_f32() * 14.0
+}
+
+pub fn forge_cost(rank: u8) -> f32 { 350.0 + rank.to_f32() * 275.0 }
+pub fn xp_need(level: u32) -> f32 { 130.0 + (level - 1).to_f32() * 95.0 }
+
+/// Rebuilds the bucket grid that every neighbour search uses.
+pub fn World.index(mut w: World) {
+    for h in mut w.head { h = 0xffffffff }
+    for i in 0..MAX_UNITS {
+        if !w.units[i].alive || w.units[i].act is .Dead { continue }
+        let b = bucket(w.units[i].pos)
+        w.link[i] = w.head[b]
+        w.head[b] = i.to_u32()
+    }
+}
+
+priv fn axis(v: f32) -> u64 { clampf(v / BUCKET, 0.0, 39.0).to_u64() }
+priv fn bucket(p: V2) -> u64 { axis(p.y) * BUCKETS + axis(p.x) }
+
+/// Units whose bodies touch the circle. Clears `out` first.
+pub fn World.near(w: World, p: V2, r: f32, mut out: Vec<u64>) {
+    out.clear()
+    // The widest body is the citadel at 3.6.
+    let reach = r + 3.6
+    for by in axis(p.y - reach)..axis(p.y + reach) + 1 {
+        for bx in axis(p.x - reach)..axis(p.x + reach) + 1 {
+            let c = w.head[by * BUCKETS + bx]
+            while c != 0xffffffff {
+                let i = c.to_u64()
+                let rr = r + w.units[i].radius
+                if w.units[i].pos.sub(p).len2() <= rr * rr { out.push(i) }
+                c = w.link[i]
+            }
+        }
+    }
+}
+
+/// Towers fall from the outside in, and the citadel can't be hurt while both of its guards stand.
+pub fn World.exposed(w: World, i: u64) -> bool {
+    let u = w.units[i]
+    if u.team is .Wild { return true }
+    let up = w.towers[u.team.ix()]
+    match u.kind {
+        .Tower => {
+            if u.slot < 3 { return true }
+            if u.slot < 6 { return up & (1u32 << (u.slot - 3).to_u32()) == 0 }
+            up & 0x38 != 0x38
+        }
+        .Citadel => up & 0xc0 != 0xc0
+        _ => true
+    }
+}
+
+/// Whether `team` may attack unit `i`. Troops never pick fights with walls and seals.
+pub fn World.hostile(w: World, team: Team, i: u64) -> bool {
+    let u = w.units[i]
+    u.alive && !(u.act is .Dead) && u.team != team && w.exposed(i)
+}
+
+/// Digest of everything that matters, for checking that two runs agree.
+@overflow(wrap)
+pub fn World.digest(w: World) -> u64 {
+    let h: u64 = 0xcbf29ce484222325 ^ w.tick
+    for u in w.units {
+        if !u.alive { continue }
+        h = (h ^ (u.pos.x * 1024.0).to_i64().to_u64()) * 0x100000001b3
+        h = (h ^ (u.pos.y * 1024.0).to_i64().to_u64()) * 0x100000001b3
+        h = (h ^ (u.hp * 64.0).to_i64().to_u64()) * 0x100000001b3
+    }
+    h ^ w.rng.s
+}

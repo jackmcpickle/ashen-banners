@@ -1,0 +1,4 @@
+Workspace {
+    members: ["sim", "headless"]
+    toolchain: "0.0.23"
+}

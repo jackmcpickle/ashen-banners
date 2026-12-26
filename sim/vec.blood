@@ -1,0 +1,72 @@
+/// Small maths shared by the simulation. The battlefield is a flat plane, so positions are 2D.
+namespace sim
+
+pub const PI: f32 = 3.1415927
+pub const TAU: f32 = 6.2831855
+
+@derive(Copy)
+pub struct V2 { x: f32, y: f32 }
+
+pub fn v2(x: f32, y: f32) -> V2 { V2 { x, y } }
+pub fn V2.add(a: V2, b: V2) -> V2 { V2 { x: a.x + b.x, y: a.y + b.y } }
+pub fn V2.sub(a: V2, b: V2) -> V2 { V2 { x: a.x - b.x, y: a.y - b.y } }
+pub fn V2.mul(a: V2, k: f32) -> V2 { V2 { x: a.x * k, y: a.y * k } }
+pub fn V2.dot(a: V2, b: V2) -> f32 { a.x * b.x + a.y * b.y }
+pub fn V2.len2(a: V2) -> f32 { a.x * a.x + a.y * a.y }
+pub fn V2.length(a: V2) -> f32 { std.f32.sqrt(a.x * a.x + a.y * a.y) }
+pub fn V2.dist(a: V2, b: V2) -> f32 { a.sub(b).length() }
+pub fn V2.angle(a: V2) -> f32 { std.f32.atan2(a.y, a.x) }
+
+/// Unit vector, or zero for a zero vector.
+pub fn V2.norm(a: V2) -> V2 {
+    let n = a.length()
+    if n < 0.0001 { V2 { x: 0.0, y: 0.0 } } else { V2 { x: a.x / n, y: a.y / n } }
+}
+
+pub fn from_angle(a: f32) -> V2 { V2 { x: std.f32.cos(a), y: std.f32.sin(a) } }
+
+pub fn fmin(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+pub fn fmax(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 { fmin(fmax(x, lo), hi) }
+pub fn fabs(a: f32) -> f32 { if a < 0.0 { 0.0 - a } else { a } }
+pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// Wraps an angle into -PI..PI.
+pub fn wrap_angle(a: f32) -> f32 {
+    let r = a
+    while r > PI { r -= TAU }
+    while r < 0.0 - PI { r += TAU }
+    r
+}
+
+/// Turns `a` toward `b` by at most `step` radians, the short way round.
+pub fn turn_toward(a: f32, b: f32, step: f32) -> f32 {
+    wrap_angle(a + clampf(wrap_angle(b - a), 0.0 - step, step))
+}
+
+/// Distance from `p` to the segment `a`-`b`.
+pub fn seg_dist(p: V2, a: V2, b: V2) -> f32 {
+    let ab = b.sub(a)
+    let l = ab.len2()
+    let t: f32 = if l < 0.0001 { 0.0 } else { clampf(p.sub(a).dot(ab) / l, 0.0, 1.0) }
+    p.dist(a.add(ab.mul(t)))
+}
+
+/// xorshift64*. Every random choice in a match comes from one of these, so a seed replays a match.
+pub struct Rng { s: u64 }
+
+pub fn Rng.new(seed: u64) -> Rng { Rng { s: (seed ^ 0x9E3779B97F4A7C15) | 1 } }
+
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> u64 {
+    let x = r.s
+    x ^= x >> 12
+    x ^= x << 25
+    x ^= x >> 27
+    r.s = x
+    x * 0x2545F4914F6CDD1D
+}
+
+/// Uniform in 0..1.
+pub fn Rng.unit(mut r: Rng) -> f32 { (r.next() >> 40).to_f32() / 16777216.0 }
+pub fn Rng.span(mut r: Rng, lo: f32, hi: f32) -> f32 { lo + (hi - lo) * r.unit() }

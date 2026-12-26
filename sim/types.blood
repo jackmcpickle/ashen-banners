@@ -1,0 +1,177 @@
+/// Plain data shared by every system in the simulation.
+namespace sim
+
+@derive(Copy, Eq)
+pub enum Team { Jade, Cinder, Wild }
+
+pub fn Team.ix(t: Team) -> u64 { match t { .Jade => 0, .Cinder => 1, .Wild => 2 } }
+pub fn Team.foe(t: Team) -> Team { match t { .Jade => .Cinder, .Cinder => .Jade, .Wild => .Wild } }
+
+@derive(Copy, Eq)
+pub enum Kind {
+    Hero
+    // Marching troops.
+    Spear, Archer, Captain
+    // Jungle.
+    Wolf, Bandit, Clay, Sleeper, Serpent
+    // Things that don't move.
+    Tower, Citadel, Wall, Seal
+}
+
+pub fn Kind.fixed(k: Kind) -> bool { k is .Tower | .Citadel | .Wall | .Seal }
+pub fn Kind.troop(k: Kind) -> bool { k is .Spear | .Archer | .Captain }
+pub fn Kind.beast(k: Kind) -> bool { k is .Wolf | .Bandit | .Clay | .Sleeper | .Serpent }
+pub fn Kind.boss(k: Kind) -> bool { k is .Sleeper | .Serpent }
+
+/// What a body is made of. Decides how well each school of damage bites.
+@derive(Copy, Eq)
+pub enum Hide { Flesh, Plate, Beast, Stone, Hero }
+
+@derive(Copy, Eq)
+pub enum School { Steel, Spirit, Siege, True }
+
+@derive(Copy, Eq)
+pub enum Act { Idle, Run, Light, Heavy, Skill, Dash, Guard, Stagger, Launched, Down, Dead }
+
+/// Names a unit slot for as long as the same unit lives in it.
+@derive(Copy)
+pub struct Ref { ix: u32, gen: u32 }
+
+pub const NOBODY: Ref = Ref { ix: 0xffffffff, gen: 0 }
+
+pub const NO_HERO: u8 = 255
+
+@derive(Copy)
+pub struct Unit {
+    gen: u32 = 0
+    alive: bool = false
+    kind: Kind = Kind.Spear
+    team: Team = Team.Wild
+    hide: Hide = Hide.Flesh
+    /// Index into `World.heroes`, or `NO_HERO`.
+    hero: u8 = 255
+    /// Lane for troops and towers, camp for beasts, tower number in `slot`.
+    lane: u8 = 0
+    slot: u8 = 0
+    pos: V2 = V2 { x: 0.0, y: 0.0 }
+    prev: V2 = V2 { x: 0.0, y: 0.0 }
+    vel: V2 = V2 { x: 0.0, y: 0.0 }
+    /// Knockback, decays on its own.
+    push: V2 = V2 { x: 0.0, y: 0.0 }
+    z: f32 = 0.0
+    vz: f32 = 0.0
+    facing: f32 = 0.0
+    radius: f32 = 0.45
+    hp: f32 = 1.0
+    max_hp: f32 = 1.0
+    armor: f32 = 0.0
+    ward: f32 = 0.0
+    power: f32 = 10.0
+    speed: f32 = 4.0
+    reach: f32 = 1.6
+    act: Act = Act.Idle
+    act_t: f32 = 0.0
+    act_dur: f32 = 0.0
+    /// Which combo step or skill the action is.
+    act_ix: u8 = 0
+    hits: u8 = 0
+    target: Ref = Ref { ix: 0xffffffff, gen: 0 }
+    poise: f32 = 0.0
+    max_poise: f32 = 10.0
+    slow: f32 = 0.0
+    slow_t: f32 = 0.0
+    shield: f32 = 0.0
+    shield_t: f32 = 0.0
+    burn: f32 = 0.0
+    burn_t: f32 = 0.0
+    /// Damage and speed boost from shrines and bosses.
+    bless_t: f32 = 0.0
+    flash: f32 = 0.0
+    dead_t: f32 = 0.0
+    since_hit: f32 = 100.0
+    /// The last hero to hurt it, for kill credit.
+    last_hero: u8 = 255
+    last_t: f32 = 100.0
+    home: V2 = V2 { x: 0.0, y: 0.0 }
+    /// Animation phase for walking.
+    stride: f32 = 0.0
+}
+
+@derive(Copy, Eq)
+pub enum ShotKind { Arrow, Bolt, Lance, Ember }
+
+@derive(Copy)
+pub struct Shot {
+    pos: V2
+    dir: V2
+    speed: f32
+    life: f32
+    radius: f32 = 0.6
+    team: Team
+    from: Ref
+    hero: u8 = 255
+    damage: f32
+    school: School
+    impact: f32 = 2.0
+    /// How many more bodies it can pass through.
+    pierce: u32 = 0
+    /// Homes on this unit when set, and hits nothing else.
+    seek: Ref = Ref { ix: 0xffffffff, gen: 0 }
+    last: u32 = 0xffffffff
+    kind: ShotKind = ShotKind.Arrow
+    slow: f32 = 0.0
+}
+
+/// Ground that keeps hurting (or healing) whoever stands in it.
+@derive(Copy)
+pub struct Zone {
+    pos: V2
+    radius: f32
+    life: f32
+    tick: f32
+    every: f32
+    team: Team
+    from: Ref
+    hero: u8
+    damage: f32
+    heal: f32
+    slow: f32
+    stun: f32
+    school: School
+    kind: u8
+}
+
+@derive(Copy, Eq)
+pub enum What {
+    Hit, Crit, Block, Death, HeroDown, Swing, Cast, Shot, Land, LevelUp, Fury
+    TowerDown, Secret, SealBroken, TombOpen, BossDown, Shrine, Warp, Wave, Bought, Win
+}
+
+/// Something the picture or the sound should react to. Cleared at the start of every step.
+@derive(Copy)
+pub struct Event {
+    what: What
+    pos: V2
+    z: f32 = 1.0
+    value: f32 = 0.0
+    dir: f32 = 0.0
+    ix: u8 = 0
+    hero: u8 = 255
+    team: Team = Team.Wild
+    size: f32 = 1.0
+}
+
+/// One hero's orders for one step. Players and bots both speak through this.
+@derive(Copy)
+pub struct Orders {
+    walk: V2 = V2 { x: 0.0, y: 0.0 }
+    aim: f32 = 0.0
+    light: bool = false
+    heavy: bool = false
+    guard: bool = false
+    dash: bool = false
+    /// 0 none, 1-2 skills, 3 the fury art.
+    skill: u8 = 0
+    /// 0 none, 1 edge, 2 plate, 3 spirit.
+    buy: u8 = 0
+}

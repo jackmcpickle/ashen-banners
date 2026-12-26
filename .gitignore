@@ -1,0 +1,4 @@
+.blood/
+build/
+*.ppm
+.DS_Store
