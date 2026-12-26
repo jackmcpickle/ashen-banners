@@ -8,7 +8,23 @@ typedef struct { float pos[3], normal[3], color[3], mat; } AbVert;           // 
 // Solids: color.w is opacity (below 1 leaves out pixels), misc is glow, flash,
 // the surface guess, and the champion rim (1 jade, 2 cinder, 3 the player).
 typedef struct { float row0[4], row1[4], row2[4], color[4], misc[4]; } AbInst; // 80 bytes
-typedef struct { uint32_t mesh, first, count, pass; } AbRange;               // pass: 0 solid, 1 water, 2 effects, 3 solid and fading
+// pass: 0 solid, 1 water, 2 effects, 3 solid and fading; 4 bodies, 5 bodies fading. For the last two
+// `mesh` is a model, and `first` and `count` pick from the list of bodies. Adding AB_NO_SHADOW keeps
+// a range out of both shadow maps.
+enum { AB_NO_SHADOW = 16 };
+typedef struct { uint32_t mesh, first, count, pass; } AbRange;
+
+// Models: smooth meshes with levels of detail, bent by bones. A rigid one has a single bone.
+typedef struct {
+    float pos[3];
+    int8_t normal[4];     // -127 to 127; the last is spare
+    uint8_t color[4];     // the square roots of linear red, green and blue; then baked occlusion, 255 open
+    uint8_t surface[4];   // what it's made of, how far it takes the body's colour, gloss (128 usual), glow
+    uint8_t bones[4], weights[4];  // counted from the body's first bone; weights add up to 255, and past the
+                                   // first, one of 0 ends the list
+} AbPoint;                                                                  // 32 bytes
+typedef struct { float row0[4], row1[4], row2[4]; } AbBone;                 // from the model to the world, 48 bytes
+typedef struct { float color[4], misc[4]; uint32_t bone, bones, spare[2]; } AbBody; // color and misc as in AbInst, 48 bytes
 typedef struct { float rect[4], uv[4], color[4], misc[4]; } AbQuad;          // 64 bytes
 typedef struct {
     float view_proj[16];                // column-major, clip z in 0..1
@@ -34,16 +50,23 @@ typedef struct {
 _Static_assert(sizeof(AbVert) == 40, "AbVert");
 _Static_assert(sizeof(AbInst) == 80, "AbInst");
 _Static_assert(sizeof(AbRange) == 16, "AbRange");
+_Static_assert(sizeof(AbPoint) == 32, "AbPoint");
+_Static_assert(sizeof(AbBone) == 48, "AbBone");
+_Static_assert(sizeof(AbBody) == 48, "AbBody");
 _Static_assert(sizeof(AbQuad) == 64, "AbQuad");
 _Static_assert(sizeof(AbGlobals) == 544, "AbGlobals");
 _Static_assert(sizeof(AbInput) == 56, "AbInput");
 
 int32_t ab_open(uint32_t width, uint32_t height, uint32_t shot);
 void ab_mesh(uint32_t id, const AbVert *v, size_t nv, const uint32_t *ix, size_t ni);
+// One level of detail of a model, finest first. It serves while the model's radius is at least `until`
+// of half the picture's height; the last level given serves from there on, so its `until` is ignored.
+void ab_model(uint32_t id, uint32_t level, float until, const AbPoint *v, size_t nv, const uint32_t *ix, size_t ni);
 // Slots: 0 the font, 1 the battlefield map, 2 the height of the ground (see bed_depth in shade.inc).
 void ab_texture(uint32_t slot, uint32_t w, uint32_t h, uint32_t channels, const uint8_t *data, size_t n);
 void ab_poll(AbInput *in);
 void ab_grab(uint32_t on);
 // 0 drawn, 1 drawn and the capture saved, 2 nothing to draw on just now, -1 failed
-int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq);
+int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq,
+                   const AbBody *b, size_t nb, const AbBone *t, size_t nt);
 int32_t ab_capture(const uint8_t *path, size_t n);

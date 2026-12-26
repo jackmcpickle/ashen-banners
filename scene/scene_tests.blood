@@ -22,12 +22,20 @@ priv fn stage_for(w: sim.World) -> Stage {
 priv fn drawable(f: Frame) -> bool {
     let next: u32 = 0
     let pass: u32 = 0
-    for r in f.ranges {
+    let body: u32 = 0
+    for sealed in f.ranges {
+        let r = Range { pass: sealed.pass % NO_SHADOW, ..sealed }
+        if r.pass == 4 || r.pass == 5 {
+            if pass == 2 || r.first != body || r.count == 0 || r.mesh.to_u64() >= MODELS { return false }
+            body += r.count
+            continue
+        }
         if r.first != next || r.count == 0 || r.mesh.to_u64() >= MESHES { return false }
         if r.pass == 2 { pass = 2 } else if pass == 2 { return false }
         next += r.count
     }
-    if next.to_u64() != f.insts.len() { return false }
+    if next.to_u64() != f.insts.len() || body.to_u64() != f.bodies.len() { return false }
+    for b in f.bodies { if b.bones == 0 || (b.bone + b.bones).to_u64() > f.bones.len() { return false } }
     for i in f.insts {
         for k in 0..4u64 {
             // Written so that NaN fails.
@@ -146,7 +154,7 @@ priv fn known(mat: f32) -> bool {
 }
 
 test "every vertex is made of something the shader knows, for any mesh number" {
-    for id in 0..128u64 { assert surface_guess(id) == 0.0 || known(surface_guess(id)) }
+    for id in 0..512u64 { assert surface_guess(id) == 0.0 || known(surface_guess(id)) }
     for id in 0..MESHES {
         if id == M_TERRAIN { continue }
         for v in build_mesh(id).verts { assert known(v.mat) || known(v.mat - PAINTED) }
@@ -161,6 +169,41 @@ test "fading instances get a range of their own, before the effects" {
     assert drawable(f) && f.ranges.len() == 3
     assert f.ranges[0].pass == 0 && f.ranges[0].count == 2
     assert f.ranges[1].pass == 3 && f.insts[f.ranges[1].first.to_u64()].color[3] < 1.0
+}
+
+test "a model's vertex keeps what it was given, and its weights add up" {
+    let coat = Coat { col: v3(0.25, 1.0, 0.0), surface: METAL, dye: 1.0, gloss: 0.5 }
+    let p = point(v3(1.0, 2.0, 3.0), v3(0.0, 0.0 - 1.0, 0.0), coat, [3, 4, 5, 0], [0.5, 0.3, 0.2, 0.0])
+    assert p.y == 2.0 && p.normal[1] == 0 - 127
+    assert p.color[0] == 128 && p.color[1] == 255 && p.color[3] == 255
+    assert p.surface[0] == 5 && p.surface[1] == 255
+    assert p.weights[0].to_u32() + p.weights[1].to_u32() + p.weights[2].to_u32() + p.weights[3].to_u32() == 255
+    assert p.weights[0] > p.weights[1] && p.weights[1] > p.weights[2]
+    assert point(v3(0.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), coat, [0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]).weights[0] == 255
+}
+
+test "bodies are laid out by model, fading ones apart, and each finds its own bones" {
+    let f = Frame.new()
+    let still = bone(Mat.id())
+    f.put_model(7, [still, still], v3(1.0, 1.0, 1.0), 1.0, 0.0, 0.0)
+    f.put_model(3, [still], v3(1.0, 1.0, 1.0), 0.5, 0.0, 0.0)
+    f.rim = 2.0
+    f.put_model(7, [bone(Mat.at(v3(9.0, 0.0, 0.0))), still], v3(1.0, 1.0, 1.0), 1.0, 0.0, 0.0)
+    f.seal()
+    assert drawable(f) && f.ranges.len() == 2
+    assert f.ranges[0].mesh == 3 && f.ranges[0].pass == 5
+    assert f.ranges[1].mesh == 7 && f.ranges[1].pass == 4 && f.ranges[1].count == 2
+    let last = f.bodies[2]
+    assert last.misc[3] == 2.0 && f.bones[last.bone.to_u64()].row0[3] == 9.0
+    f.clear()
+    f.model_flat[3] = true
+    f.mesh_flat[M_BUSH] = true
+    f.put_model(3, [still], v3(1.0, 1.0, 1.0), 1.0, 0.0, 0.0)
+    f.put(M_BUSH, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
+    f.seal()
+    assert drawable(f) && f.ranges[0].pass == NO_SHADOW && f.ranges[1].pass == NO_SHADOW + 4
+    f.clear()
+    assert f.bodies.is_empty() && f.bones.is_empty()
 }
 
 test "text measures what it draws, and right-aligned text ends where asked" {
