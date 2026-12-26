@@ -637,3 +637,18 @@ pub fn ward(mut f: Frame, at: V3, time: f32) {
     f.fx.push(inst(mark(at.add(v3(0.0, 0.55, 0.0)), time * 1.6, 0.28, 0.95), col, 0.55, [RING, 0.25, 0.0, 0.0]))
     f.fx.push(inst(mark(at.add(v3(0.0, 1.25, 0.0)), -time * 1.3, -0.24, 0.85), col, 0.55, [RING, 0.25, 0.0, 0.0]))
 }
+
+/// Dashes round `c` at `r` metres that lie on the ground wherever it goes, for the edge of a tower's
+/// reach. They turn slowly.
+pub fn reach_line(mut f: Frame, g: Ground, w: sim.World, c: sim.V2, r: f32, col: V3, a: f32, time: f32) {
+    let n: u64 = 56
+    for k in 0..n {
+        let b = (k.to_f32() + time * 0.25) / n.to_f32() * sim.TAU
+        let p = c.add(sim.from_angle(b).mul(r))
+        // Nothing to warn of where nobody can stand.
+        if !w.map.open_at(p) { continue }
+        let y = sim.fmax(g.at(p), RIVER) + 0.09
+        let out = lift(sim.from_angle(b), 0.0)
+        f.fx.push(inst(Mat { x: v3(-out.z, 0.0, out.x).mul(r * 0.040), y: out.mul(0.13), z: v3(0.0, 1.0, 0.0), t: lift(p, y) }, col, a, [STREAK, 0.0, 0.0, 0.0]))
+    }
+}

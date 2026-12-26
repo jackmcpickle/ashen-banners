@@ -94,3 +94,8 @@ pub fn Frame.flatten_small(mut f: Frame) {
 priv fn voxel(lo: V3, cell: f32, nx: u64, ny: u64, p: V3) -> u64 {
     ((p.z - lo.z) / cell + 1.0).to_u64() * nx * ny + ((p.y - lo.y) / cell + 1.0).to_u64() * nx + ((p.x - lo.x) / cell + 1.0).to_u64()
 }
+
+/// Puts a prop in the frame, whether it's a mesh or a piece of a kit, `a` of it showing.
+pub fn Frame.put_prop(mut f: Frame, mesh: u64, m: Mat, col: V3, a: f32, glow: f32) {
+    if mesh >= KIT_MESH { f.put_model(mesh - KIT_MESH + KIT_BASE, [bone(m)], col, a, glow, 0.0) } else { f.solid[mesh].push(inst(m, col, a, [glow, 0.0, 0.0, 0.0])) }
+}

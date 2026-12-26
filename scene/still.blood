@@ -13,9 +13,13 @@ priv fn stands(u: sim.Unit) -> bool { u.alive && u.kind.fixed() && !(u.act is .D
 /// A frame of the ground, all its scenery and every building, sealed and ready for `Host.scenery`.
 pub fn Stage.still(s: Stage, w: sim.World) -> Frame {
     let f = Frame.new()
+    f.flatten_small()
+    // This map is drawn once, so the ground and its crags can afford to be in it.
+    f.mesh_flat[M_TERRAIN] = false
+    for k in 0..3u64 { f.model_flat[KIT_BASE + K_PEAK + k] = false }
     f.put(M_TERRAIN, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
-    for p in s.ground.props { f.put(p.mesh, p.m, p.col, 0.0, 0.0) }
-    for u in w.units { if stands(u) { draw_unit(mut f, w, u, Mat.at(lift(u.pos, s.ground.at(u.pos))).rot_y(u.facing), 0.0) } }
+    for p in s.ground.props { f.put_prop(p.mesh, p.m, p.col, 1.0, 0.0) }
+    for u in w.units { if stands(u) { draw_unit(mut f, w, u, Mat.at(lift(u.pos, s.ground.at(u.pos))).rot_y(u.facing), 0.0, Motion {}) } }
     f.seal()
     move f
 }

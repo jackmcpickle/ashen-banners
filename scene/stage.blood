@@ -122,7 +122,7 @@ priv fn Stage.ease_to(s: Stage, now: f32, want: f32) -> f32 {
 
 priv fn Stage.scenery(mut s: Stage) {
     let c = s.cam
-    for p in s.ground.vista { if c.sees(p.m.t, p.r, 245.0) { s.frame.put_model(p.mesh - KIT_MESH + KIT_BASE, [bone(p.m)], p.col, 1.0, 0.0, 0.0) } }
+    for p in s.ground.vista { if c.sees(p.m.t, p.r, 245.0) { s.frame.put_prop(p.mesh, p.m, p.col, 1.0, 0.0) } }
     let focus = v3(s.focus.x, 0.0, s.focus.z)
     for cy in 0..CELLS {
         for cx in 0..CELLS {
@@ -148,7 +148,7 @@ priv fn Stage.scenery(mut s: Stage) {
                 let grown = sim.fmin((p.far - d) / (p.far * 0.18), 1.0)
                 let m = if grown < 1.0 && p.far < 90.0 { p.m.scale(grown, grown, grown) } else { p.m }
                 let mesh = if p.distant != 0 && d > DISTANT_M { p.distant } else { p.mesh }
-                if mesh >= KIT_MESH { s.frame.put_model(mesh - KIT_MESH + KIT_BASE, [bone(m)], p.col, show, p.glow, 0.0) } else { s.frame.solid[mesh].push(inst(m, p.col, show, [p.glow, 0.0, 0.0, 0.0])) }
+                s.frame.put_prop(mesh, m, p.col, show, p.glow)
                 if p.halo > 0.0 && d < 70.0 { halo(mut s.frame, c, p.m.point(v3(0.0, p.lamp, 0.0)), p.halo, p.col, 0.40 * show) }
             }
         }
@@ -216,7 +216,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         if u.kind is .Tower && !(u.act is .Dead) {
             halo(mut s.frame, c, at.add(v3(0.0, 9.0, 0.0)), 2.0, team_ui(u.team), 0.65 * show)
             // Show the reach of a tower you're about to walk under.
-            if u.team != me.team && me.pos.dist(u.pos) < u.reach + 7.0 { foot_ring(mut s.frame, lift(p, h + 0.35), (u.reach + 2.2) / 0.86, v3(0.9, 0.13, 0.05), 0.5) }
+            if u.team != me.team && me.pos.dist(u.pos) < u.reach + 7.0 { reach_line(mut s.frame, s.ground, w, u.pos, u.reach + 2.2, v3(1.0, 0.16, 0.06), 0.85, s.time) }
         }
         if u.kind is .Citadel && !(u.act is .Dead) { halo(mut s.frame, c, at.add(v3(0.0, 14.7, 0.0)), 3.0, team_ui(u.team), 0.7 * show) }
         if u.burn_t > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 0.7, 0.0)), 0.7, v3(1.0, 0.35, 0.08), 0.35) }
