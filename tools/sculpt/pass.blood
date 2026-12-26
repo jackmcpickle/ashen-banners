@@ -1,0 +1,68 @@
+/// `blood run --release tools.sculpt.pass.main`: sculpts the gilded lion masks of Iron Pass's gates
+/// into assets/pass. Give any argument to write pictures of it too.
+namespace tools.sculpt
+
+/// A snarling lion's face, 1.7 m across its mane, looking along +x from the wall at x = 0, with a ring
+/// in its jaws.
+priv fn lion_mask() -> Raw {
+    // Two rows of locks that sweep back from the face and curl at their tips, all but under the chin.
+    let locks: Vec<([scene.V3; 4], f32)> = []
+    for k in 0..23u64 {
+        let back = k % 2 == 0
+        let a = (k.to_f32() - 11.0) * 0.225
+        let (s, c) = std.f32.sin_cos(a)
+        let turn: f32 = if k < 11 { -1.0 } else { 1.0 }
+        let r: f32 = if back { 1.0 } else { 0.82 }
+        let x: f32 = if back { 0.05 } else { 0.13 }
+        locks.push(([v(x + 0.05, c * 0.34 * r, s * 0.34 * r), v(x + 0.09, c * 0.60 * r, s * 0.60 * r), v(x + 0.07, c * 0.80 * r - s * 0.05 * turn, s * 0.80 * r + c * 0.05 * turn), v(x + 0.04, c * 0.86 * r - s * 0.17 * turn, s * 0.86 * r + c * 0.17 * turn)], if back { 0.115 } else { 0.100 }))
+    }
+    let brow = curve([Knot { p: v(0.30, 0.13, 0.03), r: 0.055, q: 0.055 }, Knot { p: v(0.32, 0.20, 0.13), r: 0.070, q: 0.065 }, Knot { p: v(0.25, 0.30, 0.27), r: 0.055, q: 0.050 }, Knot { p: v(0.16, 0.42, 0.33), r: 0.020, q: 0.020 }], 6)
+    let lip = curve([Knot { p: v(0.44, -0.10, 0.0), r: 0.055, q: 0.050 }, Knot { p: v(0.40, -0.13, 0.13), r: 0.065, q: 0.055 }, Knot { p: v(0.30, -0.10, 0.25), r: 0.050, q: 0.045 }, Knot { p: v(0.20, 0.0, 0.33), r: 0.020, q: 0.020 }], 6)
+    let room = Room { lo: v(-0.08, -1.15, -1.05), hi: v(0.72, 1.05, 1.05), cell: 0.0135, slack: 2.6 }
+    let m = solid(room, { p =>
+        // Both halves of the face are the same.
+        let q = v(p.x, p.y, ab(p.z))
+        let d = egg(q.sub(v(0.06, 0.02, 0.0)), v(0.26, 0.44, 0.40))
+        d = blend(d, egg(q.sub(v(0.22, -0.02, 0.0)), v(0.20, 0.15, 0.17)), 0.07)
+        d = blend(d, egg(q.sub(v(0.36, 0.055, 0.0)), v(0.10, 0.065, 0.095)), 0.03)
+        d = blend(d, ball(q.sub(v(0.36, 0.035, 0.075)), 0.045), 0.02)
+        d = blend(d, brow.tube(q), 0.035)
+        d = blend(d, lip.tube(q), 0.030)
+        // Cheeks, an open mouth, the jaw under it.
+        d = blend(d, egg(q.sub(v(0.17, -0.06, 0.24)), v(0.12, 0.11, 0.11)), 0.04)
+        d = carve(d, egg(q.sub(v(0.36, -0.25, 0.0)), v(0.24, 0.10, 0.20)), 0.02)
+        d = blend(d, egg(q.sub(v(0.24, -0.40, 0.0)), v(0.17, 0.075, 0.18)), 0.03)
+        // Eyes, sunk under the brow, and four fangs.
+        d = carve(d, egg(q.sub(v(0.29, 0.10, 0.155)), v(0.07, 0.050, 0.072)), 0.015)
+        d = join(d, ball(q.sub(v(0.235, 0.10, 0.150)), 0.052))
+        d = join(d, limb(q, v(0.36, -0.15, 0.135), v(0.38, -0.29, 0.125), 0.030, 0.005))
+        d = join(d, limb(q, v(0.32, -0.36, 0.100), v(0.34, -0.25, 0.095), 0.026, 0.005))
+        for (l, w) in locks {
+            let lock = blend(blend(limb(p, l[0], l[1], w, w * 0.95), limb(p, l[1], l[2], w * 0.95, w * 0.62), 0.03), limb(p, l[2], l[3], w * 0.62, w * 0.30), 0.03)
+            d = crease(d, lock, 0.018)
+        }
+        // The ring hangs from the jaw.
+        let hoop = v(p.x - 0.37 - (p.y + 0.40) * 0.10, p.y + 0.70, p.z)
+        join(d, len2(len2(hoop.y, hoop.z) - 0.27, hoop.x) - 0.040)
+    })
+    m.paint({ s =>
+        let g = rough(s.p.mul(8.0), 3)
+        let gold = v(0.560, 0.335, 0.095).mul(0.74 + g * 0.40).mul(1.0 + 0.70 * s.edge)
+        Paint { col: gold.mix(v(0.050, 0.034, 0.018), sat(s.dent * 1.7)), mat: scene.METAL, gloss: 0.62 }
+    })
+    m.bind(0)
+    move m
+}
+
+fn pass(show: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
+    let a = make("mask", [ready(lion_mask(), 0.8)], Plan { counts: [6500, 1300, 260, 0], unit: 0.8 })?
+    std.sys.Fs.write("assets/pass/mask.abm", pack(a))?
+    if !show { return }
+    for l in 0..a.levels.len() { std.sys.Fs.write("build/sculpt/mask$l.png", image.png_encode(picture(a.levels[l], [], View { eye: v(3.2, 0.5, 1.1), at: v(0.1, -0.05, 0.0), fov: 0.62, w: 640, h: 540 }))?)? }
+}
+
+namespace tools.sculpt.pass
+
+pub fn main() fails { std.sys.IoError, image.Error } {
+    provide { std.sys.Host, std.tasks.PoolTasks } { tools.sculpt.pass(!std.os.args().is_empty())? }
+}

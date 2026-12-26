@@ -526,10 +526,10 @@ pub fn draw_unit(mut f: Frame, w: sim.World, u: sim.Unit, base: Mat, time: f32, 
         .Tower => {
             if u.act is .Dead { rubble(mut f, u, base, 2.0) } else {
                 let side: u64 = if east { 1 } else { 0 }
-                for piece in [K_TOWER, K_TOWER_FOOT] { f.put_model(KIT_BASE + piece + side, [bone(base.rot_y(-u.facing))], team, 1.0, if w.exposed_unit(u) { 0.12 } else { 0.0 }, fl * 0.4) }
+                for piece in [K_TOWER + side, K_TOWER_FOOT] { f.put_model(KIT_BASE + piece, [bone(base.rot_y(-u.facing))], team, 1.0, if w.exposed_unit(u) { 0.12 } else { 0.0 }, fl * 0.4) }
             }
         }
-        .Citadel => { if u.act is .Dead { rubble(mut f, u, base, 4.5) } else { f.put(if east { M_KEEP } else { M_CITADEL }, base, team, 0.05, fl * 0.4) } }
+        .Citadel => { if u.act is .Dead { rubble(mut f, u, base, 4.5) } else { f.put(M_CITADEL, base, team, 0.05, fl * 0.4) } }
         .Wall => { if !(u.act is .Dead) { f.put(M_WALL, base.rot_y((if u.slot == 0 { 0.0 } else { sim.PI }) - u.facing), v3(1.0, 1.0, 1.0), 0.0, fl) } else { rubble(mut f, u, base, 1.4) } }
         .Seal => { if !(u.act is .Dead) { f.put(M_STELE, base, v3(0.55, 0.42, 1.0), 0.2 + std.f32.sin(time * 2.0) * 0.2, fl) } else { rubble(mut f, u, base, 0.8) } }
     }
