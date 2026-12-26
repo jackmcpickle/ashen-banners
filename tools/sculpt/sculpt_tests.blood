@@ -86,3 +86,34 @@ test "a flat box thins to a few triangles that still make the box, and its file 
         assert (try scene.Asset.parse(bytes)) is .Err(_)
     }
 }
+
+test "every level of a textured solid is closed, faces outward and has no needles" {
+    provide { std.tasks.PoolTasks, std.sys.Host } {
+        let m = solid(Room { lo: v(-0.3, -0.3, -0.3), hi: v(0.3, 0.3, 0.3), cell: 0.02 }, { p => ball(p, 0.2) })
+        m.paint({ s => Paint { col: if s.p.y > 0.0 { v(0.5, 0.1, 0.1) } else { v(0.1, 0.1, 0.5) } } })
+        m.bind(0)
+        let pieces: Vec<Piece> = []
+        pieces.push(begin(move m, 1.0))
+        let a = dress("ball", pieces, Plan { counts: [600, 200, 80, 0], rays: 16 }, 128)?
+        assert a.levels.len() == 3
+        for k in 0..3u64 {
+            assert a.levels[k].idx.len() / 3 <= [600u64, 200, 80][k]
+            let (cracks, turned, needles) = faults(a.levels[k])
+            assert cracks == 0
+            assert turned == 0
+            assert needles == 0
+        }
+        assert scene.Asset.parse(pack(a))?.maps.len() == 2
+    }
+}
+
+test "the check for faults finds a hole" {
+    provide { std.tasks.PoolTasks } {
+        let parts: Vec<Part> = []
+        parts.push(ready(cube(), 1.0))
+        let a = bake(parts, Plan { counts: [400, 0, 0, 0], rays: 16 })
+        assert faults(a.levels[0]).0 == 0
+        a.levels[0].idx.truncate(a.levels[0].idx.len() - 3)
+        assert faults(a.levels[0]).0 > 0
+    }
+}

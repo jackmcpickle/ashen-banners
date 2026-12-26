@@ -11,10 +11,10 @@ namespace scene
 pub struct Level { verts: Vec<Point>, idx: Vec<u32> }
 
 /// One picture of a texture set, for `Host.paint`.
-pub struct Map { kind: u32, w: u32, h: u32, levels: u32, blocks: Vec<u8> }
+pub struct Picture { kind: u32, w: u32, h: u32, levels: u32, blocks: Vec<u8> }
 
 /// Levels of detail, finest first.
-pub struct Asset { levels: Vec<Level>, maps: Vec<Map> }
+pub struct Asset { levels: Vec<Level>, maps: Vec<Picture> }
 
 priv fn next(d: [u8], mut at: u64) -> u8 fails { std.Malformed } {
     if at >= d.len() { fail std.Malformed { at } }
@@ -71,7 +71,7 @@ pub fn Asset.parse(data: [u8]) -> Asset fails { std.Malformed } {
         }
         levels.push(Level { verts: move verts, idx: move idx })
     }
-    let maps: Vec<Map> = []
+    let maps: Vec<Picture> = []
     for _ in 0..pictures {
         let (kind, w, h, sizes) = (next_u32(data, mut at)?, next_u32(data, mut at)?, next_u32(data, mut at)?, next_u32(data, mut at)?)
         let n = next_u32(data, mut at)?.to_u64()
@@ -79,7 +79,7 @@ pub fn Asset.parse(data: [u8]) -> Asset fails { std.Malformed } {
         let blocks: Vec<u8> = Vec.with_capacity<u8>(n)
         for k in at..at + n { blocks.push(data[k]) }
         at += n
-        maps.push(Map { kind, w, h, levels: sizes, blocks: move blocks })
+        maps.push(Picture { kind, w, h, levels: sizes, blocks: move blocks })
     }
     Asset { levels: move levels, maps: move maps }
 }

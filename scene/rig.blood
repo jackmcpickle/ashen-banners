@@ -22,8 +22,6 @@ pub const B_PAD_L: u64 = 23
 pub const B_JAW: u64 = 24
 /// From here on, bones hang from others by springs. What they are is up to the champion.
 pub const B_LOOSE: u64 = 25
-pub const BONES: u64 = 60
-
 /// The bone on the other side of the body, for those that come in pairs.
 pub fn other_side(b: u64) -> u64 {
     if b >= B_ARM_R && b < B_ARM_L { b + 4 }

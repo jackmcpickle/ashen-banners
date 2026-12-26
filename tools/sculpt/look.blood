@@ -72,7 +72,7 @@ priv fn times(a: scene.V3, b: scene.V3) -> scene.V3 { v(a.x * b.x, a.y * b.y, a.
 priv fn srgb(x: f32) -> f32 { if x < 0.0031 { x * 12.92 } else { 1.055 * std.f32.pow(x, 1.0 / 2.4) - 0.055 } }
 
 /// Draws `l` bent by `pose`, one matrix a bone from the first pose to the present one; none leaves it as sculpted.
-pub fn picture(l: scene.Level, maps: [scene.Map], pose: [scene.Mat], c: View) -> image.Image needs { std.tasks.Tasks } {
+pub fn picture(l: scene.Level, maps: [scene.Picture], pose: [scene.Mat], c: View) -> image.Image needs { std.tasks.Tasks } {
     let skin = Worn { size: 0, col: [], tilt: [] }
     for m in maps {
         skin.size = m.w.to_u64()

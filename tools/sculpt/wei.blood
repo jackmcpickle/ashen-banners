@@ -5,7 +5,7 @@ const WEI_HEAD: scene.V3 = scene.V3 { x: 0.024, y: 1.772, z: 0.0 }
 /// Heads are a little larger than life too, so that faces read.
 const WEI_SIZE: f32 = 1.16
 
-fn wei_face() -> Face { Face { skin: v(0.255, 0.140, 0.088), lips: v(0.185, 0.078, 0.056), iris: v(0.070, 0.030, 0.012), hair: v(0.0065, 0.0060, 0.0080), scowl: 0.009, open: 0.90 } }
+fn wei_face() -> Face { Face { skin: v(0.345, 0.190, 0.120), lips: v(0.240, 0.100, 0.074), iris: v(0.070, 0.030, 0.012), hair: v(0.0160, 0.0145, 0.0170), scowl: 0.009, open: 0.90 } }
 
 priv fn hairline(q: scene.V3) -> f32 {
     // It starts under the headband and runs round behind the ear to ragged points at the nape.
@@ -119,8 +119,8 @@ fn wei_beard() -> Raw {
     move m
 }
 
-const TEAL: scene.V3 = scene.V3 { x: 0.0042, y: 0.0500, z: 0.0500 }
-const GOLD: scene.V3 = scene.V3 { x: 0.175, y: 0.096, z: 0.031 }
+const TEAL: scene.V3 = scene.V3 { x: 0.0085, y: 0.1050, z: 0.1000 }
+const GOLD: scene.V3 = scene.V3 { x: 0.300, y: 0.170, z: 0.056 }
 
 fn gold(s: Spot) -> Paint {
     // Worn bright on the edges, dark brown in the carving.

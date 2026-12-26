@@ -130,14 +130,14 @@ fn settled(s: scene.Stance, wind: scene.V3) -> Vec<scene.Mat> {
     let now = s.solve()
     for _ in 0..240u64 {
         now = s.solve()
-        swing.step(strands, mut now, wind, 1.0 / 60.0)
+        swing.step(strands, mut now, wind, 0.0, 1.0 / 60.0)
     }
     let out: Vec<scene.Mat> = []
     for m in now { out.push(m) }
     move out
 }
 
-fn wei_show(model: str, path: str, what: str, level: u64, reference: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+fn wei_show(model: str, path: str, what: str, level: u64, reference: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
     let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
     let l = a.levels[std.num.min(level, a.levels.len() - 1)]
     let pics: Vec<image.Image> = []

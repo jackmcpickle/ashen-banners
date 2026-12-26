@@ -11,12 +11,13 @@ pub struct Stage {
     /// Camera focus, eased toward the hero.
     focus: V3
     time: f32
+    cast: Cast
 }
 
 pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
     Stage {
         ground: move ground, fonts: move fonts, frame: Frame.new(), fx: Effects.new(), notes: [],
-        cam: Camera.look(v3(0.0, 10.0, 0.0), v3(1.0, 9.0, 0.0), 1.0), focus: v3(0.0, 0.0, 0.0), time: 0.0,
+        cam: Camera.look(v3(0.0, 10.0, 0.0), v3(1.0, 9.0, 0.0), 1.0), focus: v3(0.0, 0.0, 0.0), time: 0.0, cast: Cast.new(),
     }
 }
 
@@ -27,6 +28,11 @@ pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
     listen_news(mut s.notes, w, w.heroes[seat.to_u64()].team, seat)
     for n in mut s.notes { n.t += sim.DT }
     s.notes.drop_front(s.notes.find_index(|n| n.t <= 4.2) ?? s.notes.len())
+    for k in 0..sim.HEROES {
+        if !sculpted(w.heroes[k].id.to_u64()) { continue }
+        let u = w.units[w.heroes[k].unit.ix.to_u64()]
+        s.cast.step(k, u, Mat.at(lift(u.pos, s.height(w, u.pos) + u.z)).rot_y(u.facing), w.time, sim.DT)
+    }
 }
 
 priv fn Stage.height(s: Stage, w: sim.World, p: sim.V2) -> f32 { s.ground.at(p) + (if w.map.tile_at(p) is .Water { 0.12 } else { 0.0 }) }
@@ -90,7 +96,10 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         }
         let sink: f32 = if u.act is .Dead && !u.kind.fixed() && !(u.kind is .Hero) { sim.fmax(u.dead_t - 1.1, 0.0) * 0.8 } else { 0.0 }
         s.frame.rim = if !(u.kind is .Hero) { 0.0 } else if u.hero.to_u64() == seat { 3.0 } else if u.team is .Jade { 1.0 } else { 2.0 }
-        draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time)
+        let seat_of = u.hero.to_u64()
+        if u.kind is .Hero && sculpted(w.heroes[seat_of].id.to_u64()) {
+            s.cast.draw(mut s.frame, seat_of, w.heroes[seat_of].id.to_u64(), wei_stance(u, w.time), Mat.at(at).rot_y(u.facing), team_color(u.team), alpha, if u.flash > 0.0 { 0.30 } else { 0.0 })
+        } else { draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time) }
         s.frame.rim = 0.0
         let ground_at = lift(p, h + 0.07)
         if !u.kind.fixed() && !(u.act is .Dead) { shade(mut s.frame, ground_at, u.radius * 1.9) }
@@ -167,6 +176,16 @@ pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
     for p in s.ground.props { if c.sees(p.m.t, p.r, 105.0) { s.frame.put(p.mesh, p.m, p.col, p.glow, 0.0) } }
     for u in w.units { if u.alive && u.kind is .Tower | .Citadel { draw_unit(mut s.frame, w, u, Mat.at(lift(u.pos, s.ground.at(u.pos))).rot_y(u.facing), s.time) } }
     let team_c = team_color(team)
+    if sculpted(id) {
+        let base = Mat.at(at).rot_y(face + 0.12)
+        let u = sim.Unit {}
+        s.cast.step(0, u, base, s.time, sim.DT)
+        s.frame.rim = if jade { 1.0 } else { 2.0 }
+        s.cast.draw(mut s.frame, 0, id, wei_stance(u, s.time), base, team_c, 1.0, 0.0)
+        s.frame.rim = 0.0
+        foot_ring(mut s.frame, at.add(v3(0.0, 0.05, 0.0)), 1.2, hero_glow(id), 0.7)
+        return
+    }
     let k = hero_look(id, team_c)
     let sway = std.f32.sin(s.time * 1.7) * 0.05 + 0.08
     let p = Pose { lean: 0.0 - 0.02 + std.f32.sin(s.time * 1.8) * 0.02, ra: 0.75, ry: 0.35, re: 0.55, wp: if id == 1 { 0.0 - 0.2 } else { 0.55 }, la: 0.15, ly: 0.25, le: 0.35, rl: 0.14, ll: 0.0 - 0.12, twist: 0.12 }

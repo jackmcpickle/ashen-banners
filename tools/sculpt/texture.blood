@@ -240,7 +240,7 @@ pub fn Sheet.half(s: Sheet) -> Sheet {
 priv fn curved(x: f32) -> f32 { if x < 0.0031308 { x * 12.92 } else { 1.055 * std.f32.pow(x, 1.0 / 2.4) - 0.055 } }
 
 /// All sizes down to 4 texels, as `Host.paint` wants them: colour if `normals` is false.
-pub fn blocks(s: Sheet, normals: bool) -> scene.Map {
+pub fn blocks(s: Sheet, normals: bool) -> scene.Picture {
     let out: Vec<u8> = []
     let levels: u32 = 0
     let now = Sheet { size: s.size, col: s.col.clone(), tilt: s.tilt.clone(), set: s.set.clone() }
@@ -271,7 +271,7 @@ pub fn blocks(s: Sheet, normals: bool) -> scene.Map {
         if now.size <= 4 { break }
         now = now.half()
     }
-    scene.Map { kind: if normals { 1 } else { 0 }, w: s.size.to_u32(), h: s.size.to_u32(), levels, blocks: move out }
+    scene.Picture { kind: if normals { 1 } else { 0 }, w: s.size.to_u32(), h: s.size.to_u32(), levels, blocks: move out }
 }
 
 priv fn pack565(c: scene.V3) -> u32 { (sat(c.x) * 31.0 + 0.5).to_u32() << 11 | (sat(c.y) * 63.0 + 0.5).to_u32() << 5 | (sat(c.z) * 31.0 + 0.5).to_u32() }
@@ -362,7 +362,7 @@ priv fn one_channel(x: [f32; 16], mut out: Vec<u8>) {
 }
 
 /// Reads the largest size back, for pictures: colour in linear light, or tilt in x and y.
-pub fn unpack(m: scene.Map) -> Vec<scene.V3> {
+pub fn unpack(m: scene.Picture) -> Vec<scene.V3> {
     let (w, h) = (m.w.to_u64(), m.h.to_u64())
     let out = Vec.filled<scene.V3>(w * h, v(0.0, 0.0, 0.0))
     let step_: u64 = if m.kind == 0 { 8 } else { 16 }

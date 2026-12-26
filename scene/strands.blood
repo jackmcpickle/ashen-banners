@@ -20,10 +20,29 @@ pub struct Strand {
     wide: f32 = 0.0
 }
 
-/// Where each strand's joints are now, and how fast they move.
-pub struct Swing { p: Vec<V3>, v: Vec<V3>, set: bool }
+/// Where each strand's joints are now, where they were a step ago, and how fast they move.
+pub struct Swing { p: Vec<V3>, was: Vec<V3>, v: Vec<V3>, set: bool }
 
-pub fn Swing.new() -> Swing { Swing { p: [], v: [], set: false } }
+pub fn Swing.new() -> Swing { Swing { p: [], was: [], v: [], set: false } }
+
+/// Sets the strands' bones in `bones` to where they are `alpha` of the way through the last step.
+pub fn Swing.bend(s: Swing, strands: [Strand], mut bones: [Mat; 60], alpha: f32) {
+    if !s.set { return }
+    let k: u64 = 0
+    for q in strands {
+        let base = bones[q.from]
+        let start = base.point(q.joint[0])
+        for i in 0..q.n {
+            let rest = q.joint[i + 1].sub(q.joint[i])
+            let way = s.was[k].mix(s.p[k], alpha).sub(start).norm()
+            let turn = swung(base, base.dir(rest).norm(), way)
+            base = Mat { t: start.sub(turn.dir(q.joint[i])), ..turn }
+            bones[q.bone + i] = base
+            start = base.point(q.joint[i + 1])
+            k += 1
+        }
+    }
+}
 
 /// The turn that takes the way `a` to the way `b`, applied to `m`.
 priv fn swung(m: Mat, a: V3, b: V3) -> Mat {
@@ -36,11 +55,12 @@ priv fn swung(m: Mat, a: V3, b: V3) -> Mat {
 priv fn spun(v: V3, axis: V3, c: f32, k: f32) -> V3 { v.mul(c).add(axis.cross(v)).add(axis.mul(axis.dot(v) * k)) }
 
 /// Moves every strand on by `dt` seconds and sets its bones in `bones`, which holds each bone's way from
-/// its first place to its place in the world. `wind` is how fast the air moves.
-pub fn Swing.step(mut s: Swing, strands: [Strand], mut bones: [Mat; 60], wind: V3, dt: f32) {
+/// its first place to its place in the world. `wind` is how fast the air moves, and the ground lies at `floor_y`.
+pub fn Swing.step(mut s: Swing, strands: [Strand], mut bones: [Mat; 60], wind: V3, floor_y: f32, dt: f32) {
     let k: u64 = 0
     if !s.set {
         s.p.clear()
+        s.was.clear()
         s.v.clear()
     }
     for q in strands {
@@ -56,6 +76,7 @@ pub fn Swing.step(mut s: Swing, strands: [Strand], mut bones: [Mat; 60], wind: V
             let goal = start.add(way.mul(long))
             if !s.set {
                 s.p.push(goal)
+                s.was.push(goal)
                 s.v.push(v3(0.0, 0.0, 0.0))
             }
             // A damped spring, solved for the end of the step so that it can't run away.
@@ -69,8 +90,9 @@ pub fn Swing.step(mut s: Swing, strands: [Strand], mut bones: [Mat; 60], wind: V
                 p = p.add(keep_off(p, start, q, bones))
                 p = start.add(p.sub(start).norm().mul(long))
             }
-            p.y = sim.fmax(p.y, 0.03)
+            p.y = sim.fmax(p.y, floor_y + 0.03)
             s.v[k] = p.sub(s.p[k]).mul(1.0 / dt)
+            s.was[k] = s.p[k]
             s.p[k] = p
             let turn = swung(base, base.dir(rest).norm(), p.sub(start).norm())
             bones[q.bone + i] = Mat { t: start.sub(turn.dir(q.joint[i])), ..turn }

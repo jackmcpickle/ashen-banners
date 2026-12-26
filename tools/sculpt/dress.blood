@@ -107,39 +107,6 @@ priv fn soften(m: Raw) -> Vec<scene.V3> {
     move out
 }
 
-/// The size of the separate piece that each triangle belongs to, corner to corner.
-priv fn sizes(m: Raw) -> Vec<f32> {
-    let root: Vec<u32> = [i.to_u32() for i in 0..m.spot.len()]
-    for t in 0..m.tri.len() / 3 {
-        let a = top_of(mut root, m.tri[t * 3])
-        for e in 1..3u64 {
-            let b = top_of(mut root, m.tri[t * 3 + e])
-            if a != b { root[b.to_u64()] = a }
-        }
-    }
-    let low = Vec.filled<scene.V3>(root.len(), v(1.0e9, 1.0e9, 1.0e9))
-    let high = Vec.filled<scene.V3>(root.len(), v(-1.0e9, -1.0e9, -1.0e9))
-    for i in 0..m.spot.len() {
-        let r = top_of(mut root, i.to_u32()).to_u64()
-        low[r] = min3(low[r], m.spot[i].p)
-        high[r] = max3(high[r], m.spot[i].p)
-    }
-    let out: Vec<f32> = []
-    for t in 0..m.tri.len() / 3 {
-        let r = top_of(mut root, m.tri[t * 3]).to_u64()
-        out.push(high[r].sub(low[r]).length())
-    }
-    move out
-}
-priv fn top_of(mut root: Vec<u32>, i: u32) -> u32 {
-    let k = i
-    while root[k.to_u64()] != k {
-        root[k.to_u64()] = root[root[k.to_u64()].to_u64()]
-        k = root[k.to_u64()]
-    }
-    k
-}
-
 /// The bone that a mirror image hangs from.
 fn other_bone(b: u8, swap: u64) -> u8 { if b.to_u64() >= scene.B_LOOSE { (b.to_u64() + swap).to_u8() } else { scene.other_side(b.to_u64()).to_u8() } }
 

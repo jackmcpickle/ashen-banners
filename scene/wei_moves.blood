@@ -55,3 +55,42 @@ pub fn wei_undertow() -> Stance {
         arms: v3(0.34, 0.88, 0.24), aim: v3(1.02, -0.66, 0.0), hold: sim.v2(-0.46, 0.34), elbows: sim.v2(1.95, 0.75)
     }
 }
+
+/// At rest, the glaive upright in his right hand and his left at his belt.
+fn wei_idle(time: f32) -> Stance {
+    let b = std.f32.sin(time * 1.9)
+    Stance {
+        hips: v3(-0.02, 0.935 + b * 0.004, 0.02), turn: v3(-0.22, 0.02, 0.0), chest: v3(0.10, 0.06 + b * 0.014, 0.0), look: v3(0.0, 0.07 + b * 0.01, 0.0)
+        foot_r: v3(-0.12, 0.10, 0.27), foot_l: v3(0.14, 0.10, -0.22), step_r: sim.v2(-0.60, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.60, 0.30)
+        arms: v3(0.18, 1.10 + b * 0.004, 0.60), aim: v3(1.75, 1.44, 0.0), hold: sim.v2(0.12, 0.30), elbows: sim.v2(0.75, 0.70)
+        free: 1.0, palm: v3(0.17, -0.27, -0.33)
+    }
+}
+
+/// Weight forward, the glaive trailing low on his right. `phase` is one turn for two steps.
+fn wei_run(phase: f32) -> Stance {
+    let (s, c) = std.f32.sin_cos(phase)
+    Stance {
+        hips: v3(0.0, 0.86 + sim.fabs(c) * 0.05, c * 0.02), turn: v3(s * 0.18, 0.20, c * 0.05), chest: v3(-0.10 - s * 0.34, 0.20, 0.0), look: v3(0.0, 0.10, 0.0)
+        foot_r: stride_foot(phase, 0.13), foot_l: stride_foot(phase + sim.PI, -0.13), step_r: stride_heel(phase), step_l: stride_heel(phase + sim.PI), knees: sim.v2(0.15, 0.15)
+        arms: v3(0.10, 0.95 + sim.fabs(c) * 0.03, 0.30), aim: v3(2.75 - s * 0.06, -0.34 + c * 0.03, 0.0), hold: sim.v2(0.24, -0.22), elbows: sim.v2(0.9, 0.7)
+    }
+}
+/// A foot's place in a running step: back along the ground, then up and through.
+fn stride_foot(phase: f32, side: f32) -> V3 {
+    let (s, c) = std.f32.sin_cos(phase)
+    v3(s * 0.46, 0.10 + (if c > 0.0 { c * 0.30 } else { 0.0 }) + sim.fmax(0.0 - s, 0.0) * 0.08, side)
+}
+fn stride_heel(phase: f32) -> sim.V2 {
+    let (s, c) = std.f32.sin_cos(phase)
+    sim.v2(0.0, sim.fmax(0.0 - s, 0.0) * 0.85 + sim.fmax(c, 0.0) * 0.45 - sim.fmax(s, 0.0) * 0.25)
+}
+
+/// How Wei Shan stands at this moment of what he is doing.
+pub fn wei_stance(u: sim.Unit, time: f32) -> Stance {
+    match u.act {
+        .Run | .Dash => wei_run(u.stride * 1.75)
+        .Light | .Heavy | .Skill => wei_idle(time).mix(wei_undertow(), std.f32.smoothstep(0.0, 0.14, u.act_t))
+        _ => wei_idle(time)
+    }
+}

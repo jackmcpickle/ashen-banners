@@ -1,10 +1,9 @@
 /// What Wei Shan wears.
 namespace tools.sculpt
 
-const NAVY: scene.V3 = scene.V3 { x: 0.0048, y: 0.0066, z: 0.0165 }
-const PLATE: scene.V3 = scene.V3 { x: 0.0085, y: 0.0128, z: 0.0330 }
-const DARK: scene.V3 = scene.V3 { x: 0.0030, y: 0.0034, z: 0.0060 }
-const BRONZE: scene.V3 = scene.V3 { x: 0.150, y: 0.080, z: 0.028 }
+const NAVY: scene.V3 = scene.V3 { x: 0.0165, y: 0.0230, z: 0.0540 }
+const PLATE: scene.V3 = scene.V3 { x: 0.0200, y: 0.0310, z: 0.0780 }
+const DARK: scene.V3 = scene.V3 { x: 0.0085, y: 0.0098, z: 0.0170 }
 const WAIST: f32 = 1.095
 /// How far forward the jade disc sits.
 const DISC: f32 = 0.184
@@ -80,7 +79,7 @@ fn wei_collar() -> Raw {
         let back = hi(ab(std.f32.sqrt((p.x + 0.030) * (p.x + 0.030) + p.z * p.z) - 0.100) - 0.007, hi(p.x + 0.012, ab(p.y - 1.630 + p.x * 0.10) - 0.024))
         blend(rim(ab(d) - 0.007, edge, 0.003), back, 0.012)
     })
-    m.paint({ s => dull(v(0.008, 0.034, 0.042), s) })
+    m.paint({ s => dull(v(0.012, 0.072, 0.080), s) })
     m.weigh({ s => trunk_skin(s.p) })
     move m
 }
@@ -158,7 +157,7 @@ fn wei_straps() -> Raw {
     m.paint({ s =>
         let q = half(s.p)
         let b = q.sub(hold)
-        if s.p.sub(mid).length() < 0.046 || (b.length() < 0.036 && trunk(q) > 0.0355) { gold(s) } else { dull(v(0.008, 0.034, 0.042), s) }
+        if s.p.sub(mid).length() < 0.046 || (b.length() < 0.036 && trunk(q) > 0.0355) { gold(s) } else { dull(v(0.012, 0.072, 0.080), s) }
     })
     m.weigh({ s => trunk_skin(s.p) })
     move m
@@ -376,15 +375,15 @@ fn panel(mid: f32, wide: f32, long: f32, seed: f32, bone: u64) -> Raw {
     let m = cloth(steps(40, [0.045, 0.955]), steps(34, [0.965]), 0.0050, { u, w => hang_panel(u, w, mid, wide, long, seed) })
     m.paint({ s =>
         let hem = s.u < 0.045 || s.u > 0.955 || s.v > 0.965
-        let fade = TEAL.mix(v(0.0075, 0.080, 0.072), s.v)
+        let fade = TEAL.mix(v(0.0140, 0.150, 0.132), s.v)
         // Darker in the depths of the folds.
         let deep = (0.5 - 0.5 * pleat(s.u, wide, seed)) * s.v
-        if hem || s.face == 0.0 { Paint { col: v(0.170, 0.115, 0.050), mat: scene.CLOTH, gloss: 0.7 } }
+        if hem || s.face == 0.0 { Paint { col: v(0.270, 0.185, 0.080), mat: scene.CLOTH, gloss: 0.7 } }
         else { Paint { col: fade.mul((if s.face > 0.0 { 1.15 } else { 0.7 }) * (1.0 - 0.45 * deep)), mat: scene.CLOTH } }
     })
     let width = wide * 0.27
     let n = std.num.max(std.f32.round(width / 0.075).to_u64(), 2)
-    let thread = v(0.120, 0.190, 0.150)
+    let thread = v(0.260, 0.380, 0.310)
     for side in [0.0036f32, -0.0036] {
         for row in 0..3u64 {
             for i in 0..n + 1 {
@@ -433,7 +432,7 @@ fn wei_ends(k: u64) -> Raw {
     // This is the side's colour: painted light, for the team to dye.
     m.paint({ s =>
         let hem = s.u < 0.10 || s.u > 0.90 || s.v > 0.94 || s.face == 0.0
-        if hem { Paint { col: v(0.200, 0.145, 0.070), mat: scene.CLOTH, gloss: 0.7 } } else { Paint { col: v(0.24, 0.24, 0.24), mat: scene.CLOTH, dye: 1.0 } }
+        if hem { Paint { col: v(0.200, 0.145, 0.070), mat: scene.CLOTH, gloss: 0.7 } } else { Paint { col: v(0.62, 0.62, 0.62), mat: scene.CLOTH, dye: 1.0 } }
     })
     let b = (scene.WEI_ENDS + k).to_u8()
     m.weigh({ s =>
@@ -503,7 +502,7 @@ fn wei_boot() -> Raw {
         if f.y < 0.024 { return dull(v(0.016, 0.011, 0.007), z) }
         // A gold cap runs round the toe above the sole.
         if f.x > 0.060 && f.y < 0.044 + 0.25 * hi(f.x - 0.120, 0.0) { return gold(z) }
-        lacquer(v(0.0060, 0.0076, 0.0150), z)
+        lacquer(v(0.0190, 0.0215, 0.0340), z)
     })
     m.weigh({ z =>
         let t = 0.0 - on_bone(scene.B_LEG_R + 1, z.p).y
@@ -628,19 +627,6 @@ fn crest(at: sim.V2, size: f32, tail: f32, bend: f32, fat: f32, flip: f32) -> Ve
         out.push(Knot { p: v(p.x, p.y, 0.0), r: fat * w, q: fat * lo(w, 1.0) * 0.75 })
         let a = sim.PI + bend * t
         p = p.add(sim.v2(std.f32.cos(a), std.f32.sin(a) * flip).mul(tail / 16.0))
-    }
-    move out
-}
-
-fn spray(at: sim.V2, size: f32, tail: f32, bend: f32, fat: f32, flip: f32) -> Vec<Knot> {
-    let out: Vec<Knot> = []
-    let p = sim.v2(at.x - size * 0.75, at.y + (size * 0.62 - fat * 1.1) * flip)
-    for i in 0..17u64 {
-        let t = i.to_f32() / 16.0
-        let w = hi(4.0 * t * (1.0 - t) * (1.15 - 0.5 * t), 0.03) * 0.62
-        out.push(Knot { p: v(p.x, p.y, 0.0), r: fat * w, q: fat * w * 0.8 })
-        let a = sim.PI + 0.28 + bend * 1.15 * t
-        p = p.add(sim.v2(std.f32.cos(a), std.f32.sin(a) * flip).mul(tail * 0.62 / 16.0))
     }
     move out
 }

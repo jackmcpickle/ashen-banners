@@ -27,13 +27,11 @@ priv fn len2(x: f32, y: f32) -> f32 { std.f32.sqrt(x * x + y * y) }
 // Joining shapes. `k` is how far from the seam the blend reaches.
 
 pub fn join(a: f32, b: f32) -> f32 { lo(a, b) }
-pub fn meet(a: f32, b: f32) -> f32 { hi(a, b) }
 pub fn cut(a: f32, b: f32) -> f32 { hi(a, -b) }
 pub fn blend(a: f32, b: f32, k: f32) -> f32 {
     let h = hi(k - ab(a - b), 0.0) / k
     lo(a, b) - h * h * k * 0.25
 }
-pub fn blend_meet(a: f32, b: f32, k: f32) -> f32 { -blend(-a, -b, k) }
 pub fn carve(a: f32, b: f32, k: f32) -> f32 { -blend(-a, b, k) }
 /// Joins with a rolled groove of radius `r` along the seam, as where muscle meets muscle.
 pub fn crease(a: f32, b: f32, r: f32) -> f32 { hi(lo(a, b), r - len2(a, b)) }
@@ -243,13 +241,6 @@ pub fn Curve.near(c: Curve, p: scene.V3) -> Near {
 /// How far `p` is from the curve at least. Far away that will do for the distance.
 priv fn Curve.about(c: Curve, p: scene.V3) -> f32 { p.sub(c.mid).length() - c.reach }
 
-/// A rounded rope as wide as the curve's `r`.
-pub fn Curve.tube(c: Curve, p: scene.V3) -> f32 {
-    let far = c.about(p)
-    if far > c.reach * 0.5 + 0.02 { return far }
-    let n = c.near(p)
-    n.far - n.r
-}
 /// An oval rope, `r` across and `q` thick: hair, horns, sashes, scrollwork.
 pub fn Curve.oval(c: Curve, p: scene.V3) -> f32 {
     let far = c.about(p)
@@ -262,21 +253,6 @@ pub fn Curve.oval(c: Curve, p: scene.V3) -> f32 {
     // Close the ends, where the oval would run on.
     if n.past == 0.0 { d } else { len2(hi(d, 0.0), n.past) }
 }
-/// A flat band with edges rounded by `round`.
-pub fn Curve.band(c: Curve, p: scene.V3, round: f32) -> f32 {
-    let far = c.about(p)
-    if far > c.reach * 0.5 + 0.02 { return far }
-    let n = c.near(p)
-    let k = lo(round, lo(n.r, n.q))
-    let d = rim(ab(n.side) - n.r, ab(n.rise) - n.q, k)
-    if n.past == 0.0 { d } else { len2(hi(d, 0.0), n.past) }
-}
-
-/// Moves and turns a curve by `m`.
-pub fn Curve.placed(c: Curve, m: scene.Mat) -> Curve {
-    polyline([Knot { p: m.point(k.p), up: m.dir(k.up), ..k } for k in c.k])
-}
-
 // Flat outlines: blades, plates, emblems.
 
 /// A closed outline in the XY plane.

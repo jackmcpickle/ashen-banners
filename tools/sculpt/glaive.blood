@@ -26,7 +26,7 @@ fn glaive_shaft() -> Raw {
     m.paint({ s =>
         let x = s.p.x
         let metal = x < TAIL + 0.032 || ab(x + 0.52) < 0.0285 || ab(x - 0.30) < 0.0285
-        if metal { gold(s) } else { dull(v(0.009, 0.011, 0.024), s) }
+        if metal { gold(s) } else { dull(v(0.024, 0.030, 0.062), s) }
     })
     m.bind(scene.B_WEAPON)
     move m
@@ -146,7 +146,7 @@ fn glaive_tassel() -> Raw {
         let hair = rim(r - skirt_ - threads, ab(t - 0.130) - 0.0800 - 0.006 * std.f32.sin(a * 7.0), 0.005)
         join(join(cord, bead), join(cap, hair))
     })
-    m.paint({ s => if at.y - s.p.y < 0.060 { gold(s) } else { dull(v(0.007, 0.100, 0.090), s) } })
+    m.paint({ s => if at.y - s.p.y < 0.060 { gold(s) } else { dull(v(0.012, 0.170, 0.150), s) } })
     m.weigh({ s =>
         let b = step(0.06, 0.14, at.y - s.p.y)
         Skin { bone: [scene.WEI_TASSEL.to_u8(), scene.WEI_TASSEL.to_u8() + 1, 0, 0], pull: [1.0 - b, b, 0.0, 0.0] }
