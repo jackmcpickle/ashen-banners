@@ -46,33 +46,7 @@ pub fn mend(mut m: Raw) {
                 done = true
                 break
             }
-            if !done {
-                let (a, b, c) = (q[long], q[(long + 1) % 3], q[(long + 2) % 3])
-                for f in fan[a.to_u64()] {
-                    if f.to_u64() == t { continue }
-                    for e in 0..3u64 {
-                        let k = f.to_u64() * 3
-                        if m.tri[k + e] != b || m.tri[k + (e + 1) % 3] != a { continue }
-                        let d = m.tri[k + (e + 2) % 3]
-                        if busy[d.to_u64()] || d == c { continue }
-                        let joined = false
-                        for g in fan[c.to_u64()] { for h in 0..3u64 { if m.tri[g.to_u64() * 3 + h] == d { joined = true } } }
-                        if joined { continue }
-                        let (pa, pb, pc, pd) = (m.spot[a.to_u64()].p, m.spot[b.to_u64()].p, m.spot[c.to_u64()].p, m.spot[d.to_u64()].p)
-                        let was = pa.sub(pb).cross(pd.sub(pb)).norm()
-                        if pd.sub(pa).cross(pc.sub(pa)).norm().dot(was) < 0.3 || pb.sub(pd).cross(pc.sub(pd)).norm().dot(was) < 0.3 { continue }
-                        let new = [a, d, c, d, b, c]
-                        for h in 0..3u64 {
-                            m.tri[t * 3 + h] = new[h]
-                            m.tri[k + h] = new[h + 3]
-                        }
-                        for i in [a, b, c, d] { busy[i.to_u64()] = true }
-                        done = true
-                        break
-                    }
-                    if done { break }
-                }
-            }
+            if !done { done = turned_edge(mut m, fan, mut busy, t, [q[long], q[(long + 1) % 3], q[(long + 2) % 3]]) }
             if done { changed = true }
         }
         let tri: Vec<u32> = []
@@ -83,6 +57,35 @@ pub fn mend(mut m: Raw) {
         m.tri = move tri
         if !changed { break }
     }
+}
+
+/// Turns the edge between the first two of `q`, the corners of triangle `t`, to join the third with the far
+/// corner of the triangle beyond, if that keeps both facing as they did.
+priv fn turned_edge(mut m: Raw, fan: [Vec<u32>], mut busy: Vec<bool>, t: u64, q: [u32; 3]) -> bool {
+    let (a, b, c) = (q[0], q[1], q[2])
+    for f in fan[a.to_u64()] {
+        if f.to_u64() == t { continue }
+        for e in 0..3u64 {
+            let k = f.to_u64() * 3
+            if m.tri[k + e] != b || m.tri[k + (e + 1) % 3] != a { continue }
+            let d = m.tri[k + (e + 2) % 3]
+            if busy[d.to_u64()] || d == c { continue }
+            let joined = false
+            for g in fan[c.to_u64()] { for h in 0..3u64 { if m.tri[g.to_u64() * 3 + h] == d { joined = true } } }
+            if joined { continue }
+            let (pa, pb, pc, pd) = (m.spot[a.to_u64()].p, m.spot[b.to_u64()].p, m.spot[c.to_u64()].p, m.spot[d.to_u64()].p)
+            let was = pa.sub(pb).cross(pd.sub(pb)).norm()
+            if pd.sub(pa).cross(pc.sub(pa)).norm().dot(was) < 0.3 || pb.sub(pd).cross(pc.sub(pd)).norm().dot(was) < 0.3 { continue }
+            let new = [a, d, c, d, b, c]
+            for h in 0..3u64 {
+                m.tri[t * 3 + h] = new[h]
+                m.tri[k + h] = new[h + 3]
+            }
+            for i in [a, b, c, d] { busy[i.to_u64()] = true }
+            return true
+        }
+    }
+    false
 }
 
 /// Whether `a` can go to `b` without pinching the surface or turning a triangle over.
