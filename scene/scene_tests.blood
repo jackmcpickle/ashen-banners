@@ -139,8 +139,10 @@ test "depth runs from 0 at the near plane to 1 at the far one" {
 }
 
 test "every mesh is whole: triangles, real corners, unit normals" {
-    for id in 0..MESHES {
-        if id == M_TERRAIN { continue }
+    // Numbers that nothing uses any more.
+    let spare: Vec<u64> = [1, 110, 111, 115, 127]
+    for id in 0..128u64 {
+        if id == M_TERRAIN || spare.contains(id) { continue }
         let m = build_mesh(id)
         assert m.idx.len() > 0 && m.idx.len() % 3 == 0
         for i in m.idx { assert i.to_u64() < m.verts.len() }
@@ -312,7 +314,9 @@ test "what looks solid stands on solid ground, so no prop invents a wall" {
     let walls: u64 = 0
     let stray: u64 = 0
     for p in g.props {
-        let wall = p.mesh == M_PINE || p.mesh == M_MAPLE || p.mesh == M_WILLOW || p.mesh == M_SNAG || p.mesh == M_CRAG || p.mesh == M_CRAG + 1 || p.mesh == M_STAKES || p.mesh == M_GUARDIAN || p.mesh == M_SHRINE || p.mesh == M_CART || p.mesh == M_RICK
+        let k = if p.mesh >= KIT_MESH { p.mesh - KIT_MESH } else { KIT }
+        let kit = k == K_MAPLE || k == K_PINE || k == K_GROVE || k == K_PEAK || k == K_PEAK + 1 || k == K_PEAK + 2 || k == K_JUNK || k == K_CLOUD_PINE || k == K_DOCK
+        let wall = kit || p.mesh == M_WILLOW || p.mesh == M_SNAG || p.mesh == M_STAKES || p.mesh == M_GUARDIAN || p.mesh == M_SHRINE || p.mesh == M_CART || p.mesh == M_RICK
         if !wall { continue }
         walls += 1
         if map.open_at(sim.v2(p.m.t.x, -p.m.t.z)) { stray += 1 }
@@ -333,4 +337,32 @@ test "joints ease from one action to the next, and settle at once when told to" 
     assert m.pose.lean < stand && m.pose.lean > run
     m.follow(w, u, 1.016, 0.0)
     assert close(m.pose.lean, run)
+}
+
+test "every scenery piece is whole at every level, and gets simpler with distance" {
+    for id in 0..KIT {
+        let until = kit_levels(id)
+        assert until.len() > 0 && until[until.len() - 1] == 0.0
+        if !kit_file(id).is_empty() { continue }
+        let last: u64 = 1000000
+        for level in 0..until.len() {
+            let (verts, idx) = to_model(kit_part(id, level))
+            assert idx.len() > 0 && idx.len() % 3 == 0 && idx.len() < last
+            last = idx.len()
+            for i in idx { assert i.to_u64() < verts.len() }
+            for v in verts { assert v.surface[0] >= 1 && v.surface[0] <= 13 && v.color[3] > 40 }
+        }
+    }
+}
+
+test "the bridge carries feet over the river, and wading never goes deep" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let mid = sim.v2(80.0, 80.0)
+    assert g.at(mid) > 0.9 && g.h[160 * GRID + 160] < RIVER
+    for c in 0..sim.SIZE * sim.SIZE { assert !(map.tiles[c] is .Water) || g.at(sim.cell_center(c)) >= RIVER - 0.37 }
+    // Each stone of the bridge sits on the road's rise.
+    let stones = bridge_stones()
+    assert stones.len() > 40
+    for (piece, m) in stones { assert piece == K_FOOT || sim.fabs(m.t.y - bridge_rise(m.t.x)) < 0.03 }
 }

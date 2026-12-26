@@ -83,13 +83,14 @@ pub fn Stage.follow(mut s: Stage, w: sim.World, seat: u64, yaw: f32, pitch: f32,
     }
     let (sp, cp) = std.f32.sin_cos(pitch + s.rise)
     let eye = s.focus.sub(back.mul(cp * s.reach)).add(v3(0.0, sp * s.reach, 0.0))
-    eye.y = sim.fmax(eye.y, s.ground.at(sim.v2(eye.x, -eye.z)) + 0.6)
     // Close in, step to the right, so that the hero's back doesn't fill the view.
     let right = v3(-back.z, 0.0, back.x)
     let aside = right.mul(std.f32.smoothstep(8.5, 3.5, s.reach) * 0.95)
+    eye = eye.add(aside)
+    eye.y = sim.fmax(eye.y, s.ground.at(sim.v2(eye.x, -eye.z)) + 0.6)
     let k = s.fx.shake
-    let jolt = v3(std.f32.sin(s.time * 71.0) * k, std.f32.sin(s.time * 83.0) * k, 0.0).add(aside)
-    s.cam = Camera.look(eye.add(jolt), s.focus.add(back.mul(2.2)).add(jolt), 0.98)
+    let jolt = v3(std.f32.sin(s.time * 71.0) * k, std.f32.sin(s.time * 83.0) * k, 0.0)
+    s.cam = Camera.look(eye.add(jolt), s.focus.add(back.mul(2.2)).add(aside).add(jolt), 0.98)
 }
 
 /// Whether something round the upright at `at`, `girth` wide and `top` high, hides the hero from
@@ -103,7 +104,8 @@ priv fn Stage.hides(s: Stage, at: V3, girth: f32, top: f32) -> bool {
     let to = v3(at.x - e.x, 0.0, at.z - e.z)
     let ahead = to.dot(dir)
     // Shoulders of the view in front of the lens, then the line to the hero.
-    if to.length() < girth + 3.6 { return top + at.y > e.y - 0.8 }
+    let near_lens = to.length() - girth
+    if near_lens < 5.0 { return top + at.y > e.y - 0.6 - sim.fmax(near_lens, 0.0) * 0.9 }
     if ahead < 0.0 || ahead > span - 0.5 { return false }
     let side = sim.fabs(to.dot(v3(-dir.z, 0.0, dir.x)))
     if side > girth + 0.55 { return false }
@@ -156,6 +158,7 @@ priv fn Stage.scenery(mut s: Stage) {
 /// Makes everything drawn since `marks` was taken show only `a` of itself.
 priv fn thin(mut f: Frame, marks: Vec<u64>, a: f32) {
     for k in 0..MESHES { for i in marks[k]..f.solid[k].len() { f.solid[k][i].color[3] = a } }
+    for k in 0..MODELS { for i in marks[MESHES + k]..f.waiting[k].len() { f.waiting[k][i].color[3] = a } }
 }
 
 /// Fills the frame with the world as seen by the current camera.
@@ -196,6 +199,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         if show < 1.0 {
             marks.clear()
             for k in 0..MESHES { marks.push(s.frame.solid[k].len()) }
+            for k in 0..MODELS { marks.push(s.frame.waiting[k].len()) }
         }
         let sink: f32 = if u.act is .Dead && !u.kind.fixed() && !(u.kind is .Hero) { sim.fmax(u.dead_t - 1.1, 0.0) * 0.8 } else { 0.0 }
         s.frame.rim = if !(u.kind is .Hero) { 0.0 } else if mine { 3.0 } else if u.team is .Jade { 1.0 } else { 2.0 }

@@ -83,9 +83,10 @@ priv fn Mesh.at(m: Mesh, i: u32) -> V3 {
     v3(v.px, v.py, v.pz)
 }
 
-/// Small things that aren't worth a shadow.
+/// What isn't worth a place in the shadow maps: small things, far things, and the ground, whose cliffs
+/// have crags in front of them that cast the shadow instead.
 pub fn Frame.flatten_small(mut f: Frame) {
-    for m in [M_GRASS, M_FLOWERS, M_FERN, M_LILIES, M_REEDS, M_RANGE] { f.mesh_flat[m] = true }
+    for m in [M_TERRAIN, M_GRASS, M_FLOWERS, M_FERN, M_LILIES, M_REEDS, M_RANGE] { f.mesh_flat[m] = true }
     for k in [K_PEBBLES, K_PLUMES, K_SEDGE, K_PAVE, K_PAVE + 1, K_PAVE + 2, K_PEAK, K_PEAK + 1, K_PEAK + 2, K_FALLS] { f.model_flat[KIT_BASE + k] = true }
 }
 

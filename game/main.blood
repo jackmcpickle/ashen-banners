@@ -6,7 +6,7 @@
 ///   ASHEN_CROWD=n     adds n stand-ins for champions and soldiers, to weigh what a crowd costs to draw
 ///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then
 ///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..3 casts that skill just before
-///   ASHEN_X and ASHEN_Y (metres) move your champion first   ASHEN_COST=1 also prints what the frame holds and its build time
+///   ASHEN_YAW, ASHEN_PITCH and ASHEN_DIST place the camera; ASHEN_X and ASHEN_Y (metres) move your champion first
 ///   ASHEN_PIXELS=2560x1600 the size to draw a capture at   ASHEN_TIME=n  draw it n times and print the time each stage takes
 ///   ASHEN_SMOKE=secs  open the window, start a match, play itself for that long, then exit
 namespace game
@@ -93,6 +93,12 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     Host.texture(2, scene.GRID.to_u32(), scene.GRID.to_u32(), 1, scene.height_picture(ground))
     for k in 0..scene.KIT {
         let until = scene.kit_levels(k)
+        let file = scene.kit_file(k)
+        if !file.is_empty() {
+            let made = scene.Asset.parse(std.sys.Fs.read("assets/ford/$file.abm")?)?
+            for level in 0..made.levels.len() { Host.model((scene.KIT_BASE + k).to_u32(), level.to_u32(), until[level], made.levels[level].verts, made.levels[level].idx) }
+            continue
+        }
         for level in 0..until.len() {
             let (verts, idx) = scene.to_model(scene.kit_part(k, level))
             Host.model((scene.KIT_BASE + k).to_u32(), level.to_u32(), until[level], verts, idx)
@@ -301,26 +307,6 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
     let _ = Host.capture(path)
     let r = present(mut stage, sw, sh)
     std.sys.Stdio.write_out(if r == 1 { "wrote $path\n" } else { "could not write $path\n" })?
-}
-
-/// Prints what the current frame holds, and how long the world takes to build: the median of 200 goes.
-priv fn cost(mut stage: scene.Stage, w: sim.World, id: u64, side: sim.Team, seat: u64, what: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let probe = scene.Frame.new()
-    let runs: Vec<u64> = []
-    std.mem.swap(mut stage.frame, mut probe)
-    for _ in 0..200u64 {
-        let t0 = std.perf.now_ns()
-        stage.frame.clear()
-        if what == "select" { stage.showcase(w, id, side) } else { stage.world(w, seat, 1.0) }
-        stage.frame.seal()
-        runs.push(std.perf.now_ns() - t0)
-    }
-    std.mem.swap(mut stage.frame, mut probe)
-    runs.sort()
-    let tris: u64 = 0
-    for r in probe.ranges { if r.pass % 16 < 4 { tris += scene.build_mesh(r.mesh.to_u64()).idx.len() / 3 * r.count.to_u64() } }
-    tris += 2 * (scene.GRID - 1) * (scene.GRID - 1)
-    std.sys.Stdio.write_out("${probe.insts.len()} instances, ${probe.bodies.len()} models, ${probe.ranges.len()} ranges, $tris triangles in meshes, ${runs[100] / 1000} us (best ${runs[0] / 1000})\n")?
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {

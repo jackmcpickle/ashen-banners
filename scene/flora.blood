@@ -7,8 +7,10 @@ const BARK: V3 = V3 { x: 0.095, y: 0.058, z: 0.036 }
 
 /// A mass of leaves: a dark heart, then `n` leaves over it, lit from `mid` outward.
 priv fn clump(mut m: Mesh, c: V3, r: V3, n: u64, leaf: f32, mid: V3, mut rng: sim.Rng) {
-    m.tint(0.42, LEAF)
-    m.ball(Mat.at(c).scale(r.x * 0.76, r.y * 0.72, r.z * 0.76), 5, 8, 0.10, 3)
+    let from = m.verts.len()
+    m.tint(0.80, LEAF)
+    m.ball(Mat.at(c).scale(r.x * 0.74, r.y * 0.70, r.z * 0.74), 5, 8, 0.0, 1)
+    m.grade(from, c.y - r.y, c.y + r.y * 0.8, 0.45, 1.10)
     for k in 0..n {
         // Even spread over the ball, thin underneath.
         let h = 1.0 - (k.to_f32() + 0.5) / n.to_f32() * 1.62
@@ -19,8 +21,8 @@ priv fn clump(mut m: Mesh, c: V3, r: V3, n: u64, leaf: f32, mid: V3, mut rng: si
         let n_soft = d.mul(0.55).add(p.sub(mid).norm()).add(v3(0.0, 0.25, 0.0)).norm()
         // Each leaf lies along the surface and hangs a little.
         let along = d.cross(v3(0.0, 1.0, 0.2)).norm().mul(rng.span(-1.0, 1.0)).add(v3(0.0, -0.55, 0.0)).add(d.mul(0.75)).norm()
-        let side = along.cross(n_soft).norm().mul(leaf * rng.span(0.24, 0.36))
-        m.tint((0.74 + h * 0.24) * rng.span(0.82, 1.22), LEAF)
+        let side = along.cross(n_soft).norm().mul(leaf * rng.span(0.30, 0.42))
+        m.tint((0.80 + h * 0.22) * rng.span(0.88, 1.12), LEAF)
         m.leaf(p.sub(along.mul(leaf * 0.4)), along.mul(leaf * rng.span(0.85, 1.35)), side, n_soft, false)
     }
 }
@@ -42,11 +44,11 @@ pub fn broadleaf(mut m: Mesh, close: bool) {
         m.tube(o, [v3(std.f32.cos(a) * 0.10, 0.28, std.f32.sin(a) * 0.10), v3(std.f32.cos(a) * 0.38, 0.04, std.f32.sin(a) * 0.38), v3(std.f32.cos(a) * 0.62, -0.10, std.f32.sin(a) * 0.62)], [0.10, 0.075, 0.02], 5)
     }
     let mid = v3(0.0, 2.9, 0.0)
-    clump(mut m, v3(-0.05, 3.95, -0.05), v3(1.15, 0.80, 1.15), 190 / few, 0.40 * big, mid, mut rng)
-    clump(mut m, v3(1.10, 3.15, 0.50), v3(0.92, 0.62, 0.86), 130 / few, 0.38 * big, mid, mut rng)
-    clump(mut m, v3(-1.15, 3.30, 0.45), v3(0.90, 0.62, 0.90), 130 / few, 0.38 * big, mid, mut rng)
-    clump(mut m, v3(0.10, 3.30, -1.15), v3(0.95, 0.64, 0.82), 130 / few, 0.38 * big, mid, mut rng)
-    clump(mut m, v3(0.15, 2.90, 1.25), v3(0.66, 0.42, 0.60), 70 / few, 0.34 * big, mid, mut rng)
+    clump(mut m, v3(-0.05, 3.95, -0.05), v3(1.15, 0.80, 1.15), 150 / few, 0.58 * big, mid, mut rng)
+    clump(mut m, v3(1.10, 3.15, 0.50), v3(0.92, 0.62, 0.86), 110 / few, 0.48 * big, mid, mut rng)
+    clump(mut m, v3(-1.15, 3.30, 0.45), v3(0.90, 0.62, 0.90), 110 / few, 0.48 * big, mid, mut rng)
+    clump(mut m, v3(0.10, 3.30, -1.15), v3(0.95, 0.64, 0.82), 110 / few, 0.48 * big, mid, mut rng)
+    clump(mut m, v3(0.15, 2.90, 1.25), v3(0.66, 0.42, 0.60), 64 / few, 0.38 * big, mid, mut rng)
 }
 
 pub fn broadleaf_far(mut m: Mesh) {
@@ -193,12 +195,38 @@ pub fn snag(mut m: Mesh) {
 }
 
 /// A round shrub about 1.1 m high.
-pub fn bush(mut m: Mesh) {
+pub fn bush(mut m: Mesh, level: u64) {
     let rng = sim.Rng.new(17)
     let mid = v3(0.0, 0.1, 0.0)
-    clump(mut m, v3(0.0, 0.48, 0.0), v3(0.66, 0.54, 0.62), 52, 0.40, mid, mut rng)
-    clump(mut m, v3(0.48, 0.30, 0.30), v3(0.44, 0.36, 0.44), 28, 0.35, mid, mut rng)
-    clump(mut m, v3(-0.38, 0.28, -0.34), v3(0.44, 0.34, 0.42), 26, 0.35, mid, mut rng)
+    if level == 2 {
+        m.tint(0.85, LEAF)
+        m.ball(Mat.at(v3(0.06, 0.40, 0.0)).scale(0.82, 0.54, 0.74), 3, 6, 0.10, 5)
+        m.grade(0, 0.0, 0.9, 0.55, 1.20)
+        return
+    }
+    let few: u64 = if level == 0 { 1 } else { 3 }
+    let big: f32 = if level == 0 { 1.0 } else { 1.6 }
+    clump(mut m, v3(0.0, 0.48, 0.0), v3(0.66, 0.54, 0.62), 78 / few, 0.29 * big, mid, mut rng)
+    clump(mut m, v3(0.48, 0.30, 0.30), v3(0.44, 0.36, 0.44), 40 / few, 0.26 * big, mid, mut rng)
+    clump(mut m, v3(-0.38, 0.28, -0.34), v3(0.44, 0.34, 0.42), 36 / few, 0.26 * big, mid, mut rng)
+}
+
+/// Seven crowns that have grown together, 9 m across, for woods nobody walks in.
+pub fn grove(mut m: Mesh, close: bool) {
+    let rng = sim.Rng.new(53)
+    for k in 0..7u64 {
+        let a = k.to_f32() * 1.047
+        let d: f32 = if k == 6 { 0.0 } else { 2.7 }
+        let r = 1.60 + (k * 5 % 3).to_f32() * 0.30
+        let p = v3(std.f32.cos(a) * d, 3.0 + (k * 3 % 4).to_f32() * 0.55, std.f32.sin(a) * d)
+        if close { clump(mut m, p, v3(r, r * 0.74, r), 84, 0.92, p.sub(v3(0.0, r * 0.6, 0.0)), mut rng) }
+        else {
+            let from = m.verts.len()
+            m.tint(0.86, LEAF)
+            m.ball(Mat.at(p).scale(r, r * 0.74, r), 4, 7, 0.0, 1)
+            m.grade(from, p.y - r * 0.7, p.y + r * 0.7, 0.50, 1.15)
+        }
+    }
 }
 
 /// Fronds that arch out of a crown, knee high.
@@ -315,40 +343,6 @@ pub fn rock(mut m: Mesh) {
     m.ball(Mat.id().move_by(0.0, 0.22, 0.0).rot_x(0.2).scale(0.98, 0.72, 0.86), 6, 9, 0.11, 3)
     m.ball(Mat.id().move_by(0.62, 0.08, 0.38).rot_y(0.8).scale(0.44, 0.34, 0.40), 5, 7, 0.12, 8)
     m.grade(from, -0.3, 0.9, 0.58, 1.12)
-}
-
-/// One mass of cliff: leaning, jointed columns with broken tops, about 3 m wide and 6 high.
-pub fn crag(mut m: Mesh, seed: u64) {
-    let rng = sim.Rng.new(seed)
-    let n: u64 = 8
-    for k in 0..n {
-        let a = k.to_f32() / n.to_f32() * sim.TAU + rng.span(-0.25, 0.25)
-        let d: f32 = if k == 0 { 0.0 } else { rng.span(0.60, 1.15) }
-        let r = rng.span(0.62, 1.00)
-        let tall = rng.span(3.0, 5.0) * (if k == 0 { 1.28 } else { 1.0 })
-        let at = Mat.id().move_by(std.f32.cos(a) * d, 0.0, std.f32.sin(a) * d).rot_y(rng.span(0.0, 3.0)).rot_z(rng.span(-0.07, 0.07)).rot_x(rng.span(-0.07, 0.07))
-        // Strata: every bed is a little out of line with the one below, with a ledge between.
-        let y: f32 = -0.8
-        let wide = r
-        while y < tall {
-            let h = rng.span(0.75, 1.55)
-            let top = sim.fmin(y + h, tall + 0.2)
-            let bed = at.move_by(rng.span(-0.09, 0.09), 0.0, rng.span(-0.09, 0.09)).rot_y(rng.span(-0.18, 0.18))
-            m.tint(rng.span(0.82, 1.14), STONE)
-            m.drum(bed, wide * rng.span(0.98, 1.08), wide * rng.span(0.86, 0.96), y, top, 6, false)
-            wide = wide * rng.span(0.86, 0.97)
-            y = top - 0.02
-        }
-    }
-    // Scree at the foot hides the join with the ground.
-    for k in 0..9u64 {
-        let a = k.to_f32() * 0.698 + rng.span(-0.2, 0.2)
-        let d = rng.span(1.45, 2.05)
-        let s = rng.span(0.18, 0.46)
-        m.tint(rng.span(0.75, 1.05), STONE)
-        m.ball(Mat.id().move_by(std.f32.cos(a) * d, s * 0.22, std.f32.sin(a) * d).rot_y(a).scale(s, s * 0.72, s * 0.86), 4, 6, 0.16, seed + k)
-    }
-    m.grade(0, -0.4, 5.6, 0.66, 1.12)
 }
 
 /// A fallen trunk with moss and shelf fungus, beside its stump.

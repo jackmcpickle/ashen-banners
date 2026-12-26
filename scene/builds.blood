@@ -11,8 +11,9 @@ const PALE: V3 = V3 { x: 0.460, y: 0.420, z: 0.330 }
 /// A swept tiled roof on a square plan, `w` to the eaves and `top` at the ridge, with lifted
 /// corners, ribs, and a rafter-dark underside.
 priv fn roof(mut m: Mesh, at: Mat, w: f32, y0: f32, y1: f32, top: f32, lift_by: f32, ribs: u64) {
-    let cols: u64 = 9
-    let rows: u64 = 5
+    // Without ribs it's the far version, and coarser all over.
+    let cols: u64 = if ribs > 0 { 9 } else { 5 }
+    let rows: u64 = if ribs > 0 { 5 } else { 3 }
     for k in 0..4u64 {
         let f = at.rot_y(k.to_f32() * sim.PI * 0.5)
         let out: Vec<V3> = []
@@ -105,7 +106,7 @@ priv fn beacon(mut m: Mesh, at: Mat, y: f32, k: f32) {
 }
 
 /// Jade's watchtower: pale stone, red posts, two swept roofs.
-pub fn tower_jade(mut m: Mesh) {
+pub fn tower_jade(mut m: Mesh, close: bool) {
     let o = Mat.id()
     m.own(MASONRY, STONE)
     m.slab(o, 2.05, 2.05, -0.4, 0.28, 0.08)
@@ -118,22 +119,22 @@ pub fn tower_jade(mut m: Mesh) {
         m.own(VERMILION, WOODEN)
         m.drum(f.move_by(1.22, 0.0, 1.22), 0.13, 0.115, 3.0, 5.1, 9, true)
         m.block(f.move_by(1.22, 4.72, 0.0), 0.10, 1.22, 0.0, 0.18, 1.0, 1.0)
-        rail(mut m, f, 1.56, 3.04, 1.54, VERMILION)
-        window(mut m, f.move_by(1.13, 0.0, 0.0), 0.58, 3.55, 4.55, 6)
-        window(mut m, f.move_by(0.83, 0.0, 0.0), 0.34, 6.35, 6.95, 4)
+        if close { rail(mut m, f, 1.56, 3.04, 1.54, VERMILION) }
+        window(mut m, f.move_by(1.13, 0.0, 0.0), 0.58, 3.55, 4.55, if close { 6 } else { 2 })
+        window(mut m, f.move_by(0.83, 0.0, 0.0), 0.34, 6.35, 6.95, if close { 4 } else { 1 })
         // Brackets under the eaves.
         m.own(TIMBER.mul(1.3), WOODEN)
         for z in [-0.75f32, 0.0, 0.75] { m.block(f.move_by(1.38, 4.90, z).rot_z(0.5), 0.22, 0.06, -0.06, 0.06, 1.0, 1.0) }
     }
-    roof(mut m, o, 2.40, 4.95, 6.20, 0.84, 0.42, 9)
+    roof(mut m, o, 2.40, 4.95, 6.20, 0.84, 0.42, if close { 9 } else { 0 })
     m.own(TIMBER, WOODEN)
     m.block(o, 0.82, 0.82, 6.0, 7.25, 1.0, 1.0)
-    roof(mut m, o, 1.62, 7.05, 8.10, 0.24, 0.32, 6)
+    roof(mut m, o, 1.62, 7.05, 8.10, 0.24, 0.32, if close { 6 } else { 0 })
     beacon(mut m, o, 8.02, 1.0)
 }
 
 /// Cinder's: black basalt, iron straps, a jutting fighting deck and horns round the fire.
-pub fn tower_cinder(mut m: Mesh) {
+pub fn tower_cinder(mut m: Mesh, close: bool) {
     let o = Mat.id()
     m.own(BASALT, STONE)
     m.slab(o, 2.10, 2.10, -0.4, 0.34, 0.12)
@@ -165,7 +166,7 @@ pub fn tower_cinder(mut m: Mesh) {
     m.own(TIMBER.mul(0.5), WOODEN)
     m.slab(o, 1.92, 1.92, 4.52, 4.68, 0.04)
     m.block(o, 1.0, 1.0, 4.6, 6.5, 1.0, 1.0)
-    roof(mut m, o, 1.92, 6.20, 7.90, 0.42, 0.20, 7)
+    roof(mut m, o, 1.92, 6.20, 7.90, 0.42, 0.20, if close { 7 } else { 0 })
     m.own(IRON, METAL)
     m.block(o, 0.44, 0.44, 7.8, 8.10, 1.15, 1.15)
     for k in 0..4u64 {
@@ -518,22 +519,6 @@ pub fn flags(mut m: Mesh) {
             x += cut
         }
         y += 0.6667
-    }
-}
-
-/// A bay of the plank bridge that carries a road over the river, 1 m along x, 6.4 across.
-pub fn planks(mut m: Mesh) {
-    let rng = sim.Rng.new(67)
-    for k in 0..4u64 {
-        m.own(v3(0.150, 0.098, 0.062).mul(rng.span(0.75, 1.20)), WOODEN)
-        m.slab(Mat.id().move_by(-0.375 + k.to_f32() * 0.25, rng.span(-0.010, 0.010), rng.span(-0.07, 0.07)), 0.115, 3.15, -0.05, 0.045, 0.014)
-    }
-    // Kerb logs, low enough to step over.
-    m.own(TIMBER.mul(0.75), WOODEN)
-    for s in 0..2u64 {
-        let z: f32 = if s == 0 { 3.10 } else { -3.10 }
-        m.drum(Mat.id().move_by(0.0, 0.11, z).rot_z(sim.PI * 0.5), 0.085, 0.085, -0.5, 0.5, 8, true)
-        m.drum(Mat.id().move_by(0.0, 0.0, z * 1.02), 0.12, 0.10, -1.2, 0.26, 7, true)
     }
 }
 

@@ -3,7 +3,6 @@ namespace scene
 
 /// Cinder's citadel. Jade's is `M_CITADEL`.
 pub const M_KEEP: u64 = 0
-pub const M_PINE_FAR: u64 = 1
 pub const M_MAPLE_FAR: u64 = 2
 pub const M_BALL: u64 = 3
 pub const M_WILLOW: u64 = 4
@@ -69,12 +68,9 @@ pub const M_GRASS: u64 = 106
 pub const M_REEDS: u64 = 107
 pub const M_FLOWERS: u64 = 108
 pub const M_LILIES: u64 = 109
-/// Two shapes of cliff.
-pub const M_CRAG: u64 = 110
 pub const M_LOG: u64 = 112
 pub const M_RANGE: u64 = 113
 pub const M_FLAGS: u64 = 114
-pub const M_PLANKS: u64 = 115
 pub const M_SHRINE: u64 = 116
 pub const M_STAKES: u64 = 117
 pub const M_RELICS: u64 = 118
@@ -86,8 +82,6 @@ pub const M_GUARDIAN: u64 = 123
 pub const M_SPIKE: u64 = 124
 pub const M_FEATHER: u64 = 125
 pub const M_BELL: u64 = 126
-/// Cinder's tower. Jade's is `M_TOWER`.
-pub const M_FORT: u64 = 127
 /// As many as the native hosts have room for.
 pub const MESHES: u64 = 128
 
@@ -96,7 +90,7 @@ pub fn build_mesh(id: u64) -> Mesh {
     if id >= M_THIGH && id <= M_SERPENT_JAW { return troop_part(id) }
     let m = Mesh.new()
     match id {
-        0 => citadel_cinder(mut m), 1 => pine_far(mut m), 2 => broadleaf_far(mut m), 4 => willow(mut m)
+        0 => citadel_cinder(mut m), 2 => broadleaf_far(mut m), 4 => willow(mut m)
         3 => {
             m.tint(1.0, TINT)
             m.ball(Mat.id(), 8, 12, 0.0, 1)
@@ -106,14 +100,14 @@ pub fn build_mesh(id: u64) -> Mesh {
             m.drum(Mat.id().rot_x(sim.PI), 0.5, 0.36, 0.0, 1.0, 9, true)
         }
         6 | 7 | 8 | 9 | 10 | 11 | 12 | 33 => weapon(mut m, id)
-        13 => pine(mut m, true), 14 => broadleaf(mut m, true), 15 => rock(mut m), 16 => tower_jade(mut m), 17 => citadel_jade(mut m)
-        18 => bush(mut m), 19 => lantern(mut m), 20 => banner(mut m), 21 => cloth(mut m, false), 22 => cloth(mut m, true)
+        13 => pine(mut m, true), 14 => broadleaf(mut m, true), 15 => rock(mut m), 16 => tower_jade(mut m, true), 17 => citadel_jade(mut m)
+        18 => bush(mut m, 1), 19 => lantern(mut m), 20 => banner(mut m), 21 => cloth(mut m, false), 22 => cloth(mut m, true)
         23 => snag(mut m), 24 => fern(mut m), 25 => square(mut m), 26 => lake(mut m)
         28 => cracked_wall(mut m), 29 => seal_stone(mut m), 30 => well(mut m), 31 => gate(mut m), 32 => ruin(mut m), 34 => bamboo(mut m)
-        106 => grass(mut m), 107 => reeds(mut m), 108 => flowers(mut m), 109 => lilies(mut m), 110 => crag(mut m, 5), 111 => crag(mut m, 19)
-        112 => log(mut m), 113 => far_range(mut m), 114 => flags(mut m), 115 => planks(mut m), 116 => shrine(mut m), 117 => stakes(mut m)
+        106 => grass(mut m), 107 => reeds(mut m), 108 => flowers(mut m), 109 => lilies(mut m)
+        112 => log(mut m), 113 => far_range(mut m), 114 => flags(mut m), 116 => shrine(mut m), 117 => stakes(mut m)
         118 => relics(mut m), 119 => cart(mut m), 120 => rick(mut m), 121 => post_lamp(mut m), 122 => brazier(mut m), 123 => guardian(mut m)
-        124 => spike(mut m), 125 => feather(mut m), 126 => great_bell(mut m), 127 => tower_cinder(mut m)
+        124 => spike(mut m), 125 => feather(mut m), 126 => great_bell(mut m)
         _ => {}
     }
     move m

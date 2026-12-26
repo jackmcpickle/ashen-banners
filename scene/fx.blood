@@ -488,7 +488,7 @@ priv fn Effects.weather(mut e: Effects, w: sim.World, g: Ground, at: sim.V2) {
     let p = at.add(sim.from_angle(a).mul(e.rng.span(3.0, 16.0)))
     let floor = g.at(p)
     let drift = v3(e.rng.span(0.5, 1.5), 0.0, e.rng.span(-0.6, 0.4))
-    if e.rng.unit() < eastness(p.x, p.y) {
+    if e.rng.unit() < chill(p.x, p.y) {
         e.add(Spark { shape: STREAK, pos: lift(p, floor + e.rng.span(0.2, 2.0)), vel: v3(drift.x * 0.6, e.rng.span(0.5, 1.3), drift.z), life: 2.6, size: 0.075, col: v3(1.0, 0.42, 0.10) })
         return
     }
@@ -628,7 +628,7 @@ pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32) 
 
 /// The ring under a champion's feet, and soft light round lamps and shrines.
 pub fn foot_ring(mut f: Frame, p: V3, r: f32, col: V3, a: f32) { f.fx.push(inst(mark(p, 0.0, 0.0, r), col, a, [FOOT, 0.0, 0.0, 0.0])) }
-pub fn halo(mut f: Frame, c: Camera, p: V3, r: f32, col: V3, a: f32) { f.fx.push(inst(glow_board(c, p, r), col, a, [SOFT, 0.0, 0.0, 0.0])) }
+pub fn halo(mut f: Frame, c: Camera, p: V3, r: f32, col: V3, a: f32) { f.fx.push(inst(board(c, p, r, r), col, a, [SOFT, 0.0, 0.0, 0.0])) }
 pub fn shade(mut f: Frame, p: V3, r: f32) { f.fx.push(inst(mark(p, 0.0, 0.0, r), v3(0.0, 0.0, 0.0), 1.0, [BLOB, 0.0, 0.0, 0.0])) }
 
 /// A shield shows as two turning rings, which leave the champion inside in plain sight.
