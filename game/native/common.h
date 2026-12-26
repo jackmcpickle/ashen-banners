@@ -139,9 +139,10 @@ static inline int ab_level(const AbEyes *e, int view, AbBall ball, const float u
     return k < levels ? k : levels - 1;
 }
 
-// Which lamps can reach each tile of the picture, one bit a lamp, so that a pixel only looks at those.
-enum { LAMPS = 32, TILES_X = 24, TILES_Y = 16 };
-typedef struct { AbGlobals g; uint32_t tiles[TILES_X * TILES_Y]; } AbShade;  // Globals in shade.inc
+// Which lamps can reach each tile of the picture, and each slice of distance, one bit a lamp. A pixel
+// only looks at those that are in both of its own.
+enum { LAMPS = 32, TILES_X = 24, TILES_Y = 16, SLICES = 32 };
+typedef struct { AbGlobals g; uint32_t tiles[TILES_X * TILES_Y], slices[SLICES]; } AbShade;  // Globals in shade.inc
 
 // The tiles from `low` to `high` that a lamp spans along one side of the picture.
 static inline void ab_span(float at, float r, float z, float half, int tiles, int *low, int *high) {
@@ -152,8 +153,11 @@ static inline void ab_span(float at, float r, float z, float half, int tiles, in
     *high = (int)floorf(fminf(fmaxf((b * 0.5f + 0.5f) * tiles, -1), tiles - 1));
 }
 
+// Slices grow with distance, the last from 128 m on. lamp_light in shade.inc does the same sum.
+static inline int ab_slice(float z) { return (int)fminf(log2f(fmaxf(z, 1)) * (SLICES / 7.0f), SLICES - 1); }
+
 static inline AbShade ab_shade(const AbGlobals *g) {
-    AbShade s = {*g, {0}};
+    AbShade s = {*g, {0}, {0}};
     for (uint32_t k = 0; k < LAMPS && g->lamps[k * 8 + 3] > 0; k++) {
         const float *l = &g->lamps[k * 8];
         float d[3] = {l[0] - g->eye[0], l[1] - g->eye[1], l[2] - g->eye[2]}, r = l[3];
@@ -165,6 +169,7 @@ static inline AbShade ab_shade(const AbGlobals *g) {
             ab_span(x, r, z, g->right[3], TILES_X, &x0, &x1);
             ab_span(-y, r, z, g->up[3], TILES_Y, &y0, &y1);
         }
+        for (int i = ab_slice(z - r); i <= ab_slice(z + r); i++) s.slices[i] |= 1u << k;
         for (int j = y0; j <= y1; j++) for (int i = x0; i <= x1; i++) s.tiles[j * TILES_X + i] |= 1u << k;
     }
     return s;

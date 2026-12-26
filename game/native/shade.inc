@@ -10,7 +10,7 @@ typedef struct {
     float4 view_proj[4], light_vp[4], light_far[4];
     float4 eye, sun, sun_color, sky, ground, fog, right, up, fwd, screen;
     float4 lamps[64];
-    uint tiles[384];
+    uint tiles[384], slices[32];
 } Globals;
 
 FN float hash21(float2 p) {
@@ -322,15 +322,15 @@ FN float sun_at(SHADOWS near_map, SHADOWS far_map, float3 p, float3 n, WORLD) {
     return s;
 }
 
-// Lanterns, towers and spells light what's round them. The tile of the picture that `p` falls in knows
-// which of them can reach it.
+// Lanterns, towers and spells light what's round them. The tile of the picture that `p` falls in and
+// its slice of distance know which of them can reach it.
 FN float3 lamp_light(float3 p, float3 n, WORLD) {
     float3 sum = V3(0.0f, 0.0f, 0.0f);
     float3 way = p - G.eye.xyz;
     float z = max(dot(way, G.fwd.xyz), 0.01f);
     int i = (int)clamp((dot(way, G.right.xyz) / (z * G.right.w) * 0.5f + 0.5f) * 24.0f, 0.0f, 23.0f);
     int j = (int)clamp((0.5f - dot(way, G.up.xyz) / (z * G.up.w) * 0.5f) * 16.0f, 0.0f, 15.0f);
-    uint left = G.tiles[j * 24 + i];
+    uint left = G.tiles[j * 24 + i] & G.slices[(int)min(log2(max(z, 1.0f)) * (32.0f / 7.0f), 31.0f)];
     for (int count = 0; count < 32 && left != 0u; count++) {
         int k = low_bit(left);
         left = left & (left - 1u);

@@ -41,6 +41,7 @@ OV float step(float e, float x) { return x < e ? 0.0f : 1.0f; }
 #define fabs fabsf
 #define cos cosf
 #define sqrt sqrtf
+#define log2 log2f
 #define low_bit __builtin_ctz
 
 // A picture of colours or of depths, and what shade.inc needs to read one.

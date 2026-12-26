@@ -120,10 +120,15 @@ test "the lamps nearest the hero shine, brightest first, and the rest stay dark"
     halo(mut f, c, v3(5.0, 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5)
     let one = f.lamps(here)
     assert close(one[0], 5.0) && one[3] > 1.0 && one[5] > one[4] && one[11] == 0.0
-    for k in 0..40u64 { halo(mut f, c, v3(8.0 + k.to_f32() * 0.25, 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5) }
+    for k in 0..40u64 { halo(mut f, c, v3(8.0 + k.to_f32() * 2.0, 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5) }
     let full = f.lamps(here)
     assert close(full[0], 5.0) && close(full[8], 8.0)
     for k in 0..LAMPS { assert full[k * 8 + 3] > 0.0 }
+    // A spell made of many glows is one lamp.
+    f.clear()
+    for _ in 0..50u64 { halo(mut f, c, v3(5.0, 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5) }
+    let spell = f.lamps(here)
+    assert spell[3] > 0.0 && spell[11] == 0.0 && spell[5] < 3.0
 }
 
 test "the height texture tells the river bed from the bank" {

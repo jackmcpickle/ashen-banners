@@ -267,33 +267,48 @@ pub fn globals(c: Camera, time: f32, w: f32, h: f32, focus: V3, day: f32) -> Glo
 
 const LAMPS: u64 = 32
 
+/// A light found among a frame's effects.
+@derive(Copy)
+priv struct Lamp { at: V3, size: f32, col: V3, score: f32 }
+
+priv fn V3.brightest(c: V3) -> f32 { sim.fmax(c.x, sim.fmax(c.y, c.z)) }
+
 /// Light from the glowing effects of a frame, brightest near `focus` first: a place and a reach, then a
-/// colour. A lamp about to lose its seat to another dims first, so that none of them pop.
+/// colour. A spell is many effects in one place, which count as one lamp. A lamp about to lose its seat
+/// to another dims first, so that none of them pop.
 pub fn Frame.lamps(f: Frame, focus: V3) -> [f32; 256] {
-    let best: Vec<(f32, u64)> = []
-    for k in 0..f.fx.len() {
-        let i = f.fx[k]
+    let found: Vec<Lamp> = []
+    for i in f.fx {
         // Dust, rings underfoot and blots of shade give no light, and sparks are too many and too small.
         let shape = i.misc[0]
         if !(shape == SOFT || shape == RING || shape == SLASH || shape == RUNE || shape == BOLT) { continue }
-        let score = lamp_power(i) * lamp_size(i) / (1.0 + lamp_place(i).sub(focus).dot(lamp_place(i).sub(focus)) * 0.004)
+        let at = lamp_place(i)
+        let size = lamp_size(i)
+        let near = at.sub(focus)
+        let score = lamp_power(i) * size / (1.0 + near.dot(near) * 0.004)
         if score < 0.02 { continue }
-        best.push((score, k))
-        let at = best.len() - 1
-        while at > 0 && best[at - 1].0 < score {
-            best.swap(at, at - 1)
+        let col = v3(i.color[0], i.color[1], i.color[2]).mul(lamp_power(i))
+        let twin = found.find_index(|l| l.at.sub(at).dot(l.at.sub(at)) < 2.5)
+        if twin is .Some(k) {
+            let l = found[k]
+            let both = l.col.add(col)
+            // Together they are no brighter than a strong lamp.
+            found[k] = Lamp { at: l.at, size: sim.fmax(l.size, size), col: both.mul(sim.fmin(1.0, 1.2 / sim.fmax(both.brightest(), 0.001))), score: sim.fmax(l.score, score) }
+        } else if found.len() < 128 { found.push(Lamp { at, size, col, score }) }
+    }
+    for k in 1..found.len() {
+        let at = k
+        while at > 0 && found[at - 1].score < found[at].score {
+            found.swap(at, at - 1)
             at -= 1
         }
-        best.truncate(LAMPS + 1)
     }
     let out = [0.0f32; 256]
-    let last = if best.len() > LAMPS { best[LAMPS].0 } else { 0.0 }
-    for n in 0..std.num.min(best.len(), LAMPS) {
-        let (score, k) = best[n]
-        let i = f.fx[k]
-        let p = lamp_place(i)
-        let power = lamp_power(i) * sim.clampf((score - last) / (score * 0.3), 0.0, 1.0) * 2.2
-        let row = [p.x, p.y, p.z, lamp_size(i) * 4.0, i.color[0] * power, i.color[1] * power, i.color[2] * power, 0.0]
+    let last = if found.len() > LAMPS { found[LAMPS].score } else { 0.0 }
+    for n in 0..std.num.min(found.len(), LAMPS) {
+        let l = found[n]
+        let k = sim.clampf((l.score - last) / (l.score * 0.3), 0.0, 1.0) * 2.2
+        let row = [l.at.x, l.at.y, l.at.z, l.size * 3.4, l.col.x * k, l.col.y * k, l.col.z * k, 0.0]
         for j in 0..8u64 { out[n * 8 + j] = row[j] }
     }
     out
