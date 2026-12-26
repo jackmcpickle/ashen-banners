@@ -138,7 +138,7 @@ pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
 }
 
 priv fn scatter(map: sim.Map, mut g: Ground) {
-    let r = sim.Rng.new(4242)
+    let r = sim.Rng.new(4243)
     for c in 0..sim.SIZE * sim.SIZE {
         let p = sim.cell_center(c).add(sim.v2(r.span(0.0 - 0.4, 0.4), r.span(0.0 - 0.4, 0.4)))
         let roll = r.unit()
