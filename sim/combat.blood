@@ -270,6 +270,13 @@ pub fn World.land(mut w: World, i: u64, m: Move) {
     }
 }
 
+/// Drops item `k`; the last item takes its place.
+priv fn drop_at<T>(mut v: Vec<T>, k: u64) {
+    let last = v.len() - 1
+    v.swap(k, last)
+    v.truncate(last)
+}
+
 /// Whether the shot has already gone through this body.
 priv fn Shot.passed(s: Shot, body: Ref) -> bool {
     for r in s.struck { if r == body { return true } }
@@ -310,7 +317,7 @@ pub fn World.step_shots(mut w: World) {
         }
         w.shots[k].pos = s.pos.add(w.shots[k].dir.mul(s.speed * DT))
         w.shots[k].life -= DT
-        if gone || w.shots[k].life <= 0.0 { let _ = try w.shots.swap_remove(k) } else { k += 1 }
+        if gone || w.shots[k].life <= 0.0 { drop_at(mut w.shots, k) } else { k += 1 }
     }
 }
 
@@ -332,6 +339,6 @@ pub fn World.step_zones(mut w: World) {
                 let _ = w.strike(t, Blow { from: z.from, team: z.team, hero: z.hero, origin: z.pos, damage: z.damage, school: z.school, impact: 4.0, slow: z.slow, stun: z.stun })
             }
         }
-        if z.life <= 0.0 { let _ = try w.zones.swap_remove(k) } else { k += 1 }
+        if z.life <= 0.0 { drop_at(mut w.zones, k) } else { k += 1 }
     }
 }
