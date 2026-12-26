@@ -36,7 +36,7 @@ priv fn tile_height(t: sim.Tile, x: f32, y: f32) -> f32 {
         .Cave => 0.0 - 0.10
         .Court => 0.12
         .Thicket => 0.15 + n * 0.2
-        .Cracked | .Sealed => 0.1
+        .Cracked | .Sealed | .Rail => 0.1
         .Road => 0.02 + n * 0.05
         .Grass => 0.05 + n * 0.22
     }
@@ -53,7 +53,7 @@ priv fn tile_color(t: sim.Tile, east: bool) -> V3 {
         .Court => if east { v3(0.225, 0.185, 0.170) } else { v3(0.215, 0.225, 0.205) }
         .Thicket => v3(0.060, 0.105, 0.040)
         .Cave => v3(0.105, 0.110, 0.150)
-        .Cracked | .Sealed => v3(0.12, 0.12, 0.14)
+        .Cracked | .Sealed | .Rail => v3(0.12, 0.12, 0.14)
     }
 }
 

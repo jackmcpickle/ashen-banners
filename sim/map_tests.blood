@@ -28,6 +28,29 @@ test "every lane reaches the enemy citadel" {
     }
 }
 
+test "the middle bridge has unbroken rails, a clear road, and a way up from the water at every corner" {
+    let m = Map.new()
+    let along = v2(102.0, 94.0).sub(BRIDGE).norm()
+    let side = v2(0.0 - along.y, along.x)
+    for i in 0..41u64 {
+        let p = BRIDGE.add(along.mul(i.to_f32() * 0.45 - 9.0))
+        for k in 0..10u64 { assert m.open_at(p.add(side.mul(k.to_f32() * 0.5 - 2.25))) }
+        for s in [1.0f32, 0.0f32 - 1.0] { assert !clear_line(m, p, p.add(side.mul(s * 5.0))) }
+    }
+    for a in [1.0f32, 0.0f32 - 1.0] {
+        for s in [1.0f32, 0.0f32 - 1.0] {
+            // From the water at the foot of the rail to the road at that end of the bridge.
+            let at = BRIDGE.add(along.mul(a * 2.0)).add(side.mul(s * 5.5))
+            let far: f32 = 0.0
+            for p in find_path(m, at, BRIDGE.add(along.mul(a * 14.0))) {
+                far += p.dist(at)
+                at = p
+            }
+            assert far > 0.0 && far < 24.0
+        }
+    }
+}
+
 test "secrets are shut until they are opened" {
     let m = Map.new()
     assert find_path(m, v2(37.0, 84.0), MOONWELL).len() == 0
