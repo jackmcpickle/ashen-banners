@@ -2,16 +2,13 @@
 /// from them.
 namespace scene
 
-/// Whether champion `id` has a sculpted model yet. Its model and texture set have the same number.
-pub fn sculpted(id: u64) -> bool { id < sim.HEROES }
-
-/// The file of its model.
+/// The file of champion `id`'s model. The model and its texture set have the champion's number.
 pub fn model_file(id: u64) -> str { match id { 1 => "assets/luo.abm", 2 => "assets/bao.abm", 3 => "assets/shen.abm", 4 => "assets/han.abm", 5 => "assets/gu.abm", _ => "assets/wei.abm" } }
 
 /// The smallest share of the picture's half height that each level of a champion serves.
 pub const HERO_UNTIL: [f32; 4] = [0.30, 0.10, 0.0, 0.0]
 
-// What a new champion adds: a line in each of these, and in `sculpted` and `model_file` above.
+// What a new champion adds: a line in each of these, and in `model_file` above.
 
 /// How many bones a champion's model uses.
 priv fn hero_bones(id: u64) -> u64 { match id { 1 => LUO_BONES, 2 => BAO_BONES, 3 => SHEN_BONES, 4 => HAN_BONES, 5 => 54, _ => 50 } }

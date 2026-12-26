@@ -49,7 +49,6 @@ pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
     s.notes.drop_front(s.notes.find_index(|n| n.t <= 4.2) ?? s.notes.len())
     for i in 0..sim.MAX_UNITS { if w.units[i].alive && (w.units[i].kind.troop() || beast_kind_of(w.units[i].kind) is .Some(_)) { s.troops[i].step(w.units[i], sim.DT) } }
     for k in 0..sim.HEROES {
-        if !sculpted(w.heroes[k].id.to_u64()) { continue }
         let u = w.units[w.heroes[k].unit.ix.to_u64()]
         s.cast.step(k, w.heroes[k].id.to_u64(), u, w.move_of(u), Mat.at(lift(u.pos, s.height(w, u.pos) + u.z)).rot_y(u.facing), w.time, sim.DT)
     }
@@ -236,7 +235,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         let h = s.height(w, p)
         let at = lift(p, h + u.z)
         let big: f32 = if u.kind is .Citadel { 10.5 } else if u.kind is .Tower { 9.0 } else if u.kind.boss() { 6.0 } else { 1.8 }
-        if !u.kind.fixed() && !u.kind.troop() && beast_kind_of(u.kind) is .None {
+        if u.kind is .Sleeper {
             let o = s.motions[i]
             o.follow(w, u, s.time, s.dt)
             s.motions[i] = o
@@ -267,7 +266,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         let sink: f32 = if u.act is .Dead && !u.kind.fixed() && !(u.kind is .Hero) { sim.fmax(u.dead_t - 1.1, 0.0) * 0.8 } else { 0.0 }
         s.frame.rim = if !(u.kind is .Hero) { 0.0 } else if mine { 3.0 } else if u.team is .Jade { 1.0 } else { 2.0 }
         let seat_of = u.hero.to_u64()
-        if u.kind is .Hero && sculpted(w.heroes[seat_of].id.to_u64()) {
+        if u.kind is .Hero {
             s.cast.draw(mut s.frame, seat_of, w.heroes[seat_of].id.to_u64(), Mat.at(at).rot_y(u.facing), team_color(u.team), alpha, show, if u.flash > 0.0 { 0.30 } else { 0.0 })
             if w.heroes[seat_of].id == 3 {
                 let bones = s.cast.bones(seat_of, Mat.at(at).rot_y(u.facing), alpha)
@@ -346,8 +345,7 @@ pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
     let at = lift(spot, h)
     // The champion stands right of centre, clear of the panel.
     let fwd = lift(sim.from_angle(face), 0.0)
-    let side = v3(-fwd.z, 0.0, fwd.x)
-    s.portrait(at, fwd, 1.95 * hero_kit(id, team_color(team)).size)
+    s.portrait(at, fwd, 1.95 * hero_size(id))
     s.dt = 0.0
     s.last = s.time
     // Units other than buildings stay out of the picture.
@@ -357,17 +355,11 @@ pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
     mist(mut s.frame, s.cam, s.time)
     let still = Motion {}
     for u in w.units { if u.alive && u.kind is .Tower | .Citadel { draw_unit(mut s.frame, w, u, Mat.at(lift(u.pos, s.ground.at(u.pos))).rot_y(u.facing), s.time, still) } }
-    if sculpted(id) {
-        let base = Mat.at(at).rot_y(face + 0.12)
-        let u = sim.Unit {}
-        s.cast.step(0, id, u, sim.Move {}, base, s.time, sim.DT)
-        s.frame.rim = if jade { 1.0 } else { 2.0 }
-        s.cast.draw(mut s.frame, 0, id, base, team_color(team), 1.0, 1.0, 0.0)
-        s.frame.rim = 0.0
-    } else {
-        let k = hero_kit(id, team_color(team))
-        let r = draw_body(mut s.frame, Mat.at(at).rot_y(face + 0.18), idle_pose(id, s.time, 0.4), k, 0.0)
-        dress_hero(mut s.frame, id, r, k, Wind { drag: fwd.mul(1.1).add(side.mul(0.7)), swing: 0.0, time: s.time, size: k.size, limp: 0.0 }, 0.0)
-    }
+    let base = Mat.at(at).rot_y(face + 0.12)
+    let u = sim.Unit {}
+    s.cast.step(0, id, u, sim.Move {}, base, s.time, sim.DT)
+    s.frame.rim = if jade { 1.0 } else { 2.0 }
+    s.cast.draw(mut s.frame, 0, id, base, team_color(team), 1.0, 1.0, 0.0)
+    s.frame.rim = 0.0
     foot_ring(mut s.frame, at.add(v3(0.0, 0.06, 0.0)), 1.2, hero_glow(id), 0.45)
 }

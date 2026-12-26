@@ -1,0 +1,330 @@
+/// The Sleeper and the Serpent, the last two bodies that are built here from rigid parts: their meshes, and how
+/// they move. All of this goes when they are sculpted, with their numbers in models.blood.
+namespace scene
+
+/// Joint angles of the Sleeper in radians. Arms hang at 0 and rise forward; `ry` and `ly` swing them outward.
+@derive(Copy)
+pub struct Pose {
+    crouch: f32 = 0.0
+    lean: f32 = 0.0
+    twist: f32 = 0.0
+    /// Sideways tilt of the hips, toward the right hand.
+    roll: f32 = 0.0
+    fall: f32 = 0.0
+    hop: f32 = 0.0
+    ra: f32 = 0.35
+    ry: f32 = 0.0
+    re: f32 = 0.5
+    la: f32 = 0.2
+    ly: f32 = 0.0
+    le: f32 = 0.4
+    rl: f32 = 0.0
+    ll: f32 = 0.0
+    rk: f32 = 0.0
+    lk: f32 = 0.0
+    /// How far the feet stand apart.
+    wide: f32 = 0.06
+    /// Head turn and nod on top of the chest's.
+    look: f32 = 0.0
+    nod: f32 = 0.0
+    /// The angle of the pillar in his hand: 0 points it forward of the forearm, negative lays it along the arm.
+    wp: f32 = 0.55
+}
+
+/// Part of the way from `a` to `b`.
+priv fn Pose.mix(a: Pose, b: Pose, t: f32) -> Pose {
+    Pose {
+        crouch: sim.mix(a.crouch, b.crouch, t), lean: sim.mix(a.lean, b.lean, t), twist: sim.mix(a.twist, b.twist, t), roll: sim.mix(a.roll, b.roll, t),
+        fall: sim.mix(a.fall, b.fall, t), hop: sim.mix(a.hop, b.hop, t),
+        ra: sim.mix(a.ra, b.ra, t), ry: sim.mix(a.ry, b.ry, t), re: sim.mix(a.re, b.re, t), la: sim.mix(a.la, b.la, t), ly: sim.mix(a.ly, b.ly, t), le: sim.mix(a.le, b.le, t),
+        rl: sim.mix(a.rl, b.rl, t), ll: sim.mix(a.ll, b.ll, t), rk: sim.mix(a.rk, b.rk, t), lk: sim.mix(a.lk, b.lk, t), wide: sim.mix(a.wide, b.wide, t),
+        look: sim.mix(a.look, b.look, t), nod: sim.mix(a.nod, b.nod, t), wp: sim.mix(a.wp, b.wp, t),
+    }
+}
+
+/// What the Sleeper carries over from one frame to the next, so that his joints ease.
+@derive(Copy)
+pub struct Motion { gen: u32 = 0, pose: Pose = Pose {} }
+
+/// Moves `m` on by `dt`. A `dt` of 0 settles everything at once.
+pub fn Motion.follow(mut m: Motion, w: sim.World, u: sim.Unit, time: f32, dt: f32) {
+    let want = sleeper_pose(w, u, time)
+    if dt <= 0.0 || m.gen != u.gen {
+        m.gen = u.gen
+        m.pose = want
+        return
+    }
+    // Blows snap; steps and stances flow.
+    let rate: f32 = match u.act { .Idle => 11.0, .Run => 18.0, .Dead => 24.0, _ => 38.0 }
+    m.pose = m.pose.mix(want, 1.0 - std.f32.exp(-dt * rate))
+}
+
+/// Runs -1 (drawn back) to 1 (followed through), crossing 0 as the blow lands at `at`. The draw is
+/// slow and the cut is fast; afterwards the weight carries on a little before it settles.
+priv fn swing(t: f32, at: f32, dur: f32) -> f32 {
+    if t < at * 0.62 { -ease(t / (at * 0.62)) * 1.12 }
+    else if t < at * 1.30 {
+        let k = (t - at * 0.62) / (at * 0.68)
+        -1.12 + 2.24 * k * k * (3.0 - 2.0 * k)
+    }
+    else { 1.12 - 0.85 * ease((t - at * 1.30) / sim.fmax(dur - at * 1.30, 0.05)) }
+}
+
+/// How the Sleeper stands. The sim never has him guard, dash, reel or fall but to die.
+pub fn sleeper_pose(w: sim.World, u: sim.Unit, time: f32) -> Pose {
+    let p = sleeper_act(w, u, time)
+    // Every hit shows as a jolt through the body, whatever it's doing.
+    let jolt: f32 = if u.act is .Dead || u.since_hit > 0.3 { 0.0 } else { (1.0 - u.since_hit / 0.3) * (if u.act is .Idle | .Run { 1.0 } else { 0.45 }) }
+    if jolt <= 0.0 { return p }
+    let side: f32 = if (u.hp * 7.0).to_i64() % 2 == 0 { 1.0 } else { -1.0 }
+    Pose { lean: p.lean + jolt * 0.24, twist: p.twist + side * jolt * 0.30, nod: p.nod + jolt * 0.25, crouch: p.crouch + jolt * 0.07, la: p.la - jolt * 0.35, look: p.look + side * jolt * 0.25, ..p }
+}
+
+priv fn sleeper_act(w: sim.World, u: sim.Unit, time: f32) -> Pose {
+    let t = u.act_t
+    match u.act {
+        .Run => {
+            // Two steps to a cycle: the free leg folds as it passes, the body rises over the planted one, and
+            // hips and shoulders turn against each other.
+            let s = u.stride * 0.8
+            let k: f32 = 0.62
+            let a = std.f32.sin(s)
+            let b = std.f32.cos(s)
+            Pose {
+                lean: -0.16, hop: sim.fabs(b) * 0.045 - 0.02, twist: a * 0.24, roll: b * 0.09,
+                rl: a * k + 0.08, ll: -a * k + 0.08, rk: sim.fmax(b, 0.0) * 1.5 * k + 0.12, lk: sim.fmax(-b, 0.0) * 1.5 * k + 0.12, crouch: 0.05,
+                ra: 0.35 - a * 0.30, la: 0.15 + a * 0.75, re: 0.75, le: 1.0, ry: 0.15, ly: 0.10, wp: 0.35, nod: 0.10,
+            }
+        }
+        .Dead => {
+            // Knees go first, then the rest.
+            let k = ease(t / 0.42)
+            Pose { fall: 1.50 * k * k, crouch: 0.35 * ease(t / 0.18) * (1.0 - k), lean: 0.2 * (1.0 - k), ra: 1.2, la: 1.0, ry: 0.9, ly: 0.9, rl: 0.35 * k, rk: 0.5, lk: 0.2, wide: 0.10, nod: 0.2 }
+        }
+        .Light | .Heavy => {
+            let m = w.move_of(u)
+            let s = swing(t, m.at, m.dur)
+            // The slam comes down overhead with both arms; a blow goes across.
+            if m.shape is .Ring { return Pose { ra: 1.75 - s * 1.25, la: 1.75 - s * 1.25, re: 0.35, le: 0.35, ry: -0.28, ly: -0.28, wp: -0.75 - s * 0.55, lean: 0.28 - s * 0.58, crouch: sim.fmax(s, 0.0) * 0.42, hop: sim.fmax(1.0 - s * s, 0.0) * 0.80, rl: 0.55, ll: -0.35, rk: 0.4, lk: 0.4, wide: 0.16, nod: -0.1 } }
+            Pose { ra: 1.9 - (s + 1.0) * 0.75, re: 0.6 - s * 0.35, la: 0.5 + s * 0.3, le: 0.7, wp: -0.9, twist: -sim.clampf(s, -1.0, 1.0) * 0.55, lean: 0.12 - s * 0.32, crouch: 0.10 + sim.fmax(s, 0.0) * 0.14, rl: 0.35 + s * 0.1, ll: -0.35, wide: 0.16 }
+        }
+        _ => {
+            // Standing easy, his weight shifting from foot to foot.
+            let seed = u.home.x + u.home.y * 3.1 + u.gen.to_f32()
+            let breath = std.f32.sin(time * 1.9 + seed) * 0.03
+            let shift = std.f32.sin(time * 0.55 + seed * 1.7)
+            let glance = std.f32.smoothstep(0.55, 0.95, std.f32.sin(time * 0.37 + seed * 2.3)) * 0.55
+            Pose { lean: -0.03 + breath, crouch: 0.05, roll: shift * 0.03, twist: shift * 0.05, ra: 0.45 + breath, re: 0.7, la: 0.1 - breath, ly: 0.12, rl: 0.16, ll: -0.14, wp: 0.75, wide: 0.10, look: glance }
+        }
+    }
+}
+
+/// Three times a man's size, with a broken pillar for a club.
+pub fn sleeper(mut f: Frame, base: Mat, p: Pose, fl: f32) {
+    let stone = v3(1.0, 1.0, 1.0)
+    let root = base.scale(3.0, 3.0, 3.0).move_by(0.0, p.hop, 0.0).move_by(0.0, sim.clampf(p.fall, 0.0, 1.0) * 0.16, 0.0).rot_z(p.fall)
+    let hips = root.move_by(0.0, 0.92 - p.crouch * 0.6, 0.0).rot_x(p.roll).rot_y(p.twist * 0.25)
+    for s in 0..2u64 {
+        let right = s == 0
+        let z: f32 = if right { 1.0 } else { -1.0 }
+        let a = (if right { p.rl } else { p.ll }) + p.crouch * 1.1
+        let b = (if right { p.rk } else { p.lk }) + p.crouch * 2.0
+        let t = hips.move_by(0.0, 0.0, z * 0.150).rot_x(-z * p.wide).rot_z(a)
+        f.put(M_SLEEPER_LIMB, t.scale(1.15, 1.0, 1.15), stone, 0.0, fl)
+        f.put(M_SLEEPER_LIMB, t.move_by(0.0, -0.45, 0.0).rot_z(-b), stone, 0.0, fl)
+    }
+    let chest = hips.rot_y(p.twist * 0.75).rot_z(p.lean)
+    f.put(M_SLEEPER, chest, stone, 0.0, fl)
+    let r = chest.move_by(0.0, 0.485, 0.360).rot_y(-p.ry).rot_x(-0.12).rot_z(p.ra)
+    let rf = r.move_by(0.0, -0.30, 0.0).rot_z(p.re)
+    f.put(M_SLEEPER_LIMB, r, stone, 0.0, fl)
+    f.put(M_SLEEPER_LIMB, rf, stone, 0.0, fl)
+    let l = chest.move_by(0.0, 0.485, -0.360).rot_y(p.ly).rot_x(0.12).rot_z(p.la)
+    f.put(M_SLEEPER_LIMB, l.rot_y(sim.PI), stone, 0.0, fl)
+    f.put(M_SLEEPER_LIMB, l.move_by(0.0, -0.30, 0.0).rot_z(p.le), stone, 0.0, fl)
+    f.put(M_RUIN, rf.move_by(0.0, -0.305, 0.0).rot_z(p.wp), stone, 0.0, fl * 0.5)
+    f.put(M_SLEEPER_HEAD, chest.move_by(0.0, 0.62, 0.0).rot_y(p.look - p.twist * 0.5).rot_z(p.nod - p.lean * 0.65), stone, 0.0, fl)
+}
+
+pub fn serpent(mut f: Frame, u: sim.Unit, base: Mat, time: f32, fl: f32) {
+    let plain = v3(1.0, 1.0, 1.0)
+    let t = sim.clampf(u.act_t / sim.fmax(u.act_dur, 0.1), 0.0, 1.0)
+    // Draw back, then strike.
+    let lunge: f32 = if u.act is .Light { std.f32.sin(sim.clampf((t - 0.18) / 0.62, 0.0, 1.0) * sim.PI) - std.f32.sin(sim.clampf(t / 0.28, 0.0, 1.0) * sim.PI) * 0.30 } else { 0.0 }
+    let rear: f32 = if u.act is .Heavy { std.f32.sin(t * sim.PI) } else { 0.0 }
+    let sink: f32 = if u.act is .Dead { u.dead_t * 1.6 } else { 0.0 }
+    let spine: Vec<V3> = []
+    for k in 0..15u64 {
+        let q = k.to_f32() / 14.0
+        // From the tail in the water, over one hump, up to the neck.
+        let hump = std.f32.sin(sim.clampf((q - 0.15) / 0.45, 0.0, 1.0) * sim.PI) * 0.75
+        spine.push(v3(
+            -5.4 + q * 5.9 + q * q * lunge * 2.6 - std.f32.sin(q * 3.1) * 0.0,
+            q * q * q * 3.0 * (1.0 + rear * 0.5) - 0.30 + hump - lunge * q * q * 1.5 - sink,
+            std.f32.sin(q * 6.5 - time * 1.9) * (1.05 - q) * 1.35,
+        ))
+    }
+    for k in 0..14u64 {
+        let d = spine[k + 1].sub(spine[k])
+        let q = k.to_f32() / 13.0
+        let r = 0.36 + std.f32.sin(q * 2.6 + 0.25) * 0.62
+        let x = d.norm()
+        let z = x.cross(v3(0.0, 1.0, 0.0)).norm()
+        let m = base.mul(Mat { x: x.mul(d.length() * 0.92), y: z.cross(x).mul(r), z: z.mul(r), t: spine[k].mix(spine[k + 1], 0.5) })
+        f.put(M_COIL, m, plain, 0.0, fl)
+    }
+    let h = base.mul(Mat.at(spine[14])).move_by(0.32, 0.12, 0.0).rot_y(std.f32.sin(time * 0.9) * 0.18 * (1.0 - lunge)).rot_z(-0.22 + rear * 0.5 - lunge * 0.10)
+    f.put(M_SERPENT_HEAD, h, plain, 0.0, fl)
+    let gape = 0.12 + std.f32.sin(time * 1.4) * 0.05 + sim.fmax(lunge, 0.0) * 0.55 + rear * 0.45
+    f.put(M_SERPENT_JAW, h.move_by(-0.18, -0.20, 0.0).rot_z(-gape), plain, 0.0, fl)
+    for s in 0..2u64 {
+        let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+        f.put(M_BALL, h.move_by(0.30, 0.235, z * 0.360).scale(0.10, 0.065, 0.055), v3(1.0, 0.80, 0.22), 3.0, 0.0)
+        // Whiskers.
+        let q = h.move_by(0.88, 0.02, z * 0.20).rot_y(z * -0.5).rot_z(1.0 + std.f32.sin(time * 2.0 + z) * 0.2)
+        f.put(M_LIMB, q.scale(0.055, 0.75, 0.055), v3(0.46, 0.17, 0.05), 0.0, fl)
+        f.put(M_LIMB, q.move_by(0.0, -0.72, 0.0).rot_z(-0.55 + std.f32.sin(time * 2.0 + z + 1.0) * 0.25).scale(0.038, 0.75, 0.038), v3(0.46, 0.17, 0.05), 0.0, fl)
+    }
+}
+
+priv fn boulder(mut m: Mesh, at: Mat, x: f32, y: f32, z: f32, seed: u64) { m.ball(at.scale(x, y, z), 5, 8, 0.13, seed) }
+
+/// A colossus asleep so long that the hill grew over it: slabs, moss, and a light in the chest.
+priv fn sleeper_body(mut m: Mesh) {
+    let o = Mat.id()
+    let stone = v3(0.185, 0.185, 0.200)
+    let moss = v3(0.060, 0.120, 0.035)
+    m.own(stone.mul(0.75), STONE)
+    boulder(mut m, o.move_by(0.0, 0.02, 0.0), 0.200, 0.150, 0.240, 3)
+    m.own(stone, STONE)
+    boulder(mut m, o.move_by(0.0, 0.180, 0.0), 0.210, 0.170, 0.230, 5)
+    boulder(mut m, o.move_by(0.020, 0.400, 0.110).rot_x(0.2), 0.235, 0.190, 0.210, 7)
+    boulder(mut m, o.move_by(0.020, 0.400, -0.110).rot_x(-0.2), 0.235, 0.190, 0.210, 9)
+    boulder(mut m, o.move_by(-0.080, 0.470, 0.0), 0.230, 0.190, 0.300, 11)
+    // Old carving round the core.
+    m.own(stone.mul(1.45), STONE)
+    m.drum(o.move_by(0.215, 0.330, 0.0).rot_z(-sim.PI * 0.5 + 0.10), 0.110, 0.095, 0.0, 0.050, 9, false)
+    m.lamp(v3(0.35, 0.75, 1.0))
+    m.ball(o.move_by(0.262, 0.335, 0.0).scale(0.030, 0.060, 0.060), 6, 9, 0.0, 1)
+    for k in 0..4u64 {
+        let a = 0.8 + k.to_f32() * 1.57
+        m.block(o.move_by(0.235, 0.335, 0.0).rot_x(a), 0.026, 0.008, 0.110, 0.230, 1.0, 0.3)
+    }
+    // The hill it carries: turf, stones, and a small bent pine.
+    m.own(moss, LEAF)
+    boulder(mut m, o.move_by(-0.110, 0.590, 0.0), 0.200, 0.095, 0.290, 13)
+    boulder(mut m, o.move_by(0.010, 0.560, 0.300), 0.180, 0.085, 0.160, 15)
+    boulder(mut m, o.move_by(0.010, 0.560, -0.300), 0.180, 0.085, 0.160, 17)
+    m.own(moss.mul(1.6), LEAF)
+    for k in 0..26u64 {
+        let a = k.to_f32() * 2.4
+        let d = 0.05 + (k % 7).to_f32() * 0.036
+        m.leaf(v3(-0.09 + std.f32.cos(a) * d * 0.7, 0.650 - d * 0.10, std.f32.sin(a) * d * 1.3), v3(std.f32.cos(a) * 0.05, 0.110, std.f32.sin(a) * 0.05), v3(0.012, 0.0, 0.008), v3(0.0, 1.0, 0.0), true)
+    }
+    m.own(LEATHER, WOODEN)
+    m.tube(o, [v3(-0.12, 0.64, 0.12), v3(-0.15, 0.78, 0.13), v3(-0.10, 0.90, 0.17), v3(-0.13, 1.02, 0.20)], [0.026, 0.020, 0.014, 0.004], 6)
+    m.own(moss.mul(0.7), LEAF)
+    for k in 0..4u64 { m.ball(o.move_by(-0.13 + (k % 2).to_f32() * 0.07, 0.86 + k.to_f32() * 0.060, 0.13 + k.to_f32() * 0.022).scale(0.110 - k.to_f32() * 0.014, 0.034, 0.100 - k.to_f32() * 0.012), 4, 8, 0.12, k + 21) }
+}
+
+priv fn sleeper_head(mut m: Mesh) {
+    let o = Mat.id()
+    let stone = v3(0.205, 0.205, 0.220)
+    m.own(stone, STONE)
+    m.loft(o, [Ring { y: -0.010, rx: 0.060, rz: 0.070, x: 0.030, sq: 0.5 }, Ring { y: 0.060, rx: 0.105, rz: 0.100, x: 0.020, sq: 0.55 }, Ring { y: 0.160, rx: 0.110, rz: 0.115, x: 0.004, sq: 0.55 }, Ring { y: 0.240, rx: 0.115, rz: 0.110, sq: 0.45 }, Ring { y: 0.290, rx: 0.070, rz: 0.075, sq: 0.3 }], 12)
+    m.own(stone.mul(1.3), STONE)
+    m.block(o.move_by(0.115, 0.180, 0.0), 0.030, 0.105, 0.0, 0.034, 0.7, 0.95)
+    m.block(o.move_by(0.120, 0.070, 0.0), 0.026, 0.024, 0.0, 0.115, 0.5, 0.7)
+    m.own(stone.mul(0.45), STONE)
+    m.block(o.move_by(0.118, 0.030, 0.0), 0.012, 0.060, 0.0, 0.014, 1.0, 1.0)
+    m.lamp(v3(0.45, 0.85, 1.0))
+    for s in 0..2u64 { m.block(o.move_by(0.118, 0.140, if s == 0 { 0.055 } else { -0.055 }), 0.010, 0.026, 0.0, 0.022, 1.0, 0.7) }
+    m.own(v3(0.060, 0.120, 0.035), LEAF)
+    boulder(mut m, o.move_by(-0.010, 0.285, 0.0), 0.120, 0.045, 0.110, 19)
+    for k in 0..5u64 { m.drum(o.move_by(0.095, 0.045, (k.to_f32() - 2.0) * 0.034).rot_x(sim.PI), 0.020, 0.0, 0.0, 0.110 + (k % 2).to_f32() * 0.050, 5, true) }
+}
+
+/// A stone limb, 0.45 long, banded with moss.
+priv fn sleeper_limb(mut m: Mesh) {
+    let o = Mat.id()
+    let stone = v3(0.180, 0.180, 0.195)
+    m.own(stone, STONE)
+    boulder(mut m, o.move_by(0.0, -0.090, 0.0), 0.105, 0.150, 0.105, 23)
+    boulder(mut m, o.move_by(0.0, -0.320, 0.0), 0.115, 0.165, 0.115, 25)
+    m.own(v3(0.060, 0.120, 0.035), LEAF)
+    boulder(mut m, o.move_by(-0.020, -0.200, 0.0), 0.098, 0.050, 0.100, 27)
+}
+
+/// One coil of the serpent, a metre across, scaled above and pale beneath, with a spine.
+priv fn serpent_coil(mut m: Mesh) {
+    let l = Mat.id().rot_z(-sim.PI * 0.5)
+    m.own(v3(0.030, 0.155, 0.160), METAL)
+    m.loft(l, [ring(-0.70, 0.42, 0.42), ring(-0.35, 0.50, 0.49), ring(0.0, 0.52, 0.50), ring(0.35, 0.50, 0.49), ring(0.70, 0.42, 0.42)], 14)
+    for r in 0..3u64 {
+        for k in 0..7u64 {
+            let a = (k.to_f32() - 3.0) * 0.42 + (r % 2).to_f32() * 0.21
+            let at = Mat.id().move_by(0.42 - r.to_f32() * 0.42, 0.0, 0.0).rot_x(a).move_by(0.0, 0.490, 0.0).rot_z(1.35)
+            m.own(v3(0.045, 0.260, 0.250).mul(0.8 + ((k + r) % 3).to_f32() * 0.25), METAL)
+            m.blade(at.rot_y(sim.PI * 0.5), [v3(-0.10, 0.0, 0.0), v3(0.10, 0.0, 0.0), v3(0.115, 0.22, 0.0), v3(0.0, 0.42, 0.0), v3(-0.115, 0.22, 0.0)], 0.035)
+        }
+    }
+    m.own(v3(0.42, 0.40, 0.26), SKIN)
+    m.loft(l.move_by(0.10, 0.0, 0.0), [ring(-0.66, 0.36, 0.30), ring(-0.30, 0.46, 0.38), ring(0.30, 0.46, 0.38), ring(0.66, 0.36, 0.30)], 12)
+    m.own(v3(0.46, 0.17, 0.05), CLOTH)
+    m.blade(Mat.id().move_by(0.0, 0.46, 0.0), [v3(0.40, 0.0, 0.0), v3(0.20, 0.30, 0.0), v3(-0.10, 0.34, 0.0), v3(-0.46, 0.62, 0.0), v3(-0.40, 0.20, 0.0), v3(-0.52, 0.0, 0.0)], 0.030)
+}
+
+/// The head without its lower jaw, 1.6 m from crown to snout.
+priv fn serpent_head(mut m: Mesh) {
+    let l = Mat.id().rot_z(-sim.PI * 0.5)
+    let skin = v3(0.036, 0.190, 0.190)
+    m.own(skin, METAL)
+    m.loft(l, [Ring { y: -0.72, rx: 0.34, rz: 0.36, x: 0.06 }, Ring { y: -0.35, rx: 0.44, rz: 0.52, x: -0.02 }, Ring { y: 0.05, rx: 0.36, rz: 0.50, x: -0.02, sq: 0.15 }, Ring { y: 0.45, rx: 0.22, rz: 0.36, x: 0.02, sq: 0.3 }, Ring { y: 0.85, rx: 0.17, rz: 0.27, x: 0.04, sq: 0.35 }, Ring { y: 1.02, rx: 0.08, rz: 0.15, x: 0.07, sq: 0.2 }], 16)
+    m.own(skin.mul(1.6), METAL)
+    for s in 0..2u64 {
+        let z: f32 = if s == 0 { 1.0 } else { -1.0 }
+        // Brow ridges, nostrils, fangs, and branching antlers.
+        m.tube(Mat.id(), [v3(0.62, 0.20, z * 0.14), v3(0.30, 0.34, z * 0.30), v3(-0.05, 0.40, z * 0.38), v3(-0.40, 0.42, z * 0.36)], [0.040, 0.085, 0.075, 0.020], 7)
+        m.ball(Mat.id().move_by(0.93, 0.12, z * 0.12).scale(0.09, 0.06, 0.06), 5, 8, 0.0, 1)
+        m.own(IVORY, STONE)
+        m.tube(Mat.id(), [v3(0.86, -0.08, z * 0.18), v3(0.89, -0.24, z * 0.19), v3(0.84, -0.40, z * 0.17)], [0.040, 0.028, 0.002], 7)
+        for k in 0..4u64 { m.drum(Mat.id().move_by(0.66 - k.to_f32() * 0.16, -0.12, z * (0.24 + k.to_f32() * 0.035)).rot_x(sim.PI), 0.030, 0.0, 0.0, 0.13, 5, true) }
+        m.own(v3(0.40, 0.28, 0.14), WOODEN)
+        m.tube(Mat.id(), [v3(-0.30, 0.36, z * 0.22), v3(-0.62, 0.72, z * 0.36), v3(-1.00, 1.00, z * 0.42), v3(-1.30, 1.38, z * 0.56)], [0.080, 0.064, 0.044, 0.005], 8)
+        m.tube(Mat.id(), [v3(-0.62, 0.72, z * 0.36), v3(-0.60, 1.02, z * 0.50), v3(-0.72, 1.28, z * 0.56)], [0.052, 0.034, 0.004], 7)
+        m.tube(Mat.id(), [v3(-1.00, 1.00, z * 0.42), v3(-1.32, 1.02, z * 0.34), v3(-1.58, 1.16, z * 0.30)], [0.042, 0.026, 0.004], 7)
+        m.own(skin.mul(1.6), METAL)
+    }
+    // Mane.
+    for k in 0..15u64 {
+        let a = (k.to_f32() - 7.0) * 0.26
+        m.own(v3(0.46, 0.17, 0.05).mul(0.7 + (k % 3).to_f32() * 0.25), CLOTH)
+        let at = Mat.id().move_by(-0.50, 0.02, 0.0).rot_x(a).move_by(0.0, 0.38, 0.0).rot_z(1.25 + (k % 2).to_f32() * 0.20)
+        m.blade(at.rot_y(sim.PI * 0.5), [v3(-0.09, 0.0, 0.0), v3(0.09, 0.0, 0.0), v3(0.07, 0.45, 0.0), v3(0.0, 0.85 + (k % 3).to_f32() * 0.14, 0.0), v3(-0.07, 0.45, 0.0)], 0.030)
+    }
+}
+
+/// The lower jaw, hinged at the origin.
+priv fn serpent_jaw(mut m: Mesh) {
+    let l = Mat.id().rot_z(-sim.PI * 0.5)
+    m.own(v3(0.030, 0.150, 0.155), METAL)
+    m.loft(l, [Ring { y: -0.10, rx: 0.12, rz: 0.40, sq: 0.2 }, Ring { y: 0.35, rx: 0.10, rz: 0.32, sq: 0.3 }, Ring { y: 0.85, rx: 0.08, rz: 0.22, sq: 0.3 }, Ring { y: 1.12, rx: 0.04, rz: 0.10, x: -0.02 }], 12)
+    m.own(v3(0.42, 0.07, 0.07), SKIN)
+    m.loft(l.move_by(-0.075, 0.0, 0.0), [Ring { y: 0.0, rx: 0.05, rz: 0.28 }, Ring { y: 0.6, rx: 0.05, rz: 0.20 }, Ring { y: 0.95, rx: 0.02, rz: 0.08 }], 9)
+    m.own(IVORY, STONE)
+    for k in 0..8u64 {
+        let z: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+        let f = (k / 2).to_f32()
+        m.drum(Mat.id().move_by(1.02 - f * 0.20, 0.05, z * (0.13 + f * 0.04)), 0.032, 0.0, 0.0, 0.18 - f * 0.02, 5, true)
+    }
+}
+
+/// The mesh of one of their parts.
+pub fn boss_part(id: u64) -> Mesh {
+    let m = Mesh.new()
+    match id {
+        100 => sleeper_body(mut m), 101 => sleeper_head(mut m), 102 => sleeper_limb(mut m)
+        103 => serpent_coil(mut m), 104 => serpent_head(mut m), _ => serpent_jaw(mut m)
+    }
+    move m
+}

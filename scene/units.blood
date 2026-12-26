@@ -1,0 +1,40 @@
+/// What the match's buildings and bosses look like from moment to moment.
+namespace scene
+
+/// Draws a building or a boss. `base` is its place and heading, `o` what the Sleeper carries over. Everyone else is a model:
+/// see cast.blood, troop_cast.blood and beast_cast.blood.
+pub fn draw_unit(mut f: Frame, w: sim.World, u: sim.Unit, base: Mat, time: f32, o: Motion) {
+    // A short warm flash that never bleaches the body: the jolt does the talking.
+    let fl: f32 = sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.34
+    let team = team_color(u.team)
+    let east = u.team is .Cinder
+    match u.kind {
+        .Sleeper => sleeper(mut f, base, o.pose, fl)
+        .Serpent => serpent(mut f, u, base, time, fl)
+        .Tower => {
+            if u.act is .Dead { rubble(mut f, u, base, 2.0) } else {
+                let side: u64 = if east { 1 } else { 0 }
+                for piece in [K_TOWER + side, K_TOWER_FOOT] { f.put_model(KIT_BASE + piece, [bone(base.rot_y(-u.facing))], team, 1.0, if w.exposed_unit(u) { 0.12 } else { 0.0 }, fl * 0.4) }
+            }
+        }
+        .Citadel => draw_bell(mut f, base.rot_y(sim.PI * 0.25), team, time, if u.act is .Dead { u.dead_t } else { -1.0 }, fl * 0.5)
+        .Wall => { if !(u.act is .Dead) { f.put(M_WALL, base.rot_y((if u.slot == 0 { 0.0 } else { sim.PI }) - u.facing), v3(1.0, 1.0, 1.0), 0.0, fl) } else { rubble(mut f, u, base, 1.4) } }
+        .Seal => { if !(u.act is .Dead) { f.put(M_STELE, base, v3(0.55, 0.42, 1.0), 0.2 + std.f32.sin(time * 2.0) * 0.2, fl) } else { rubble(mut f, u, base, 0.8) } }
+        _ => {}
+    }
+}
+
+priv fn ease(t: f32) -> f32 { std.f32.smoothstep(0.0, 1.0, t) }
+
+/// A fallen building: stones that drop, scatter, and sink away.
+priv fn rubble(mut f: Frame, u: sim.Unit, base: Mat, r: f32) {
+    let sink = sim.clampf(u.dead_t - 4.0, 0.0, 2.0)
+    let drop = ease(u.dead_t / 0.55)
+    for k in 0..16u64 {
+        let a = k.to_f32() * 2.4
+        let d = r * (0.15 + (k % 5).to_f32() * 0.24) * (0.4 + drop * 0.6)
+        let s = r * (0.16 + (k * 7 % 5).to_f32() * 0.055)
+        let h = (1.0 - drop) * r * (1.0 + (k % 4).to_f32() * 0.9) + (if k % 5 == 0 { r * 0.30 } else { 0.0 })
+        f.put(M_ROCK, base.move_by(std.f32.cos(a) * d, h - sink, std.f32.sin(a) * d).rot_y(a).rot_x(a * 1.7 + (1.0 - drop) * 3.0).scale(s, s * 0.8, s), v3(0.17, 0.15, 0.14).mul(0.8 + (k % 3).to_f32() * 0.2), 0.0, 0.0)
+    }
+}

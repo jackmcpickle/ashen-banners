@@ -50,7 +50,7 @@ pub fn Camera.look(eye: V3, at: V3, fov: f32) -> Camera {
     Camera { eye, fwd, right, up: right.cross(fwd), fov }
 }
 
-/// What a vertex is made of: its `mat`, besides TINT, GLOW and PAINT in mesh.blood. As written they are
+/// What a vertex is made of: its `mat`, besides TINT and GLOW in mesh.blood. As written they are
 /// tinted by the instance's colour; add PAINTED to use the vertex colour as is.
 /// `surface_of` and `look_of` in game/native/shade.inc draw them.
 pub const CLOTH: f32 = 3.0
@@ -78,13 +78,10 @@ pub const HAIR: f32 = 14.0
 pub const PATH: f32 = 15.0
 pub const PAINTED: f32 = 20.0
 
-/// The surface of vertices that are only TINT or PAINT. Any mesh number is safe; 0 is no guess.
+/// The surface of vertices that are only TINT. Any mesh number is safe; 0 is no guess.
 pub fn surface_guess(mesh: u64) -> f32 {
     if mesh == M_PINE || mesh == M_MAPLE || mesh == M_BUSH || mesh == M_BAMBOO { return LEAF }
     if mesh == M_ROCK || mesh == M_LANTERN || mesh == M_WALL || mesh == M_STELE || mesh == M_WELL || mesh == M_RUIN { return STONE }
-    if mesh == M_GLAIVE || mesh == M_SABRE || mesh == M_MAUL || mesh == M_STAFF || mesh == M_SCYTHE || mesh == M_SPEAR { return METAL }
-    if mesh == M_CAPE || mesh == M_HEM { return CLOTH }
-    if mesh == M_BOW { return WOODEN }
     if mesh == M_BANNER { return FLAG }
     if mesh == M_TERRAIN { return SOIL }
     0.0

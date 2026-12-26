@@ -178,11 +178,21 @@ test "depth runs from 0 at the near plane to 1 at the far one" {
     assert close(near, 0.0) && close(far, 1.0)
 }
 
+/// Whether nothing has this mesh number any more, or scenery kits took its place.
+priv fn spare_mesh(id: u64) -> bool {
+    let few: Vec<u64> = [0, 1, 2, 4, 13, 14, 16, 17, 18, 31, 34, 110, 111, 114, 115]
+    few.contains(id) || (id >= 6 && id <= 12) || id == 21 || id == 22 || (id >= 35 && id <= 79) || (id >= 84 && id <= 99)
+}
+
+test "a spare mesh number has no mesh, so that drawing one would be noticed" {
+    let spare: Vec<u64> = [id for id in 0..MESHES if spare_mesh(id)]
+    assert spare.len() == 85
+    for id in spare { assert build_mesh(id).idx.is_empty() }
+}
+
 test "every mesh is whole: triangles, real corners, unit normals" {
-    // Numbers that nothing uses any more.
-    let spare: Vec<u64> = [35, 36, 37, 38, 39, 40, 41, 0, 16, 17, 31, 1, 2, 4, 13, 14, 18, 34, 110, 111, 114, 115, 127]
-    for id in 0..128u64 {
-        if id == M_TERRAIN || spare.contains(id) { continue }
+    for id in 0..MESHES {
+        if id == M_TERRAIN || spare_mesh(id) || id == M_CRYSTAL { continue }
         let m = build_mesh(id)
         assert m.idx.len() > 0 && m.idx.len() % 3 == 0
         for i in m.idx { assert i.to_u64() < m.verts.len() }
@@ -191,7 +201,7 @@ test "every mesh is whole: triangles, real corners, unit normals" {
 }
 
 priv fn known(mat: f32) -> bool {
-    for k in [TINT, GLOW, PAINT, CLOTH, SKIN, METAL, STONE, WOODEN, LEAF, SOIL, FLAG, PLAIN, ROOF, FALLS, HAIR, PATH] { if k == mat { return true } }
+    for k in [TINT, GLOW, CLOTH, SKIN, METAL, STONE, WOODEN, LEAF, SOIL, FLAG, PLAIN, ROOF, FALLS, HAIR, PATH] { if k == mat { return true } }
     false
 }
 
@@ -297,6 +307,7 @@ test "a match in full swing always makes a drawable frame" {
         s.after_step(w, 0)
         if t % 300 != 0 { continue }
         view(mut s, w, (t / 300) % 6)
+        for id in 0..MESHES { assert s.frame.solid[id].is_empty() || !spare_mesh(id) }
         draw_hud(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
         draw_minimap(mut s.frame, w, 0, SW, SH, 1.0, 0.0)
         draw_notes(mut s.frame, s.fonts, s.notes, SW, 1.0)
@@ -391,16 +402,16 @@ test "what looks solid stands on solid ground, so no prop invents a wall" {
     assert walls > 500 && stray == 0
 }
 
-test "joints ease from one action to the next, and settle at once when told to" {
+test "the Sleeper's joints ease from one action to the next, and settle at once when told to" {
     let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
-    let u = w.units[w.heroes[0].unit.ix.to_u64()]
+    let u = sim.Unit { kind: .Sleeper, since_hit: 9.0 }
     let m = Motion {}
     m.follow(w, u, 1.0, 0.0)
     let stand = m.pose.lean
     u.act = .Run
     u.stride = 0.9
     m.follow(w, u, 1.016, 0.016)
-    let run = pose_of(w, u, 1.016).lean
+    let run = sleeper_pose(w, u, 1.016).lean
     assert m.pose.lean < stand && m.pose.lean > run
     m.follow(w, u, 1.016, 0.0)
     assert close(m.pose.lean, run)
@@ -571,7 +582,7 @@ test "a champion pressed against the lens thins out, sculpted or not" {
         w.units[j].z = sim.fmax(e.y - 1.0 - s.ground.at(w.units[j].pos), 0.0)
         s.world(w, 2, 1.0)
         assert w.units[i].alive && s.bodies[j] == 0.0
-        if sculpted(id) { for b in s.frame.waiting[id] { assert b.color[3] == 0.0 } }
+        for b in s.frame.waiting[id] { assert b.color[3] == 0.0 }
     }
 }
 
@@ -885,5 +896,24 @@ test "a crown far away costs no more than twice the triangles of the cards it st
         for v in near.verts { a = sim.fmax(a, v.y) }
         for v in far.verts { b = sim.fmax(b, v.y) }
         assert sim.fabs(a - b) < 1.0
+    }
+}
+
+test "both bosses are drawn from meshes that exist, whatever they are doing" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    for kind in [sim.Kind.Sleeper, sim.Kind.Serpent] {
+        for act in [sim.Act.Idle, sim.Act.Run, sim.Act.Light, sim.Act.Heavy, sim.Act.Dead] {
+            let u = sim.Unit { kind, act, act_t: 0.6, act_dur: 1.6, stride: 1.0 }
+            let o = Motion {}
+            if kind is .Sleeper { o.follow(w, u, 1.0, 0.0) }
+            let f = Frame.new()
+            draw_unit(mut f, w, u, Mat.id(), 1.0, o)
+            let parts: u64 = 0
+            for id in 0..MESHES {
+                parts += f.solid[id].len()
+                assert f.solid[id].is_empty() || !spare_mesh(id)
+            }
+            assert parts > 8
+        }
     }
 }

@@ -5,22 +5,12 @@ pub const M_BALL: u64 = 3
 pub const M_WILLOW: u64 = 4
 /// A tapering metre that hangs from the origin.
 pub const M_LIMB: u64 = 5
-pub const M_GLAIVE: u64 = 6
-pub const M_SABRE: u64 = 7
-pub const M_MAUL: u64 = 8
-pub const M_STAFF: u64 = 9
-pub const M_BOW: u64 = 10
-pub const M_SCYTHE: u64 = 11
-pub const M_SPEAR: u64 = 12
 pub const M_PINE: u64 = 13
 pub const M_MAPLE: u64 = 14
 pub const M_ROCK: u64 = 15
 pub const M_BUSH: u64 = 18
 pub const M_LANTERN: u64 = 19
 pub const M_BANNER: u64 = 20
-/// A link of hanging cloth, and its loose end.
-pub const M_CAPE: u64 = 21
-pub const M_HEM: u64 = 22
 pub const M_SNAG: u64 = 23
 pub const M_FERN: u64 = 24
 pub const M_QUAD: u64 = 25
@@ -32,26 +22,10 @@ pub const M_WELL: u64 = 30
 pub const M_RUIN: u64 = 32
 pub const M_ARROW: u64 = 33
 pub const M_BAMBOO: u64 = 34
-/// The champions' parts: see `bodies.blood`.
-pub const M_HERO: u64 = 35
-pub const M_THIGH: u64 = 77
-/// Troop bodies and shields: Jade's, then Cinder's.
-pub const M_SOLDIER: u64 = 78
+/// What the fallen let go of, Jade's and then Cinder's.
 pub const M_SHIELD: u64 = 80
-/// Troop heads: two each for spears, archers and captains.
 pub const M_HELM: u64 = 82
-pub const M_CAPTAIN: u64 = 88
-pub const M_ARM: u64 = 89
-pub const M_FORE: u64 = 90
-pub const M_SHIN: u64 = 91
-pub const M_BANDIT: u64 = 92
-pub const M_BANDIT_HEAD: u64 = 93
-pub const M_WOLF: u64 = 94
-pub const M_WOLF_HEAD: u64 = 95
-pub const M_WOLF_LEG: u64 = 96
-pub const M_CLAY: u64 = 97
-pub const M_CLAY_HEAD: u64 = 98
-pub const M_CLAY_LIMB: u64 = 99
+/// The bosses' parts: see `bosses.blood`.
 pub const M_SLEEPER: u64 = 100
 pub const M_SLEEPER_HEAD: u64 = 101
 pub const M_SLEEPER_LIMB: u64 = 102
@@ -80,8 +54,7 @@ pub const M_CRYSTAL: u64 = 127
 pub const MESHES: u64 = 128
 
 pub fn build_mesh(id: u64) -> Mesh {
-    if id >= M_HERO && id < M_THIGH { return hero_part((id - M_HERO) / PARTS, (id - M_HERO) % PARTS) }
-    if id >= M_THIGH && id <= M_SERPENT_JAW { return troop_part(id) }
+    if id >= M_SLEEPER && id <= M_SERPENT_JAW { return boss_part(id) }
     let m = Mesh.new()
     match id {
         3 => {
@@ -92,9 +65,9 @@ pub fn build_mesh(id: u64) -> Mesh {
             m.tint(1.0, CLOTH)
             m.drum(Mat.id().rot_x(sim.PI), 0.5, 0.36, 0.0, 1.0, 9, true)
         }
-        6 | 7 | 8 | 9 | 10 | 11 | 12 | 33 => weapon(mut m, id)
+        33 => arrow(mut m), 80 => flung_shield(mut m, false), 81 => flung_shield(mut m, true), 82 => flung_helm(mut m, false), 83 => flung_helm(mut m, true)
         15 => rock(mut m), 
-        19 => lantern(mut m), 20 => banner(mut m), 21 => cloth(mut m, false), 22 => cloth(mut m, true)
+        19 => lantern(mut m), 20 => banner(mut m)
         23 => snag(mut m), 24 => fern(mut m), 25 => square(mut m), 26 => lake(mut m)
         28 => cracked_wall(mut m), 29 => seal_stone(mut m), 30 => well(mut m), 32 => ruin(mut m)
         106 => grass(mut m), 107 => reeds(mut m), 108 => flowers(mut m), 109 => lilies(mut m)

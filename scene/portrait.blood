@@ -6,6 +6,9 @@ const PORTRAIT_SHARE: f32 = 0.66
 const PORTRAIT_FEET: f32 = 0.77
 const PORTRAIT_FOV: f32 = 0.62
 
+/// How big the title screen takes each champion to be, next to a man of usual size.
+pub fn hero_size(id: u64) -> f32 { match id { 0 | 5 => 1.08, 1 => 0.99, 2 => 1.20, 3 => 1.04, _ => 1.03 } }
+
 /// Places the camera before a champion who stands at `at` and faces `fwd`, right of the panel, and lights
 /// them: a warm key on the face from the front and side, a cool rim from behind, and a little fill.
 pub fn Stage.portrait(mut s: Stage, at: V3, fwd: V3, tall: f32) {

@@ -5,7 +5,6 @@ namespace scene
 /// How a vertex takes colour: tinted by its instance, tinted and self-lit, or painted as is.
 pub const TINT: f32 = 0.0
 pub const GLOW: f32 = 1.0
-pub const PAINT: f32 = 2.0
 
 @repr(C) @derive(Copy)
 pub struct Vert { px: f32, py: f32, pz: f32, nx: f32, ny: f32, nz: f32, r: f32, g: f32, b: f32, mat: f32 }
@@ -359,3 +358,15 @@ pub fn Mesh.pipe(mut m: Mesh, at: Mat, r0: f32, r1: f32, y0: f32, y1: f32, sides
         for k in [a, a + 1, b, b, a + 1, b + 1] { m.idx.push(k) }
     }
 }
+
+// Colours and shapes that many meshes share.
+
+const BRASS: V3 = V3 { x: 0.62, y: 0.38, z: 0.10 }
+const IRON: V3 = V3 { x: 0.17, y: 0.165, z: 0.175 }
+const LEATHER: V3 = V3 { x: 0.13, y: 0.070, z: 0.038 }
+const INK: V3 = V3 { x: 0.022, y: 0.018, z: 0.022 }
+const FLESH: V3 = V3 { x: 0.50, y: 0.29, z: 0.185 }
+const IVORY: V3 = V3 { x: 0.58, y: 0.50, z: 0.36 }
+
+priv fn ring(y: f32, rx: f32, rz: f32) -> Ring { Ring { y, rx, rz } }
+priv fn ring_at(y: f32, rx: f32, rz: f32, x: f32) -> Ring { Ring { y, rx, rz, x } }
