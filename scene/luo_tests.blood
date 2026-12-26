@@ -1,0 +1,44 @@
+/// Luo Qing's moves, against what the sim says of them.
+namespace scene
+
+/// Where the blade in the hand `b` points.
+priv fn luo_blade_way(bones: [Mat; 60], b: u64) -> V3 { bones[b].after(luo_build().place(b)).x }
+
+test "each of Luo Qing's cuts lands with a blade ahead, and the first four take turns between her hands" {
+    let idle = luo_idle(0.0)
+    for k in 0..6u64 {
+        let m = sim.light_move(1, k.to_u8())
+        let u = sim.Unit { act: .Light, act_ix: k.to_u8(), act_t: m.at, act_dur: m.dur }
+        let bones = luo_stance(u, m, idle, 0.0).solve_as(luo_build())
+        let (right, left) = (luo_blade_way(bones, B_ARM_R + 3).x, luo_blade_way(bones, B_ARM_L + 3).x)
+        assert sim.fmax(right, left) > 0.9
+        if k < 4 { assert (right > left) == (k % 2 == 0) }
+    }
+}
+
+test "Luo Qing's bones all fit in the frame, and no two of her strands share one" {
+    let used: [bool; 60] = [false; 60]
+    for s in luo_strands() {
+        for k in s.bone..s.bone + s.n {
+            assert k >= B_LOOSE && k < LUO_BONES && !used[k]
+            used[k] = true
+        }
+    }
+}
+
+test "a calm strand isn't thrown past its owner when they stop dead" {
+    let most: [f32; 2] = [-9.0, -9.0]
+    for k in 0..2u64 {
+        let swing = Swing.new()
+        let tail = Strand { bone: B_LOOSE, from: B_HIPS, joint: [v3(-0.10, 1.10, 0.0), v3(-0.12, 0.50, 0.0), v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0)], n: 1, pace: 1.5, hang: 1.0, calm: if k == 0 { 0.0 } else { 2.0 } }
+        let x: f32 = 0.0
+        for n in 0..60u64 {
+            if n < 30 { x += 31.0 * sim.DT }
+            let bones = Stance {}.solve()
+            for b in 0..60u64 { bones[b].t.x += x }
+            swing.step([tail], mut bones, Build {}, v3(0.0, 0.0, 0.0), 0.0, sim.DT)
+            if n >= 30 { most[k] = sim.fmax(most[k], swing.p[0].x - x) }
+        }
+    }
+    assert most[1] < most[0]
+}

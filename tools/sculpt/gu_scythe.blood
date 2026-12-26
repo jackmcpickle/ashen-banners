@@ -1,0 +1,165 @@
+/// The lantern scythe. It lies along +X with its blade out toward -Y, and its bone is where the right
+/// hand holds it.
+namespace tools.sculpt
+
+priv fn gu_shaft() -> Curve {
+    curve([
+        Knot { p: v(-1.050, 0.014, 0.0), r: 0.0195, q: 0.0195 }
+        Knot { p: v(-0.500, 0.000, 0.0), r: 0.0205, q: 0.0205 }
+        Knot { p: v(0.120, 0.000, 0.0), r: 0.0215, q: 0.0215 }
+        Knot { p: v(0.430, 0.045, 0.0), r: 0.0225, q: 0.0225 }
+        Knot { p: v(0.680, 0.165, 0.0), r: 0.0235, q: 0.0235 }
+        Knot { p: v(0.890, 0.225, 0.0), r: 0.0245, q: 0.0245 }
+        Knot { p: v(1.060, 0.150, 0.0), r: 0.0245, q: 0.0245 }
+        Knot { p: v(1.125, -0.020, 0.0), r: 0.0200, q: 0.0200 }
+    ], 10)
+}
+
+fn gu_scythe_shaft() -> Raw {
+    let line = gu_shaft()
+    let m = solid(Room { lo: v(-1.170, -0.140, -0.055), hi: v(1.160, 0.270, 0.055), cell: 0.0035, slack: 1.6 }, { p =>
+        let n = line.near(p)
+        // Old wood: long twisted ribs and a few knots.
+        let a = std.f32.atan2(n.side, n.rise)
+        let d = n.far - n.r - 0.0017 * std.f32.sin(a * 3.0 + n.t * 40.0) - 0.0020 * noise(p.mul(30.0))
+        // Collars, wherever the shaft bends to.
+        for c in GU_COLLARS {
+            let along = ab(n.t - c) * 2.35
+            d = join(d, rim(n.far - n.r - 0.0055, along - 0.017, 0.004))
+            d = join(d, std.f32.sqrt((n.far - n.r - 0.0050) * (n.far - n.r - 0.0050) + (along - 0.020) * (along - 0.020)) - 0.0050)
+        }
+        // A clawed gold foot.
+        join(d, seg(p, v(-1.030, 0.014, 0.0), v(-1.150, 0.040, 0.0), 0.0285, 0.0060))
+    })
+    m.paint({ s =>
+        let t = line.near(s.p).t
+        let metal = s.p.x < -1.000
+        for c in GU_COLLARS { if ab(t - c) * 2.35 < 0.0255 { metal = true } }
+        if metal { gu_gold(s) } else { Paint { gloss: 0.25, ..dull(v(0.055, 0.024, 0.016), s) } }
+    })
+    m.bind(scene.B_WEAPON)
+    m.care = 1.5
+    m.afar = 2.5
+    move m
+}
+
+fn gu_scythe_blade() -> Raw {
+    let o = outline([
+        .Corner { x: 1.030, y: 0.235 }
+        .Bend { x: 1.150, y: 0.060 }
+        .Bend { x: 1.200, y: -0.190 }
+        .Bend { x: 1.165, y: -0.480 }
+        .Bend { x: 1.035, y: -0.780 }
+        .Bend { x: 0.810, y: -1.030 }
+        .Corner { x: 0.420, y: -1.250 }
+        .Bend { x: 0.710, y: -0.950 }
+        .Bend { x: 0.880, y: -0.690 }
+        .Bend { x: 0.970, y: -0.430 }
+        .Bend { x: 0.995, y: -0.200 }
+        .Bend { x: 1.010, y: 0.030 }
+    ], 7)
+    let m = solid(Room { lo: v(0.400, -1.275, -0.028), hi: v(1.225, 0.260, 0.028), cell: 0.0034 }, { p =>
+        let e = 0.0 - o.edge(p.x, p.y)
+        // Thick along the back and ground away toward both edges, the inner one far more.
+        let thick = 0.0045 + 0.0085 * step(0.0, 0.070, e)
+        hi(0.0 - e, (ab(p.z) - lo(thick, hi(e, 0.0) * 0.30 + 0.0006)) * 0.94)
+    })
+    m.paint({ s =>
+        let e = 0.0 - o.edge(s.p.x, s.p.y)
+        let bright = step(0.040, 0.004, e)
+        // Dark steel with a violet cast, scratched, and worn bright at the edge.
+        let c = v(0.046, 0.038, 0.060).mix(v(0.300, 0.265, 0.340), bright)
+        let worn = 0.60 + 0.5 * noise(s.p.mul(20.0)) + 0.35 * noise(v(s.p.x * 150.0, s.p.y * 24.0, 2.0))
+        Paint { col: c.mul(worn), mat: scene.METAL, gloss: mix(0.40, 0.70, bright) }
+    })
+    m.bind(scene.B_WEAPON)
+    m.care = 1.4
+    m.afar = 2.0
+    move m
+}
+
+fn gu_scythe_socket() -> Raw {
+    // The spine, whose barbs sweep back over the shaft, and two claws laid over the root of the blade.
+    let spine = outline([
+        .Corner { x: 0.660, y: 0.118 }, .Bend { x: 0.760, y: 0.150 }, .Bend { x: 0.900, y: 0.160 }, .Bend { x: 1.000, y: 0.100 }, .Bend { x: 1.050, y: -0.010 }, .Corner { x: 1.045, y: -0.180 }
+        .Bend { x: 1.110, y: -0.120 }, .Corner { x: 1.175, y: -0.330 }, .Bend { x: 1.200, y: -0.140 }, .Bend { x: 1.195, y: 0.000 }, .Corner { x: 1.300, y: 0.090 }, .Bend { x: 1.170, y: 0.110 }
+        .Bend { x: 1.140, y: 0.190 }, .Corner { x: 1.190, y: 0.330 }, .Bend { x: 1.060, y: 0.250 }, .Bend { x: 0.985, y: 0.275 }, .Corner { x: 0.960, y: 0.390 }, .Bend { x: 0.880, y: 0.290 }
+        .Bend { x: 0.800, y: 0.275 }, .Corner { x: 0.690, y: 0.320 }, .Bend { x: 0.735, y: 0.235 }, .Corner { x: 0.600, y: 0.185 }
+    ], 5)
+    let claw = outline([
+        .Corner { x: 1.090, y: 0.040 }, .Bend { x: 1.010, y: 0.020 }, .Bend { x: 0.955, y: -0.060 }, .Corner { x: 0.935, y: -0.205 }, .Bend { x: 0.990, y: -0.115 }, .Bend { x: 1.035, y: -0.110 }
+        .Bend { x: 1.050, y: -0.210 }, .Corner { x: 1.010, y: -0.390 }, .Bend { x: 1.105, y: -0.250 }, .Bend { x: 1.130, y: -0.120 }
+    ], 5)
+    let hang = outline([.Corner { x: 0.840, y: 0.170 }, .Bend { x: 0.880, y: 0.090 }, .Bend { x: 0.888, y: 0.000 }, .Corner { x: 0.908, y: -0.085 }, .Bend { x: 0.922, y: 0.010 }, .Bend { x: 0.945, y: 0.100 }, .Corner { x: 0.975, y: 0.160 }], 5)
+    // Windows, long drops that follow the plates: middle, half length, half width and turn.
+    let holes: [[f32; 5]; 5] = [[0.800, 0.212, 0.036, 0.014, 0.10], [0.935, 0.226, 0.034, 0.015, -0.45], [1.052, 0.150, 0.036, 0.015, -1.05], [1.112, 0.010, 0.040, 0.014, -1.50], [1.082, -0.135, 0.040, 0.011, -1.62]]
+    let m = solid(Room { lo: v(0.585, -0.415, -0.050), hi: v(1.315, 0.410, 0.050), cell: 0.0028, slack: 1.7 }, { p =>
+        let z = ab(p.z)
+        let d = join(spine.plate(p, 0.0300, 0.020), join(claw.plate(p, 0.0370, 0.016), hang.plate(p, 0.0150, 0.012)))
+        for w in holes {
+            let (s, c) = std.f32.sin_cos(w[4])
+            let (x, y) = ((p.x - w[0]) * c + (p.y - w[1]) * s, (p.y - w[1]) * c - (p.x - w[0]) * s)
+            let narrow = w[3] * (1.0 - 0.45 * x / w[2])
+            let e = std.f32.sqrt((x / w[2]) * (x / w[2]) + (y / narrow) * (y / narrow))
+            let hole = (e - 1.0) * narrow * 0.8
+            // A raised lip round each, and the window cut to the wood or the steel below.
+            d = join(d, hi(ab(hole - 0.0030) - 0.0035, z - 0.0345))
+            d = cut(d, hi(hole, 0.0235 - z))
+        }
+        // A groove that follows the outer edge.
+        d = carve(d, hi(ab(spine.edge(p.x, p.y) + 0.0130) - 0.0010, 0.0230 - z), 0.0025)
+        let hook = scene.GU_HOOK
+        join(d, ring(v(p.y - hook.y - 0.010, p.z, p.x - hook.x), 0.0130, 0.0045))
+    })
+    m.paint({ s => gu_gold(s) })
+    m.bind(scene.B_WEAPON)
+    m.care = 1.3
+    m.afar = 1.5
+    move m
+}
+
+fn gu_lantern() -> Raw {
+    let m = solid(Room { lo: v(-0.092, -0.400, -0.092), hi: v(0.092, 0.012, 0.092), cell: 0.0024, slack: 1.7 }, { p =>
+        let t = 0.0 - p.y
+        let r = std.f32.sqrt(p.x * p.x + p.z * p.z)
+        // Links, each turned against the last.
+        let d: f32 = 9.0
+        for i in 0..5u64 {
+            let q = p.add(v(0.0, 0.006 + i.to_f32() * 0.0190, 0.0))
+            d = join(d, if i % 2 == 0 { ring(v(q.x, q.z, q.y * 0.72), 0.0085, 0.0030) } else { ring(v(q.z, q.x, q.y * 0.72), 0.0085, 0.0030) })
+        }
+        let (_, q) = sector(p, 8.0)
+        // Dome, eaves with a point at each rib, base and foot.
+        let dome_ = hi(egg(v(p.x, t - 0.160, p.z), v(0.052, 0.058, 0.052)), t - 0.160)
+        let point = seg(q, v(0.050, -0.162, 0.0), v(0.084, -0.148, 0.0), 0.0080, 0.0014)
+        let eave = rim(r - 0.0600, ab(t - 0.164) - 0.0060, 0.003)
+        let base = rim(r - 0.0540, ab(t - 0.292) - 0.0070, 0.003)
+        let foot = hi(egg(v(p.x, t - 0.296, p.z), v(0.046, 0.036, 0.046)), 0.296 - t)
+        let claw = seg(q, v(0.048, -0.294, 0.0), v(0.066, -0.318, 0.0), 0.0070, 0.0014)
+        // Ribs bulge at the middle, with a band of rings between them.
+        let bulge = 0.0520 + 0.0140 * (1.0 - (t - 0.228) * (t - 0.228) / 0.0041)
+        let ribs = hi(std.f32.sqrt((q.x - bulge) * (q.x - bulge) + q.z * q.z) - 0.0046, ab(t - 0.228) - 0.066)
+        let band = std.f32.sqrt((r - bulge) * (r - bulge) + (ab(t - 0.228) - 0.026) * (ab(t - 0.228) - 0.026)) - 0.0030
+        d = join(d, join(join(join(dome_, point), eave), join(join(base, foot), join(claw, join(ribs, band)))))
+        d = join(d, ball(p.add(v(0.0, 0.100, 0.0)), 0.0110))
+        join(d, seg(p, v(0.0, -0.325, 0.0), v(0.0, -0.385, 0.0), 0.0090, 0.0012))
+    })
+    m.paint({ s => gu_gold(s) })
+    let glass = solid(Room { lo: v(-0.066, -0.300, -0.066), hi: v(0.066, -0.156, 0.066), cell: 0.0040 }, { p =>
+        let t = 0.0 - p.y - 0.228
+        rim(std.f32.sqrt(p.x * p.x + p.z * p.z) - 0.0440 - 0.0100 * (1.0 - t * t / 0.0041), ab(t) - 0.062, 0.004)
+    })
+    glass.paint({ s =>
+        let up = s.p.y + 0.250
+        let flame = step(0.075, 0.0, v(0.0, up, 0.0).length() + 0.03 * noise(s.p.mul(70.0)))
+        Paint { col: v(0.75, 0.085, 0.008).mix(v(1.0, 0.36, 0.045), flame), mat: scene.PLAIN, gloss: 0.6, glow: 0.22 + 0.35 * flame }
+    })
+    m.add(move glass)
+    m.place(scene.Mat.at(scene.GU_HOOK))
+    m.bind(scene.GU_LANTERN)
+    m.fine = 1.6
+    m.care = 1.3
+    move m
+}
+
+const GU_COLLARS: [f32; 4] = [0.115, 0.300, 0.500, 0.640]

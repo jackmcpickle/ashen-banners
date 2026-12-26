@@ -73,7 +73,13 @@ pub const K_LEAVES: u64 = 59
 pub const K_HALL: u64 = 60
 pub const K_COURT_STAIR: u64 = 61
 pub const K_BUD: u64 = 62
-pub const KIT: u64 = 63
+/// Cinder's junk, with a flame on its sails; Jade's is `K_JUNK`.
+pub const K_JUNK_C: u64 = 63
+/// The crane court: see `court.blood`.
+pub const K_FLOOR: u64 = 64
+pub const K_CRANE: u64 = 65
+pub const K_TERRACE: u64 = 66
+pub const KIT: u64 = 67
 
 /// The bridge runs along x, `BRIDGE_L` to each side of the middle, and its road is `BRIDGE_W` to
 /// each side of the centre line.
@@ -91,11 +97,11 @@ const BRONZE: V3 = V3 { x: 0.560, y: 0.360, z: 0.120 }
 /// down to which each one serves.
 pub fn kit_levels(id: u64) -> Vec<f32> {
     match id {
-        K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 31 | 32 | 33 => [0.62, 0.0], 28 | 29 => [0.62, 0.26, 0.0], K_TOWER_FOOT => [0.30, 0.0], K_PENNANT_C => [0.30, 0.0], K_CURTAIN => [0.24, 0.0], K_BASTION | K_BASTION_WIDE => [0.42, 0.0], K_GATE_STONE => [0.50, 0.0]
-        K_GATE_HALL => [0.55, 0.0], K_DOOR => [0.10, 0.0], K_FIRE_BOWL => [0.12, 0.0], K_BARRIER => [0.12, 0.0], 48 | 49 => [0.10, 0.0], K_MASK => [0.14, 0.045, 0.0]
+        K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 31 | 32 | 33 => [0.85, 0.42, 0.0], 28 | 29 => [0.62, 0.26, 0.0], K_TOWER_FOOT => [0.30, 0.0], K_CURTAIN => [0.24, 0.0], K_BASTION | K_BASTION_WIDE => [0.42, 0.0], K_GATE_STONE => [0.50, 0.0]
+        K_GATE_HALL => [0.55, 0.0], K_DOOR => [0.22, 0.0], K_FIRE_BOWL => [0.12, 0.0], K_BARRIER => [0.12, 0.0], 48 | 49 => [0.17, 0.0], K_MASK => [0.14, 0.045, 0.0]
         K_DAIS => [0.34, 0.0], K_PAVILION => [0.50, 0.0], K_BELL | K_BELL_BROKEN => [0.22, 0.075, 0.0], K_WRECK => [0.40, 0.0], K_COURT_LAMP => [0.11, 0.0], K_RED_MAPLE => [0.60, 0.24, 0.0]
-        K_HALL => [0.45, 0.0], K_COURT_STAIR => [0.25, 0.0], K_BUD => [0.07, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.13, 0.0], K_PENNANT => [0.22, 0.0], K_DOCK => [0.34, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
-        8 | 9 => [0.95, 0.46, 0.19, 0.0], K_PLUMES => [0.22, 0.0], K_QUAY => [0.60, 0.0], K_SAMPAN => [0.30, 0.0], K_JUNK => [0.50, 0.0], K_CLOUD_PINE => [0.40, 0.0]
+        K_HALL => [0.45, 0.0], K_COURT_STAIR => [0.25, 0.0], K_FLOOR | K_TERRACE => [0.60, 0.0], K_CRANE => [0.28, 0.0], K_BUD => [0.07, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.13, 0.0], K_PENNANT | K_PENNANT_C => [0.22, 0.070, 0.0], K_DOCK => [0.34, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
+        8 | 9 => [0.95, 0.46, 0.19, 0.0], K_PLUMES => [0.22, 0.0], K_QUAY => [0.60, 0.0], K_SAMPAN => [0.30, 0.0], K_JUNK | K_JUNK_C => [0.50, 0.17, 0.0], K_CLOUD_PINE => [0.40, 0.0]
         K_MAPLE => [0.85, 0.48, 0.20, 0.0], K_WILLOW => [0.70, 0.34, 0.0], K_PINE => [0.85, 0.50, 0.0], K_BUSH => [0.34, 0.17, 0.0], K_GROVE => [0.95, 0.50, 0.0], _ => [0.0]
     }
 }
@@ -103,7 +109,7 @@ pub fn kit_levels(id: u64) -> Vec<f32> {
 /// The tile a piece wears, if any.
 pub fn kit_wear(id: u64) -> Option<Wear> {
     match id {
-        K_ROAD | K_QUAY => .Some(Wear { tile: T_PAVING }), K_WHARF | K_WALLS | K_TOWER_FOOT | K_CURTAIN | K_BASTION | K_BASTION_WIDE | K_GATE_STONE => .Some(Wear { tile: T_ASHLAR }), K_HULL => .Some(Wear { tile: T_TIMBER })
+        K_ROAD | K_QUAY => .Some(Wear { tile: T_PAVING }), K_FLOOR => .Some(Wear { tile: T_PAVING, round: true }), K_TERRACE => .Some(Wear { tile: T_ASHLAR }), K_WHARF | K_WALLS | K_TOWER_FOOT | K_CURTAIN | K_BASTION | K_BASTION_WIDE | K_GATE_STONE => .Some(Wear { tile: T_ASHLAR }), K_HULL => .Some(Wear { tile: T_TIMBER })
         K_BRIDGE | K_PILLAR | K_RAIL | K_FOOT | K_DAIS | K_COURT_STAIR => .Some(Wear { tile: T_DRESSED }), K_DOCK | K_BOLLARD | K_SAMPAN => .Some(Wear { tile: T_GRAIN })
         1 | 2 | 3 => .Some(Wear { tile: T_ROCK, scale: 0.7 }), 14 | 15 | 16 | 31 | 32 | 33 => .Some(Wear { tile: T_ROCK, scale: 9.0 }), _ => .None
     }
@@ -125,17 +131,18 @@ pub fn kit_part(id: u64, level: u64) -> Mesh {
         K_PEBBLES => pebble_bed(mut m, [30u64, 12, 6][level], close)
         K_ROAD => road(mut m, close), K_WALLS => bridge_faces(mut m, close), K_HULL => hull(mut m, close)
         8 | 9 => bamboo_stand(mut m, id + 5, [6u64, 6, 5, 4][level], [8u64, 7, 6, 4][level], 3 - level)
-        K_PLUMES => plume_grass(mut m, if close { 26 } else { 9 }, if close { 7 } else { 3 }), K_PENNANT => pennant(mut m, false, close), K_PENNANT_C => pennant(mut m, true, close), K_DOCK => dock(mut m, close)
-        K_JUNK => junk(mut m, close), K_FALLS => falls(mut m)
+        K_PLUMES => plume_grass(mut m, if close { 26 } else { 9 }, if close { 7 } else { 3 }), K_PENNANT | K_PENNANT_C => { if level < 2 { pennant(mut m, id == K_PENNANT_C, close) } else { pennant_far(mut m, id == K_PENNANT_C) } }, K_DOCK => dock(mut m, close)
+        K_JUNK | K_JUNK_C => { if level < 2 { junk(mut m, close, id == K_JUNK_C) } else { junk_far(mut m) } }, K_FALLS => falls(mut m)
         K_CLOUD_PINE => cloud_pine(mut m, close), K_BOLLARD => bollard(mut m), K_SEDGE => sedge(mut m)
         K_MAPLE => broadleaf(mut m, level), K_WILLOW => willow(mut m, level)
         K_PINE => { if level < 2 { pine(mut m, close) } else { pine_far(mut m) } }
         K_QUAY => quay_road(mut m, close), K_WHARF => wharf(mut m), K_SAMPAN => sampan(mut m, close)
-        K_TOWER_FOOT => tower_foot(mut m, close), K_CURTAIN => curtain(mut m, close), K_BASTION => bastion(mut m, TOWER_R, close), K_BASTION_WIDE => bastion(mut m, 2.50, close)
+        K_TOWER_FOOT => tower_foot(mut m, close), K_CURTAIN => curtain(mut m, close), K_BASTION => bastion(mut m, TOWER_R, close), K_BASTION_WIDE => { bastion(mut m, WEDGE_R, close); m.splay(WEDGE) }
         K_SLITS => bastion_trim(mut m), K_GATE_STONE => gate_stone(mut m, close), K_GATE_HALL => gate_hall(mut m, close), K_DOOR => gate_door(mut m, close)
         K_FIRE_BOWL => fire_bowl(mut m, close), K_BARRIER => barrier(mut m, close), 48 | 49 => hanging(mut m, id == 49, close), K_SETTS => setts(mut m)
         K_DAIS => dais(mut m, close), K_PAVILION => pavilion(mut m, close), K_WRECK => wreck(mut m, close), K_COURT_LAMP => court_lamp(mut m, close), K_RED_MAPLE => red_maple(mut m, level)
         K_LEAVES => fallen_leaves(mut m), K_HALL => hall(mut m, close), K_COURT_STAIR => court_stair(mut m, close), K_BUD => bud_post(mut m, close)
+        K_FLOOR => court_floor(mut m, close), K_CRANE => crane_inlay(mut m, close), K_TERRACE => terrace(mut m, close)
         K_BUSH => bush(mut m, level), K_GROVE => grove(mut m, level)
         28 | 29 => { if level < 2 { watchtower(mut m, close, id == 29) } else { tower_far(mut m) } }
         _ => {}
@@ -724,9 +731,41 @@ priv fn hull_points(stations: u64, ribs: u64) -> Vec<V3> {
     move hull
 }
 
+/// The same flag from far off: a pole, a bar, and cloth cut to the side's shape.
+priv fn pennant_far(mut m: Mesh, cinder: bool) {
+    let o = Mat.id()
+    m.own(v3(0.20, 0.125, 0.065), WOODEN)
+    m.drum(o, 0.065, 0.055, -0.4, 4.15, 4, false)
+    m.block(o, 0.05, 0.74, 3.65, 3.75, 1.0, 1.0)
+    m.tint(1.0, FLAG)
+    let (side, mid) = (2.61 - flag_foot(1.0, cinder) * 1.9, 2.61 - flag_foot(0.0, cinder) * 1.9)
+    for x in [0.12f32, 0.07] {
+        let inside = v3(0.19 - x, 2.5, 0.0)
+        m.quad(v3(x, 3.68, -0.62), v3(x, 3.68, 0.0), v3(x, mid, 0.0), v3(x, side, -0.54), inside)
+        m.quad(v3(x, 3.68, 0.0), v3(x, 3.68, 0.62), v3(x, side, 0.54), v3(x, mid, 0.0), inside)
+    }
+}
+
+/// A junk from across the field: sails, crest and cabins.
+priv fn junk_far(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(v3(0.175, 0.075, 0.045), WOODEN)
+    m.block(o.move_by(-0.4, 0.0, 0.0), 3.2, 1.15, 0.3, 0.55, 1.0, 1.0)
+    m.block(o.move_by(-0.95, 0.0, 0.0), 1.15, 0.80, 0.5, 1.5, 1.0, 1.0)
+    m.own(SLATE, ROOF)
+    m.block(o.move_by(-0.95, 0.0, 0.0), 1.40, 1.05, 1.45, 2.05, 0.5, 0.2)
+    for (x, tall, wide) in [(0.55f32, 5.6f32, 1.75f32), (-2.15, 4.1, 1.15), (2.75, 3.6, 0.95)] {
+        let f = o.move_by(x - 0.18 * wide, 0.5, 0.2)
+        m.own(v3(0.53, 0.45, 0.31), CLOTH)
+        m.block(f, wide * 0.92, 0.03, 0.75, tall, 0.72, 1.0)
+        m.tint(1.0, CLOTH)
+        m.block(f, wide * 0.42, 0.07, tall * 0.42, tall * 0.76, 0.6, 1.0)
+    }
+}
+
 /// A river junk, 9 m from rudder to dragon, floating with its waterline at y = 0. The sails' crest
 /// and the awning take the instance's colour.
-priv fn junk(mut m: Mesh, close: bool) {
+priv fn junk(mut m: Mesh, close: bool, cinder: bool) {
     let o = Mat.id()
     let stations: u64 = if close { 25 } else { 11 }
     let ribs: u64 = if close { 15 } else { 9 }
@@ -774,7 +813,7 @@ priv fn junk(mut m: Mesh, close: bool) {
         m.own(BRONZE, METAL)
         m.tube(c, [v3(-hx * 0.42, h + 0.62, 0.0), v3(-hx * 0.24, h + 0.52, 0.0), v3(hx * 0.24, h + 0.52, 0.0), v3(hx * 0.42, h + 0.62, 0.0)], [0.030, 0.050, 0.050, 0.030], 6)
     }
-    for (x, tall, wide, tilt) in [(0.55f32, 5.6f32, 1.75f32, 0.10f32), (-2.15, 4.1, 1.15, -0.06), (2.75, 3.6, 0.95, 0.18)] { sail(mut m, o.move_by(x, 0.5, 0.0).rot_z(-tilt * 0.6), tall, wide, close) }
+    for (x, tall, wide, tilt) in [(0.55f32, 5.6f32, 1.75f32, 0.10f32), (-2.15, 4.1, 1.15, -0.06), (2.75, 3.6, 0.95, 0.18)] { sail(mut m, o.move_by(x, 0.5, 0.0).rot_z(-tilt * 0.6), tall, wide, close, cinder) }
     // Awning over the waist, with lanterns.
     m.tint(1.0, FLAG)
     let shade_a: Vec<V3> = []
@@ -801,7 +840,7 @@ priv fn junk(mut m: Mesh, close: bool) {
 }
 
 /// A battened lug sail on its mast, bellied by the wind, with the crest sewn on.
-priv fn sail(mut m: Mesh, at: Mat, tall: f32, wide: f32, close: bool) {
+priv fn sail(mut m: Mesh, at: Mat, tall: f32, wide: f32, close: bool, cinder: bool) {
     m.own(v3(0.185, 0.110, 0.060), WOODEN)
     m.drum(at, 0.085, 0.045, 0.0, tall + 0.35, 8, true)
     m.own(BRONZE, METAL)
@@ -826,10 +865,16 @@ priv fn sail(mut m: Mesh, at: Mat, tall: f32, wide: f32, close: bool) {
         for i in 0..5u64 { path.push(sail_spot(tall, wide, i.to_f32() / 2.0 - 1.0, v).add(v3(0.0, 0.0, 0.025))) }
         m.tube(at, path, [0.026, 0.026, 0.026, 0.026, 0.022], if close { 5 } else { 3 })
     }
-    // The crest: a wave rearing over, on both faces.
+    // The crest, on both faces: a flame with three tongues, or a wave rearing over.
     m.tint(1.0, CLOTH)
     for s in 0..2u64 {
         let z: f32 = if s == 0 { 0.045 } else { -0.050 }
+        if cinder {
+            for (x, h, w, bend) in [(0.0f32, 1.20f32, 0.17f32, 0.22f32), (-0.62, 0.45, 0.12, -0.24), (0.62, 0.60, 0.12, 0.24)] {
+                m.tube(at, [sewn(tall, wide, z, x * 0.35, -0.95), sewn(tall, wide, z, x * 1.05, -0.50), sewn(tall, wide, z, x + bend * 0.5, 0.0), sewn(tall, wide, z, x - bend * 0.5, h * 0.60), sewn(tall, wide, z, x + bend * 0.4, h)], [w * 0.55 * wide, w * wide, w * 0.85 * wide, w * 0.45 * wide, 0.012 * wide], 6)
+            }
+            continue
+        }
         m.tube(at, [sewn(tall, wide, z, -0.75, -0.95), sewn(tall, wide, z, 0.10, -0.80), sewn(tall, wide, z, 0.70, -0.30), sewn(tall, wide, z, 0.62, 0.45), sewn(tall, wide, z, 0.05, 0.85), sewn(tall, wide, z, -0.45, 0.60), sewn(tall, wide, z, -0.40, 0.15), sewn(tall, wide, z, -0.05, 0.20)], [0.03 * wide, 0.10 * wide, 0.14 * wide, 0.13 * wide, 0.10 * wide, 0.075 * wide, 0.05 * wide, 0.015 * wide], 6)
         m.tube(at, [sewn(tall, wide, z, -0.95, -0.35), sewn(tall, wide, z, -0.50, -0.25), sewn(tall, wide, z, -0.05, -0.38)], [0.015 * wide, 0.065 * wide, 0.015 * wide], 5)
         m.tube(at, [sewn(tall, wide, z, -0.30, 1.15), sewn(tall, wide, z, 0.25, 1.22), sewn(tall, wide, z, 0.80, 0.90)], [0.015 * wide, 0.055 * wide, 0.015 * wide], 5)

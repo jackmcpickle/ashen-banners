@@ -15,6 +15,8 @@ pub struct Plan {
     /// How far off a thing can be and still darken a corner, in metres.
     reach: f32 = 0.35
     rays: u64 = 96
+    /// Prints how many triangles each part gets, to see what starves the rest.
+    tell: bool = false
 }
 
 /// A mesh with the folds that thin it.

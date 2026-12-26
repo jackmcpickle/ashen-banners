@@ -1,0 +1,662 @@
+/// What Luo Qing wears, and her sabres.
+namespace tools.sculpt
+
+const LUO_RED: scene.V3 = scene.V3 { x: 0.158, y: 0.0125, z: 0.0155 }
+const LUO_BLACK: scene.V3 = scene.V3 { x: 0.0165, y: 0.0150, z: 0.0195 }
+const LUO_LEATHER: scene.V3 = scene.V3 { x: 0.0200, y: 0.0185, z: 0.0240 }
+const LUO_HAND: f32 = 1.16
+const LUO_BELT: f32 = 1.080
+
+/// Her crimson cloth: a worn weave, faded along the folds and dark in them.
+priv fn luo_cloth(s: Spot) -> Paint {
+    let worn = 0.72 + 0.34 * rough(s.p.mul(22.0), 3) + 0.30 * noise(s.p.mul(330.0)) * noise(s.p.mul(90.0))
+    let c = LUO_RED.mul(worn * (1.0 + 1.1 * s.edge - 0.85 * s.dent))
+    Paint { col: c.add(v(0.030, 0.012, 0.010).mul(sat(s.edge * 1.4))), mat: scene.PLAIN, gloss: 0.03 }
+}
+/// Tooled leather: a soft shine, worn pale along the edges.
+priv fn luo_hide(c: scene.V3, s: Spot) -> Paint { Paint { col: c.mul(1.0 + 1.8 * s.edge - 0.70 * s.dent), mat: scene.PLAIN, gloss: 0.34 } }
+
+fn luo_trunk(p: scene.V3) -> f32 {
+    let q = half(p)
+    let d = egg(q.sub(v(-0.014, 1.385, 0.0)), v(0.104, 0.190, 0.150))
+    d = blend(d, egg(q.sub(v(-0.002, 1.180, 0.0)), v(0.080, 0.170, 0.106)), 0.07)
+    d = blend(d, egg(q.sub(v(-0.008, 1.010, 0.0)), v(0.108, 0.105, 0.150)), 0.07)
+    d = blend(d, egg(q.sub(v(0.054, 1.392, 0.062)), v(0.062, 0.062, 0.064)), 0.026)
+    d = blend(d, seg(q, v(-0.036, 1.592, 0.026), v(-0.020, 1.514, 0.160), 0.038, 0.044), 0.05)
+    d = blend(d, egg(q.sub(v(-0.062, 1.400, 0.090)), v(0.050, 0.130, 0.078)), 0.05)
+    blend(d, seg(q, v(-0.022, 1.620, 0.0), v(-0.022, 1.520, 0.0), 0.054, 0.066), 0.04)
+}
+priv fn luo_front(y: f32, z: f32) -> f32 {
+    let x: f32 = 0.40
+    for _ in 0..30u64 { x -= luo_trunk(v(x, y, z)) }
+    x
+}
+
+/// Below 0 inside the V of the undershirt.
+priv fn luo_throat_edge(p: scene.V3) -> f32 { hi((ab(p.z) - 0.40 * (p.y - 1.492)) * 0.92, 0.0 - p.x - 0.01) }
+
+fn luo_throat() -> Raw {
+    let m = solid(Room { lo: v(-0.02, 1.43, -0.10), hi: v(0.14, 1.66, 0.10), cell: 0.0028 }, { p =>
+        let q = half(p)
+        let d = blend(luo_trunk(p), seg(q, v(0.056, 1.530, 0.024), v(0.024, 1.548, 0.100), 0.0065, 0.006), 0.022)
+        d = carve(d, ball(q.sub(v(0.086, 1.534, 0.0)), 0.010), 0.016)
+        hi(hi(d, luo_throat_edge(p) - 0.02), hi(p.y - 1.60, 0.0 - p.x))
+    })
+    m.paint({ s => Paint { col: LUO_SKIN.mul(1.0 - 0.4 * s.dent), mat: scene.SKIN } })
+    m.weigh({ s => luo_trunk_skin(s.p) })
+    move m
+}
+
+/// The black shirt under it all, with a crossed collar that stands round the neck.
+fn luo_shirt() -> Raw {
+    let m = solid(Room { lo: v(-0.17, 1.40, -0.24), hi: v(0.15, 1.70, 0.24), cell: 0.0030 }, { p =>
+        let edge = luo_throat_edge(p)
+        let d = hi(hi(luo_trunk(p) - 0.0045, 0.0 - edge), 1.42 - p.y)
+        // A band along the V, and round behind.
+        let band = hi(ab(luo_trunk(p) - 0.0060) - 0.0060, ab(edge - 0.0110) - 0.0120)
+        d = join(d, hi(band, p.y - 1.632 - 0.10 * p.x))
+        hi(d, p.y - 1.640 - 0.35 * p.x)
+    })
+    m.paint({ s => dull(LUO_BLACK.mul(1.15), s) })
+    m.weigh({ s => luo_trunk_skin(s.p) })
+    move m
+}
+
+/// Above 0 past the top of the cuirass.
+priv fn luo_plate_top(p: scene.V3) -> f32 {
+    let front = step(-0.02, 0.04, p.x)
+    (p.y - mix(1.505, 1.462 + 0.62 * lo(ab(p.z), 0.085), front) + 0.11 * step(0.115, 0.175, ab(p.z))) * 0.80
+}
+/// The lines tooled into it, seen from the front as if flat: feathers that spread from the breastbone,
+/// a seam under the breast, and points that step down to the belt.
+priv fn luo_tooling() -> Vec<Curve> {
+    let out: Vec<Curve> = []
+    let lines: [[f32; 8]; 9] = [
+        [0.004, 1.350, 0.030, 1.392, 0.062, 1.440, 0.104, 1.472], [0.006, 1.336, 0.040, 1.368, 0.082, 1.404, 0.118, 1.440], [0.010, 1.322, 0.050, 1.338, 0.096, 1.366, 0.126, 1.402]
+        [0.030, 1.392, 0.034, 1.420, 0.040, 1.446, 0.054, 1.476], [0.004, 1.312, 0.034, 1.300, 0.074, 1.306, 0.118, 1.334]
+        [0.004, 1.236, 0.022, 1.262, 0.050, 1.286, 0.086, 1.304], [0.004, 1.196, 0.026, 1.226, 0.056, 1.254, 0.094, 1.274], [0.004, 1.156, 0.028, 1.188, 0.058, 1.216, 0.092, 1.236]
+        [0.046, 1.130, 0.056, 1.170, 0.066, 1.210, 0.080, 1.244]
+    ]
+    for l in lines {
+        let k: Vec<Knot> = []
+        for i in 0..4u64 { k.push(Knot { p: v(l[i * 2], l[i * 2 + 1], 0.0), r: [0.0028f32, 0.0032, 0.0024, 0.0006][i], q: 0.01, up: v(0.0, 0.0, 1.0) }) }
+        out.push(curve(k, 4))
+    }
+    move out
+}
+fn luo_cuirass() -> Raw {
+    let lines = luo_tooling()
+    let m = solid(Room { lo: v(-0.18, 1.03, -0.22), hi: v(0.18, 1.56, 0.22), cell: 0.0026, slack: 1.8 }, { p =>
+        let top = luo_plate_top(p)
+        let base = luo_trunk(p) - 0.0100
+        let q = v(ab(p.z), p.y, 0.0)
+        let cut_ = 9.0f32
+        if p.x > 0.0 { for c in lines {
+            let n = c.near(q)
+            cut_ = lo(cut_, n.far - n.r)
+        } }
+        // A seam down the front, and long panels at the sides and back.
+        cut_ = lo(cut_, if p.x > 0.0 && p.y < 1.345 { ab(p.z) - 0.0015 } else { 9.0 })
+        let a = ab(std.f32.atan2(p.z, p.x + 0.01))
+        cut_ = lo(cut_, hi(ab(ab(a - 2.10) - 0.33) * 0.105 - 0.0014, p.y - 1.47))
+        let d = base + 0.0042 * step(0.0030, -0.0010, cut_) - 0.0026 * step(0.016, 0.004, cut_) * step(0.0, 0.004, cut_)
+        let plate = hi(hi(d, top), 1.045 - p.y)
+        join(plate, trim(base - 0.0025, top, 0.0125, 0.0060))
+    })
+    m.paint({ s => if luo_plate_top(s.p) > -0.0135 { gold(s) } else { luo_hide(LUO_LEATHER, s) } })
+    m.weigh({ s => luo_trunk_skin(s.p) })
+    m.fine = 1.3
+    move m
+}
+
+// The jacket.
+
+/// Below 0 where it lies open in front.
+priv fn luo_open(p: scene.V3) -> f32 { hi((ab(p.z) - 0.066 - 0.17 * hi(1.500 - p.y, 0.0)) * 0.93, 0.0 - p.x) }
+priv fn luo_hem(p: scene.V3) -> f32 {
+    // It dips to a point beside the opening and again behind.
+    let a = ab(std.f32.atan2(p.z, p.x))
+    1.232 - 0.052 * step(1.30, 0.75, a) - 0.030 * step(2.5, 3.1, a)
+}
+
+fn luo_jacket() -> Raw {
+    let at = luo_place(scene.B_ARM_R + 1)
+    let m = solid(Room { lo: v(-0.25, 1.12, -0.54), hi: v(0.25, 1.70, 0.54), cell: 0.0040, slack: 2.2 }, { p =>
+        let q = luo_drape(luo_arm_line(into(at, half(p))))
+        let drop = hi(1.40 - p.y, 0.0)
+        // It stands off the ribs, more so at the hem.
+        let off = 0.0290 + 0.17 * drop
+        let crease_ = 0.0065 * std.f32.sin(std.f32.atan2(p.z, p.x) * 9.0 + p.y * 18.0 + 2.5 * noise(half(p).mul(11.0))) * step(1.42, 1.26, p.y)
+        let base = luo_trunk(p)
+        let body = hi(base - off - crease_, off - 0.0160 - base)
+        body = hi(body, luo_hem(p) - p.y)
+        let t = 0.0 - q.y
+        let a = std.f32.atan2(q.x, q.z)
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let wide = luo_sleeve(t)
+        let folds_ = luo_folds(half(p), t, a)
+        let sleeve = rim(r - wide - folds_, ab(t - 0.080) - 0.150, 0.008)
+        // The cuff is rolled back over it, in two turns.
+        let cuff = rim(ab(r - wide - 0.0060 - 0.0045 * std.f32.sin(a * 4.0 + 0.7) + 0.05 * (t - 0.20)) - 0.0100, ab(t - 0.2080 + 0.010 * std.f32.cos(a) + 0.006 * std.f32.sin(a * 2.0 + 1.0)) - 0.0330 - 0.003 * std.f32.sin(a * 3.0), 0.007)
+        let turn = ab(t - 0.1960 + 0.010 * std.f32.cos(a)) - 0.0016
+        cuff = hi(cuff, 0.0 - hi(turn, 0.0130 + wide - r))
+        let d = join(blend(body, sleeve, 0.045), cuff)
+        d = cut(d, luo_open(p))
+        // The sleeve is hollow where one can look up it.
+        cut(d, hi(r - wide - lo(folds_, 0.0) + 0.0170, 0.125 - t))
+    })
+    m.paint({ s =>
+        let q = luo_drape(luo_arm_line(into(at, half(s.p))))
+        let t = 0.0 - q.y
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        // Lined in black.
+        let lining = (t > 0.12 && r < luo_sleeve(t) + lo(luo_folds(half(s.p), t, std.f32.atan2(q.x, q.z)), 0.0) - 0.0100) || (s.p.y < 1.36 && luo_trunk(s.p) < 0.0165 + 0.17 * hi(1.40 - s.p.y, 0.0))
+        if lining { dull(LUO_BLACK, s) } else { luo_cloth(s) }
+    })
+    m.weigh({ s =>
+        if s.p.z >= 0.0 { luo_robe_skin(s.p) } else {
+            let k = luo_robe_skin(half(s.p))
+            for i in 0..4u64 { k.bone[i] = scene.other_side(k.bone[i].to_u64()).to_u8() }
+            k
+        }
+    })
+    move m
+}
+priv fn luo_sleeve(t: f32) -> f32 { 0.0700 + 0.046 * step(0.04, 0.26, t) }
+/// Folds run round the sleeve from the armpit and gather above the cuff, deeper below, where the cloth hangs.
+priv fn luo_folds(p: scene.V3, t: f32, a: f32) -> f32 {
+    let under = 0.6 + 0.5 * step(0.5, -0.8, std.f32.cos(a))
+    let wander = 3.0 * noise(p.mul(13.0))
+    under * (0.0075 * (1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(t * 27.0 + std.f32.cos(a - 0.5) * 1.5 + wander)), 0.7)) * step(0.02, 0.09, t) * step(0.200, 0.165, t) + 0.0055 * std.f32.sin(a * 5.0 + t * 20.0 + wander) * step(0.08, 0.16, t))
+}
+/// The sleeve hangs from the arm: it is deeper than it is wide, and lower toward the cuff.
+priv fn luo_drape(q: scene.V3) -> scene.V3 {
+    let k = step(0.02, 0.24, 0.0 - q.y)
+    v(q.x * (1.0 + 0.10 * k), q.y - 0.050 * (q.z + 0.02) * k, (q.z + 0.020 * k) * (1.0 - 0.10 * k))
+}
+/// Her arm lies a little inside the line of its bone near the shoulder.
+priv fn luo_arm_line(q: scene.V3) -> scene.V3 { v(q.x, q.y, q.z + 0.006 * step(0.0 - scene.luo_build().upper_arm, 0.0, q.y)) }
+priv fn luo_robe_skin(p: scene.V3) -> Skin {
+    let q = luo_place_in(scene.B_ARM_R + 1, p)
+    let t = 0.0 - q.y
+    let a = step(-0.06, 0.15, t) * step(0.08, 0.19, p.z) * hi(step(0.180, 0.135, std.f32.sqrt(q.x * q.x + q.z * q.z)), step(0.180, 0.220, p.z))
+    let k = luo_trunk_skin(p)
+    let first = scene.B_ARM_R.to_u8()
+    if a <= 0.001 { return k }
+    Skin { bone: [scene.B_CHEST.to_u8(), first, first + 1, 0], pull: [(1.0 - a) * (1.0 - k.pull[3]), (1.0 - a) * k.pull[3], a, 0.0] }
+}
+
+/// The stiff collar, standing off the neck, with a lapel that folds down to a point on each breast.
+fn luo_collar() -> Raw {
+    let point = outline([.Corner { x: 0.030, y: 1.575 }, .Bend { x: 0.070, y: 1.560 }, .Corner { x: 0.142, y: 1.512 }, .Corner { x: 0.118, y: 1.478 }, .Corner { x: 0.128, y: 1.452 }, .Bend { x: 0.088, y: 1.420 }, .Corner { x: 0.078, y: 1.388 }, .Corner { x: 0.060, y: 1.500 }], 4)
+    let m = solid(Room { lo: v(-0.21, 1.37, -0.21), hi: v(0.20, 1.73, 0.21), cell: 0.0028, slack: 1.9 }, { p =>
+        let q = half(p)
+        let (x, z) = (q.x + 0.026, q.z)
+        let r = std.f32.sqrt(x * x + z * z * 0.86)
+        let a = std.f32.atan2(z, x)
+        let h = p.y - 1.560
+        let lean = 0.0760 + 0.50 * hi(h, 0.0) + 2.0 * h * hi(h, 0.0)
+        let stand = hi(ab(r - lean) * 0.72 - 0.0066, hi((h - 0.088 + 0.030 * step(1.9, 0.7, a)) * 0.9, -0.050 - h))
+        stand = hi(stand, (0.62 + 2.0 * hi(h, 0.0) - a) * 0.07)
+        // The lapel lies on the jacket.
+        let on = luo_trunk(p) - 0.0360
+        let lapel = hi(hi(ab(on) - 0.0070, point.edge(q.z, p.y)), 0.02 - q.x)
+        blend(stand, lapel, 0.010)
+    })
+    m.paint({ s => luo_cloth(s) })
+    m.weigh({ s => luo_trunk_skin(v(s.p.x, s.p.y, lo(hi(s.p.z, -0.15), 0.15))) })
+    move m
+}
+
+/// The gold swallow that pins it over her left breast, and the cord it holds.
+fn luo_pin() -> Raw {
+    let bird = Swallow.new()
+    let hold = v(luo_front(1.470, 0.076) + 0.046, 1.470, -0.076)
+    let at = scene.Mat.at(hold).rot_y(sim.PI * 0.5 + 0.30).rot_x(-0.22).rot_z(-1.05)
+    let cord = curve([
+        Knot { p: hold.add(v(-0.002, 0.004, 0.010)), r: 0.0042, q: 0.0042 }, Knot { p: v(luo_front(1.452, 0.026) + 0.024, 1.452, -0.026), r: 0.0042, q: 0.0042 }
+        Knot { p: v(luo_front(1.448, 0.030) + 0.024, 1.448, 0.030), r: 0.0042, q: 0.0042 }, Knot { p: v(luo_front(1.476, 0.076) + 0.044, 1.476, 0.076), r: 0.0042, q: 0.0042 }
+    ], 7)
+    let m = solid(Room { lo: hold.add(v(-0.070, -0.070, -0.060)), hi: hold.add(v(0.050, 0.070, 0.200)), cell: 0.0017, slack: 1.8 }, { p =>
+        let n = cord.near(p)
+        let rope = cord.oval(p) + 0.0009 * std.f32.sin(n.t * 230.0 + std.f32.atan2(n.rise, n.side))
+        let button = egg(p.sub(v(luo_front(1.476, 0.076) + 0.044, 1.476, 0.076)), v(0.009, 0.010, 0.010))
+        join(join(bird.at(into(at, p), 0.040), rope), button)
+    })
+    m.paint({ s => gold(s) })
+    m.weigh({ s => luo_trunk_skin(s.p) })
+    m.fine = 1.5
+    m.care = 0.7
+    move m
+}
+
+// The arms.
+
+priv fn luo_arm(b: scene.V3) -> f32 {
+    let q = luo_arm_line(b)
+    let e = 0.0 - scene.luo_build().upper_arm
+    let d = seg(q, v(0.0, -0.10, 0.0), v(0.0, e, 0.0), 0.0440, 0.0350)
+    d = blend(d, egg(q.sub(v(0.012, -0.190, 0.0)), v(0.038, 0.080, 0.038)), 0.02)
+    d = blend(d, egg(q.sub(v(0.010, e - 0.060, 0.006)), v(0.0390, 0.095, 0.0360)), 0.025)
+    d = blend(d, seg(q, v(0.0, e - 0.100, 0.0), v(0.0, e - 0.262, 0.0), 0.0350, 0.0255), 0.03)
+    blend(d, ball(q.sub(v(-0.030, e + 0.004, 0.002)), 0.012), 0.018)
+}
+fn luo_arm_and_fist() -> Raw {
+    let f = Fist.new()
+    let wrist = scene.luo_build().upper_arm + scene.luo_build().forearm
+    let m = solid(Room { lo: v(-0.090, -0.740, -0.095), hi: v(0.095, -0.140, 0.095), cell: 0.0020 }, { q =>
+        let d = hi(luo_arm(q), q.y + 0.165)
+        // Nothing lies under the bracer.
+        d = cut(d, ab(q.y + 0.445) - 0.055)
+        if q.y > 0.0 - wrist + 0.05 { d } else { blend(d, f.at(q.add(v(0.0, wrist, 0.0)).mul(1.0 / LUO_HAND)) * LUO_HAND, 0.010) }
+    })
+    m.paint({ s =>
+        let q = s.p.add(v(0.0, wrist, 0.0)).mul(1.0 / LUO_HAND)
+        let c = LUO_SKIN.mul(1.0 - 0.50 * s.dent + 0.10 * s.edge)
+        let warm = step(-0.055, -0.085, q.y) * step(0.008, 0.022, ab(q.z + 0.012)) * 0.7
+        Paint { col: v(c.x * (1.0 + 0.08 * warm), c.y * (1.0 - 0.12 * warm), c.z * (1.0 - 0.12 * warm)), mat: scene.SKIN }
+    })
+    m.place(luo_place(scene.B_ARM_R + 1))
+    m.weigh({ s => luo_arm_skin(s.p) })
+    m.care = 1.5
+    move m
+}
+
+priv fn luo_bracer_wide(t: f32) -> f32 { mix(0.0530, 0.0370, step(0.0, 0.19, t)) + 0.010 * step(0.030, -0.030, t) }
+/// Its ends: the upper one rises to a point over the outside of the arm.
+priv fn luo_bracer_ends(t: f32, a: f32) -> f32 { hi((0.0 - t - 0.030 * step(1.1, 0.0, ab(a))) * 0.86, t - 0.196) }
+fn luo_bracer() -> Raw {
+    let top = scene.luo_build().upper_arm + 0.052
+    let bird = Swallow.new()
+    let m = solid(Room { lo: v(-0.085, -0.570, -0.085), hi: v(0.085, -0.300, 0.095), cell: 0.0021, slack: 1.7 }, { q =>
+        let t = 0.0 - q.y - top
+        let a = std.f32.atan2(q.x, q.z)
+        let base = std.f32.sqrt(q.x * q.x + q.z * q.z) - luo_bracer_wide(t)
+        let ends = luo_bracer_ends(t, a)
+        // Panels with a raised spine down the outside, then red cord round the wrist.
+        let spine = 0.0040 * step(0.62, 0.50, ab(a)) - 0.0035 * step(0.05, 0.0, ab(ab(a) - 0.62)) - 0.0030 * step(0.05, 0.0, ab(ab(a) - 1.9))
+        let wound = step(0.128, 0.131, t) * step(0.176, 0.173, t)
+        let (_, x) = every(t + 0.0012 * a, 0.0112)
+        let d = base - mix(spine, 0.0045 + 0.0040 * std.f32.sqrt(hi(1.0 - x * x * 30000.0, 0.0)), wound)
+        d = hi(d, ends)
+        d = join(d, trim(base - 0.0010, ends, 0.0115, 0.0062))
+        join(d, bird.at(v(q.x, 0.066 - t, q.z - luo_bracer_wide(t) - 0.0050 + q.x * q.x * 9.0), 0.030))
+    })
+    m.paint({ s =>
+        let t = 0.0 - s.p.y - top
+        let a = std.f32.atan2(s.p.x, s.p.z)
+        let bird_ = bird.at(v(s.p.x, 0.066 - t, s.p.z - luo_bracer_wide(t) - 0.0050 + s.p.x * s.p.x * 9.0), 0.030)
+        if luo_bracer_ends(t, a) > -0.0125 || (bird_ < 0.0008 && s.p.z > 0.0) { gold(s) }
+        else if t > 0.1285 && t < 0.1755 { dull(LUO_RED.mul(0.85), s) }
+        else { luo_hide(LUO_LEATHER, s) }
+    })
+    m.place(luo_place(scene.B_ARM_R + 1))
+    m.bind(scene.B_ARM_R + 2)
+    m.care = 0.8
+    move m
+}
+
+// The waist.
+
+fn luo_belt() -> Raw {
+    let m = solid(Room { lo: v(-0.18, 1.00, -0.22), hi: v(0.17, 1.17, 0.22), cell: 0.0030, slack: 1.6 }, { p =>
+        let a = std.f32.atan2(p.z, p.x)
+        // A sash in the side's colour, wound twice at a slant over a leather belt.
+        let y = p.y - LUO_BELT + 0.012 * std.f32.sin(a + 0.4)
+        let lay = y / 0.027
+        let k = lay - std.f32.floor(lay)
+        let roll = 0.0070 * std.f32.sqrt(hi(4.0 * k * (1.0 - k), 0.0)) + 0.0014 * std.f32.sin(y * 460.0 + a * 9.0) + 0.0016 * std.f32.sin(a * 8.0 + y * 50.0)
+        rim(luo_trunk(p) - 0.0200 - roll, ab(y) - 0.0270, 0.010)
+    })
+    m.paint({ s => Paint { col: v(0.92, 0.92, 0.92).mul(1.0 + 0.4 * s.edge - 0.75 * s.dent), mat: scene.PLAIN, gloss: 0.04, dye: 1.0 } })
+    m.weigh({ s => luo_trunk_skin(s.p) })
+    m.care = 1.3
+    move m
+}
+fn luo_girdle() -> Raw {
+    let m = solid(Room { lo: v(-0.19, 0.98, -0.23), hi: v(0.18, 1.10, 0.23), cell: 0.0030, slack: 1.5 }, { p =>
+        let y = p.y - 1.040
+        let base = luo_trunk(p) - 0.0200
+        join(rim(base, ab(y) - 0.0210, 0.004), trim(base - 0.0010, ab(y + 0.0165) - 0.0045, 0.0090, 0.0040))
+    })
+    m.paint({ s => if s.p.y < 1.0290 { gold(s) } else { luo_hide(LUO_LEATHER, s) } })
+    m.weigh({ s => luo_trunk_skin(s.p) })
+    move m
+}
+fn luo_buckle() -> Raw {
+    let bird = Swallow.new()
+    let hold = v(luo_front(LUO_BELT, 0.0) + 0.034, LUO_BELT - 0.006, 0.0)
+    let at = scene.Mat.at(hold).rot_y(sim.PI * 0.5).rot_z(0.55)
+    let m = solid(Room { lo: hold.add(v(-0.040, -0.085, -0.090)), hi: hold.add(v(0.040, 0.090, 0.090)), cell: 0.0018, slack: 1.8 }, { p =>
+        let q = into(at, p)
+        q.z += 2.5 * p.z * p.z
+        join(bird.at(q, 0.060), egg(q.add(v(0.0, 0.0, 0.010)), v(0.022, 0.026, 0.012)))
+    })
+    m.paint({ s => gold(s) })
+    m.bind(scene.B_SPINE)
+    m.weigh({ _ => luo_trunk_skin(hold) })
+    m.fine = 1.6
+    m.care = 0.7
+    move m
+}
+
+/// How far a place is from a tasset's edge, and where it lies on it: across, and down from the top.
+priv fn luo_tasset_edge(p: scene.V3, k: u64) -> (f32, f32, f32, f32) {
+    let (mid, wide, long) = scene.luo_tasset(k)
+    let drop = 1.075 - p.y
+    let flare = 0.44 * drop - 0.10 * drop * drop
+    let (a, b) = (0.098 + flare, 0.138 + flare * 0.85)
+    let (x, z) = ((p.x + 0.004) / a, p.z / b)
+    let far = (std.f32.sqrt(x * x + z * z) - 1.0) * (a * b) / std.f32.sqrt(a * a * z * z + b * b * x * x + 1.0e-9) * std.f32.sqrt(x * x + z * z)
+    let across = sim.wrap_angle(std.f32.atan2(z, x) - mid) * 0.190
+    let down = 1.062 - p.y
+    // Narrow at the belt, then out to a point that leans to the back.
+    let w = wide * 0.190 * (0.42 + 0.14 * sat(down / long))
+    let lean = across * (if mid > 0.0 { 1.0 } else { -1.0 })
+    let foot = long + 0.012 - 0.62 * ab(lean - 0.022 * (if k == 4 { 0.0 } else { 1.0 }))
+    (hi(hi((ab(across) - w) * 0.94, (down - foot) * 0.80), 0.0 - down), far, across, down)
+}
+fn luo_tassets(k: u64) -> Raw {
+    let (mid, _, long) = scene.luo_tasset(k)
+    // Each lies over the next one back.
+    let out = [0.0450f32, 0.0450, 0.0370, 0.0370, 0.0290][k]
+    let (s, c) = std.f32.sin_cos(mid)
+    let at = v(c * 0.17, 0.93, s * 0.22)
+    let m = solid(Room { lo: at.sub(v(0.20, 0.175, 0.20)), hi: at.add(v(0.20, 0.155, 0.20)), cell: 0.0027, slack: 1.7 }, { p =>
+        let (edge, far, across, down) = luo_tasset_edge(p, k)
+        let base = far - out
+        // Two long tooled lines that follow the edge, and a ridge down the middle.
+        let line = step(0.0034, 0.0010, ab(edge + 0.030)) * step(0.02, 0.05, down)
+        let d = base + 0.0030 * line - 0.0045 * step(0.030, 0.0, ab(across)) * step(-0.020, -0.034, edge)
+        d = hi(hi(d, 0.0 - base - 0.0110), edge)
+        join(d, trim(base - 0.0015, edge, 0.0085, 0.0062))
+    })
+    m.paint({ s =>
+        let (edge, _, _, down) = luo_tasset_edge(s.p, k)
+        if edge > -0.0092 && down > 0.012 { gold(s) } else { luo_hide(LUO_LEATHER, s) }
+    })
+    m.line({ s => luo_tasset_edge(s.p, k).1 - out < -0.0050 })
+    m.care = 0.55
+    // The lower part lies along the thigh.
+    m.weigh({ s =>
+        let on = [0.72f32, 0.0, 0.50, 0.0, 0.0][k] * step(0.0, 0.85, luo_tasset_edge(s.p, k).3 / long)
+        Skin { bone: [(scene.LUO_TASSET + k).to_u8(), scene.B_LEG_R.to_u8(), 0, 0], pull: [1.0 - on, on, 0.0, 0.0] }
+    })
+    move m
+}
+
+// The legs.
+
+fn luo_trousers() -> Raw {
+    let m = solid(Room { lo: v(-0.25, 0.34, -0.42), hi: v(0.25, 1.10, 0.42), cell: 0.0040, slack: 2.6 }, { p =>
+        let q = into(luo_place(scene.B_LEG_R), half(p))
+        let t = 0.0 - q.y
+        let a = std.f32.atan2(q.z, q.x)
+        let wide = 0.1020 - 0.0210 * step(0.12, 0.42, t) - 0.0250 * step(0.44, 0.52, t) - 0.0060 * step(0.05, -0.05, t)
+        // Close, with a few creases that run from the hip and gather round the knee.
+        let drift = 2.2 * noise(half(p).mul(10.0))
+        let crease_ = 0.0100 * (1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(t * 30.0 + std.f32.cos(a + 0.5) * 1.3 + drift)), 0.75)) * step(0.30, 0.42, t) * step(0.560, 0.52, t) + 0.0085 * (1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(a * 1.5 + t * 9.0 + drift)), 0.7)) * step(0.02, 0.12, t) * step(0.44, 0.32, t)
+        let (x, z) = (q.x - 0.012 * bump(0.18, 0.24, t) + 0.010 * step(0.44, 0.56, t), q.z)
+        let leg = rim(std.f32.sqrt(x * x * 0.90 + z * z) - wide - crease_, ab(t - 0.27) - 0.310, 0.01)
+        leg = hi(leg, (0.004 - ab(p.z)) * step(0.08, 0.11, t) - step(0.11, 0.08, t))
+        let hip = egg(half(p).sub(v(-0.012, 0.985, 0.030)), v(0.112, 0.108, 0.128))
+        // Rounded behind.
+        hip = blend(hip, egg(half(p).sub(v(-0.052, 0.945, 0.066)), v(0.076, 0.080, 0.074)), 0.03)
+        hi(blend(leg, hip, 0.04), p.y - 1.060)
+    })
+    m.paint({ s => dull(LUO_BLACK, s) })
+    m.weigh({ s => luo_leg_skin(s.p) })
+    move m
+}
+
+priv fn luo_calf(t: f32, a: f32) -> f32 { 0.0575 + 0.0260 * step(0.090, -0.010, t) + 0.0080 * bump(0.14, 0.14, t) * (1.0 + 0.6 * step(1.6, 3.0, ab(a))) - 0.0165 * step(0.17, 0.35, t) }
+/// The top of the boot: up to a point before the knee, low behind it.
+priv fn luo_boot_top(t: f32, a: f32) -> f32 { (0.108 - 0.115 * step(1.5, 0.0, ab(a)) - t) * 0.72 }
+priv fn luo_shoe(p: scene.V3) -> f32 {
+    let f = p.sub(v(0.0, 0.0, scene.luo_build().foot_out))
+    // A slender foot on a low heel, drawn out to a point.
+    let d = seg(f, v(-0.030, 0.058, 0.0), v(0.055, 0.052, 0.003), 0.0400, 0.0410)
+    d = blend(d, seg(f, v(0.060, 0.044, 0.004), v(0.128, 0.034, 0.003), 0.0410, 0.0290), 0.025)
+    d = blend(d, seg(f, v(0.125, 0.032, 0.003), v(0.196, 0.026, 0.0), 0.0270, 0.0100), 0.020)
+    d = blend(d, seg(f, v(-0.004, 0.115, 0.0), v(0.030, 0.070, 0.0), 0.0440, 0.0420), 0.03)
+    hi(d, 0.012 - f.y)
+}
+priv fn luo_sole(p: scene.V3) -> f32 {
+    let f = p.sub(v(0.0, 0.0, scene.luo_build().foot_out))
+    let wide = mix(0.0400, 0.0060, sat((f.x - 0.070) / 0.140) * sat((f.x - 0.070) / 0.140)) - 0.0070 * bump(0.010, 0.05, f.x)
+    let x = f.x - lo(hi(f.x, -0.032), 0.200)
+    let flat = std.f32.sqrt(x * x + f.z * f.z) - wide
+    let arch = 0.0120 * bump(0.012, 0.050, f.x)
+    rim(flat * 0.9, ab(f.y - 0.0095 - arch * 0.5) - 0.0095 + arch * 0.5, 0.003)
+}
+fn luo_boot() -> Raw {
+    let shin = luo_place(scene.B_LEG_R + 1)
+    let m = solid(Room { lo: v(-0.13, -0.01, 0.08), hi: v(0.24, 0.60, 0.38), cell: 0.0027, slack: 3.5 }, { p =>
+        let s = into(shin, p)
+        let t = 0.0 - s.y
+        let a = std.f32.atan2(s.z, s.x)
+        let base = std.f32.sqrt((s.x + 0.008) * (s.x + 0.008) + s.z * s.z) - luo_calf(t, a)
+        let sag = 0.0030 * std.f32.sin(t * 130.0 + std.f32.cos(a) * 2.2) * step(0.36, 0.385, t) * step(0.42, 0.40, t)
+        let top = luo_boot_top(t, a)
+        let seam = step(0.0024, 0.0008, ab(ab(a) - 1.15) * 0.06) * step(-0.03, -0.05, top)
+        let shaft = rim(base - sag + 0.0028 * seam, hi(top, t - 0.415), 0.004)
+        shaft = join(shaft, trim(base - 0.0010, top, 0.0200, 0.0080))
+        // A second gold line crosses under the first, and a chevron guards the ankle.
+        shaft = join(shaft, trim(base - 0.0005, luo_boot_sweep(t, a), 0.0160, 0.0064))
+        shaft = join(shaft, hi(trim(base - 0.0010, luo_boot_ankle(t, a), 0.0300, 0.0090), t - 0.40))
+        join(blend(shaft, luo_shoe(p), 0.012), luo_sole(p))
+    })
+    m.paint({ z =>
+        let s = into(shin, z.p)
+        let t = 0.0 - s.y
+        let a = std.f32.atan2(s.z, s.x)
+        let f = z.p.sub(v(0.0, 0.0, scene.luo_build().foot_out))
+        let base = std.f32.sqrt((s.x + 0.008) * (s.x + 0.008) + s.z * s.z) - luo_calf(t, a)
+        if f.y > 0.115 && (luo_boot_top(t, a) > -0.0205 || (base > 0.0022 && (ab(luo_boot_sweep(t, a) + 0.0080) < 0.0086 || ab(luo_boot_ankle(t, a) + 0.0150) < 0.0156))) { return gold(z) }
+        // Gold runs round the foot above the sole.
+        if f.y > 0.0165 && f.y < 0.0300 + 0.30 * hi(f.x - 0.13, 0.0) && f.x > -0.02 { return gold(z) }
+        if f.y < 0.0180 { return dull(v(0.012, 0.009, 0.008), z) }
+        luo_hide(LUO_LEATHER, z)
+    })
+    m.weigh({ z =>
+        let t = 0.0 - luo_place_in(scene.B_LEG_R + 1, z.p).y
+        let w = step(0.340, 0.405, t)
+        let toe = step(0.100, 0.150, z.p.x) * w
+        let b = scene.B_LEG_R.to_u8()
+        Skin { bone: [b + 1, b + 2, b + 3, 0], pull: [1.0 - w, w - toe, toe, 0.0] }
+    })
+    move m
+}
+priv fn luo_boot_sweep(t: f32, a: f32) -> f32 { ab(t - 0.128 + 0.070 * step(1.5, 0.0, ab(a - 0.35)) + 0.0055) * 0.75 - 0.0080 }
+priv fn luo_boot_ankle(t: f32, a: f32) -> f32 { ab(t - 0.345 + 0.034 * step(1.2, 0.0, ab(a))) * 0.85 - 0.0150 }
+
+// What streams behind her.
+
+priv fn luo_sash_wide(w: f32) -> f32 { 0.040 + 0.050 * step(0.0, 0.62, w) }
+priv fn luo_sash_at(u: f32, w: f32, side: f32) -> scene.V3 {
+    // Cut at a slant to a long point.
+    let q = w * (1.0 - 0.26 * step(0.0, 1.0, u) * w)
+    let at = scene.luo_sash(q, side)
+    let wide = luo_sash_wide(q)
+    let x = (0.5 - u) * 2.0
+    let fold = 0.016 * std.f32.sin(u * 8.5 + q * 4.0 + 0.6) * (0.35 + 0.65 * q) + 0.010 * std.f32.sin(q * 9.0 + u * 2.0)
+    if side > 1.0 { at.add(v(fold * 0.6 + x * wide * 0.55, 0.0, fold - x * wide * 0.80)) } else { at.add(v(0.0 - fold - 0.020 * x * x, 0.0, x * wide)) }
+}
+/// The long ends: a pair behind, or the single one before her right hip.
+fn luo_sash_tail(side: f32) -> Raw {
+    let m = cloth(steps(30, [0.07, 0.93]), steps(64, [0.965]), 0.0050, { u, w => luo_sash_at(u, w, side) })
+    m.paint({ s =>
+        let fold = 0.86 + 0.20 * std.f32.sin(s.u * 8.5 + s.v * 4.0 + 0.6)
+        let hem = s.u < 0.07 || s.u > 0.93 || s.v > 0.965 || s.face == 0.0
+        let shade = (if hem { 0.62 } else { fold }) * (0.86 + 0.30 * rough(s.p.mul(24.0), 2))
+        // The pair behind wears the side's colour, so that she can be told from behind; the front one is her own.
+        if side > 1.0 { Paint { col: LUO_RED.mul(shade), mat: scene.PLAIN, gloss: 0.03 } }
+        else { Paint { col: v(0.95, 0.95, 0.95).mul(shade), mat: scene.PLAIN, gloss: 0.03, dye: 1.0 } }
+    })
+    // The front one's swallow is stitched into it. The dye would green the gold on the others, so theirs is laid on.
+    if side > 1.0 { m.adorn(luo_sash_bird(side, 0.0040)) }
+    m.weigh({ s => luo_sash_skin(s.v, side) })
+    if side <= 1.0 {
+        m.pair()
+        m.swap = 3
+    }
+    m.care = 1.6
+    move m
+}
+
+/// A gold swallow on both faces of a tail, `lift_` above the cloth.
+priv fn luo_sash_bird(side: f32, lift_: f32) -> Raw {
+    let m = Raw.new()
+    for lift in [lift_, 0.0 - lift_] {
+        for flip in [1.0f32, -1.0] {
+            let lines: [[[f32; 3]; 5]; 2] = [
+                [[0.00, 0.10, 0.17], [0.32, 0.32, 0.19], [0.70, 0.34, 0.15], [1.02, 0.60, 0.08], [1.16, 0.98, 0.008]]
+                [[0.00, 0.40, 0.16], [0.00, 0.00, 0.17], [0.10, -0.38, 0.12], [0.24, -0.66, 0.08], [0.50, -1.02, 0.008]]
+            ]
+            for l in lines {
+                let k: Vec<Knot> = []
+                for q in l { k.push(Knot { p: v(q[0] * flip, q[1], 0.0), r: q[2], q: 0.01, up: v(0.0, 0.0, 1.0) }) }
+                let size: f32 = 0.056
+                let flat: Vec<Knot> = []
+                // It climbs toward the corner.
+                let (sn, cs) = std.f32.sin_cos(0.45)
+                for q in curve(k, 5).k { flat.push(Knot { p: v(0.47 + (q.p.x * cs - q.p.y * sn) * size / 0.172, 0.66 - (q.p.y * cs + q.p.x * sn) * size / 0.80, 0.0), r: q.r * size, ..q }) }
+                let one = strokes(flat, lift, { u, w => luo_sash_at(u, w, side) })
+                one.paint({ _ => Paint { col: GOLD.mul(1.25), mat: scene.PLAIN, gloss: 0.35 } })
+                m.add(move one)
+            }
+        }
+    }
+    m.last = 1
+    move m
+}
+priv fn luo_sash_skin(w: f32, side: f32) -> Skin {
+    let first = (if side > 1.0 { scene.LUO_FRONT } else { scene.LUO_SASH }).to_u8()
+    let (k, next) = luo_link(w * 3.0)
+    let top = step(0.10, 0.0, w)
+    Skin { bone: [first + k, first + lo(k.to_f32() + 1.0, 2.0).to_u8(), scene.B_HIPS.to_u8(), 0], pull: [(1.0 - next) * (1.0 - top), next * (1.0 - top), top, 0.0] }
+}
+/// The swallows of the pair behind.
+fn luo_sash_birds() -> Raw {
+    let m = luo_sash_bird(1.0, 0.0065)
+    // Brighter than the stitched one, as it lies in the shade of the cloth.
+    m.paint({ _ => Paint { col: GOLD.mul(2.2), mat: scene.PLAIN, gloss: 0.35 } })
+    m.weigh({ s => luo_sash_skin(s.v, 1.0) })
+    m.pair()
+    m.swap = 3
+    m.care = 4.0
+    move m
+}
+
+priv fn luo_end_at(u: f32, w: f32, k: u64) -> scene.V3 {
+    let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+    let long: f32 = if k == 0 { 0.64 } else { 0.47 }
+    let wide = 0.020 + 0.024 * step(0.0, 0.7, w)
+    let q = w * (1.0 - 0.22 * (if k == 0 { u } else { 1.0 - u }) * w)
+    let fold = 0.007 * std.f32.sin(u * 8.0 + q * 5.0 + k.to_f32())
+    v(0.142 + 0.075 * q - 0.017 * q * q + fold, 1.070 - long * q, side * (0.012 + 0.034 * q) + (u - 0.5) * 2.0 * wide)
+}
+/// The knot's two short ends in front, in the side's colour.
+fn luo_front_end(k: u64) -> Raw {
+    let m = cloth(steps(10, []), steps(36, []), 0.0050, { u, w => luo_end_at(u, w, k) })
+    m.paint({ s => Paint { col: v(1.0, 1.0, 1.0).mul(if s.face == 0.0 { 0.7 } else { 0.84 + 0.16 * std.f32.sin(s.u * 8.0 + s.v * 5.0 + k.to_f32()) }), mat: scene.PLAIN, gloss: 0.05, dye: 1.0 } })
+    let b = (scene.LUO_ENDS + k * 2).to_u8()
+    m.weigh({ s =>
+        let low = step(0.32, 0.68, s.v)
+        let top = step(0.14, 0.0, s.v)
+        Skin { bone: [b, b + 1, scene.B_HIPS.to_u8(), 0], pull: [(1.0 - low) * (1.0 - top), low * (1.0 - top), top, 0.0] }
+    })
+    m.care = 1.8
+    move m
+}
+
+// The sabres. Each lies along the X of the hand that holds it, its edge beyond the knuckles.
+
+const LUO_GUARD: f32 = 0.078
+fn luo_blade_line() -> Outline {
+    outline([
+        .Corner { x: 0.085, y: 0.0283 }, .Bend { x: 0.250, y: 0.0416 }, .Bend { x: 0.420, y: 0.0399 }, .Bend { x: 0.580, y: 0.0499 }
+        // The back is ground away toward the point.
+        .Corner { x: 0.655, y: 0.0749 }, .Bend { x: 0.735, y: 0.0683 }, .Bend { x: 0.820, y: 0.1074 }, .Corner { x: 0.895, y: 0.1684 }
+        .Bend { x: 0.850, y: 0.0683 }, .Bend { x: 0.765, y: -0.0100 }, .Bend { x: 0.640, y: -0.0516 }, .Bend { x: 0.480, y: -0.0482 }, .Bend { x: 0.300, y: -0.0316 }, .Bend { x: 0.180, y: -0.0283 }, .Corner { x: 0.085, y: -0.0299 }
+    ], 7)
+}
+priv fn luo_hold() -> scene.Mat { luo_place(scene.B_ARM_R + 3).after(scene.Mat.at(GRIP.mul(LUO_HAND))) }
+fn luo_blade() -> Raw {
+    let o = luo_blade_line()
+    let groove = curve([Knot { p: v(0.120, 0.0085, 0.0), r: 0.0040, q: 0.01 }, Knot { p: v(0.300, 0.0140, 0.0), r: 0.0040, q: 0.01 }, Knot { p: v(0.480, 0.0120, 0.0), r: 0.0036, q: 0.01 }, Knot { p: v(0.620, 0.0200, 0.0), r: 0.0010, q: 0.01 }], 6)
+    let m = solid(Room { lo: v(0.060, -0.075, -0.020), hi: v(0.920, 0.200, 0.020), cell: 0.0022, slack: 1.6 }, { p =>
+        let e = o.edge(p.x, p.y)
+        let d = hi(e, (ab(p.z) - lo(0.0074, hi(0.0 - e, 0.0) * 0.40 + 0.0006)) * 0.92)
+        let n = groove.near(v(p.x, p.y, 0.0))
+        d + 0.0024 * step(1.0, 0.4, n.far / n.r)
+    })
+    m.paint({ s =>
+        let e = 0.0 - o.edge(s.p.x, s.p.y)
+        let bright = step(0.0240, 0.0170, e)
+        let c = v(0.170, 0.180, 0.210).mix(v(0.440, 0.450, 0.480), bright)
+        Paint { col: c.mul(1.0 + 0.4 * s.edge).mix(v(0.07, 0.07, 0.10), sat(s.dent)), mat: scene.METAL, gloss: mix(0.55, 0.80, bright) }
+    })
+    m.place(luo_hold())
+    m.bind(scene.B_ARM_R + 3)
+    m.care = 1.3
+    m.afar = 2.2
+    move m
+}
+fn luo_hilt() -> Raw {
+    let r0 = SHAFT * LUO_HAND
+    let m = solid(Room { lo: v(-0.170, -0.050, -0.045), hi: v(0.150, 0.050, 0.045), cell: 0.0019, slack: 1.7 }, { p =>
+        let r = std.f32.sqrt(p.y * p.y * 0.86 + p.z * p.z * 1.12)
+        let a = std.f32.atan2(p.z, p.y)
+        // Red cord, crossed over and over.
+        let (_, u) = every(p.x + a * 0.0052, 0.0163)
+        let (_, w) = every(p.x - a * 0.0052, 0.0163)
+        let bound = r - r0 + 0.0016 * step(0.0030, 0.0008, lo(ab(u), ab(w)))
+        let d = hi(bound, ab(p.x + 0.030) - 0.100)
+        // The guard: a deep cup with a rolled rim, and a collar that grips the blade.
+        let g = p.x - LUO_GUARD
+        d = join(d, rim(r - 0.0360 + 0.0030 * std.f32.cos(a * 4.0), ab(g) - 0.0052, 0.003))
+        d = join(d, std.f32.sqrt((r - 0.0340 + 0.0030 * std.f32.cos(a * 4.0)) * (r - 0.0340 + 0.0030 * std.f32.cos(a * 4.0)) + g * g) - 0.0078)
+        d = join(d, rim(r - 0.0245 + 0.10 * hi(g, 0.0), ab(g - 0.012) - 0.0150, 0.004))
+        d = blend(d, block(p.sub(v(LUO_GUARD + 0.032, 0.0, 0.0)), v(0.022, 0.0215 , 0.0105), 0.004), 0.006)
+        // The pommel.
+        d = join(d, rim(r - 0.0235, ab(p.x + 0.128) - 0.0110, 0.004))
+        for e in [-0.120f32, -0.138] { d = join(d, std.f32.sqrt((r - 0.0225) * (r - 0.0225) + (p.x - e) * (p.x - e)) - 0.0050) }
+        join(d, egg(p.add(v(0.142, 0.0, 0.0)), v(0.0100, 0.0190, 0.0180)))
+    })
+    m.paint({ s => if s.p.x > LUO_GUARD - 0.0135 || s.p.x < -0.1145 { gold(s) } else { dull(LUO_RED.mul(0.80), s) } })
+    m.place(luo_hold())
+    m.bind(scene.B_ARM_R + 3)
+    m.fine = 1.2
+    move m
+}
+
+// How it all follows the bones of her build.
+
+fn luo_place(b: u64) -> scene.Mat { scene.luo_build().place(b) }
+priv fn luo_place_in(b: u64, p: scene.V3) -> scene.V3 { into(luo_place(b), p) }
+fn luo_trunk_skin(p: scene.V3) -> Skin {
+    let k = trunk_skin(p)
+    let side = step(0.115, 0.200, ab(p.z)) * step(1.40, 1.50, p.y) * 0.7
+    let chest = k.pull[2] + k.pull[3]
+    k.pull[2] = chest * (1.0 - side)
+    k.pull[3] = chest * side
+    k
+}
+/// Follows the right arm.
+fn luo_arm_skin(p: scene.V3) -> Skin {
+    let t = 0.0 - luo_place_in(scene.B_ARM_R + 1, p).y
+    let e = scene.luo_build().upper_arm
+    let b = step(e - 0.045, e + 0.045, t)
+    let w = step(e + scene.luo_build().forearm - 0.030, e + scene.luo_build().forearm + 0.012, t)
+    let first = scene.B_ARM_R.to_u8()
+    Skin { bone: [first + 1, first + 2, first + 3, 0], pull: [1.0 - b, b * (1.0 - w), b * w, 0.0] }
+}
+/// Follows both legs, meeting in the hips.
+fn luo_leg_skin(p: scene.V3) -> Skin {
+    let first: u8 = if p.z > 0.0 { scene.B_LEG_R.to_u8() } else { scene.B_LEG_L.to_u8() }
+    let t = scene.luo_build().hip.y - p.y
+    let a = step(-0.060, 0.120, t) * step(0.000, 0.110, ab(p.z) + 0.9 * hi(t - 0.06, 0.0))
+    let b = step(scene.luo_build().thigh - 0.070, scene.luo_build().thigh + 0.060, t)
+    Skin { bone: [scene.B_HIPS.to_u8(), first, first + 1, 0], pull: [1.0 - a, a * (1.0 - b), a * b, 0.0] }
+}

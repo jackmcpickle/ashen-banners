@@ -112,7 +112,7 @@ priv fn on_screen(p: [scene.V3], eye: scene.V3, at: scene.V3, fov: f32, w: u64, 
 }
 
 /// Looks at a model from 14 sides and counts the pixels it covers, and those where what is nearest is the
-/// inside of a surface: a gap that the player could see into.
+/// inside of a surface with nothing close behind it: a gap that the player could see into.
 pub fn peeks(l: scene.Level, pose: [scene.Mat]) -> (u64, u64) needs { std.tasks.Tasks } {
     let s = skinned(l, pose)
     let sides: Vec<u64> = [k for k in 0..14u64]
@@ -123,13 +123,21 @@ pub fn peeks(l: scene.Level, pose: [scene.Mat]) -> (u64, u64) needs { std.tasks.
         let q = on_screen(s.p, v(cs * 5.0, 1.0 + up, sn * 5.0), v(0.0, 1.0, 0.0), 0.62, size, size)
         let hits = Vec.filled<Hit>(size * size, Hit { z: 9.0e9, t: NONE, a: 0.0, b: 0.0 })
         raster(q, l.idx, size, size, false, mut hits)
+        // What the game shows, which leaves insides out.
+        let shown = Vec.filled<Hit>(size * size, Hit { z: 9.0e9, t: NONE, a: 0.0, b: 0.0 })
+        raster(q, l.idx, size, size, true, mut shown)
         let (all, bad) = (0u64, 0u64)
-        for h in hits {
+        for i in 0..size * size {
+            let h = hits[i]
             if h.t == NONE { continue }
             all += 1
             let t = h.t.to_u64() * 3
             let (a, b, c) = (q[l.idx[t].to_u64()], q[l.idx[t + 1].to_u64()], q[l.idx[t + 2].to_u64()])
-            if (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0.0 { bad += 1 }
+            if (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0.0 {
+                // Where a sheet's two sides have changed places, the other lies right behind and nobody can tell.
+                let deep = if shown[i].t == NONE { 9.0f32 } else { 0.05 / (2.0 - shown[i].z) - 0.05 / (2.0 - h.z) }
+                if deep > 0.015 { bad += 1 }
+            }
         }
         (all, bad)
     })

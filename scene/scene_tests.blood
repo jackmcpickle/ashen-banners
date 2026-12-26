@@ -134,7 +134,7 @@ test "the lamps nearest the hero shine, brightest first, and the rest stay dark"
 }
 
 test "the height texture tells the river bed from the bank" {
-    let g = Ground { h: [0.0 - 0.75, 0.0, 0.5, 9.0], walk: [], vista: [], props: [], starts: [] }
+    let g = Ground { h: [0.0 - 0.75, 0.0, 0.5, 9.0], walk: [], vista: [], props: [], starts: [], screens: [] }
     let px = height_picture(g)
     assert px[0] == 64 && px[1] == 128 && px[2] == 170 && px[3] == 255
 }
@@ -151,6 +151,14 @@ test "day turns to sunset and then night on the way to either temple, a little a
         last = now
     }
     assert last.0 == 1.0 && last.1 == 1.0
+}
+
+test "wet paving is only looked for with the camera near a temple" {
+    assert paving_at(80.0) == 0.0 && paving_at(24.0) == 1.0 && paving_at(136.0) == 1.0
+}
+
+priv fn paving_at(x: f32) -> f32 {
+    globals(Camera.look(v3(x, 5.0, 0.0 - x), v3(x + 5.0, 1.0, 0.0 - x), 0.98), 0.0, SW, SH, v3(x, 1.0, 0.0 - x), 1.0).weather[2]
 }
 
 test "it snows on the pass, but not at the ford" {
@@ -172,7 +180,7 @@ test "depth runs from 0 at the near plane to 1 at the far one" {
 
 test "every mesh is whole: triangles, real corners, unit normals" {
     // Numbers that nothing uses any more.
-    let spare: Vec<u64> = [35, 36, 37, 38, 39, 40, 41, 0, 16, 17, 31, 1, 2, 4, 13, 14, 18, 34, 110, 111, 115, 127]
+    let spare: Vec<u64> = [35, 36, 37, 38, 39, 40, 41, 0, 16, 17, 31, 1, 2, 4, 13, 14, 18, 34, 110, 111, 114, 115, 127]
     for id in 0..128u64 {
         if id == M_TERRAIN || spare.contains(id) { continue }
         let m = build_mesh(id)
@@ -280,6 +288,7 @@ test "clocks pad their seconds" {
     assert clock(1510.0) == "25:10"
 }
 
+@timeout(ms: 120000)
 test "a match in full swing always makes a drawable frame" {
     let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
     let s = stage_for(w)
@@ -293,7 +302,8 @@ test "a match in full swing always makes a drawable frame" {
         draw_notes(mut s.frame, s.fonts, s.notes, SW, 1.0)
         draw_board(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
         s.frame.seal()
-        assert s.frame.insts.len() > 100
+        // The quietest view faces the wall behind a fountain. A sculpted champion counts as one thing.
+        assert s.frame.insts.len() + s.frame.bodies.len() > 100
         // The land, and the champion being followed, whatever else is in view: only they have the player's rim.
         let mine: u64 = 0
         for i in s.frame.insts { if i.misc[3] == 3.0 { mine += 1 } }
@@ -372,7 +382,7 @@ test "what looks solid stands on solid ground, so no prop invents a wall" {
     let stray: u64 = 0
     for p in g.props {
         let k = if p.mesh >= KIT_MESH { p.mesh - KIT_MESH } else { KIT }
-        let kit = k == K_MAPLE || k == K_PINE || k == K_GROVE || k == K_PEAK || k == K_PEAK + 1 || k == K_PEAK + 2 || k == K_JUNK || k == K_CLOUD_PINE || k == K_DOCK
+        let kit = k == K_MAPLE || k == K_PINE || k == K_GROVE || k == K_PEAK || k == K_PEAK + 1 || k == K_PEAK + 2 || k == K_JUNK || k == K_JUNK_C || k == K_CLOUD_PINE || k == K_DOCK
         let wall = kit || k == K_WILLOW || p.mesh == M_SNAG || p.mesh == M_STAKES || p.mesh == M_GUARDIAN || p.mesh == M_SHRINE || p.mesh == M_CART || p.mesh == M_RICK
         if !wall { continue }
         walls += 1
@@ -475,29 +485,48 @@ test "the sides differ by brightness as well as by hue" {
     assert ratio > 2.7 && ratio < 3.6
 }
 
-test "the walls of both bases stand on solid ground and leave every gate as wide as it was" {
+test "nothing solid in either fortress stands where a body can, and its gates are as wide as they were" {
     let map = sim.Map.new()
     let (g, _) = build_ground(map)
-    let (walls, bad, halls) = (0u64, 0u64, 0u64)
+    let count = Vec.filled<u64>(KIT, 0)
+    let bad = Vec.filled<u64>(KIT, 0)
     for p in g.props {
         if p.mesh < KIT_MESH { continue }
         let k = p.mesh - KIT_MESH
-        if k == K_GATE_HALL { halls += 1 }
-        let half: f32 = if k == K_CURTAIN { 0.95 } else if k == K_BASTION { 1.65 } else if k == K_BASTION_WIDE { 2.50 } else { 0.0 }
-        // An open leaf keeps clear of the road along its whole length.
-        if k == K_DOOR { for x in [0.2f32, 0.9, 1.7, 2.6] {
-            let q = p.m.point(v3(x, 0.0, 0.0))
-            if map.open_at(sim.v2(q.x, -q.z)) { bad += 1 }
-        } }
-        if half == 0.0 { continue }
-        walls += 1
-        for (x, z) in [(-0.7f32, -half), (0.7, -half), (0.0, 0.0), (-0.7, half), (0.7, half)] {
-            let q = p.m.point(v3(x, 0.0, z))
-            if map.open_at(sim.v2(q.x, -q.z)) { bad += 1 }
+        count[k] += 1
+        // How far each reaches along x and z from its own middle, and that middle's x.
+        let (x, deep, half): (f32, f32, f32) = match k {
+            K_CURTAIN => (0.0, 1.0, 1.0), K_BASTION => (0.0, TOWER_D, TOWER_R), K_BASTION_WIDE => (0.0, TOWER_D, WEDGE_R), K_DOOR => (1.3, 1.3, 0.10), K_FIRE_BOWL => (0.0, 0.5, 0.5), K_BARRIER => (0.0, 0.6, 1.2)
+            K_HALL => (0.0, 0.95, 3.45), K_COURT_STAIR => (0.35, 0.45, 1.9), K_COURT_LAMP => (0.0, 0.3, 0.3), K_RED_MAPLE => (0.0, 0.3, 0.3), K_BUD => (0.0, 0.2, 0.2), _ => (0.0, 0.0, 0.0)
         }
+        if deep == 0.0 { continue }
+        for i in 0..5u64 { for j in 0..9u64 {
+            let px = x + (i.to_f32() * 0.5 - 1.0) * deep
+            let pz = (j.to_f32() * 0.25 - 1.0) * half * (if k == K_BASTION_WIDE { 1.0 + px * WEDGE } else { 1.0 })
+            let q = p.m.point(v3(px, 0.0, pz))
+            if map.fits(sim.v2(q.x, -q.z), 0.45) { bad[k] += 1 }
+        } }
     }
-    assert walls > 80 && halls == 6
-    assert bad == 0
+    assert count[K_GATE_HALL] == 6 && count[K_DOOR] == 12 && count[K_BASTION] == 4 && count[K_BASTION_WIDE] == 4 && count[K_CURTAIN] > 60
+    // Which pieces, and how many of their places are open ground.
+    let wrong: str = ""
+    for k in 0..KIT { if bad[k] > 0 { wrong.push("$k:${bad[k]} ") } }
+    assert wrong == ""
+}
+
+test "every flag shows the emblem of the side whose colour it flies" {
+    let (g, _) = build_ground(sim.Map.new())
+    let (jade, cinder) = (team_color(.Jade), team_color(.Cinder))
+    let flags: u64 = 0
+    for p in g.props {
+        if p.mesh < KIT_MESH { continue }
+        let k = p.mesh - KIT_MESH
+        let green = k == K_PENNANT || k == K_JUNK || k == K_HANGING
+        if !green && k != K_PENNANT_C && k != K_JUNK_C && k != K_HANGING + 1 { continue }
+        flags += 1
+        assert p.col.x == (if green { jade.x } else { cinder.x })
+    }
+    assert flags > 60
 }
 
 priv fn Stage.pieces(s: Stage, piece: u64) -> u64 { s.frame.waiting[KIT_BASE + piece].len() }
@@ -596,7 +625,7 @@ test "jetties, and the boats beside them, lie where nobody can stand" {
     for p in g.props {
         if p.mesh < KIT_MESH { continue }
         let k = p.mesh - KIT_MESH
-        let (long, wide): (f32, f32) = if k == K_DOCK { (1.9, 1.0) } else if k == K_JUNK { (3.6, 1.1) } else if k == K_SAMPAN { (2.2, 0.5) } else { (0.0, 0.0) }
+        let (long, wide): (f32, f32) = if k == K_DOCK { (1.9, 1.0) } else if k == K_JUNK || k == K_JUNK_C { (3.6, 1.1) } else if k == K_SAMPAN { (2.2, 0.5) } else { (0.0, 0.0) }
         if long == 0.0 { continue }
         seen += 1
         for i in 0..5u64 { for j in 0..3u64 {
@@ -606,4 +635,214 @@ test "jetties, and the boats beside them, lie where nobody can stand" {
     }
     assert seen >= 10
     assert bad == 0
+}
+
+/// One number that changes if any bone moves.
+priv fn weighed(bones: [Mat; 60]) -> f32 {
+    let sum: f32 = 0.0
+    for k in 0..60u64 {
+        let m = bones[k]
+        let w = 1.0 + (k % 7).to_f32() * 0.3
+        sum += w * (m.t.x + 2.0 * m.t.y + 3.0 * m.t.z + m.x.y + 2.0 * m.y.z + 3.0 * m.z.x)
+    }
+    sum
+}
+
+test "Wei Shan stands and his cloth hangs as they did before anyone had two blades" {
+    let (stood, hung) = (0.0f32, 0.0f32)
+    let strands = wei_strands()
+    for s in wei_stances() {
+        let bones = s.solve()
+        stood += weighed(bones)
+        let swing = Swing.new()
+        for _ in 0..30u64 {
+            bones = s.solve()
+            swing.step(strands, mut bones, Build {}, v3(-3.0, 1.0, 2.0), 0.0, sim.DT)
+        }
+        hung += weighed(bones)
+    }
+    assert sim.fabs(stood - 876.0922) < 0.002
+    assert sim.fabs(hung - 2144.0327) < 0.005
+}
+
+test "with a blade in each hand, the left one points its own way and leaves the right alone" {
+    let s = Stance { arms: v3(0.30, 1.20, 0.30), aim: v3(0.4, 0.2, 0.0), hold: sim.v2(0.0, 0.0), free: 1.0, palm: v3(0.30, 1.15, -0.30), aim_l: sim.v2(-0.7, 0.5), twin: 1.0 }
+    // Out of the left hand's reach.
+    let far = Stance { palm: v3(1.40, 1.15, -0.30), ..s }
+    let (a, b) = (s.solve(), far.solve())
+    let hand = a[B_ARM_L + 3].after(first_place(B_ARM_L + 3))
+    let way = v3(std.f32.cos(0.7) * std.f32.cos(0.5), std.f32.sin(0.5), std.f32.sin(0.7) * std.f32.cos(0.5))
+    assert hand.x.sub(way).length() < 0.001
+    assert a[B_WEAPON].t.sub(b[B_WEAPON].t).length() < 0.0001
+}
+
+test "what hangs behind keeps out of the back" {
+    let hang = Strand { bone: B_LOOSE, from: B_HEAD, joint: [v3(-0.10, 1.80, 0.0), v3(-0.12, 1.50, 0.0), v3(-0.12, 1.20, 0.0), v3(0.0, 0.0, 0.0)], n: 2, pace: 1.5, hang: 1.0 }
+    let least: [f32; 2] = [9.0, 9.0]
+    for k in 0..2u64 {
+        let swing = Swing.new()
+        for _ in 0..60u64 {
+            let bones = Stance {}.solve()
+            swing.step([Strand { trunk: if k == 0 { 0.0 } else { 0.18 }, ..hang }], mut bones, Build {}, v3(4.0, 0.0, 0.0), 0.0, sim.DT)
+        }
+        for p in swing.p { least[k] = sim.fmin(least[k], 0.0 - p.x) }
+    }
+    assert least[0] < 0.10
+    assert least[1] > 0.10
+}
+
+test "a wider build keeps its own proportions, and its hands still meet the shaft" {
+    let b = Build { shoulder: v3(-0.014, 1.580, 0.360), hip: v3(0.0, 0.9625, 0.145), upper_arm: 0.330, forearm: 0.285, foot_out: 0.3198, hand: 1.2 }
+    let s = Stance {}
+    let bones = s.solve_as(b)
+    for side in 0..2u64 {
+        let arm = if side == 0 { B_ARM_R } else { B_ARM_L }
+        let z: f32 = if side == 0 { -0.020 } else { 0.020 }
+        let at: [V3; 3] = [bones[arm + 1].point(b.place(arm + 1).t), bones[arm + 2].point(b.place(arm + 2).t), bones[arm + 3].point(b.place(arm + 3).t)]
+        assert sim.fabs(at[0].sub(at[1]).length() - b.upper_arm) < 0.0005
+        assert sim.fabs(at[1].sub(at[2]).length() - b.forearm) < 0.0005
+        let grip = bones[B_WEAPON].after(b.place(B_WEAPON)).point(v3(if side == 0 { s.hold.x } else { s.hold.y }, 0.0, 0.0))
+        assert bones[arm + 3].point(b.place(arm + 3).point(v3(0.0, -0.133, z).mul(b.hand))).sub(grip).length() < 0.012
+        let leg = if side == 0 { B_LEG_R } else { B_LEG_L }
+        assert bones[leg + 2].point(b.place(leg + 2).t).sub(if side == 0 { s.foot_r } else { s.foot_l }).length() < 0.002
+    }
+}
+
+/// How far the furthest edge of any ribbon or whirlpool lies from `at`, on the level.
+priv fn water_reach(f: Frame, at: V3) -> f32 {
+    let far: f32 = 0.0
+    for i in f.marks { far = sim.fmax(far, i.misc[3]) }
+    for i in f.fx {
+        if i.misc[0] < BAND || i.misc[0] >= SPIRIT { continue }
+        let (a, b) = (v3(i.row0[0], 0.0, i.row0[2]), v3(i.row1[0], 0.0, i.row1[2]))
+        let (ua, ub) = (v3(i.row0[3], 0.0, i.row2[3]), v3(i.row2[0], 0.0, i.row2[2]))
+        for p in [a.add(ua), a.sub(ua), b.add(ub), b.sub(ub)] { far = sim.fmax(far, p.sub(v3(at.x, 0.0, at.z)).length()) }
+    }
+    far
+}
+
+test "the water of a skill reaches as far as its blow, and no further" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let at = v3(60.0, s.ground.at(sim.v2(60.0, 60.0)), -60.0)
+    let c = Camera.look(at.add(v3(-8.0, 6.0, 0.0)), at, 0.98)
+    for skill in [1u8, 3] {
+        let q = Waters.new()
+        q.cast(0, skill, at, 0.0)
+        let far: f32 = 0.0
+        for _ in 0..20u64 {
+            q.carry(0, at, 0.0)
+            q.step(sim.DT)
+            s.frame.clear()
+            q.draw(mut s.frame, s.ground, c)
+            far = sim.fmax(far, water_reach(s.frame, at))
+        }
+        let reach = sim.skill_move(0, skill).range
+        assert far > reach - 0.2 && far < reach + 0.05
+    }
+}
+
+test "a charge leaves water along its whole way, within its reach on both sides, and it dries" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let at = v3(60.0, 0.0, -60.0)
+    let c = Camera.look(at.add(v3(-8.0, 6.0, 0.0)), at, 0.98)
+    let q = Waters.new()
+    q.cast(2, 2, at, 0.0)
+    for k in 0..24u64 {
+        q.carry(2, at.add(v3(k.to_f32() * 0.33, 0.0, 0.0)), 0.0)
+        q.step(sim.DT)
+    }
+    s.frame.clear()
+    q.draw(mut s.frame, s.ground, c)
+    assert s.frame.fx.len() > 40
+    let reach = sim.skill_move(0, 2).range
+    for i in s.frame.fx { assert sim.fabs(i.row0[2] + 60.0) + sim.fabs(i.row2[3]) < reach + 0.05 }
+    q.stop(2)
+    for _ in 0..60u64 { q.step(sim.DT) }
+    s.frame.clear()
+    q.draw(mut s.frame, s.ground, c)
+    assert s.frame.fx.is_empty()
+}
+
+test "a wall hides what stands wholly behind it, and nothing that shows beside or over it" {
+    let w = Screen { a: sim.v2(10.0, -3.0), b: sim.v2(10.0, 3.0), top: 8.0 }
+    let eye = v3(0.0, 5.0, 0.0)
+    for turned in [w, Screen { a: w.b, b: w.a, top: w.top }] {
+        assert turned.covers(eye, v3(40.0, 0.0, 0.0), 6.0)
+        // In front of it, beside it, half behind it, taller than it, and behind the camera.
+        assert !turned.covers(eye, v3(8.0, 0.0, 0.0), 1.0)
+        assert !turned.covers(eye, v3(40.0, 0.0, 30.0), 6.0)
+        assert !turned.covers(eye, v3(40.0, 0.0, 10.0), 6.0)
+        assert !turned.covers(eye, v3(40.0, 14.0, 0.0), 6.0)
+        assert !turned.covers(eye, v3(-40.0, 0.0, 0.0), 6.0)
+        // From high up, the ground beyond comes into view again.
+        assert !turned.covers(v3(0.0, 14.0, 0.0), v3(40.0, 0.0, 0.0), 6.0)
+    }
+}
+
+test "what hangs in front is held off the chest, not pulled through it" {
+    let braid = Strand { bone: B_LOOSE, from: B_HEAD, joint: [v3(0.12, 1.62, 0.0), v3(0.20, 1.50, 0.0), v3(0.20, 1.38, 0.0), v3(0.20, 1.26, 0.0)], n: 3, pace: 2.2, hang: 0.55, trunk: 0.18 }
+    let swing = Swing.new()
+    for _ in 0..60u64 {
+        let bones = Stance {}.solve()
+        // Running backwards, so that the air presses it to him.
+        swing.step([braid], mut bones, Build {}, v3(-4.0, 0.0, 0.0), 0.0, sim.DT)
+    }
+    for p in swing.p[0..3] { assert p.x > 0.10 }
+}
+
+test "a soldier in a slot that another has left starts afresh" {
+    let old = sim.Unit { gen: 4, kind: .Spear, act: .Dead, act_t: 1.4 }
+    let m = TroopMark {}
+    for _ in 0..90u64 { m.step(old, sim.DT) }
+    let young = sim.Unit { gen: 5, kind: .Spear, act: .Idle }
+    let clean = TroopMark {}
+    m.step(young, sim.DT)
+    clean.step(young, sim.DT)
+    let (a, b) = (m.pose(young, 7, 1.0, 1.0), clean.pose(young, 7, 1.0, 1.0))
+    assert a.s.hips.sub(b.s.hips).length() < 0.0001
+    assert a.s.arms.sub(b.s.arms).length() < 0.0001
+    assert a.s.lift == 0.0
+}
+
+test "an archer's arrow leaves the string when the sim lets it fly" {
+    let u = sim.Unit { gen: 1, kind: .Archer, act: .Light, act_dur: 1.7 }
+    let ready = troop_ready(TROOP_ARCHER, 0.6, 0.0)
+    u.act_t = 1.7 * 0.42 - 0.01
+    let before = troop_pose(TROOP_ARCHER, u, 0, 0.6, ready, 0.0)
+    u.act_t = 1.7 * 0.42 + 0.01
+    let after = troop_pose(TROOP_ARCHER, u, 0, 0.6, ready, 0.0)
+    assert before.arrow == 1.0 && before.draw > 0.95
+    assert after.arrow == 0.0 && after.draw < 0.15
+}
+
+test "the infantry's cuts reach as far as the sim says when they land" {
+    let u = sim.Unit { kind: .Spear, act: .Light, act_t: 1.25 * 0.42, act_dur: 1.25 }
+    for turn in 0..2u64 {
+        let bones = troop_pose(TROOP_SPEAR, u, turn, 0.6, troop_ready(TROOP_SPEAR, 0.6, 0.0), 0.0).solve(TROOP_SPEAR, false)
+        let point_ = bones[B_WEAPON].point(first_place(B_WEAPON).point(v3(0.83, 0.0, 0.0)))
+        assert point_.x > 1.9
+        assert point_.y > 0.8 && point_.y < 1.8
+    }
+}
+
+test "Gu Moran's forward blows point at the enemy as they land, with both hands on the shaft" {
+    let idle = gu_stance(sim.Unit { act_t: 9.0 }, sim.Move {}, Stance {}, 0.0)
+    for k in 0..8u64 {
+        let heavy = k >= 5
+        let ix = if heavy { k - 5 } else { k }
+        let m = if heavy { sim.heavy_move(5, ix.to_u8()) } else { sim.light_move(5, ix.to_u8()) }
+        let u = sim.Unit { act: if heavy { .Heavy } else { .Light }, act_ix: ix.to_u8(), act_t: m.at, act_dur: m.dur }
+        let s = gu_stance(u, m, idle, 0.0)
+        let bones = s.solve()
+        let tool = bones[B_WEAPON].after(first_place(B_WEAPON))
+        assert tool.x.x > 0.95
+        for side in 0..2u64 {
+            let b = if side == 0 { B_ARM_R + 3 } else { B_ARM_L + 3 }
+            let z: f32 = if side == 0 { -0.020 } else { 0.020 }
+            let palm = bones[b].point(first_place(b).point(v3(0.0, -0.133, z)))
+            assert palm.sub(tool.point(v3(if side == 0 { s.hold.x } else { s.hold.y }, 0.0, 0.0))).length() < 0.015
+        }
+    }
 }

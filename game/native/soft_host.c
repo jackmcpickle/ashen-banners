@@ -95,11 +95,12 @@ static float grain_read(float2 p) {
 
 #define SHADE_SRC(...) __VA_ARGS__
 #include "shade.inc"
+#include "effects.inc"
 
 enum { SS = 2, GLOWS = 8 };
 // A mesh holds vertices of one kind or the other.
 typedef struct { AbVert *v; AbPoint *p; uint32_t *ix; size_t nv, ni; AbBall ball; } Mesh;
-typedef struct { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span; bool painted; } Model;  // set: one more than its number, or 0
+typedef struct { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span; bool painted, cut; } Model;  // set: one more than its number, or 0
 typedef struct { Pic mips[MIPS]; int count; } Picture;
 static Mesh meshes[MESHES];
 static Model models[MODELS];
@@ -154,8 +155,10 @@ static void unpack(uint32_t kind, const uint8_t *b, float4 out[16]) {
         p[2] = c0 > c1 ? (p[0] * 2 + p[1]) / 3 : (p[0] + p[1]) / 2;
         p[3] = c0 > c1 ? (p[0] + p[1] * 2) / 3 : V3(0, 0, 0);
         for (int i = 0; i < 16; i++) {
-            float3 c = p[b[4 + i / 4] >> (2 * (i % 4)) & 3];
-            out[i] = V4(to_linear(c.x), to_linear(c.y), to_linear(c.z), 1);
+            int at = b[4 + i / 4] >> (2 * (i % 4)) & 3;
+            float3 c = p[at];
+            // With its two colours in rising order, a block's last code is a hole.
+            out[i] = V4(to_linear(c.x), to_linear(c.y), to_linear(c.z), c0 <= c1 && at == 3 ? 0 : 1);
         }
         return;
     }
@@ -188,6 +191,9 @@ void ab_dress(uint32_t model, uint32_t set, float span) {
     if (model >= MODELS || set >= SETS) return;
     models[model].set = set + 1;
     models[model].span = span;
+}
+void ab_cutout(uint32_t model) {
+    if (model < MODELS) models[model].cut = true;
 }
 void ab_painted(uint32_t model) {
     if (model < MODELS) models[model].painted = true;
@@ -291,6 +297,16 @@ static Vtx vertex(const AbVert *v, const AbInst *i, float time, bool solid) {
     return o;
 }
 
+// A corner of an effect. Its middle goes in `local`.
+static Vtx effect_corner(const AbVert *v, const AbInst *i) {
+    Vtx o = placed(v->pos, v3(v->normal), v4(i->row0), v4(i->row1), v4(i->row2));
+    if (is_ribbon(i->misc[0])) o.world = ribbon_at(v4(i->row0), v4(i->row1), v4(i->row2), o.uv);
+    o.local = V3(i->row0[3], i->row1[3], i->row2[3]);
+    o.color = o.finish = V3(0, 0, 0);
+    o.kind = 0;
+    return o;
+}
+
 static float4 cells[CELLS_X * CELLS_Y * CELLS_Z], ways[CELLS_X * CELLS_Y * CELLS_Z];
 static Pic scene, near_map, far_map, bed;  // the scene at SS times the size, colour and depth
 
@@ -307,7 +323,8 @@ static void raster(WORLD, const float *color, const float *misc, const Model *mo
     float area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
     if (fabsf(area) < 1e-6f) return;
     // Solid meshes wind counter-clockwise seen from outside, which is clockwise with y down.
-    if ((mode == 0 || mode == 4) && area > 0) return;
+    bool holes = set && model->cut;
+    if ((mode == 0 || mode == 4) && area > 0 && !holes) return;
     int x0 = (int)fmaxf(0, floorf(fminf(ax, fminf(bx, cx)))), x1 = (int)fminf(w - 1, ceilf(fmaxf(ax, fmaxf(bx, cx))));
     int y0 = (int)fmaxf(0, floorf(fminf(ay, fminf(by, cy)))), y1 = (int)fminf(h - 1, ceilf(fmaxf(ay, fmaxf(by, cy))));
     for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
@@ -318,15 +335,28 @@ static void raster(WORLD, const float *color, const float *misc, const Model *mo
         if (u < 0 || v < 0 || t < 0) continue;
         float z = u * a->clip.z * ia + v * b->clip.z * ib + t * c->clip.z * ic;
         int k = y * w + x;
-        if (z > zb[k] || z < 0) continue;
+        bool painted_on = mode == 2 && is_mark(misc[0]);  // see fx_f in metal.inc
+        if ((z > zb[k] && !painted_on) || z < 0) continue;
         if ((mode == 0 || mode == 4) && color[3] < 1 && color[3] < screen_door(V2(x / SS + 0.5f, y / SS + 0.5f))) continue;
-        if (mode > 2) { zb[k] = z; continue; }
+        if (mode > 2 && !holes) { zb[k] = z; continue; }
         float q = u * ia + v * ib + t * ic;
         float fa = u * ia / q, fb = v * ib / q, fc = t * ic / q;
+        float2 uv = a->uv * fa + b->uv * fb + c->uv * fc, step[2] = {V2(0, 0), V2(0, 0)};
+        // How the texture coordinate changes to the next whole pixel, which on screen is SS samples away.
+        if (set) for (int i = 0, one = mode == 3 || mode == 5 ? 1 : SS; i < 2; i++) {
+            float ex = px + (i ? 0 : one), ey = py + (i ? one : 0);
+            float eu = ((bx - ex) * (cy - ey) - (by - ey) * (cx - ex)) / area * ia, ev = ((cx - ex) * (ay - ey) - (cy - ey) * (ax - ex)) / area * ib;
+            float et = (1 - eu / ia - ev / ib) * ic, eq = eu + ev + et;
+            step[i] = (a->uv * eu + b->uv * ev + c->uv * et) / eq - uv;
+        }
+        float4 paint = set ? painted(&set[AB_COLOR], uv, step[0], step[1], V4(1, 1, 1, 1)) : V4(1, 1, 1, 1);
+        if (holes && paint.w < 0.5f) continue;
+        if (mode > 2) { zb[k] = z; continue; }
         float3 wp = a->world * fa + b->world * fb + c->world * fc;
         float behind = G.screen.z * G.screen.w / (G.screen.w - scene.z[k] * (G.screen.w - G.screen.z));
         if (mode == 2) {
-            float4 r = shade_fx(a->uv * fa + b->uv * fb + c->uv * fc, v4(color), v4(misc), behind - dot(wp - G.eye.xyz, G.fwd.xyz), AIR);
+            float4 r = shade_effect(true, true, true, &scene, V2(px / w, py / h), a->uv * fa + b->uv * fb + c->uv * fc, v4(color), v4(misc), behind - dot(wp - G.eye.xyz, G.fwd.xyz), a->local,
+                                    G.eye.xyz + view_ray(V2(px / w, py / h), AIR) * behind, AIR);
             scene.c[k] = V4(r.xyz, 0) + scene.c[k] * (1 - r.w);
         } else if (mode == 1) {
             float3 bed_at = G.eye.xyz + view_ray(V2(px / w, py / h), AIR) * behind;
@@ -334,19 +364,11 @@ static void raster(WORLD, const float *color, const float *misc, const Model *mo
         } else {
             float3 n = normalize(a->normal * fa + b->normal * fb + c->normal * fc);
             float3 col = a->color * fa + b->color * fb + c->color * fc, bent = n, finish = a->finish * fa + b->finish * fb + c->finish * fc;
-            if (set) {
-                // How the texture coordinate changes to the next whole pixel, which is SS samples away.
-                float2 uv = a->uv * fa + b->uv * fb + c->uv * fc, step[2];
-                for (int i = 0; i < 2; i++) {
-                    float ex = px + (i ? 0 : SS), ey = py + (i ? SS : 0);
-                    float eu = ((bx - ex) * (cy - ey) - (by - ey) * (cx - ex)) / area * ia, ev = ((cx - ex) * (ay - ey) - (cy - ey) * (ax - ex)) / area * ib;
-                    float et = (1 - eu / ia - ev / ib) * ic, eq = eu + ev + et;
-                    step[i] = (a->uv * eu + b->uv * ev + c->uv * et) / eq - uv;
-                }
+            if (holes) col = mossy(col * leaf_color(paint), a->moss * fa + b->moss * fb + c->moss * fc);
+            else if (set) {
                 float4 tilt = painted(&set[AB_NORMAL], uv, step[0], step[1], V4(0.5f, 0.5f, 0, 1));
                 bent = tilted(n, tilt.xy * 2 - 1, b->world - a->world, c->world - a->world, b->uv - a->uv, c->uv - a->uv);
-                col *= painted(&set[AB_COLOR], uv, step[0], step[1], V4(1, 1, 1, 1)).xyz;
-                col = mossy(col, a->moss * fa + b->moss * fb + c->moss * fc);
+                col = mossy(col * paint.xyz, a->moss * fa + b->moss * fb + c->moss * fc);
                 finish.x *= painted(&set[AB_OPEN], uv, step[0], step[1], V4(1, 1, 1, 1)).x;
             }
             scene.c[k] = V4(shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, !model || ab_is_person((uint32_t)(model - models)), !model || !ab_is_person((uint32_t)(model - models)), meets_sun(a->kind, n, AIR) ? sun_at(&near_map, &far_map, wp, n, is_close(wp, AIR), AIR) : 1, cells, ways, AIR), 1);
@@ -368,7 +390,7 @@ static void draw(WORLD, const AbInst *in, const AbBody *body, const AbBone *t, c
     const Picture *set = model && model->set && sets[model->set - 1][AB_COLOR].count ? sets[model->set - 1] : NULL;
     const float4 *vp = mode == 3 ? G.light_vp : mode == 5 ? G.light_far : G.view_proj;
     Vtx *vs = malloc(m->nv * sizeof *vs);
-    for (size_t i = 0; i < m->nv; i++) { vs[i] = body ? point(&m->p[i], body, t, set ? model->span : 0, set && model->painted, G.eye.w) : vertex(&m->v[i], in, G.eye.w, mode != 1 && mode != 2); vs[i].clip = xf(vp, vs[i].world); }
+    for (size_t i = 0; i < m->nv; i++) { vs[i] = body ? point(&m->p[i], body, t, set ? model->span : 0, set && model->painted, G.eye.w) : mode == 2 ? effect_corner(&m->v[i], in) : vertex(&m->v[i], in, G.eye.w, mode != 1); vs[i].clip = xf(vp, vs[i].world); }
     for (size_t i = 0; i + 2 < m->ni; i += 3) {
         Vtx t[3] = {vs[m->ix[i]], vs[m->ix[i + 1]], vs[m->ix[i + 2]]}, o[4];
         const float near = 0.05f;
@@ -430,6 +452,7 @@ static float3 *finish(WORLD) {
     PASS(raw, hw, hh, shade_air(&full, &far_map, uv - 0.5f * one, px, one, AIR))
     PASS(half, hw, hh, shade_smooth(&raw, uv, V2(1.0f / hw, 0)))
     PASS(air, hw, hh, shade_smooth(&half, uv, V2(0, 1.0f / hh)))
+    PASS(streaks, hw, hh, G.weather.z > 0 ? court_streaks(&full, uv, AIR) : V4(0, 0, 0, 0))
     Pic glow[GLOWS];
     int n = 0;
     for (const Pic *from = &full; n < GLOWS && (n == 0 || from->h > 20); from = &glow[n++]) {
@@ -442,9 +465,9 @@ static float3 *finish(WORLD) {
         glow[i] = wide;
     }
     float3 *out = malloc(sizeof(float3) * W * H);
-    for (uint32_t y = 0; y < H; y++) for (uint32_t x = 0; x < W; x++) out[y * W + x] = shade_final(&full, &air, &glow[0], &full, V2(x + 0.5f, y + 0.5f) * one, 0.5f / V2(hw, hh), AIR);
+    for (uint32_t y = 0; y < H; y++) for (uint32_t x = 0; x < W; x++) out[y * W + x] = shade_final(&full, &air, &glow[0], &streaks, &full, V2(x + 0.5f, y + 0.5f) * one, 0.5f / V2(hw, hh), G.weather.z > 0, AIR);
     for (int i = 0; i < n; i++) drop(&glow[i]);
-    drop(&full); drop(&raw); drop(&half); drop(&air);
+    drop(&full); drop(&raw); drop(&half); drop(&air); drop(&streaks);
     return out;
 }
 
@@ -459,6 +482,7 @@ static void draw_ranges(WORLD, const AbEyes *eyes, uint32_t pass, int mode, cons
             if (r[k].mesh >= MODELS || end > nb) continue;
             const Model *m = &models[r[k].mesh];
             for (size_t i = r[k].first; i < end; i++) {
+                if (view == CAMERA && b[i].color[3] < AB_FAINT) continue;
                 if (!b[i].bones || (size_t)b[i].bone + b[i].bones > nt) continue;
                 int level = ab_level(eyes, view, m->levels[0].ball, m->until, m->count, &b[i], &t[b[i].bone]);
                 if (level >= 0) draw(AIR, NULL, &b[i], t, m, &m->levels[level], mode);
@@ -468,6 +492,7 @@ static void draw_ranges(WORLD, const AbEyes *eyes, uint32_t pass, int mode, cons
         if (r[k].mesh >= MESHES || end > ni) continue;
         const Mesh *m = &meshes[r[k].mesh];
         for (size_t i = r[k].first; i < end; i++) {
+            if (view == CAMERA && pass != 2 && inst[i].color[3] < AB_FAINT) continue;  // a ribbon may start from nothing
             if (ab_seen(eyes, view, ab_placed(m->ball, inst[i].row0, inst[i].row1, inst[i].row2))) draw(AIR, &inst[i], NULL, NULL, NULL, m, mode);
         }
     }

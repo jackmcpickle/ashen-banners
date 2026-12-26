@@ -65,6 +65,8 @@ FN float3 mossy(float3 c, float moss) {
     float grip = clamp(moss * 1.6f - dot(c, V3(0.2126f, 0.7152f, 0.0722f)) * 0.8f, 0.0f, 1.0f);
     return mix(c, V3(0.105f, 0.150f, 0.028f) * (0.6f + 0.35f * dot(c, V3(1.0f, 1.0f, 1.0f))), grip);
 }
+// The colour of a cut-out texel, whose holes are black and darken its edges when blended.
+FN float3 leaf_color(float4 t) { return t.xyz / max(t.w, 0.35f); }
 FN int surface_of_point(int m) { return m >= 20 ? m - 20 : (m == 0 || m == 2 ? 11 : m); }
 
 // Wind. `q` is the place in the model, in metres from its root, and `p` the place in the world.
@@ -395,6 +397,9 @@ FN Cell shade_cell(float3 at, WORLD) {
         all = all + power;
     }
     c.way = c.way / all;
+    // Together they may tint pale stone and faces, but not bleach them.
+    float most = max(c.light.x, max(c.light.y, c.light.z));
+    c.light = c.light / (1.0f + 0.55f * max(most - 0.9f, 0.0f));
     return c;
 }
 
@@ -451,7 +456,7 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     if (cover.y > 0.0f) {
         float pool = vnoise(V2(p.x, p.z) * 0.55f, AIR) * 0.6f + vnoise(V2(p.x, p.z) * 2.3f, AIR) * 0.4f;
         wet = cover.y * smoothstep(0.70f, 0.95f, n.y) * mix(0.45f, 1.0f, smoothstep(0.40f, 0.62f, pool));
-        albedo = albedo * (1.0f - 0.45f * wet);
+        albedo = albedo * (1.0f - 0.55f * wet);
         // Damp stone scatters what it mirrors; pools are nearly still.
         float2 ruffle = V2(vnoise(V2(p.x, p.z) * 6.0f, AIR), vnoise(V2(p.x, p.z) * 6.0f + 31.0f, AIR)) - 0.5f;
         mirror_n = normalize(mix(n, V3(0.0f, 1.0f, 0.0f), 0.6f) + V3(ruffle.x, 0.0f, ruffle.y) * mix(0.22f, 0.05f, wet));
@@ -512,10 +517,10 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     }
     c = c + mix(G.sky.xyz, albedo * 2.0f * brightness(G.sky.xyz + light * 0.4f), kind == 3 ? 0.6f : 0.0f) * (pow(1.0f - nv, 3.0f) * k.sheen * 0.7f * finish.x);
     if (wet > 0.01f) {
-        float fres = 0.16f + 0.74f * pow(1.0f - max(dot(mirror_n, v), 0.0f), 3.0f);
+        float fres = 0.06f + 0.60f * pow(1.0f - max(dot(mirror_n, v), 0.0f), 4.0f);
         float3 seen = mix(haze_color(look, AIR), G.sky.xyz * V3(0.8f, 0.95f, 1.15f), smoothstep(0.0f, 0.5f, look.y));
-        seen = seen + G.sun_color.xyz * (pow(max(dot(look, sun), 0.0f), 90.0f) * 5.0f * shadow) + glow.shine * 2.4f;
-        c = mix(c, seen, wet * fres * finish.x) + glow.shine * (0.16f * wet);
+        seen = seen + G.sun_color.xyz * (pow(max(dot(look, sun), 0.0f), 90.0f) * 5.0f * shadow) + glow.shine;
+        c = mix(c, seen, wet * fres * finish.x) + glow.shine * (0.05f * wet);
     }
     c = c + (albedo * 0.75f + 0.25f) * glow.shine * (k.mirror * 2.4f * finish.x);
     // Champions carry an edge of light in their side's colour, and never sink into the shade.
@@ -530,7 +535,8 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     }
     if (kind == 1) { c = albedo * 2.6f; }
     c = c + albedo * (misc.x + finish.z * 4.0f);
-    c = mix(c, V3(1.7f, 1.45f, 1.15f), clamp(misc.y, 0.0f, 1.0f) * 0.42f);
+    // A blow lights a body up in its own colours, so that you still see whose it is.
+    c = c + (albedo * 1.5f + V3(0.10f, 0.085f, 0.06f)) * clamp(misc.y, 0.0f, 1.0f);
     return mix(c, haze_color(V3(0.0f, 0.0f, 0.0f) - v, AIR), fog);
 }
 
@@ -572,13 +578,17 @@ FN float3 shade_water(float3 p, float3 under, float3 bed, float depth, float sha
     float s = pow(max(dot(n, normalize(G.sun.xyz + v)), 0.0f), 260.0f);
     c = c + G.sun_color.xyz * (s * 3.0f * shadow) + glow.shine * 0.5f;
     // Foam laps at the shore in bands, rings whatever stands in the water, and flecks the crests.
-    float ragged = vnoise(q * 2.6f + V2(t * 0.25f, t * -0.2f), AIR);
-    float lace = vnoise(q * 7.0f + V2(t * -0.3f, t * 0.35f), AIR);
+    // Open, level water has none, and needn't work any out.
     float edge = min(depth, below);
-    float lap = 0.5f + 0.5f * sin(edge * 34.0f + t * 1.5f + ragged * 5.0f);
-    float shore = smoothstep(0.20f, 0.02f, edge + ragged * 0.07f - 0.02f) * (0.30f + 0.70f * lap) * smoothstep(0.15f, 0.55f, lace + 0.25f * lap);
-    float foam = clamp(shore + smoothstep(1.13f, 1.27f, h0) * 0.40f * smoothstep(0.30f, 0.65f, lace), 0.0f, 1.0f);
-    c = mix(c, light * 0.66f, foam * 0.85f);
+    float foam = 0.0f;
+    if (edge < 0.23f || h0 > 1.13f) {
+        float ragged = vnoise(q * 2.6f + V2(t * 0.25f, t * -0.2f), AIR);
+        float lace = vnoise(q * 7.0f + V2(t * -0.3f, t * 0.35f), AIR);
+        float lap = 0.5f + 0.5f * sin(edge * 34.0f + t * 1.5f + ragged * 5.0f);
+        float shore = smoothstep(0.20f, 0.02f, edge + ragged * 0.07f - 0.02f) * (0.30f + 0.70f * lap) * smoothstep(0.15f, 0.55f, lace + 0.25f * lap);
+        foam = clamp(shore + smoothstep(1.13f, 1.27f, h0) * 0.40f * smoothstep(0.30f, 0.65f, lace), 0.0f, 1.0f);
+        c = mix(c, light * 0.66f, foam * 0.85f);
+    }
     float fog = fog_at(p, AIR);
     c = mix(c, haze_color(V3(0.0f, 0.0f, 0.0f) - v, AIR), fog);
     // The bed already has its fog, so far water fades back in only as much as it hides.
@@ -611,7 +621,7 @@ FN float4 shade_fx(float2 uv, float4 color, float4 misc, float gap, WORLD) {
         float head = mix(-span, span, clamp(age * 2.2f, 0.0f, 1.0f)) * misc.w;
         float back = (head - ang) * misc.w;
         float trail = (back >= 0.0f && fabs(ang) < span + 0.05f) ? exp(-back * 1.1f) : 0.0f;
-        float body = smoothstep(0.45f, 0.92f, r) * smoothstep(1.0f, 0.94f, r);
+        float body = smoothstep(0.70f, 0.94f, r) * smoothstep(1.0f, 0.95f, r);
         a = body * trail * (1.0f - age) * 1.5f;
     }
     else if (kind == 3) { a = max(0.0f, 1.0f - fabs(uv.y)) * max(0.0f, 1.0f - uv.x * uv.x) * (1.0f - age); a = a * a * 1.6f; }
@@ -733,9 +743,90 @@ FN float4 shade_spread(TEX low, TEX own, float2 uv, float2 pixel) {
     return V4(tex(own, uv).xyz + s * 0.85f, 1.0f);
 }
 
+// How far a light's mirror image is smeared on wet stone: `ratio` is the slope down to the eye over the
+// slope up to the light, 1 where a still pool would show it. Streaks run long toward the eye.
+FN float smeared(float ratio) {
+    float e = log2(max(ratio, 0.01f));
+    return exp(-e * e * 0.38f);
+}
+
+// Where wet slabs lie askew, which breaks what they mirror.
+FN float2 slab_at(float2 q) { return floor(V2(q.x * 0.9f + q.y * 0.35f, q.y * 0.9f - q.x * 0.35f)); }
+
+// The streaks that lanterns draw on the wet paving of a temple court, and in w the moon's, worked out
+// on the size of `shade_air` as if nothing stood on the paving.
+FN float4 court_streaks(DEPTH d, float2 uv, WORLD) {
+    float4 none = V4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 ray = view_ray(uv, AIR);
+    if (ray.y > -0.001f) { return none; }
+    float3 p = G.eye.xyz + ray * ((0.14f - G.eye.y) / ray.y);
+    if (ground_cover(p).y <= 0.0f || G.eye.y < 0.2f) { return none; }
+    float2 q = V2(p.x, p.z);
+    float askew = hash21(slab_at(q) + 11.0f) - 0.5f + (vnoise(q * 5.0f, AIR) - 0.5f) * 0.8f;
+    float2 way = q - V2(G.eye.x, G.eye.z);
+    float off = max(length(way), 0.01f);
+    way = way / off;
+    float slope = (G.eye.y - p.y) / off;
+    float3 sum = V3(0.0f, 0.0f, 0.0f);
+    for (int k = 0; k < 32; k++) {
+        float4 lamp = G.lamps[k * 2];
+        if (lamp.w <= 0.0f) { break; }
+        float2 to = V2(lamp.x, lamp.z) - q;
+        float along = to.x * way.x + to.y * way.y;
+        float up = lamp.y - p.y;
+        if (along < 0.2f || along > 34.0f || up < 0.3f) { continue; }
+        float aside = (to.x * way.y - to.y * way.x + askew * along * 0.10f) / (0.26f + 0.060f * along);
+        if (fabs(aside) > 1.9f) { continue; }
+        float s = exp(-aside * aside) * smeared(slope * along / up) * smoothstep(34.0f, 14.0f, along);
+        // Whatever stands between the paving and the lamp dims the streak.
+        for (int j = 1; j < 4; j++) {
+            float3 at = mix(p, lamp.xyz, ((float)j - 0.5f * askew) * 0.17f) - G.eye.xyz;
+            float far = dot(at, G.fwd.xyz);
+            float2 seen = V2(dot(at, G.right.xyz) / (far * G.right.w) * 0.5f + 0.5f, 0.5f - dot(at, G.up.xyz) / (far * G.up.w) * 0.5f);
+            if (far < 0.5f || seen.x < 0.0f || seen.x > 1.0f || seen.y < 0.0f || seen.y > 1.0f) { continue; }
+            float gap = far - view_depth(d, seen, AIR);
+            s = s * (1.0f - smoothstep(0.4f, 1.6f, gap) * smoothstep(8.0f, 6.0f, gap));
+        }
+        sum = sum + G.lamps[k * 2 + 1].xyz * s;
+    }
+    float2 moon = V2(G.sun.x, G.sun.z);
+    float level = length(moon);
+    float gleam = 0.0f;
+    if (moon.x * way.x + moon.y * way.y > 0.0f) {
+        float aside = ((moon.x * way.y - moon.y * way.x) / level + askew * 0.12f) / 0.15f;
+        gleam = exp(-aside * aside) * smeared(slope * level / G.sun.y) * G.weather.x;
+    }
+    return V4(sum, gleam);
+}
+
+// Lays the streaks on whatever wet paving shows, broken by dry patches. `c` is the paving's colour.
+FN float3 court_shine(TEX streaks, DEPTH d, float2 uv, float z, float3 c, WORLD) {
+    float3 none = V3(0.0f, 0.0f, 0.0f);
+    float3 p = G.eye.xyz + view_ray(uv, AIR) * z;
+    float wet = ground_cover(p).y * G.weather.z;
+    if (wet <= 0.0f || p.y > 0.6f || p.y < -0.2f) { return none; }
+    float4 streak = tex(streaks, uv);
+    // Moonlight streaks only where the moon reaches.
+    float3 sum = streak.xyz + G.sun_color.xyz * (0.85f * streak.w * smoothstep(0.06f, 0.20f, brightness(c)));
+    if (brightness(sum) < 0.004f) { return none; }
+    // Only what lies flat: feet and lantern posts stay dry.
+    float2 step_by = 1.5f / G.screen.xy;
+    float2 right = uv + V2(step_by.x, 0.0f);
+    float2 down = uv + V2(0.0f, step_by.y);
+    float3 a = G.eye.xyz + view_ray(right, AIR) * view_depth(d, right, AIR) - p;
+    float3 b = G.eye.xyz + view_ray(down, AIR) * view_depth(d, down, AIR) - p;
+    float3 n = cross(b, a);
+    if (n.y < 0.85f * length(n)) { return none; }
+    float2 q = V2(p.x, p.z);
+    float broken = (0.35f + 0.65f * hash21(slab_at(q) + 47.0f)) * smoothstep(0.28f, 0.60f, vnoise(q * 1.3f, AIR) * 0.6f + vnoise(q * 6.5f, AIR) * 0.4f);
+    float slope = (G.eye.y - p.y) / max(length(q - V2(G.eye.x, G.eye.z)), 0.01f);
+    float glance = 0.30f + 0.70f * pow(1.0f - clamp(slope, 0.0f, 1.0f), 2.0f);
+    return sum * (1.25f * wet * broken * glance);
+}
+
 // Full size: puts the passes together, then exposes and grades. The result is linear, 0 to 1.
-// `pixel` is half a pixel of `air`.
-FN float3 shade_final(TEX scene, TEX air, TEX glow, DEPTH d, float2 uv, float2 pixel, WORLD) {
+// `pixel` is half a pixel of `air`, and `court` is set when a temple's paving may be in view.
+FN float3 shade_final(TEX scene, TEX air, TEX glow, TEX streaks, DEPTH d, float2 uv, float2 pixel, bool court, WORLD) {
     float3 c = tex(scene, uv).xyz;
     float z = view_depth(d, uv, AIR);
     // Of the four pixels of air round this one, trust those at the same distance.
@@ -753,6 +844,7 @@ FN float3 shade_final(TEX scene, TEX air, TEX glow, DEPTH d, float2 uv, float2 p
     float sunny = smoothstep(0.05f, 0.45f, brightness(c) / max(brightness(G.sun_color.xyz), 0.01f));
     float bare = exp(-max(z - 6.0f, 0.0f) * G.fog.w);
     float3 r = c * (1.0f - (1.0f - sum.x) * mix(1.0f, 0.25f, sunny) * bare);
+    if (court) { r = r + court_shine(streaks, d, uv, z, c, AIR); }
     float toward = max(dot(normalize(view_ray(uv, AIR)), G.sun.xyz), 0.0f);
     r = r + G.sun_color.xyz * (sum.y * (0.012f + 0.16f * pow(toward, 4.0f)));
     r = r + tex(glow, uv).xyz * 0.24f;

@@ -20,6 +20,11 @@ pub struct Strand {
     /// Kept this far from the thighs and shins, as cloth half as wide as this would be. 0 for none.
     clear: f32 = 0.0
     wide: f32 = 0.0
+    /// Kept this far from the line of the back, from the hips to the neck. 0 for none.
+    trunk: f32 = 0.0
+    /// The most it may outrun what it hangs from, in metres a second, so that a sudden stop doesn't throw it
+    /// over. 0 for no limit.
+    calm: f32 = 0.0
 }
 
 /// Where each strand's joints are now, where they were a step ago, and how fast they move.
@@ -57,8 +62,8 @@ priv fn swung(m: Mat, a: V3, b: V3) -> Mat {
 priv fn spun(v: V3, axis: V3, c: f32, k: f32) -> V3 { v.mul(c).add(axis.cross(v)).add(axis.mul(axis.dot(v) * k)) }
 
 /// Moves every strand on by `dt` seconds and sets its bones in `bones`, which holds each bone's way from
-/// its first place to its place in the world. `wind` is how fast the air moves, and the ground lies at `floor_y`.
-pub fn Swing.step(mut s: Swing, strands: [Strand], mut bones: [Mat; 60], wind: V3, floor_y: f32, dt: f32) {
+/// its first place to its place in the world, for a body of `build`. `wind` is how fast the air moves, and the ground lies at `floor_y`.
+pub fn Swing.step(mut s: Swing, strands: [Strand], mut bones: [Mat; 60], build: Build, wind: V3, floor_y: f32, dt: f32) {
     s.t += dt
     let k: u64 = 0
     if !s.set {
@@ -96,10 +101,16 @@ pub fn Swing.step(mut s: Swing, strands: [Strand], mut bones: [Mat; 60], wind: V
             let air = wind.add(v3(ahead.z * ripple, ripple * 0.6, 0.0 - ahead.x * ripple))
             let push = goal.sub(s.p[k]).mul(w * w).add(air.mul(drag * q.air)).add(going.mul(drag * (1.0 - q.air)))
             let v = s.v[k].add(push.mul(dt)).mul(1.0 / (1.0 + drag * dt + w * w * dt * dt))
+            let loose = v.sub(going)
+            if q.calm > 0.0 && loose.length() > q.calm { v = going.add(loose.mul(q.calm / loose.length())) }
             let p = s.p[k].add(v.mul(dt))
             p = start.add(p.sub(start).norm().mul(long))
             if q.clear > 0.0 {
-                p = p.add(keep_off(p, start, q, bones))
+                p = p.add(keep_off(p, start, q, bones, build))
+                p = start.add(p.sub(start).norm().mul(long))
+            }
+            if q.trunk > 0.0 {
+                p = off_trunk(p, q.trunk, q.joint[1].x < 0.0, bones, build)
                 p = start.add(p.sub(start).norm().mul(long))
             }
             p.y = sim.fmax(p.y, floor_y + 0.03)
@@ -116,8 +127,23 @@ pub fn Swing.step(mut s: Swing, strands: [Strand], mut bones: [Mat; 60], wind: V
     s.set = true
 }
 
+/// `p` moved out of the trunk, which is `r` thick from front to back and as much wider as the shoulders are.
+priv fn off_trunk(p: V3, r: f32, behind: bool, bones: [Mat; 60], build: Build) -> V3 {
+    let low = bones[B_HIPS].point(build.place(B_HIPS).t)
+    let up = bones[B_CHEST].point(build.place(B_NECK).t)
+    let d = up.sub(low)
+    let off = p.sub(low.add(d.mul(sim.clampf(p.sub(low).dot(d) / d.dot(d), 0.0, 1.0))))
+    let across = bones[B_CHEST].z
+    off = off.sub(across.mul(sim.clampf(off.dot(across), -0.10, 0.10)))
+    let far = off.length()
+    if far >= r { return p }
+    // Outward, but always toward the side it hangs on at rest, so that hair doesn't slip round to the breast.
+    let way = off.mul(1.0 / sim.fmax(far, 0.001)).add(bones[B_CHEST].x.mul(if behind { -1.3 } else { 1.3 })).norm()
+    p.add(way.mul(r - far))
+}
+
 /// How far to push a joint, and with it the panel's edges, to clear the legs.
-priv fn keep_off(p: V3, start: V3, q: Strand, bones: [Mat; 60]) -> V3 {
+priv fn keep_off(p: V3, start: V3, q: Strand, bones: [Mat; 60], build: Build) -> V3 {
     let push = v3(0.0, 0.0, 0.0)
     let hips = bones[B_HIPS]
     let mid = hips.point(v3(0.0, 0.95, 0.0))
@@ -126,9 +152,9 @@ priv fn keep_off(p: V3, start: V3, q: Strand, bones: [Mat; 60]) -> V3 {
     out = out.sub(hips.y.mul(out.dot(hips.y))).norm()
     let side = hips.y.cross(out).norm()
     for leg in [B_LEG_R, B_LEG_L] {
-        let hip = bones[leg].point(first_place(leg).t)
-        let knee = bones[leg + 1].point(first_place(leg + 1).t)
-        let foot = bones[leg + 2].point(first_place(leg + 2).t)
+        let hip = bones[leg].point(build.place(leg).t)
+        let knee = bones[leg + 1].point(build.place(leg + 1).t)
+        let foot = bones[leg + 2].point(build.place(leg + 2).t)
         for e in [-1.0f32, 0.0, 1.0] {
             for up in [0.0f32, 0.5] {
                 let a = p.mix(start, up).add(side.mul(e * q.wide)).add(push)

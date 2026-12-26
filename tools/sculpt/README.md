@@ -34,6 +34,7 @@ mise x -- blood build --release tools.sculpt.wei.main -o /tmp/wei
 - `scene/rig.blood` has the bones, which everyone shares. Numbers from `B_LOOSE` (25) up to 59 are yours, for what hangs on springs (`scene/strands.blood`). Bone 0 is the hips.
 - The weapon lies along its own +X with its edge toward -Y. In the first pose it floats overhead, so that its shade isn't baked into the body.
 - Symmetrical parts: sculpt the right one and call `pair`, or sculpt the whole and call `halve`. Both halves share texture. `swap` says how much higher the mirrored spring bones are numbered.
+- Thin armour: after `paint` and before `place`, call `m.line({ s => ... })`, true where a place is on the inside of the plate. Coarse levels then drop the inside, whose two sides would cross, and make a back only if one can be seen. `cloth` needs none of this.
 - Rivets and embroidery go in with `adorn`: they show in the maps and cost no triangles.
 - Team colour: paint nearly white with `dye: 1.0`. Dye goes by the vertex, so dye a whole part rather than a pattern. Check it in crimson, which is dark.
 - `care` keeps a part finer at every level, `afar` at coarse ones, and `fine` gives it more texture. `last = 1` leaves a trinket out of level 2.
@@ -43,7 +44,7 @@ mise x -- blood build --release tools.sculpt.wei.main -o /tmp/wei
 
 | | Champion | Troop |
 |---|---|---|
-| Triangles by level | 45k, 12k, 3.6k | 8k, 2k, 500 |
+| Triangles by level | 45k, 12k, 4.5k | 8k, 2k, 500 |
 | Texture | 1024 | 512 |
 | File | 3 MB at most | |
 
@@ -53,6 +54,7 @@ Model and texture set numbers: characters have models 0 to 127 and sets 0 to 63.
 
 - `scene/motion.blood` does run, guard, dash, stagger, launched, down and death for anyone who brings a `Manner`.
 - Write your own idle, cuts, heavies and skills as `Beat`s, timed from the move's `at` and `dur`, and start each from `from`, the stance they were in. The blade must point ahead at `at`.
+- A free hand's `palm` is a place in the first pose, measured from the ground like everything else: a fist at the hip is about y = 1.05. It then moves with the chest. A small or negative y leaves the arm hanging straight down.
 - `stepping` plants the feet through a lunge. Hands follow the shaft by themselves; if one can't reach, the weapon moves.
 - To put a champion in the game, add a line to each function at the top of `scene/cast.blood`.
 - `NAME_stances` samples every kind of move for the bake. A pose missing from it may show gaps.
@@ -62,9 +64,13 @@ Model and texture set numbers: characters have models 0 to 127 and sets 0 to 63.
 - Reading a picture from an old binary after a failed build. Use a script that deletes the output first and stops on errors.
 - Detail everywhere: twenty thin scrolls on a pauldron looked like rope. Three broad waves read at game distance.
 - Cloth sculpted as a solid or thinned with its back: the sides cross. Use `cloth`; the bake makes the back.
+- Carving that hovers over what it decorates: each gap is a tunnel that thinning can't close, and one pauldron ate half of level 2. Use `Curve.carved`, whose `root` reaches down to the surface.
+- Two materials side by side on one part: material is kept per vertex, so the border between them costs far more triangles than the shape. Keep a trim and what it sits on in one material and let the texture tell them apart, as Bao Tie's iron and gold do, or make the trim a part of its own.
+- One part starving the rest at coarse levels. `Plan { tell: true }` prints each part's triangles.
 - Shells thinner than about 13 mm: thinning pushes one side through the other.
 - Judging hidden faces in the first pose only: bending opened holes.
 - Skin under armour and sleeves: it pokes through. Leave it out.
+- Weights that jump from one spring bone to another across a solid: it tears when they swing apart. Blend them, and look at `check` in the poses where the figure turns fastest.
 - "Has holes": the room is too small, or `slack` too low, or the distance jumps.
 - Colours chosen in the preview looked too dark in the game. The preview has none of its fog or area light.
 - `CLOTH` and high gloss make dark cloth shine like leather. Use `PLAIN` with a gloss near 0.03.

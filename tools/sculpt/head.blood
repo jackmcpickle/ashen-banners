@@ -14,7 +14,12 @@ pub struct Face {
     scowl: f32 = 0.006
     /// How open the eyes are.
     open: f32 = 1.0
+    /// How drawn the face is: a narrower jaw and chin, hollow cheeks and thin lips. 0 to 1.
+    gaunt: f32 = 0.0
 }
+
+/// Where a place on this face lies on the common one: a gaunt face narrows from the cheekbones down.
+priv fn drawn_in(q: scene.V3, k: Face) -> scene.V3 { v(q.x, q.y, q.z * (1.0 + 0.40 * k.gaunt * (step(-0.012, -0.105, q.y) + 0.45 * step(-0.078, -0.112, q.y)) * step(-0.200, -0.125, q.y))) }
 
 const EYE: scene.V3 = scene.V3 { x: 0.0615, y: 0.0030, z: 0.0305 }
 const EYE_R: f32 = 0.0180
@@ -34,7 +39,7 @@ priv fn lids(q: scene.V3, k: Face) -> f32 {
 }
 
 pub fn skull(p: scene.V3, k: Face) -> f32 {
-    let q = half(p)
+    let q = drawn_in(half(p), k)
     let m = k.heavy
     let d = egg(q.sub(v(-0.014, 0.036, 0.0)), v(0.100, 0.096, 0.077))
     d = blend(d, egg(q.sub(v(0.034, 0.044, 0.0)), v(0.056, 0.054, 0.062)), 0.03)
@@ -47,7 +52,7 @@ pub fn skull(p: scene.V3, k: Face) -> f32 {
     d = blend(d, block(q.sub(v(0.070, -0.105, 0.0)), v(0.0165, 0.0140, 0.012 + 0.010 * m), 0.011), 0.018)
     // The cheekbone runs back to the ear as one plane; below it the face falls in.
     d = blend(d, seg(q, v(0.066, -0.014, 0.034), v(0.006, -0.004, 0.0645), 0.0140, 0.0080), 0.022)
-    d = carve(d, egg(q.sub(v(0.054, -0.052, 0.070)), v(0.030, 0.020, 0.0125)), 0.030)
+    d = carve(d, egg(q.sub(v(0.054, -0.052, 0.070)), v(0.030, 0.020 + 0.006 * k.gaunt, 0.0125 + 0.0070 * k.gaunt)), 0.030)
     // The brow, heavy over the sockets.
     let dip = k.scowl
     let brow = seg(q, v(0.0880, 0.0235 - dip * 0.7, 0.012), v(0.0670, 0.0265, 0.052), 0.0100 + 0.0025 * m, 0.0090)
@@ -74,8 +79,9 @@ pub fn skull(p: scene.V3, k: Face) -> f32 {
     // The mouth: a rise, two lips and the line between them, turned down at the ends.
     d = blend(d, egg(q.sub(v(0.069, -0.064, 0.0)), v(0.030, 0.024, 0.034)), 0.016)
     d = carve(d, seg(q, v(0.0930, -0.034, 0.018), v(0.080, -0.064, 0.036), 0.0010, 0.0014), 0.007)
-    let upper = seg(q, v(0.0985, -0.0620, 0.004), v(0.0845, -0.0670, 0.0265), 0.0044, 0.0018)
-    let lower = seg(q, v(0.0970, -0.0718, 0.0), v(0.0835, -0.0690, 0.0240), 0.0058, 0.0020)
+    let full = 1.0 - 0.12 * k.gaunt
+    let upper = seg(q, v(0.0985, -0.0620, 0.004), v(0.0845, -0.0670, 0.0265), 0.0044 * full, 0.0018)
+    let lower = seg(q, v(0.0970, -0.0718, 0.0), v(0.0835, -0.0690, 0.0240), 0.0058 * full, 0.0020)
     d = blend(blend(d, upper, 0.004), lower, 0.004)
     d = carve(d, seg(q, v(0.0970, -0.0825, 0.0), v(0.088, -0.0820, 0.014), 0.0030, 0.0020), 0.007)
     d = cut(d, mouth(q))
@@ -88,8 +94,8 @@ pub fn skull(p: scene.V3, k: Face) -> f32 {
     d = blend(d, ear, 0.006)
     // A bull's neck, the two cords in front and the throat.
     let neck = seg(q, v(-0.030, -0.040, 0.0), v(-0.036, -0.260, 0.0), 0.052 + 0.018 * m, 0.058 + 0.030 * m)
-    neck = blend(neck, seg(q, v(-0.022, -0.055, 0.062), v(0.040, -0.195, 0.016), 0.013, 0.011), 0.012)
-    neck = blend(neck, ball(q.sub(v(0.034, -0.135, 0.0)), 0.009 * m + 0.004), 0.016)
+    neck = blend(neck, seg(q, v(-0.022, -0.055, 0.062), v(mix(0.004, 0.040, m), -0.195, 0.016), 0.013, 0.011), 0.012)
+    neck = blend(neck, ball(q.sub(v(mix(0.018, 0.034, m), -0.135, 0.0)), 0.009 * m + 0.004), 0.016)
     blend(d, neck, 0.022)
 }
 
@@ -103,7 +109,7 @@ priv fn mouth(q: scene.V3) -> f32 {
 pub fn face(k: Face) -> Raw {
     let m = solid(Room { lo: v(-0.13, -0.24, -0.10), hi: v(0.135, 0.145, 0.10), cell: 0.0017 }, { p => hi(skull(p, k), -0.232 - p.y) })
     m.paint({ s =>
-        let q = half(s.p)
+        let q = drawn_in(half(s.p), k)
         // Warm where blood runs close: cheeks, nose, ears; cooler round the jaw where he shaves.
         let c = k.skin.mul(1.0 - 0.45 * s.dent)
         let warm = hi(0.5 * step(0.020, 0.0, q.sub(v(0.106, -0.028, 0.0)).length()), step(0.030, 0.012, q.sub(v(-0.01, 0.0, 0.085)).length()))

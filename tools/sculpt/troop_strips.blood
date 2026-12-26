@@ -1,0 +1,75 @@
+/// Frame strips of the troops' moves, played as the sim would play them.
+namespace tools.sculpt
+
+priv fn troop_act(what: str) -> sim.Act {
+    match what { "run" => .Run, "stagger" => .Stagger, "launched" => .Launched, "death" | "death2" => .Dead, "idle" => .Idle, _ => .Light }
+}
+
+/// Draws ten frames of a move by a soldier who had been standing ready, and prints how true it is: how far feet
+/// slide as he runs, and how far before him the weapon is as its blow lands.
+fn troop_strip(kind: u64, model: str, path: str, what: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let act = troop_act(what)
+    let blow: f32 = match kind { scene.TROOP_SPEAR => 1.25, scene.TROOP_ARCHER => 1.70, _ => 1.50 }
+    let long: f32 = match what { "run" => 0.78, "stagger" => 0.55, "launched" => 1.60, "death" | "death2" => 1.10, _ => blow }
+    let u = sim.Unit { gen: 0, kind: match kind { scene.TROOP_SPEAR => .Spear, scene.TROOP_ARCHER => .Archer, _ => .Captain }, team: if kind == scene.TROOP_ARCHER { .Jade } else { .Cinder } }
+    // The two ways of doing a thing are told apart by who does it.
+    let second = what.contains("2")
+    let slot: u64 = 0
+    while (scene.troop_luck(slot, 0) < 0.34) != second { slot += 1 }
+    let mark = scene.TroopMark {}
+    let pics: Vec<image.Image> = []
+    let frames: u64 = 10
+    let warm: u64 = 30
+    let next: f32 = 0.0
+    let old = [v(0.0, 9.0, 0.0), v(0.0, 9.0, 0.0)]
+    let (slide, down) = (0.0f32, 0u64)
+    for n in 0..warm + (long / sim.DT).to_u64() + 1 {
+        let live = n >= warm
+        if n == warm || (act is .Run && n == 0) {
+            u.act = act
+            u.act_t = 0.0
+            u.act_dur = if act is .Light { blow } else if act is .Stagger { 0.42 } else { 0.0 }
+            if act is .Launched {
+                u.vz = 6.6
+                u.z = 0.05
+            }
+            if second { mark.turn = 1 }
+        } else { u.act_t += sim.DT }
+        if act is .Run { u.stride += 4.4 * sim.DT }
+        if u.act is .Launched {
+            u.vz -= 30.0 * sim.DT
+            u.z = hi(u.z + u.vz * sim.DT, 0.0)
+            if u.z <= 0.0 && u.act_t > 0.1 {
+                u.act = .Down
+                u.act_t = 0.0
+                u.act_dur = 0.8
+            }
+        }
+        mark.step(u, sim.DT)
+        if !live { continue }
+        let t = (n - warm).to_f32() * sim.DT
+        let bones = mark.pose(u, slot, t, 1.0).solve(kind, u.team is .Cinder)
+        for side in 0..2u64 {
+            let b = if side == 0 { scene.B_LEG_R + 3 } else { scene.B_LEG_L + 3 }
+            let p = bones[b].point(scene.troop_build(kind).place(b).t)
+            if act is .Run && p.y < 0.045 && old[side].y < 0.045 {
+                slide += ab(p.x - old[side].x + 4.4 * sim.DT) / sim.DT
+                down += 1
+            }
+            old[side] = p
+        }
+        if act is .Light && t <= blow * 0.42 && t + sim.DT > blow * 0.42 {
+            let tip = bones[scene.B_WEAPON].point(scene.first_place(scene.B_WEAPON).point(v(if kind == scene.TROOP_CAPTAIN { 1.42 } else { 0.83 }, 0.0, 0.0)))
+            std.sys.Stdio.write_out("$what: as the blow lands the point is ${tools.hundredths(tip.x.to_f64())} m ahead, ${tools.hundredths(tip.y.to_f64())} m up\n")?
+        }
+        if t + 0.001 >= next && pics.len() < frames {
+            next += long / (frames - 1).to_f32()
+            let up = scene.Mat.at(v(0.0, u.z, 0.0))
+            let pose: Vec<scene.Mat> = [up.after(m) for m in troop_list(bones)]
+            pics.push(picture(a.levels[0], a.maps, pose, View { eye: v(3.2, 2.0, 4.8), at: v(0.35, 1.10, 0.0), fov: if kind == scene.TROOP_CAPTAIN { 0.66 } else { 0.52 }, w: 400, h: 400, team: scene.team_color(u.team) }))
+        }
+    }
+    if down > 0 { std.sys.Stdio.write_out("$what: feet slide ${tools.hundredths((slide / down.to_f32()).to_f64())} m/s\n")? }
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 5))?)?
+}

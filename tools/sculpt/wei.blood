@@ -14,7 +14,7 @@ priv fn hairline(q: scene.V3) -> f32 {
     let points = 0.026 * std.f32.pow(ab(std.f32.sin(a * 5.0)), 0.8)
     let behind = hi((q.x + 0.022 - 0.35 * lo(q.y + 0.02, 0.0)) * 0.94, (-0.118 + points - q.y) * 0.8)
     // Before the ear it narrows as it comes down into the beard.
-    let burn = hi(hi((q.x - 0.030 - 0.22 * (q.y + 0.03)) * 0.97, -0.060 - q.y), (0.004 - 0.10 * (q.y + 0.03) - q.x) * 0.99)
+    let burn = hi(hi((q.x - 0.030 - 0.007 * noise(v(q.y * 230.0, 3.0, 1.0)) - 0.22 * (q.y + 0.03)) * 0.97, -0.060 - q.y), (0.004 - 0.10 * (q.y + 0.03) - q.x) * 0.99)
     lo(lo(above, behind), burn)
 }
 
@@ -46,6 +46,17 @@ fn wei_hair() -> Raw {
             Knot { p: KNOT.add(v(-0.090, 0.074 + up, z * 2.4)), r: 0.0006, q: 0.0006, up: v(0.5, 1.0, 0.0) }
         ], 7))
     }
+    // Strands that escape: before the ears, off the temples and up from the crown.
+    for w in [[0.050f32, 0.044, 0.070, 0.058, 0.004, 0.084, 0.046, -0.050, 0.087], [0.036, 0.046, 0.077, 0.036, 0.000, 0.090, 0.050, -0.030, 0.096], [-0.020, 0.105, 0.040, -0.062, 0.140, 0.050, -0.105, 0.128, 0.064], [-0.085, 0.040, 0.050, -0.112, -0.010, 0.058, -0.128, -0.062, 0.050]] {
+        for side in [1.0f32, -1.0] {
+            let k2 = if side > 0.0 { 1.0 } else { 0.86 }
+            locks.push(curve([
+                Knot { p: v(w[0], w[1], w[2] * side), r: 0.0042, q: 0.0034, up: v(0.3, 0.2, side) }
+                Knot { p: v(w[3], w[4] * k2, w[5] * side), r: 0.0036, q: 0.0030, up: v(0.3, 0.2, side) }
+                Knot { p: v(w[6] * k2, w[7] * k2, w[8] * side), r: 0.0007, q: 0.0007, up: v(0.3, 0.2, side) }
+            ], 6))
+        }
+    }
     let m = solid(Room { lo: v(-0.165, -0.145, -0.110), hi: v(0.110, 0.255, 0.110), cell: 0.0021, slack: 1.9 }, { p =>
         let q = half(p)
         let grow = hairline(q)
@@ -69,6 +80,8 @@ fn wei_hair() -> Raw {
         hair(k, s, noise(v(a * 34.0, s.p.y * 9.0, 0.0)), 0.36)
     })
     m.care = 1.2
+    m.afar = 1.3
+    m.puff = 0.12
     m.fine = 1.2
     move m
 }
@@ -116,16 +129,17 @@ fn wei_beard() -> Raw {
     m.paint({ s => hair(k, s, noise(v(s.p.x * 420.0 + s.p.y * 160.0, s.p.y * 60.0, ab(s.p.z) * 420.0)), 0.14) })
     m.care = 1.4
     m.afar = 1.5
+    m.puff = 0.10
     m.fine = 1.6
     move m
 }
 
 const TEAL: scene.V3 = scene.V3 { x: 0.0085, y: 0.1050, z: 0.1000 }
-const GOLD: scene.V3 = scene.V3 { x: 0.300, y: 0.170, z: 0.056 }
+const GOLD: scene.V3 = scene.V3 { x: 0.255, y: 0.138, z: 0.043 }
 
 fn gold(s: Spot) -> Paint {
     // Worn bright on the edges, dark brown in the carving.
-    let c = GOLD.mul(0.85 + 0.35 * noise(s.p.mul(38.0)) + 1.1 * s.edge).mix(v(0.022, 0.010, 0.004), sat(s.dent * 1.6))
+    let c = GOLD.mul(0.62 + 0.55 * noise(s.p.mul(26.0)) + 1.3 * s.edge).mix(v(0.022, 0.010, 0.004), sat(s.dent * 1.6))
     Paint { col: c, mat: scene.METAL, gloss: 0.55 + 0.2 * s.edge }
 }
 

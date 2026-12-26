@@ -1,0 +1,117 @@
+/// Sculpts the marching troops. KIND is spear, archer or captain.
+///   blood run --release tools.sculpt.troop.main -- bake KIND OUT.abm [quick]
+///   ... -- show KIND IN.abm OUT.png VIEW LEVEL    VIEW holds drawn, slash, body, face, back or levels, and clay, gaps or cinder
+///   ... -- check KIND IN.abm
+///   ... -- strip KIND IN.abm DIR run light light2 stagger launched death death2
+namespace tools.sculpt
+
+fn troop_kind(name: str) -> u64 { match name { "spear" => scene.TROOP_SPEAR, "archer" => scene.TROOP_ARCHER, _ => scene.TROOP_CAPTAIN } }
+
+/// Which parts a kind has: numbers for `troop_part`.
+fn troop_parts(kind: u64) -> Vec<u64> {
+    match kind {
+        scene.TROOP_SPEAR => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24]
+        scene.TROOP_ARCHER => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 30, 31, 32, 33, 34, 35, 36, 37]
+        _ => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 40, 41, 42, 43, 44, 45, 46]
+    }
+}
+
+fn troop_part_of(kind: u64, k: u64) -> Raw {
+    let captain = kind == scene.TROOP_CAPTAIN
+    let archer = kind == scene.TROOP_ARCHER
+    match k {
+        0 => troop_half(troop_on_head(troop_face(kind)), 0.0027)
+        1 => troop_on_head(troop_eyes(kind))
+        2 => troop_both(troop_shoulder_strap(kind))
+        3 => troop_on_head(troop_mask())
+        4 => troop_half(troop_tunic(if archer { 0.240 } else { 0.400 }, archer), 0.0050)
+        5 => troop_both(troop_bracer(if archer { 0.385 } else { 0.360 }, 0.545))
+        6 => troop_both(troop_hand(if archer { 0.205 } else { 0.520 }))
+        7 => troop_half(troop_trousers(), 0.0050)
+        8 => troop_both(troop_boot(captain))
+        9 => troop_sash()
+        10 => troop_ends()
+        11 => troop_hem(if captain { 0.520 } else if archer { 0.360 } else { 0.380 })
+        12 => if archer { troop_jerkin() } else { troop_lamellar(captain) }
+        13 | 14 => troop_both(if archer { troop_jerkin_flap(k - 13) } else { troop_flap_of(k - 13, captain) })
+        15 => if archer { troop_jerkin_flap(2) } else { troop_flap_of(2, captain) }
+        20 => troop_half(troop_on_head(troop_helmet(captain)), 0.0040)
+        21 => troop_plume(if captain { 1.45 } else { 1.0 })
+        22 => troop_on_head(troop_neck_guard(captain))
+        23 => if captain { troop_halberd() } else { troop_sabre() }
+        24 => troop_shield()
+        30 => troop_on_head(troop_hat())
+        31 => troop_on_head(troop_hair())
+        32 => troop_strap()
+        33 => troop_quiver()
+        34 => troop_sheaf()
+        35 => troop_bow()
+        36 => troop_cord()
+        37 => troop_arrow()
+        40 => troop_both(troop_pauldron())
+        41 => troop_tuft()
+        42 => troop_pole()
+        43 | 44 => troop_flag(k == 44)
+        45 | 46 => troop_emblem(k == 46)
+        _ => Raw.new()
+    }
+}
+
+fn troop_list(m: [scene.Mat; 60]) -> Vec<scene.Mat> { [m[k] for k in 0..60u64] }
+
+fn troop_bake(kind: u64, path: str, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which = troop_parts(kind)
+    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(troop_fit(kind, troop_part_of(kind, k)), 1.0) })
+    let poses: Vec<Vec<scene.Mat>> = []
+    if !quick { for p in scene.troop_stances(kind) { poses.push(troop_list(p.solve(kind, poses.len() % 2 == 1))) } }
+    let a = dress("troop $kind", pieces, poses, Plan { counts: [7200, 1640, 620, 0], tell: true }, 512)?
+    let bytes = pack(a)
+    std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
+    std.sys.Fs.write(path, bytes)?
+}
+
+fn troop_show(kind: u64, model: str, path: str, what: str, level: u64) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let cinder = !what.contains("jade")
+    let team = scene.team_color(if cinder { .Cinder } else { .Jade })
+    let pose = if what.contains("slash") { scene.troop_slash() } else { scene.troop_drawn(kind) }
+    let bones: Vec<scene.Mat> = if what.contains("body") { [] } else { troop_list(pose.solve(kind, cinder)) }
+    let look = View { eye: v(5.4, 1.5, 0.0), at: v(0.15, 1.05, 0.0), fov: if kind == scene.TROOP_CAPTAIN { 0.52 } else { 0.42 }, w: 800, h: 800, team, clay: what.contains("clay"), gaps: what.contains("gaps") }
+    if kind == scene.TROOP_CAPTAIN { look.at.y = 1.35 }
+    let pics: Vec<image.Image> = []
+    if what.contains("levels") {
+        for l in a.levels { pics.push(picture(l, a.maps, bones, View { eye: v(4.6, 1.8, 2.6), ..look })) }
+    } else if what.contains("face") {
+        let mid = v(0.05, 1.70, 0.0)
+        for e in [v(1.7, 0.1, 0.0), v(1.2, 0.1, 1.2), v(1.2, 0.1, -1.2), v(-1.3, 0.4, 1.1)] { pics.push(picture(a.levels[level], a.maps, bones, View { eye: mid.add(e), at: mid, fov: 0.46, ..look })) }
+    } else {
+        for e in [v(5.4, 1.5, 0.0), v(3.8, 1.5, 3.8), v(0.1, 1.5, 5.4), v(-3.8, 2.2, 3.8)] { pics.push(picture(a.levels[std.num.min(level, a.levels.len() - 1)], a.maps, bones, View { eye: e, ..look })) }
+    }
+    std.sys.Fs.write(path, image.png_encode(strip(pics, if pics.len() == 3 { 3 } else { 2 }))?)?
+}
+
+fn troop_check(kind: u64, path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let a = scene.Asset.parse(std.sys.Fs.read(path)?)?
+    for l in 0..a.levels.len() {
+        let f = faults(a.levels[l])
+        std.sys.Stdio.write_out("level $l: ${f.turned} turned, ${f.needles} needles; pixels that see inside, per thousand:")?
+        for p in scene.troop_stances(kind) {
+            let (all, bad) = peeks(a.levels[l], troop_list(p.solve(kind, false)))
+            std.sys.Stdio.write_out(" ${tools.hundredths(bad.to_f64() * 1000.0 / all.to_f64())}")?
+        }
+        std.sys.Stdio.write_out("\n")?
+    }
+}
+
+namespace tools.sculpt.troop
+
+pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let kind = tools.sculpt.troop_kind(args[1])
+        if args[0] == "bake" { tools.sculpt.troop_bake(kind, args[2], args.len() > 3)? }
+        if args[0] == "strip" { for k in 4..args.len() { tools.sculpt.troop_strip(kind, args[2], "${args[3]}/${args[1]}-${args[k]}.png", args[k])? } }
+        if args[0] == "check" { tools.sculpt.troop_check(kind, args[2])? }
+        if args[0] == "show" { tools.sculpt.troop_show(kind, args[2], args[3], args[4], std.num.parse_u64(args[5])?)? }
+    }
+}

@@ -64,7 +64,6 @@ pub const M_FLOWERS: u64 = 108
 pub const M_LILIES: u64 = 109
 pub const M_LOG: u64 = 112
 pub const M_RANGE: u64 = 113
-pub const M_FLAGS: u64 = 114
 pub const M_SHRINE: u64 = 116
 pub const M_STAKES: u64 = 117
 pub const M_RELICS: u64 = 118
@@ -76,6 +75,7 @@ pub const M_GUARDIAN: u64 = 123
 pub const M_SPIKE: u64 = 124
 pub const M_FEATHER: u64 = 125
 pub const M_BELL: u64 = 126
+pub const M_CRYSTAL: u64 = 127
 /// As many as the native hosts have room for.
 pub const MESHES: u64 = 128
 
@@ -98,9 +98,9 @@ pub fn build_mesh(id: u64) -> Mesh {
         23 => snag(mut m), 24 => fern(mut m), 25 => square(mut m), 26 => lake(mut m)
         28 => cracked_wall(mut m), 29 => seal_stone(mut m), 30 => well(mut m), 32 => ruin(mut m)
         106 => grass(mut m), 107 => reeds(mut m), 108 => flowers(mut m), 109 => lilies(mut m)
-        112 => log(mut m), 113 => far_range(mut m), 114 => flags(mut m), 116 => shrine(mut m), 117 => stakes(mut m)
+        112 => log(mut m), 113 => far_range(mut m), 116 => shrine(mut m), 117 => stakes(mut m)
         118 => relics(mut m), 119 => cart(mut m), 120 => rick(mut m), 121 => post_lamp(mut m), 122 => brazier(mut m), 123 => guardian(mut m)
-        124 => spike(mut m), 125 => feather(mut m), 126 => great_bell(mut m)
+        124 => spike(mut m), 125 => feather(mut m), 126 => great_bell(mut m), 127 => crystal(mut m)
         _ => {}
     }
     move m
@@ -127,4 +127,14 @@ priv fn lake(mut m: Mesh) {
             for k in [0u32, 1, 2, 0, 2, 3] { m.idx.push(a + k) }
         }
     }
+}
+
+/// A cut gem two metres tall, pointed at both ends, for Stonehide's plates.
+priv fn crystal(mut m: Mesh) {
+    m.paint(1.0, 1.0, 1.0, TINT)
+    let o = Mat.id()
+    m.drum(o, 0.0, 0.92, -1.0, -0.35, 6, false)
+    m.drum(o, 0.92, 1.0, -0.35, 0.30, 6, false)
+    m.drum(o, 1.0, 0.30, 0.30, 0.88, 6, false)
+    m.drum(o, 0.30, 0.0, 0.88, 1.0, 6, false)
 }

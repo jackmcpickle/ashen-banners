@@ -1,0 +1,246 @@
+/// Han Lian's parts and her program. `tools.sculpt.han.main` takes the same words as Wei Shan's.
+namespace tools.sculpt
+
+const HAN_PARTS: u64 = 34
+
+priv fn han_half(move m: Raw, cell: f32) -> Raw {
+    m.halve(cell)
+    move m
+}
+priv fn han_both(move m: Raw) -> Raw {
+    m.pair()
+    move m
+}
+priv fn han_near(move m: Raw) -> Raw {
+    m.last = 1
+    move m
+}
+priv fn han_crown(move m: Raw) -> Raw {
+    m.place(han_head())
+    m.bind(scene.B_HEAD)
+    move m
+}
+fn han_raw(k: u64) -> Raw {
+    match k {
+        0 => han_half(han_face(), 0.0019)
+        1 => han_eyes()
+        2 => han_near(han_half(han_crown(han_brows()), 0.0014))
+        3 => han_hair()
+        4 => han_braid()
+        5 => han_near(han_braid_ring())
+        6 => han_pin()
+        7 => han_near(han_both(han_earring()))
+        8 => han_half(luo_throat(), 0.0028)
+        9 => han_robe()
+        10 => han_mantle(true)
+        11 => han_mantle(false)
+        12 => han_both(luo_arm_and_fist())
+        13 => han_both(han_bracer())
+        14 => han_half(han_waist(), 0.0028)
+        15 => han_near(han_buckle())
+        16 => han_peplum()
+        17 | 18 | 19 => han_coat(k - 17)
+        20 => han_hip_feathers()
+        21 | 22 | 23 => han_sash(k - 21)
+        24 => han_cranes()
+        25 => han_near(han_jade())
+        26 => han_half(luo_trousers(), 0.0040)
+        27 => han_both(han_boot())
+        28 => han_quiver()
+        29 => han_bow_stave()
+        30 => han_bow_gold()
+        31 => han_bow_wings()
+        33 => han_bow_tassel()
+        _ => {
+            let m = han_cord()
+            m.add(han_arrow())
+            move m
+        }
+    }
+}
+
+fn han_draft(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..HAN_PARTS]
+    let parts = std.tasks.par_map_dynamic(which, 1, { k => han_raw(k) })
+    for k in 0..parts.len() { if parts[k].care < 0.0 { std.sys.Stdio.write_out("part $k has holes\n")? } }
+    let l = draft(parts, 32)
+    std.sys.Stdio.write_out("${l.idx.len() / 3} triangles\n")?
+    let all: Vec<scene.Level> = []
+    all.push(move l)
+    std.sys.Fs.write(path, pack(scene.Asset { levels: move all, maps: [] }))?
+}
+
+/// A stance with the bow drawn as far as `draw` says, and all that hangs from her come to rest in the wind.
+fn han_settled(s: scene.Stance, draw: f32, wind: scene.V3) -> Vec<scene.Mat> {
+    let swing = scene.Swing.new()
+    let strands = scene.han_strands()
+    let now = s.solve_as(scene.han_build())
+    for _ in 0..240u64 {
+        now = s.solve_as(scene.han_build())
+        scene.HAN_BOW.string(mut now, scene.han_build(), draw, draw > 0.5)
+        swing.step(strands, mut now, scene.han_build(), wind, 0.0, 1.0 / 60.0)
+    }
+    [m for m in now]
+}
+fn han_poses() -> Vec<Vec<scene.Mat>> {
+    let out: Vec<Vec<scene.Mat>> = []
+    let all = scene.han_stances()
+    for k in 0..all.len() {
+        if k < 4 || k % 2 == 0 { out.push(han_settled(all[k].0, all[k].1, v(0.0, 0.0, 0.0))) }
+        if k < 4 || k % 2 == 1 { out.push(han_settled(all[k].0, all[k].1, v(-5.0, 1.0, 3.0))) }
+    }
+    move out
+}
+
+fn han_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..HAN_PARTS]
+    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(han_raw(k), 1.0) })
+    let poses: Vec<Vec<scene.Mat>> = []
+    if !quick { poses = han_poses() }
+    let a = dress("han", pieces, poses, Plan { counts: [45000, 12000, 4500, 0], tell: quick }, texels)?
+    let bytes = pack(a)
+    std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
+    std.sys.Fs.write(path, bytes)?
+}
+
+fn han_check(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let a = scene.Asset.parse(std.sys.Fs.read(path)?)?
+    let poses = han_poses()
+    for l in 0..a.levels.len() {
+        let f = faults(a.levels[l])
+        std.sys.Stdio.write_out("level $l: ${f.turned} turned, ${f.needles} needles; pixels that see inside, per thousand:")?
+        for p in poses {
+            let (all, bad) = peeks(a.levels[l], p)
+            std.sys.Stdio.write_out(" ${tools.hundredths(bad.to_f64() * 1000.0 / all.to_f64())}")?
+        }
+        std.sys.Stdio.write_out("\n")?
+    }
+}
+
+/// `what` holds one of fan, backwing, rain, idle, face, eye, torso, legs, bow or levels.
+fn han_show(model: str, path: str, what: str, level: u64, reference: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let l = a.levels[std.num.min(level, a.levels.len() - 1)]
+    let pics: Vec<image.Image> = []
+    let size: u64 = 800
+    let team = if what.contains("cinder") { v(0.360, 0.030, 0.022) } else { v(0.070, 0.400, 0.270) }
+    let plain = View { eye: v(0.0, 0.0, 0.0), at: v(0.0, 0.0, 0.0), clay: what.contains("clay"), gaps: what.contains("gaps"), w: size, h: size, team, fov: 0.42 }
+    let drawn: Option<(scene.Stance, f32, u64, u64, u64)> = if what.contains("fan") { .Some((scene.han_fan(), 1.0, 0, 100, 640)) }
+        else if what.contains("backwing") { .Some((scene.han_backwing(), 0.0, 580, 70, 470)) }
+        else if what.contains("rain") { .Some((scene.han_rain(), 1.0, 1010, 200, 526)) } else { .None }
+    if drawn is .Some(d) {
+        let pose = han_settled(d.0, d.1, v(-1.5, 0.5, 1.5))
+        pics.push(crop(tools.open_picture(std.sys.Fs.read(reference)?)?, d.2, d.3, d.4, size)?)
+        for eye in [v(1.0, 1.35, 5.8), v(4.6, 1.6, 3.4), v(-3.6, 1.9, -4.2)] { pics.push(picture(l, a.maps, pose, View { eye, at: v(0.1, if what.contains("backwing") { 1.40 } else { 1.10 }, 0.0), ..plain })) }
+    } else {
+        let idle = if what.contains("torso") || what.contains("bow") { [] } else { han_settled(scene.han_idle(0.0), 0.0, v(-0.9, 0.0, 0.7)) }
+        if what.contains("levels") {
+            for n in 0..a.levels.len() { pics.push(picture(a.levels[n], a.maps, idle, View { eye: v(4.6, 1.5, 3.0), at: v(0.0, 1.05, 0.0), ..plain })) }
+            pics.push(picture(a.levels[0], a.maps, idle, View { eye: v(-4.6, 1.8, -2.4), at: v(0.0, 1.05, 0.0), ..plain }))
+        } else {
+            let see: Vec<(scene.V3, scene.V3)> = if what.contains("face") { [(v(1.15, 1.75, 0.0), v(0.03, 1.73, 0.0)), (v(0.82, 1.76, 0.78), v(0.03, 1.73, 0.0)), (v(0.03, 1.77, -1.15), v(0.03, 1.73, 0.0)), (v(-0.85, 1.95, 0.80), v(0.0, 1.73, 0.0))]
+            } else if what.contains("eye") { [(v(0.42, 1.79, 0.035), v(0.05, 1.775, 0.035)), (v(0.32, 1.79, 0.28), v(0.05, 1.775, 0.045)), (v(0.42, 1.74, 0.0), v(0.05, 1.715, 0.0)), (v(0.30, 1.72, 0.27), v(0.05, 1.715, 0.0))]
+            } else if what.contains("torso") { [(v(2.1, 1.45, 0.0), v(0.0, 1.32, 0.0)), (v(1.6, 1.55, 1.5), v(0.0, 1.32, 0.0)), (v(1.3, 1.45, -1.7), v(0.0, 1.32, 0.0)), (v(-1.9, 1.65, -0.9), v(0.0, 1.32, 0.0))]
+            } else if what.contains("legs") { [(v(2.5, 0.9, 0.0), v(0.0, 0.62, 0.0)), (v(1.8, 0.9, -1.8), v(0.0, 0.62, 0.0)), (v(0.0, 0.9, -2.5), v(0.0, 0.62, 0.0)), (v(-1.8, 0.9, 1.8), v(0.0, 0.62, 0.0))]
+            } else if what.contains("bow") { [(v(0.0, 2.55, 4.4), v(0.0, 2.50, 0.0)), (v(0.55, 2.60, 1.7), v(0.55, 2.47, 0.0)), (v(0.1, 2.9, 1.3), v(0.1, 2.45, 0.0)), (v(-0.5, 2.40, 1.6), v(-0.5, 2.40, 0.0))]
+            } else { [(v(5.6, 1.35, 0.0), v(0.0, 1.05, 0.0)), (v(3.9, 1.35, 3.9), v(0.0, 1.05, 0.0)), (v(0.0, 1.35, -5.6), v(0.0, 1.05, 0.0)), (v(-4.8, 1.7, 2.8), v(0.0, 1.05, 0.0))] }
+            for s in see { pics.push(picture(l, a.maps, idle, View { eye: s.0, at: s.1, ..plain })) }
+        }
+    }
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 2))?)?
+}
+
+/// Frames of her moves as the sim plays them, and how far a planted foot slides.
+fn han_strip(model: str, path: str, what: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let w = sim.World.new(5, [0, 4, 1, 2, 3, 5], 6)
+    let cast = scene.Cast.new()
+    let seat: u64 = 1
+    for h in mut w.heroes { h.bot = false }
+    let i = w.heroes[seat].unit.ix.to_u64()
+    for _ in 0..90u64 { w.step() }
+    // Out on the middle lane, with nobody near.
+    w.units[i].pos = if what == "run" { sim.v2(52.0, 52.0) } else { sim.v2(58.0, 58.0) }
+    w.units[i].prev = w.units[i].pos
+    let aim: f32 = 0.785
+    w.units[i].facing = aim
+    let (long, frames): (f32, u64) = match what { "chain" => (1.65, 20), "rain" => (1.0, 10), "death" => (1.0, 10), "launched" => (1.5, 10), "fan" => (0.6, 10), "backwing" => (0.55, 10), "run" => (0.80, 10), _ => (0.8, 10) }
+    let warm: u64 = 40
+    let pics: Vec<image.Image> = []
+    let next: f32 = 0.0
+    let old: [scene.V3; 2] = [v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.0)]
+    let (slide, down) = (0.0f32, 0u64)
+    std.sys.Stdio.write_out("$what:")?
+    for n in 0..warm + (long / sim.DT).to_u64() {
+        let first = n == warm
+        let o = sim.Orders { aim }
+        match what {
+            "run" => { o.walk = sim.from_angle(aim) }
+            "guard" => {
+                o.guard = true
+                if n > warm + 14 { o.walk = sim.from_angle(aim + 1.2) }
+            }
+            "chain" => { o.light = n >= warm }
+            "fan" => { if first { o.skill = 1 } }
+            "backwing" => { if first { o.skill = 2 } }
+            "rain" => { if first {
+                w.heroes[seat].fury = 100.0
+                o.skill = 3
+            } }
+            "dash" => { o.dash = first }
+            "stagger" => { if first { w.act(i, .Stagger, 0, 0.42) } }
+            "launched" => { if first {
+                w.units[i].vz = 6.6
+                w.units[i].z = 0.05
+                w.act(i, .Launched, 0, 3.0)
+            } }
+            "death" => { if first { w.act(i, .Dead, 0, 0.0) } }
+            // h0 to h4: a heavy after that many light cuts.
+            _ => { if first {
+                w.heroes[seat].combo = (what.byte(1) - 48)
+                w.heroes[seat].combo_t = 1.0
+                o.heavy = true
+            } }
+        }
+        w.heroes[seat].orders = o
+        w.step()
+        let u = w.units[i]
+        let base = scene.Mat.at(scene.lift(u.pos, u.z)).rot_y(u.facing)
+        cast.step(seat, 4, u, w.move_of(u), base, w.time, sim.DT)
+        if n < warm { continue }
+        let bones = cast.bones(seat, base, 1.0)
+        for side in 0..2u64 {
+            let b = if side == 0 { scene.B_LEG_R + 3 } else { scene.B_LEG_L + 3 }
+            let p = bones[b].point(luo_place(b).t)
+            if p.y < 0.045 && old[side].y < 0.045 && n > warm + 5 {
+                slide += v(p.x - old[side].x, 0.0, p.z - old[side].z).length() / sim.DT
+                down += 1
+            }
+            old[side] = p
+        }
+        let t = (n - warm).to_f32() * sim.DT
+        if t + 0.001 >= next && pics.len() < frames {
+            next += long / frames.to_f32()
+            // From her right front, as she goes.
+            let to = scene.lift(sim.from_angle(aim), 0.0)
+            let mid = scene.lift(u.pos, 1.10)
+            let eye = mid.add(v(0.0 - to.z, 0.0, to.x).mul(4.4)).add(to.mul(3.0)).add(v(0.0, 0.9, 0.0))
+            pics.push(picture(a.levels[1], a.maps, [m for m in bones], View { eye, at: mid.add(v(0.0, 0.10, 0.0)), fov: 0.62, w: 400, h: 400 }))
+        }
+    }
+    std.sys.Stdio.write_out(" feet slide ${tools.hundredths((slide / hi(down.to_f32(), 1.0)).to_f64())} m/s\n")?
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 5))?)?
+}
+
+namespace tools.sculpt.han
+
+pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args[0] == "bake" { tools.sculpt.han_bake(args[1], std.num.parse_u64(args[2])?, args.len() > 3)? }
+        if args[0] == "check" { tools.sculpt.han_check(args[1])? }
+        if args[0] == "strip" { for k in 3..args.len() { tools.sculpt.han_strip(args[1], "${args[2]}/${args[k]}.png", args[k])? } }
+        if args[0] == "draft" { tools.sculpt.han_draft(args[1])? }
+        if args[0] == "show" { tools.sculpt.han_show(args[1], args[2], args[3], std.num.parse_u64(args[4])?, args[5])? }
+    }
+}

@@ -1,0 +1,232 @@
+/// Han Lian: what hangs from her, her bow, and her stances.
+namespace scene
+
+/// Her own bones: the braid and its tuft, the sash's long and short ends before and the one behind, the coat's
+/// two sides and back, the feathers on her hip, the jade ring, the bow, and the tassel on it.
+pub const HAN_BRAID: u64 = 25
+pub const HAN_SASH: u64 = 30
+pub const HAN_SHORT: u64 = 33
+pub const HAN_REAR: u64 = 35
+pub const HAN_COAT: u64 = 38
+pub const HAN_PLUME: u64 = 44
+pub const HAN_JADE: u64 = 45
+pub const HAN_LIMBS: u64 = 47
+pub const HAN_CORDS: u64 = 49
+pub const HAN_ARROW: u64 = 51
+pub const HAN_TASSEL: u64 = 52
+pub const HAN_BONES: u64 = 53
+
+pub const HAN_BOW: Bow = Bow { bend: 0.110, tip: V3 { x: 0.655, y: 0.120, z: 0.0 }, nock: 0.165, most: 0.36, give: 0.70, arrow_at: V3 { x: -0.40, y: 2.98, z: 0.0 }, limbs: HAN_LIMBS, cords: HAN_CORDS, arrow: HAN_ARROW }
+
+/// She is built as Luo Qing is.
+pub fn han_build() -> Build { Build { pad: 0.24, ..luo_build() } }
+
+/// The braid's middle line, from 0 at the nape to 1 at the end of the tuft.
+pub fn han_braid(w: f32) -> V3 { v3(-0.118 - 0.105 * sim.fmin(w * 2.5, 1.0) - 0.02 * w, 1.735 - 0.92 * w, -0.020 - 0.075 * sim.fmin(w * 2.0, 1.0)) }
+/// The sash's ends: 0 the long one before, 1 the short one beside it, 2 the one behind.
+pub fn han_sash(k: u64, w: f32) -> V3 {
+    match k {
+        0 => v3(0.142 + 0.085 * w, 1.055 - 0.80 * w, 0.010 + 0.020 * w)
+        1 => v3(0.150 + 0.070 * w, 1.055 - 0.60 * w, 0.062 + 0.050 * w)
+        _ => v3(-0.150 - 0.170 * w, 1.055 - 0.74 * w, 0.020 + 0.030 * w)
+    }
+}
+/// The coat's right side, left side and back: the middle of each, its width in radians and its length.
+pub fn han_coat(k: u64) -> (f32, f32, f32) { match k { 0 => (1.55, 1.25, 0.560), 1 => (-1.55, 1.25, 0.560), _ => (sim.PI, 1.45, 0.600) } }
+/// Where the jade ring hangs from the belt.
+pub const HAN_HOOK: V3 = V3 { x: 0.152, y: 1.046, z: -0.078 }
+/// The middle of the ring, and the foot of the tassel under it, from there.
+pub const HAN_RING: V3 = V3 { x: 0.048, y: -0.130, z: -0.016 }
+pub const HAN_FRINGE: V3 = V3 { x: 0.074, y: -0.300, z: -0.026 }
+
+pub fn han_strands() -> Vec<Strand> {
+    let none = v3(0.0, 0.0, 0.0)
+    let out: Vec<Strand> = []
+    out.push(Strand { bone: HAN_BRAID, from: B_HEAD, n: 3, pace: 1.8, hang: 0.85, air: 0.05, trunk: 0.205, calm: 1.0, joint: [han_braid(0.0), han_braid(0.20), han_braid(0.40), han_braid(0.60)] })
+    out.push(Strand { bone: HAN_BRAID + 3, from: HAN_BRAID + 2, n: 2, pace: 1.6, hang: 0.85, air: 0.07, trunk: 0.205, calm: 1.2, joint: [han_braid(0.60), han_braid(0.80), han_braid(1.0), none] })
+    out.push(Strand { bone: HAN_SASH, from: B_HIPS, n: 3, pace: 1.6, hang: 0.90, air: 0.30, clear: 0.006, wide: 0.03, calm: 1.6, joint: [han_sash(0, 0.0), han_sash(0, 0.333), han_sash(0, 0.667), han_sash(0, 1.0)] })
+    out.push(Strand { bone: HAN_SHORT, from: B_HIPS, n: 2, pace: 1.7, hang: 0.90, air: 0.30, clear: 0.001, calm: 1.6, joint: [han_sash(1, 0.0), han_sash(1, 0.5), han_sash(1, 1.0), none] })
+    out.push(Strand { bone: HAN_REAR, from: B_HIPS, n: 3, pace: 1.6, hang: 0.82, air: 0.22, clear: 0.030, wide: 0.03, trunk: 0.16, calm: 4.0, joint: [han_sash(2, 0.0), han_sash(2, 0.333), han_sash(2, 0.667), han_sash(2, 1.0)] })
+    for k in 0..3u64 {
+        let (mid, wide, long) = han_coat(k)
+        out.push(Strand { bone: HAN_COAT + k * 2, from: B_HIPS, n: 2, pace: 1.8, hang: 0.88, air: 0.05, clear: 0.001, wide: wide * 0.10, calm: 4.0, joint: [luo_hip(mid, 1.050, 0.020), luo_hip(mid, 1.050 - long * 0.5, 0.020), luo_hip(mid, 1.050 - long, 0.016), none] })
+    }
+    out.push(Strand { bone: HAN_PLUME, from: B_HIPS, n: 1, pace: 2.6, hang: 0.45, clear: 0.030, wide: 0.08, joint: [luo_hip(-1.55, 1.040, 0.045), luo_hip(-1.55, 0.700, 0.045), none, none] })
+    out.push(Strand { bone: HAN_JADE, from: B_LEG_L, n: 2, pace: 1.8, hang: 0.55, air: 0.10, calm: 4.0, joint: [HAN_HOOK, HAN_HOOK.add(HAN_RING), HAN_HOOK.add(HAN_FRINGE), none] })
+    let low = first_place(B_WEAPON).point(v3(-0.470, -0.045, 0.0))
+    out.push(Strand { bone: HAN_TASSEL, from: B_WEAPON, n: 1, pace: 1.6, hang: 1.0, joint: [low, low.add(v3(0.0, -0.200, 0.0)), none, none] })
+    move out
+}
+
+/// How she holds the bow in her left hand, and where her right is, as her chest sees it.
+priv fn han_arms(bow: V3, aim: V3, right: V3, elbows: sim.V2) -> Stance { Stance { arms: bow, aim, hold: sim.v2(-0.3, 0.0), drop: 1.0, palm_r: right, elbows } }
+/// The right hand at her cheek, and by the string at rest.
+const HAN_CHEEK: V3 = V3 { x: 0.285, y: 1.585, z: 0.060 }
+const HAN_NOCK: V3 = V3 { x: 0.250, y: 1.440, z: -0.190 }
+
+/// Fan of Quills as drawn: a wide low lunge, side on, at full draw.
+pub fn han_fan() -> Stance {
+    Stance {
+        hips: v3(-0.02, 0.735, 0.0), turn: v3(-0.90, 0.02, 0.0), chest: v3(-0.50, 0.02, 0.0), look: v3(0.0, 0.04, 0.0)
+        foot_r: v3(-0.62, 0.10, 0.16), foot_l: v3(0.58, 0.10, -0.10), step_r: sim.v2(-1.25, 0.0), step_l: sim.v2(-0.10, 0.0), knees: sim.v2(1.10, 0.15)
+        ..han_arms(v3(0.55, 1.300, 0.165), v3(0.0, 1.50, 0.0), HAN_CHEEK, sim.v2(1.70, 1.10))
+    }
+}
+/// Upright, at full draw: how she shoots on the move.
+pub fn han_shoot() -> Stance {
+    Stance {
+        hips: v3(-0.02, 0.915, 0.0), turn: v3(-0.80, 0.0, 0.0), chest: v3(-0.58, 0.0, 0.0), look: v3(0.0, 0.03, 0.0)
+        foot_r: v3(-0.30, 0.10, 0.18), foot_l: v3(0.28, 0.10, -0.10), step_r: sim.v2(-1.15, 0.0), step_l: sim.v2(-0.15, 0.0), knees: sim.v2(0.80, 0.10)
+        ..han_arms(v3(0.55, 1.480, 0.165), v3(0.0, 1.50, 0.0), HAN_CHEEK, sim.v2(1.70, 1.10))
+    }
+}
+/// Backwing as drawn: in the air, one knee drawn up, the bow still on them and the right hand just loosed.
+pub fn han_backwing() -> Stance {
+    Stance {
+        hips: v3(0.0, 0.98, 0.0), turn: v3(-0.60, -0.12, -0.10), chest: v3(-0.45, 0.30, 0.0), look: v3(0.0, 0.22, 0.0)
+        foot_r: v3(-0.36, 0.24, 0.10), foot_l: v3(0.10, 0.66, -0.10), step_r: sim.v2(-0.35, 1.10), step_l: sim.v2(0.05, 0.85), knees: sim.v2(0.35, 0.20), lift: 0.42
+        ..han_arms(v3(0.56, 1.300, -0.06), v3(0.0, 1.08, 0.0), v3(0.02, 1.600, 0.260), sim.v2(1.80, 1.10))
+    }
+}
+/// Black Rain as drawn: on one knee, bent back, the bow turned to the sky.
+pub fn han_rain() -> Stance {
+    Stance {
+        hips: v3(-0.06, 0.52, 0.0), turn: v3(-0.55, -0.12, 0.0), chest: v3(-0.45, -0.34, 0.0), look: v3(0.0, -0.75, 0.0)
+        foot_r: v3(-0.50, 0.15, 0.14), foot_l: v3(0.36, 0.10, -0.14), step_r: sim.v2(-0.30, 1.20), step_l: sim.v2(0.05, 0.0), knees: sim.v2(0.40, 0.15)
+        ..han_arms(v3(0.24, 1.560, 0.12), v3(0.0, 2.62, 0.0), v3(0.290, 1.500, 0.040), sim.v2(1.50, 1.10))
+    }
+}
+pub fn han_idle(time: f32) -> Stance {
+    let b = std.f32.sin(time * 1.8)
+    Stance {
+        hips: v3(-0.01, 0.940 + b * 0.004, 0.02), turn: v3(-0.28, 0.0, 0.04), chest: v3(0.08, 0.02 + b * 0.012, -0.04), look: v3(0.0, 0.04 + b * 0.008, 0.0)
+        foot_r: v3(-0.13, 0.10, 0.16), foot_l: v3(0.14, 0.10, -0.14), step_r: sim.v2(-0.65, 0.0), step_l: sim.v2(0.10, 0.0), knees: sim.v2(0.45, 0.10)
+        ..han_arms(v3(0.26, 0.985 + b * 0.005, -0.40), v3(0.20, 1.16, 0.0), v3(0.06, 1.045, 0.335), sim.v2(0.45, 0.55))
+    }
+}
+
+priv fn han_carry(at: V3, aim: V3) -> Stance { han_arms(at, aim, v3(0.0, 0.0, 0.0), sim.v2(0.8, 0.8)) }
+pub fn han_manner(time: f32) -> Manner {
+    Manner {
+        idle: han_idle(time), run: han_carry(v3(0.16, 0.95, -0.42), v3(-0.20, 0.34, 0.0)), guard: han_carry(v3(0.44, 1.20, -0.06), v3(0.35, 1.25, 0.0))
+        loose: han_carry(v3(0.02, 1.10, -0.58), v3(1.0, 0.3, 0.0)), lying: han_carry(v3(0.04, 1.02, -0.54), v3(0.0, 1.42, 1.57))
+    }
+}
+/// Where the right hand goes in all that isn't an attack.
+priv fn han_right(u: sim.Unit) -> V3 {
+    match u.act {
+        .Run => v3(0.16 - 0.40 * run_twist(u.stride), 1.13, 0.30)
+        .Guard => v3(0.24, 1.36, 0.02)
+        .Dash => v3(-0.24, 1.14, 0.38)
+        .Stagger | .Launched => v3(0.10, 1.38, 0.54)
+        .Down | .Dead => v3(0.02, 1.14, 0.48)
+        _ => v3(0.06, 1.045, 0.335)
+    }
+}
+
+/// Reaching for the string, drawing, holding, and the hand flying back as it is loosed at `at`.
+priv fn han_shot(full: Stance, m: sim.Move, from: Stance, t: f32) -> Stance {
+    let nocked = Stance { palm_r: HAN_NOCK, ..from.mix(full, 0.75) }
+    let loosed = Stance { palm_r: v3(0.02, 1.600, 0.220), chest: full.chest.add(v3(-0.08, -0.03, 0.0)), ..full }
+    let rest = Stance { hips: full.hips.add(v3(0.0, 0.02, 0.0)), ..loosed }
+    let s = play([Beat { t: 0.0, s: from.unwound(full) }, Beat { t: m.at * 0.34, s: nocked }, Beat { t: m.at * 0.82, s: full }, Beat { t: m.at, s: full }, Beat { t: m.at + 0.05, s: loosed }, Beat { t: m.dur, s: rest }], t)
+    let k = eased(t / (m.at * 0.7))
+    s.foot_r = stepped(from.foot_r, full.foot_r, k)
+    s.foot_l = stepped(from.foot_l, full.foot_l, k)
+    s
+}
+/// Light shots aren't all alike: level, from a crouch, level, and a turn into a wide one.
+priv fn han_light(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    let full = match ix {
+        1 => han_shoot().mix(han_fan(), 0.55)
+        3 => han_fan()
+        _ => han_shoot()
+    }
+    han_shot(full, m, from, t)
+}
+priv fn han_heavy(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    if ix < 3 { return han_shot(if ix == 0 { han_fan() } else { han_shoot().mix(han_fan(), 0.3 * ix.to_f32()) }, m, from, t) }
+    if ix == 3 {
+        // Round on one foot with the bow swept out like a wing.
+        let out = Stance {
+            hips: v3(0.0, 0.90, 0.0), turn: v3(0.20, 0.05, 0.0), chest: v3(0.40, 0.05, 0.0), look: v3(0.3, 0.05, 0.0)
+            foot_r: v3(-0.34, 0.40, 0.14), foot_l: v3(0.02, 0.17, -0.03), step_r: sim.v2(-0.2, 1.0), step_l: sim.v2(0.0, 0.7), knees: sim.v2(0.5, 0.15)
+            ..han_arms(v3(0.12, 1.30, -0.62), v3(1.45, 0.10, 0.0), v3(-0.10, 1.42, 0.50), sim.v2(1.1, 1.1))
+        }
+        let end = han_idle(0.0)
+        end.whole.x = sim.TAU
+        let high = out
+        high.whole.x = sim.TAU * 0.5
+        let near = out
+        near.whole.x = sim.TAU * 0.95
+        return play([Beat { t: 0.0, s: from.unwound(out) }, Beat { t: m.at * 0.5, s: out }, Beat { t: m.at, s: high }, Beat { t: m.dur * 0.75, s: near }, Beat { t: m.dur, s: end }], t)
+    }
+    // Up on the wing, and an arrow straight down that shakes the ground.
+    let up = Stance { lift: 1.05, arms: v3(0.50, 1.16, -0.05), aim: v3(0.0, 0.55, 0.0), chest: v3(-0.45, 0.46, 0.0), look: v3(0.0, 0.50, 0.0), palm_r: HAN_CHEEK, ..han_backwing() }
+    let hung = Stance { palm_r: v3(0.02, 1.600, 0.220), ..up }
+    let dip = Stance { hips: v3(-0.06, 0.62, 0.0), palm_r: HAN_NOCK, ..han_shoot() }
+    let down = Stance { hips: v3(-0.08, 0.66, 0.0), turn: v3(-0.60, 0.20, 0.0), palm_r: v3(0.02, 1.40, 0.34), ..han_shoot() }
+    play([Beat { t: 0.0, s: from.unwound(dip) }, Beat { t: m.at * 0.30, s: dip }, Beat { t: m.at * 0.75, s: up }, Beat { t: m.at, s: up }, Beat { t: m.at + 0.06, s: hung }, Beat { t: m.dur * 0.82, s: down }, Beat { t: m.dur, s: down.mix(han_idle(0.0), 0.5) }], t)
+}
+priv fn han_skill(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    match ix {
+        1 => han_shot(han_fan(), m, from, t)
+        2 => {
+            let fly = han_backwing()
+            let drawn = Stance { palm_r: HAN_CHEEK, ..fly }
+            let land = Stance { hips: v3(-0.04, 0.68, 0.0), palm_r: v3(0.02, 1.40, 0.34), ..han_fan() }
+            play([Beat { t: 0.0, s: from.unwound(drawn) }, Beat { t: m.at, s: drawn }, Beat { t: m.dur * 0.35, s: fly }, Beat { t: m.dur * 0.70, s: fly }, Beat { t: m.dur, s: land }], t)
+        }
+        _ => han_shot(han_rain(), m, from, t)
+    }
+}
+
+/// How Han Lian stands at this moment of what she is doing. `from` is how she stood when it began.
+pub fn han_stance(u: sim.Unit, m: sim.Move, from: Stance, time: f32) -> Stance {
+    if han_manner(time).stance(u, from, time) is .Some(s) {
+        // The shared moves keep both hands on a weapon; her right goes its own way.
+        return Stance { drop: 1.0, palm_r: from.palm_r.mix(han_right(u), eased(u.act_t / 0.16)), ..s }
+    }
+    match u.act {
+        .Light => han_light(u.act_ix.to_u64(), m, from, u.act_t)
+        .Heavy => han_heavy(u.act_ix.to_u64(), m, from, u.act_t)
+        _ => han_skill(u.act_ix.to_u64(), m, from, u.act_t)
+    }
+}
+
+/// How far the string follows her hand, and whether an arrow is on it.
+pub fn han_draw(now: Doing) -> (f32, bool) {
+    let shoots = match now.act { .Light | .Skill => true, .Heavy => now.ix != 3, _ => false }
+    if !shoots { return (0.0, false) }
+    let at = if now.act is .Heavy && now.ix >= 4 { now.m.at } else { sim.fmax(now.m.at, 0.05) }
+    // The string snaps back and hums.
+    if now.t >= at { return (0.10 * std.f32.exp((at - now.t) * 18.0) * std.f32.cos((now.t - at) * 90.0), false) }
+    (std.f32.smoothstep(at * 0.22, at * 0.42, now.t), now.t > at * 0.25)
+}
+/// Her bow, and her mantle.
+fn han_bow(now: Doing, mut bones: [Mat; 60]) {
+    let (draw, arrow) = han_draw(now)
+    HAN_BOW.string(mut bones, han_build(), draw, arrow)
+    // As an arm goes up past level its feathers stay down with the chest.
+    for (pad, arm) in [(B_PAD_R, B_ARM_R + 1), (B_PAD_L, B_ARM_L + 1)] {
+        let up = bones[arm].dir(han_build().place(arm).y).norm().y
+        let k = 0.95 * std.f32.smoothstep(0.05, -0.75, up)
+        let joint = han_build().place(pad).t
+        let turn = half_way(bones[pad], bones[B_CHEST], k)
+        bones[pad] = Mat { t: bones[pad].point(joint).sub(turn.dir(joint)), ..turn }
+    }
+}
+
+/// A sample of all her stances, each with how far the bow is drawn in it, for the sculptor to learn what can be
+/// seen of her.
+pub fn han_stances() -> Vec<(Stance, f32)> {
+    let idle = han_idle(0.0)
+    let out: Vec<(Stance, f32)> = [(idle, 0.0), (han_fan(), 1.0), (han_backwing(), 0.0), (han_rain(), 1.0), (han_shoot(), 1.0)]
+    for k in 0..3u64 { out.push((han_stance(sim.Unit { act: .Run, act_t: 1.0, stride: 0.3 + k.to_f32() * 0.9 }, sim.Move {}, idle, 0.0), 0.0)) }
+    for a in [sim.Act.Guard, sim.Act.Stagger, sim.Act.Launched, sim.Act.Down, sim.Act.Dash] { out.push((han_stance(sim.Unit { act: a, act_t: 0.20, act_dur: 0.6 }, sim.Move {}, idle, 0.0), 0.0)) }
+    let slam = sim.heavy_move(4, 4)
+    out.push((han_heavy(4, slam, idle, slam.at), 1.0))
+    let sweep = sim.heavy_move(4, 3)
+    out.push((han_heavy(3, sweep, idle, sweep.at), 0.0))
+    move out
+}

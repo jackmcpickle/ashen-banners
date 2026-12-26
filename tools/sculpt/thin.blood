@@ -164,7 +164,7 @@ pub fn folds(m: Raw, unit: f32, textured: bool) -> Vec<Fold> {
             let k = way.cross(way.cross(third).norm()).norm()
             let w = way.dot(way).to_f64()
             for i in [a, b] {
-                cost[i.to_u64()].plane(k.x.to_f64(), k.y.to_f64(), k.z.to_f64(), -(k.dot(p).to_f64()), w * 2.0)
+                cost[i.to_u64()].plane(k.x.to_f64(), k.y.to_f64(), k.z.to_f64(), -(k.dot(p).to_f64()), w * (if m.backs { 0.4 } else { 2.0 }))
             }
         }
     }

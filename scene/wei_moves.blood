@@ -40,7 +40,7 @@ pub fn wei_strands() -> Vec<Strand> {
     }
     for k in 0..5u64 {
         let (mid, wide, long) = wei_tasset(k)
-        out.push(Strand { bone: WEI_TASSET + k, from: B_HIPS, n: 1, pace: 3.0, hang: 0.45, clear: 0.050, wide: wide * 0.11, joint: [skirt(mid, 1.078, 0.052), skirt(mid, 1.078 - long, 0.052), none, none] })
+        out.push(Strand { bone: WEI_TASSET + k, from: B_HIPS, n: 1, pace: 3.0, hang: 0.45, clear: 0.050, wide: wide * 0.11, joint: [skirt(mid, 1.078, 0.062), skirt(mid, 1.078 - long, 0.062), none, none] })
     }
     let eye = first_place(B_WEAPON).point(v3(0.605, -0.052, 0.0))
     out.push(Strand { bone: WEI_TASSEL, from: B_WEAPON, n: 2, pace: 1.6, hang: 1.0, joint: [eye, eye.add(v3(0.0, -0.105, 0.0)), eye.add(v3(0.0, -0.220, 0.0)), none] })
@@ -82,7 +82,7 @@ fn wei_idle(time: f32) -> Stance {
         hips: v3(-0.02, 0.935 + b * 0.004, 0.02), turn: v3(-0.22, 0.02, 0.0), chest: v3(0.10, 0.06 + b * 0.014, 0.0), look: v3(0.0, 0.07 + b * 0.01, 0.0)
         foot_r: v3(-0.12, 0.10, 0.27), foot_l: v3(0.14, 0.10, -0.22), step_r: sim.v2(-0.60, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.60, 0.30)
         arms: v3(0.18, 1.10 + b * 0.004, 0.60), aim: v3(1.75, 1.44, 0.0), hold: sim.v2(0.12, 0.30), elbows: sim.v2(0.75, 0.70)
-        free: 1.0, palm: v3(0.17, -0.27, -0.33)
+        free: 1.0, palm: v3(0.17, 1.05, -0.33)
     }
 }
 
@@ -94,8 +94,8 @@ pub fn wei_manner(time: f32) -> Manner {
         idle: wei_idle(time)
         run: Stance { arms: v3(0.12, 1.00, 0.24), aim: v3(2.70, -0.24, 0.0), hold: sim.v2(0.22, -0.16), elbows: sim.v2(0.9, 0.7) }
         guard: Stance { arms: v3(0.40, 1.12, 0.02), aim: v3(1.42, 0.50, 0.0), hold: sim.v2(-0.36, 0.30), elbows: sim.v2(0.9, 1.1) }
-        loose: Stance { arms: v3(0.06, 1.00, 0.56), aim: v3(-1.05, 0.30, 0.0), hold: sim.v2(0.0, 0.3), elbows: sim.v2(1.1, 1.0), free: 1.0, palm: v3(0.20, -0.02, -0.56) }
-        lying: Stance { arms: v3(0.04, 0.98, 0.50), aim: v3(0.0, 1.42, 1.57), hold: sim.v2(0.0, 0.3), elbows: sim.v2(0.9, 0.9), free: 1.0, palm: v3(0.06, -0.28, -0.50) }
+        loose: Stance { arms: v3(0.06, 1.00, 0.56), aim: v3(-1.05, 0.30, 0.0), hold: sim.v2(0.0, 0.3), elbows: sim.v2(1.1, 1.0), free: 1.0, palm: v3(0.20, 1.30, -0.56) }
+        lying: Stance { arms: v3(0.04, 0.98, 0.50), aim: v3(0.0, 1.42, 1.57), hold: sim.v2(0.0, 0.3), elbows: sim.v2(0.9, 0.9), free: 1.0, palm: v3(0.06, 1.04, -0.50) }
     }
 }
 
@@ -140,27 +140,32 @@ priv fn wei_light(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
         past.whole.x = 2.4
         rest.whole.x = sim.TAU
     }
-    let beats = [Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.55, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.075, s: past }, Beat { t: m.dur, s: rest }]
+    // The turn needs a moment to leave the ground, and to land.
+    let turning = ix >= 4
+    let beats = [Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.55, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + (if turning { 0.11 } else { 0.075 }), s: past }, Beat { t: m.dur - (if turning { 0.05 } else { 0.0 }), s: rest }]
     let s = play(beats, t)
     let on = s.stepping(from, m, t, ix % 2 == 0)
-    if ix < 4 { return on }
-    // Off the back foot and round.
-    let k = eased((t - m.at - 0.05) / 0.06)
-    let round = whirled_feet(s)
-    on.foot_r = on.foot_r.mix(round.foot_r, k)
-    on.foot_l = on.foot_l.mix(round.foot_l, k)
-    on.step_r = sim.v2(-0.12, round.step_r.y * k)
+    if !turning { return on }
+    // Up off both feet as he turns, and down again facing ahead.
+    let k = std.f32.smoothstep(m.at - 0.005, m.at + 0.045, t)
+    let air = k * std.f32.smoothstep(m.dur - 0.02, m.dur - 0.09, t)
+    on.foot_r = on.foot_r.mix(v3(0.22, 0.10, 0.17), k)
+    on.foot_l = on.foot_l.mix(v3(-0.24, 0.10, -0.17), k)
+    on.foot_r.y += 0.20 * air
+    on.foot_l.y += 0.24 * air
+    on.step_l.y = sim.mix(on.step_l.y, 0.5 * air, k)
+    on.lift += 0.10 * air
     on
 }
 
-/// Close under the body, for turning on the toes.
 priv fn whirled_feet(s: Stance) -> Stance {
-    let k = sim.clampf(s.whole.x / 1.5, 0.0, 1.0)
+    let k = sim.clampf(s.whole.x / 0.5, 0.0, 1.0) * sim.clampf((sim.TAU - s.whole.x) / 0.5, 0.0, 1.0)
+    let (on, up) = on_ball(0.35)
     let o = s
-    o.foot_r = v3(0.27, 0.10, 0.15).mix(v3(0.12, 0.13, 0.15), k)
-    o.foot_l = v3(-0.36, 0.17, -0.19).mix(v3(-0.10, 0.16, -0.12), k)
-    o.step_r = sim.v2(-0.12, 0.25 * k)
-    o.step_l = sim.v2(0.4, 0.45)
+    o.foot_l = v3(s.hips.x - 0.130 + on, up, s.hips.z)
+    o.step_l = sim.v2(0.0, 0.35)
+    o.foot_r = v3(0.24, 0.10 + 0.20 * eased(k), 0.20)
+    o.step_r = sim.v2(-0.12, 0.35 * k)
     o
 }
 
@@ -204,8 +209,8 @@ priv fn wei_heavy(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
             s.whole.x = sim.TAU * std.f32.smoothstep(m.at * 0.40, m.dur * 0.92, t)
             let feet = whirled_feet(s)
             let k = eased(t / 0.09)
-            feet.foot_r = from.foot_r.mix(feet.foot_r, k)
-            feet.foot_l = from.foot_l.mix(feet.foot_l, k)
+            feet.foot_r = stepped(from.foot_r, feet.foot_r, k)
+            feet.foot_l = stepped(from.foot_l, feet.foot_l, k)
             feet
         }
         _ => {

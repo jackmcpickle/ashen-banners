@@ -1,0 +1,145 @@
+/// `blood run --release tools.sculpt.gu.main -- draft OUT.abm`, then `show IN.abm OUT.png VIEW LEVEL gu.png`.
+namespace tools.sculpt
+
+const GU_PARTS: u64 = 44
+
+fn gu_part(k: u64) -> Raw {
+    if k < 4 { return gu_head_part(k) }
+    if k == 43 { return gu_boot_gold() }
+    if k == 42 { return gu_sleeve(4) }
+    if k >= 36 { return gu_strip(k - 36) }
+    if k >= 24 { return gu_panel((k - 24) / 2, k % 2 == 1) }
+    let m = match k {
+        4 => gu_chest()
+        5 => gu_robe()
+        6 => gu_lapel()
+        7 | 8 | 9 | 10 => gu_sleeve(k - 7)
+        11 => gu_arm(false)
+        12 => gu_arm(true)
+        13 => gu_wraps()
+        14 => gu_beads()
+        15 => gu_belt()
+        16 => gu_buckle()
+        17 | 18 => gu_cord(k - 17)
+        19 => gu_trousers()
+        20 => gu_boot()
+        21 => gu_scythe_shaft()
+        22 => gu_scythe_blade()
+        _ => gu_scythe_socket()
+    }
+    if k >= 21 { m.place(scene.first_place(scene.B_WEAPON)) }
+    if k == 23 {
+        // The lantern shares a part with the socket, though it has its own bone.
+        let l = gu_lantern()
+        l.place(scene.first_place(scene.B_WEAPON))
+        m.add(move l)
+    }
+    move m
+}
+
+fn gu_settled(s: scene.Stance, wind: scene.V3) -> Vec<scene.Mat> {
+    let swing = scene.Swing.new()
+    let strands = scene.gu_strands()
+    let now = s.solve()
+    for _ in 0..240u64 {
+        now = s.solve()
+        swing.step(strands, mut now, scene.hero_build(5), wind, 0.0, 1.0 / 60.0)
+    }
+    [m for m in now]
+}
+
+/// Stances that between them bend him every way he bends, with his cloth at rest and blown about.
+fn gu_poses() -> Vec<Vec<scene.Mat>> {
+    let out: Vec<Vec<scene.Mat>> = []
+    let all = scene.gu_stances()
+    for k in 0..all.len() {
+        if k < 4 || k % 2 == 0 { out.push(gu_settled(all[k], v(0.0, 0.0, 0.0))) }
+        if k < 4 || k % 2 == 1 { out.push(gu_settled(all[k], v(-5.0, 1.0, 3.0))) }
+    }
+    move out
+}
+
+/// Bakes the file the game loads. See `wei_bake` for `quick`.
+fn gu_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..GU_PARTS]
+    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(gu_part(k), 1.0) })
+    let poses: Vec<Vec<scene.Mat>> = []
+    if !quick { poses = gu_poses() }
+    let bytes = pack(dress("gu", pieces, poses, Plan { counts: [42500, 11000, 4000, 0] }, texels)?)
+    std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
+    std.sys.Fs.write(path, bytes)?
+}
+
+/// Needles, turned faces, and how much of each level's picture looks into a gap, in thousandths.
+fn gu_check(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let a = scene.Asset.parse(std.sys.Fs.read(path)?)?
+    let poses = gu_poses()
+    for l in 0..a.levels.len() {
+        let f = faults(a.levels[l])
+        std.sys.Stdio.write_out("level $l: ${f.turned} turned, ${f.needles} needles; pixels that see inside, per thousand:")?
+        for p in poses {
+            let (all, bad) = peeks(a.levels[l], p)
+            std.sys.Stdio.write_out(" ${tools.hundredths(bad.to_f64() * 1000.0 / all.to_f64())}")?
+        }
+        std.sys.Stdio.write_out("\n")?
+    }
+}
+
+fn gu_draft(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..GU_PARTS]
+    let parts = std.tasks.par_map_dynamic(which, 1, { k => gu_part(k) })
+    for k in 0..parts.len() {
+        if parts[k].care < 0.0 { std.sys.Stdio.write_out("part $k has holes\n")? }
+    }
+    let l = draft(parts, 24)
+    std.sys.Stdio.write_out("${l.idx.len() / 3} triangles\n")?
+    let all: Vec<scene.Level> = []
+    all.push(move l)
+    std.sys.Fs.write(path, pack(scene.Asset { levels: move all, maps: [] }))?
+}
+
+fn gu_show(model: str, path: str, what: str, level: u64, reference: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let l = a.levels[std.num.min(level, a.levels.len() - 1)]
+    let clay = what.contains("clay")
+    let gaps = what.contains("gaps")
+    let team = if what.contains("cinder") { v(0.360, 0.030, 0.022) } else { v(0.070, 0.400, 0.270) }
+    let pics: Vec<image.Image> = []
+    if what.contains("pose") {
+        // Four of the poses that the check found worst.
+        let all = gu_poses()
+        for k in [12u64, 14, 18, 21] { pics.push(picture(l, a.maps, all[k], View { eye: if what.contains("left") { v(3.0, 1.9, -4.6) } else { v(3.0, 1.9, 4.6) }, at: v(0.0, 1.05, 0.0), fov: 0.42, w: 800, h: 800, clay, gaps, team })) }
+    } else if what == "levels" {
+        for one in a.levels { pics.push(picture(one, a.maps, gu_settled(scene.gu_reap(), v(-0.5, 0.0, 0.8)), View { eye: v(7.0, 1.35, 0.2), at: v(0.1, 1.12, 0.40), fov: 0.42, w: 800, h: 800, team })) }
+    } else if what.contains("reap") {
+        let pose = gu_settled(scene.gu_reap(), v(-2.0, 1.0, 5.0))
+        let sheet = tools.open_picture(std.sys.Fs.read(reference)?)?
+        pics.push(crop(sheet, 0, 190, 680, 800)?)
+        for eye in [v(7.0, 1.35, 0.2), v(4.4, 1.7, 5.4), v(-5.4, 1.9, 3.8)] { pics.push(picture(l, a.maps, pose, View { eye, at: v(0.1, 1.12, 0.40), fov: 0.42, w: 800, h: 800, clay, gaps, team })) }
+    } else {
+        let see: Vec<View> = if what.contains("face") { [
+            View { eye: v(1.10, 1.74, 0.30), at: v(0.0, 1.74, 0.0) }, View { eye: v(0.82, 1.82, 0.82), at: v(0.0, 1.74, 0.0) }
+            View { eye: v(0.0, 1.82, 1.20), at: v(0.0, 1.70, 0.0) }, View { eye: v(-0.86, 1.95, 0.80), at: v(0.0, 1.70, 0.0) }
+        ] } else if what.contains("scythe") { [
+            View { eye: v(0.0, 2.35, 5.4), at: v(0.0, 2.30, 0.0) }, View { eye: v(0.95, 2.40, 1.9), at: v(0.95, 2.20, 0.0) }
+        ] } else { [
+            View { eye: v(5.2, 1.35, 0.0), at: v(0.0, 1.05, 0.0) }, View { eye: v(3.6, 1.35, 3.6), at: v(0.0, 1.05, 0.0) }
+            View { eye: v(0.0, 1.35, 5.2), at: v(0.0, 1.05, 0.0) }, View { eye: v(-5.2, 1.35, 0.0), at: v(0.0, 1.05, 0.0) }
+        ] }
+        for c in see { pics.push(picture(l, a.maps, [], View { clay, gaps, team, w: 800, h: 800, fov: 0.42, ..c })) }
+    }
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 2))?)?
+}
+
+namespace tools.sculpt.gu
+
+pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args[0] == "bake" { tools.sculpt.gu_bake(args[1], std.num.parse_u64(args[2])?, args.len() > 3)? }
+        if args[0] == "check" { tools.sculpt.gu_check(args[1])? }
+        if args[0] == "strip" { for k in 3..args.len() { tools.sculpt.hero_strip(5, args[1], "${args[2]}/${args[k]}.png", args[k], 1.35)? } }
+        if args[0] == "draft" { tools.sculpt.gu_draft(args[1])? }
+        if args[0] == "show" { tools.sculpt.gu_show(args[1], args[2], args[3], std.num.parse_u64(args[4])?, args[5])? }
+    }
+}

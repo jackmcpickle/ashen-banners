@@ -161,17 +161,17 @@ const DRESSED: scene.V3 = scene.V3 { x: 0.285, y: 0.262, z: 0.226 }
 
 /// A bridge pillar, square and panelled, with a chipped plinth. Its foot is the road.
 priv fn pillar() -> Raw {
-    let curl_line = polyline(scroll(v(0.0, 0.42, 0.0), 0.115, 0.018, 0.6, 1.7, 0.017, 0.008, 0.022))
-    let room = Room { lo: v(-0.52, -0.24, -0.52), hi: v(0.52, 0.98, 0.52), cell: 0.0115, slack: 1.8 }
+    let curl_line = polyline(scroll(v(0.0, 0.62, 0.0), 0.135, 0.021, 0.6, 1.7, 0.017, 0.008, 0.022))
+    let room = Room { lo: v(-0.52, -0.24, -0.52), hi: v(0.52, 1.35, 0.52), cell: 0.0115, slack: 1.8 }
     let m = solid(room, { p =>
         let d = block(p.sub(v(0.0, -0.05, 0.0)), v(0.42, 0.16, 0.42), 0.025)
-        d = join(d, block(p.sub(v(0.0, 0.42, 0.0)), v(0.315, 0.36, 0.315), 0.018))
-        d = join(d, block(p.sub(v(0.0, 0.80, 0.0)), v(0.40, 0.065, 0.40), 0.022))
-        d = join(d, block(p.sub(v(0.0, 0.70, 0.0)), v(0.355, 0.04, 0.355), 0.012))
+        d = join(d, block(p.sub(v(0.0, 0.60, 0.0)), v(0.315, 0.54, 0.315), 0.018))
+        d = join(d, block(p.sub(v(0.0, 1.17, 0.0)), v(0.40, 0.065, 0.40), 0.022))
+        d = join(d, block(p.sub(v(0.0, 1.07, 0.0)), v(0.355, 0.04, 0.355), 0.012))
         // Each face: a sunk panel, and a cloud scroll standing in it.
         let (a, b) = if ab(p.x) > ab(p.z) { (ab(p.x), p.z) } else { (ab(p.z), p.x) }
         let face = v(b, p.y, a - 0.315)
-        d = carve(d, block(face.sub(v(0.0, 0.42, 0.0)), v(0.205, 0.215, 0.034), 0.012), 0.010)
+        d = carve(d, block(face.sub(v(0.0, 0.60, 0.0)), v(0.205, 0.375, 0.034), 0.012), 0.010)
         d = join(d, curl_line.oval(v(face.x, face.y, face.z + 0.030)))
         d + (rough(p.mul(11.0), 3) - 0.5) * 0.016 + hi(rough(p.mul(3.7), 2) - 0.70, 0.0) * 0.10
     })
@@ -209,26 +209,29 @@ priv fn cap_of_bronze() -> Raw {
         let bronze = v(0.470, 0.290, 0.090).mul(0.72 + g * 0.45).mul(1.0 + 0.75 * s.edge)
         Paint { col: bronze.mix(v(0.055, 0.105, 0.075), sat(s.dent * 1.5 + step(0.62, 0.78, g) * 0.35)), mat: scene.METAL, gloss: 0.62 }
     })
-    m.place(scene.Mat.at(v(0.0, 0.862, 0.0)))
+    m.place(scene.Mat.at(v(0.0, 1.232, 0.0)))
     m.bind(0)
     move m
 }
 
 /// One bay of the rail, a metre along x: sill, a carved panel, and a worn coping.
 priv fn rail_bay() -> Raw {
-    let left = polyline(scroll(v(-0.155, 0.245, 0.0), 0.088, 0.014, 0.4, 1.6, 0.015, 0.007, 0.020))
-    let right = polyline(scroll(v(0.155, 0.245, 0.0), 0.088, 0.014, 2.74, -1.6, 0.015, 0.007, 0.020))
+    let left = polyline(scroll(v(-0.170, 0.500, 0.0), 0.125, 0.020, 0.4, 1.6, 0.015, 0.007, 0.020))
+    let right = polyline(scroll(v(0.170, 0.500, 0.0), 0.125, 0.020, 2.74, -1.6, 0.015, 0.007, 0.020))
     let stem = curve([
-        Knot { p: v(-0.36, 0.180, 0.0), r: 0.008, q: 0.016, up: v(0.0, 0.0, 1.0) }, Knot { p: v(-0.24, 0.150, 0.0), r: 0.014, q: 0.018, up: v(0.0, 0.0, 1.0) }, Knot { p: v(0.0, 0.200, 0.0), r: 0.016, q: 0.018, up: v(0.0, 0.0, 1.0) }
-        Knot { p: v(0.24, 0.150, 0.0), r: 0.014, q: 0.018, up: v(0.0, 0.0, 1.0) }, Knot { p: v(0.36, 0.180, 0.0), r: 0.008, q: 0.016, up: v(0.0, 0.0, 1.0) }
+        Knot { p: v(-0.37, 0.340, 0.0), r: 0.008, q: 0.016, up: v(0.0, 0.0, 1.0) }, Knot { p: v(-0.24, 0.290, 0.0), r: 0.014, q: 0.018, up: v(0.0, 0.0, 1.0) }, Knot { p: v(0.0, 0.380, 0.0), r: 0.016, q: 0.018, up: v(0.0, 0.0, 1.0) }
+        Knot { p: v(0.24, 0.290, 0.0), r: 0.014, q: 0.018, up: v(0.0, 0.0, 1.0) }, Knot { p: v(0.37, 0.340, 0.0), r: 0.008, q: 0.016, up: v(0.0, 0.0, 1.0) }
     ], 6)
-    let room = Room { lo: v(-0.53, -0.16, -0.18), hi: v(0.53, 0.56, 0.18), cell: 0.0095, slack: 1.7 }
+    let room = Room { lo: v(-0.62, -0.16, -0.18), hi: v(0.53, 1.10, 0.18), cell: 0.0110, slack: 1.7 }
     let m = solid(room, { p =>
         let d = block(p.sub(v(0.0, 0.0, 0.0)), v(0.505, 0.110, 0.120), 0.014)
-        d = join(d, block(p.sub(v(0.0, 0.24, 0.0)), v(0.500, 0.150, 0.066), 0.010))
-        d = join(d, block(p.sub(v(0.0, 0.43, 0.0)), v(0.505, 0.060, 0.132), 0.030))
+        d = join(d, block(p.sub(v(0.0, 0.44, 0.0)), v(0.500, 0.370, 0.066), 0.010))
+        d = join(d, block(p.sub(v(0.0, 0.84, 0.0)), v(0.505, 0.065, 0.125), 0.026))
+        // A squat post where it meets the bay before it.
+        d = join(d, block(p.sub(v(-0.500, 0.46, 0.0)), v(0.080, 0.500, 0.118), 0.016))
+        d = join(d, block(p.sub(v(-0.500, 0.965, 0.0)), v(0.098, 0.050, 0.136), 0.018))
         let face = v(p.x, p.y, ab(p.z) - 0.066)
-        d = carve(d, block(face.sub(v(0.0, 0.245, 0.0)), v(0.420, 0.112, 0.030), 0.012), 0.008)
+        d = carve(d, block(face.sub(v(0.015, 0.445, 0.0)), v(0.385, 0.255, 0.030), 0.012), 0.008)
         let relief = v(face.x, face.y, face.z + 0.026)
         d = join(d, join(join(left.oval(relief), right.oval(relief)), stem.oval(relief)))
         d + (rough(p.mul(12.0), 3) - 0.5) * 0.013 + hi(rough(p.mul(4.1), 2) - 0.70, 0.0) * 0.09
@@ -276,7 +279,7 @@ fn ford(names: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fa
             0 => boulder_at(1.0), 1 => boulder_at(2.3), 2 => boulder_at(4.1), 3 => peak_at(1.0), 4 => peak_at(2.6), 5 => peak_at(4.4)
             6 => pillar(), 7 => rail_bay(), 8 => pier_foot(), 9 => spire_at(1.0), 10 => spire_at(2.0), 11 => spire_at(3.0), _ => cap_of_bronze()
         }, unit) })
-        let counts: [u64; 4] = if k < 3 { [2600, 520, 110, 0] } else if k < 6 { [5200, 1300, 260, 0] } else if k == 6 { [6400, 900, 160, 0] } else if k == 7 { [3000, 420, 70, 0] } else if k > 8 { [7000, 2000, 0, 0] } else { [3000, 600, 120, 0] }
+        let counts: [u64; 4] = if k < 3 { [2600, 520, 110, 0] } else if k < 6 { [5200, 1300, 260, 0] } else if k == 6 { [6400, 900, 160, 0] } else if k == 7 { [1900, 320, 64, 0] } else if k > 8 { [7000, 2000, 650, 0] } else { [3000, 600, 120, 0] }
         let a = make(all[k], parts, Plan { counts, unit, reach: if far { 9.0 } else { 0.35 } })?
         std.sys.Fs.write("assets/ford/${all[k]}.abm", pack(a))?
         if names.is_empty() { continue }

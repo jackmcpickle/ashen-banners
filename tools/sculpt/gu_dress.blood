@@ -1,0 +1,480 @@
+/// What Gu Moran wears: ragged black robes over blood red, bone beads, a gold belt and wrapped boots.
+namespace tools.sculpt
+
+const GU_BLACK: scene.V3 = scene.V3 { x: 0.0170, y: 0.0145, z: 0.0165 }
+const GU_RED: scene.V3 = scene.V3 { x: 0.0400, y: 0.0036, z: 0.0085 }
+const GU_LEATHER: scene.V3 = scene.V3 { x: 0.0135, y: 0.0092, z: 0.0085 }
+const GU_BONE: scene.V3 = scene.V3 { x: 0.360, y: 0.290, z: 0.200 }
+
+/// A leaner man than Wei Shan.
+priv fn gu_trunk(p: scene.V3) -> f32 { trunk(v(p.x * 1.08, p.y, p.z * 1.10)) * 0.92 + 0.006 }
+/// Inside the open neck of the robe: negative.
+priv fn gu_throat(p: scene.V3) -> f32 { hi(ab(p.z) - 0.34 * (p.y - 1.335), 0.0 - p.x - 0.01) }
+
+fn gu_chest() -> Raw {
+    let m = solid(Room { lo: v(-0.06, 1.22, -0.20), hi: v(0.24, 1.72, 0.20), cell: 0.0031 }, { p =>
+        let q = half(p)
+        let d = blend(gu_trunk(p), seg(q, v(0.082, 1.530, 0.016), v(0.034, 1.560, 0.130), 0.009, 0.008), 0.014)
+        d = carve(d, seg(q, v(0.150, 1.48, 0.0), v(0.152, 1.32, 0.0), 0.004, 0.005), 0.022)
+        hi(d, gu_throat(p) - 0.03)
+    })
+    m.paint({ s => Paint { col: gu_face().skin.mul(1.0 - 0.45 * s.dent), mat: scene.SKIN } })
+    m.weigh({ s => trunk_skin(s.p) })
+    m.halve(0.0031)
+    move m
+}
+
+fn gu_robe() -> Raw {
+    let at = scene.first_place(scene.B_ARM_R + 1)
+    let m = solid(Room { lo: v(-0.27, 0.96, -0.46), hi: v(0.26, 1.74, 0.46), cell: 0.0042, slack: 1.7 }, { p =>
+        let q = into(at, half(p))
+        let a = ab(std.f32.atan2(p.z, p.x))
+        // Drawn in by the belt, slack above it: folds fan out from the waist, back as well as front.
+        let drift = noise(half(p).mul(5.0)) * 1.6
+        let fold = 0.0100 * std.f32.sin(a * 9.0 + drift + p.y * 6.0) * step(1.56, 1.24, p.y) * step(1.05, 1.14, p.y) + 0.0040 * std.f32.sin(a * 17.0 + drift * 2.0) * step(1.40, 1.16, p.y)
+        let slack_ = 0.010 * bump(1.21, 0.10, p.y)
+        let t = 0.0 - q.y
+        let sleeve = rim(std.f32.sqrt(q.x * q.x + q.z * q.z) - 0.088 - 0.005 * std.f32.sin(t * 70.0 + q.x * 18.0), ab(t - 0.05) - 0.130, 0.012)
+        let d = blend(gu_trunk(p) - 0.011 - fold - slack_, sleeve, 0.06)
+        hi(hi(d, 0.0 - gu_throat(p)), 0.985 - p.y)
+    })
+    m.paint({ s =>
+        let c = gu_weave(GU_BLACK, std.f32.atan2(s.p.z, s.p.x) * 0.17, s.p.y, 12.0)
+        Paint { col: c.mul(0.85 + 0.9 * s.edge - 0.60 * s.dent), mat: scene.PLAIN, gloss: 0.0 }
+    })
+    m.weigh({ s => robe_skin(half(s.p)) })
+    m.halve(0.0042)
+    move m
+}
+
+/// Broad lapels edged with worn gold thread.
+fn gu_lapel() -> Raw {
+    let m = solid(Room { lo: v(-0.18, 1.20, -0.26), hi: v(0.26, 1.78, 0.26), cell: 0.0027 }, { p =>
+        let side = gu_throat(p)
+        let back = hi(ab(std.f32.sqrt((p.x + 0.030) * (p.x + 0.030) + p.z * p.z) - 0.094) - 0.007, hi(p.x + 0.012, ab(p.y - 1.632 + p.x * 0.10) - 0.030))
+        blend(rim(ab(gu_trunk(p) - 0.020) - 0.0075, ab(side - 0.016) - 0.0210, 0.003), back, 0.012)
+    })
+    m.paint({ s =>
+        let e = ab(gu_throat(s.p) - 0.016)
+        if e > 0.0135 && e < 0.0190 && s.p.x > 0.0 { Paint { col: v(0.180, 0.105, 0.040).mul(1.0 - 0.5 * s.dent), mat: scene.PLAIN, gloss: 0.2 } } else { dull(GU_LEATHER.mul(0.9), s) }
+    })
+    m.weigh({ s => trunk_skin(s.p) })
+    m.halve(0.0027)
+    move m
+}
+
+priv fn gu_torn(u: f32, seed: f32) -> f32 {
+    let n = seed.to_i32() * 7 + 3
+    let x = u * 3.4 + 0.35 * std.f32.sin(u * 5.0 + seed)
+    let k = std.f32.floor(x)
+    let f = x - k
+    let (a, b) = (dice(k.to_i32(), n, 1), dice(k.to_i32(), n, 2))
+    // Each piece slants, and is pulled to a point.
+    let edge = 0.34 * mix(a, b, f)
+    let rip = std.f32.pow(ab(f * 2.0 - 1.0), 5.0) * (0.45 + 0.50 * dice(k.to_i32(), n, 5))
+    let nick = 0.13 * noise(v(x * 9.0, seed * 3.0, 0.0)) + 0.05 * noise(v(x * 26.0, seed, 4.0))
+    lo(edge + rip + nick, 1.0)
+}
+
+priv fn gu_hang(u: f32, w: f32, mid: f32, wide: f32, long: f32, seed: f32, out: f32) -> scene.V3 {
+    let a = mid + (u - 0.5) * wide * (1.0 + 0.18 * w)
+    let n = std.f32.round(wide * 2.6)
+    let fold = std.f32.sin((u - 0.5 + 0.03 * std.f32.sin(u * 9.0 + seed)) * n * sim.TAU + seed) * 0.022 * step(0.0, 0.8, w) + std.f32.sin(u * wide * 8.0 + seed * 2.0 + w * 3.0) * 0.006 * w
+    let fall = long * w * (1.0 - 0.52 * gu_torn(u, seed) * step(0.25, 1.0, w))
+    scene.skirt(a, 1.060 - fall, out + fold - 0.012 * w)
+}
+fn gu_panel(k: u64, under: bool) -> Raw {
+    let (mid, wide, full) = scene.gu_panel(k)
+    let front = k == 0 && !under
+    let long = if under { full * 1.02 } else { full * 0.95 }
+    let seed = k.to_f32() * 2.3 + (if under { 1.1 } else { 0.4 })
+    let out: f32 = if k == 0 { 0.026 } else if under { -0.008 } else { 0.012 }
+    let red = under || k == 0
+    let m = cloth(steps(if front { 60 } else { 110 }, []), steps(80, []), 0.0050, { u, w => gu_hang(u, w, mid, wide, long, seed, out) })
+    m.paint({ s =>
+        let col = if red || s.face < 0.0 { GU_RED } else { GU_BLACK }
+        // Singed toward the torn edge.
+        let burnt = step(0.72, 1.0, s.v) * 0.6
+        let deep = 0.5 - 0.5 * std.f32.sin((s.u - 0.5) * std.f32.round(wide * 2.6) * sim.TAU + seed)
+        let c = gu_weave(col, s.u * wide * 0.2, s.v * long, seed).mul((1.0 - burnt) * (1.0 - 0.5 * deep * s.v))
+        if front && s.face > 0.0 { c = c.mix(v(0.170, 0.100, 0.036), gu_border(s.u, s.v * long / (wide * 0.27)) * (1.0 - burnt)) }
+        Paint { col: c, mat: scene.PLAIN, gloss: 0.0 }
+    })
+    let b = (scene.GU_PANEL + k * 2).to_u8()
+    m.weigh({ s =>
+        let low = step(0.30, 0.66, s.v)
+        let top = step(0.20, 0.0, s.v)
+        Skin { bone: [b, b + 1, 0, 0], pull: [(1.0 - low) * (1.0 - top), low, top, 0.0] }
+    })
+    m.care = 2.2
+    move m
+}
+
+/// Layers of the right sleeve in the shoulder's frame. `from` and `to` are metres down the arm, and the
+/// underside hangs `drape` further.
+priv fn gu_sleeve_at(u: f32, w: f32, from: f32, to: f32, wide: f32, flare: f32, drape: f32, seed: f32) -> scene.V3 {
+    let a = 0.0 - u * sim.TAU
+    let (s, c) = std.f32.sin_cos(a)
+    let below = 0.5 - 0.5 * c
+    let fold = 0.012 * std.f32.sin(a * 7.0 + seed) * w + 0.006 * std.f32.sin(a * 12.0 + w * 4.0 + seed) * w
+    let r = wide + flare * w * w + fold
+    let t = mix(from, to + drape * below * below, w) - 0.30 * (to - from) * gu_torn(u, seed) * step(0.4, 1.0, w)
+    scene.first_place(scene.B_ARM_R + 1).point(v(s * r, 0.0 - t, c * r - drape * 0.55 * below * below * w * w))
+}
+fn gu_sleeve(k: u64) -> Raw {
+    // From the shoulder out: three short torn layers, then the long black sleeve and its red lining.
+    let (from, to, wide, flare, drape): (f32, f32, f32, f32, f32) = match k {
+        0 => (-0.085, 0.130, 0.124, 0.080, 0.02), 1 => (-0.070, 0.205, 0.114, 0.075, 0.05), 4 => (-0.050, 0.280, 0.105, 0.070, 0.09), 2 => (0.020, 0.400, 0.096, 0.100, 0.26), _ => (0.030, 0.430, 0.089, 0.085, 0.30)
+    }
+    let seed = 3.0 + k.to_f32() * 1.7
+    let red = k == 1 || k == 3
+    let m = cloth(steps(130, []), steps(50, []), 0.0050, { u, w => gu_sleeve_at(u, w, from, to, wide, flare, drape, seed) })
+    m.paint({ s =>
+        let col = if red || s.face < 0.0 { GU_RED } else { GU_BLACK }
+        let deep = 0.5 - 0.5 * std.f32.sin(0.0 - s.u * sim.TAU * 7.0 + seed)
+        Paint { col: gu_weave(col, s.u * 0.7, s.v * (to - from), seed).mul((1.0 - 0.55 * step(0.75, 1.0, s.v)) * (1.0 - 0.45 * deep * s.v)), mat: scene.PLAIN, gloss: 0.0 }
+    })
+    let (arm, sl) = (scene.B_ARM_R.to_u8() + 1, scene.GU_SLEEVE.to_u8())
+    if k < 2 || k == 4 {
+        m.weigh({ s =>
+            let a = step(0.1, 0.8, s.v) * 0.6
+            Skin { bone: [scene.B_PAD_R.to_u8(), arm, 0, 0], pull: [1.0 - a, a, 0.0, 0.0] }
+        })
+    } else {
+        m.weigh({ s =>
+            let q = on_bone(scene.B_ARM_R + 1, s.p)
+            let f = step(0.22, 0.36, 0.0 - q.y)
+            let loose = step(-0.06, -0.16, q.z) * f
+            let tip = step(-0.20, -0.32, q.z)
+            Skin { bone: [arm, arm + 1, sl, sl + 1], pull: [1.0 - f, f * (1.0 - loose), loose * (1.0 - tip), loose * tip] }
+        })
+    }
+    m.pair()
+    m.swap = 2
+    m.care = 1.8
+    move m
+}
+
+/// An arm of his, leaner than Wei Shan's: the right one grips, the left hand is open.
+fn gu_arm(open: bool) -> Raw {
+    let f = Fist.new()
+    let skin = gu_face().skin
+    let wrist = scene.UPPER_ARM + scene.FOREARM
+    let size: f32 = 1.24
+    // Spread fingers, each a little bent, and a thumb held wide.
+    let fingers: Vec<Curve> = []
+    for i in 0..4u64 {
+        let x = 0.0345 - i.to_f32() * 0.0230
+        let long = [0.074f32, 0.084, 0.078, 0.062][i]
+        let fan = (i.to_f32() - 1.4) * -0.34
+        let fat = [0.0102f32, 0.0106, 0.0102, 0.0092][i]
+        let curl = 0.42 + 0.08 * i.to_f32()
+        fingers.push(curve([
+            Knot { p: v(x * 0.95, -0.050, 0.004), r: fat * 1.1, q: fat, up: v(0.0, 0.0, 1.0) }
+            Knot { p: v(x + fan * 0.012, -0.078, 0.008), r: fat * 1.05, q: fat, up: v(0.0, 0.0, 1.0) }
+            Knot { p: v(x + fan * long * 0.45, -0.078 - long * 0.52, 0.016 - curl * 0.01), r: fat * 0.98, q: fat * 0.95, up: v(0.0, 0.0, 1.0) }
+            Knot { p: v(x + fan * long * 0.80, -0.078 - long * 0.82, -0.004 - curl * 0.06), r: fat * 0.90, q: fat * 0.85, up: v(0.0, 0.0, 1.0) }
+            Knot { p: v(x + fan * long, -0.078 - long, -0.014 - curl * 0.10), r: fat * 0.70, q: fat * 0.65, up: v(0.0, 0.0, 1.0) }
+        ], 4))
+    }
+    let thumb = curve([
+        Knot { p: v(0.016, -0.016, -0.006), r: 0.0170, q: 0.0150 }
+        Knot { p: v(0.044, -0.040, -0.016), r: 0.0145, q: 0.0130 }
+        Knot { p: v(0.066, -0.066, -0.022), r: 0.0118, q: 0.0105 }
+        Knot { p: v(0.080, -0.092, -0.024), r: 0.0088, q: 0.0080 }
+    ], 4)
+    let m = solid(Room { lo: v(-0.115, -0.820, -0.110), hi: v(0.135, -0.250, 0.110), cell: 0.0022 }, { q =>
+        let d = hi(arm(v(q.x / 0.86, q.y, q.z / 0.86)) * 0.86, q.y + 0.275)
+        // The wraps hide this much.
+        d = cut(d, ab(q.y + 0.470) - 0.048)
+        if q.y > 0.0 - wrist + 0.06 { return d }
+        let h = q.add(v(0.0, wrist, 0.0)).mul(1.0 / size)
+        if !open { return blend(d, f.at(h) * size, 0.010) }
+        let palm = block(h.sub(v(0.0, -0.044, 0.002)), v(0.0430 - 0.10 * hi(h.y + 0.044, 0.0), 0.037, 0.0150), 0.013)
+        palm = blend(palm, seg(h, v(0.0, 0.030, 0.0), v(0.002, -0.020, 0.002), 0.0270, 0.0240), 0.024)
+        let hand = palm
+        for c in fingers { hand = lo(hand, blend(palm, c.oval(h), 0.008)) }
+        blend(d, blend(hand, thumb.oval(h), 0.010) * size, 0.010)
+    })
+    m.paint({ s => Paint { col: skin.mul(1.0 - 0.55 * s.dent + 0.10 * s.edge), mat: scene.SKIN } })
+    m.place(scene.first_place(scene.B_ARM_R + 1))
+    m.weigh({ s => arm_skin(s.p) })
+    m.care = 1.5
+    if open {
+        let o = m.mirrored({ b => scene.other_side(b) })
+        return move o
+    }
+    move m
+}
+
+/// Leather wound round the forearm, held by two thin gold bands.
+fn gu_wraps() -> Raw {
+    let top = scene.UPPER_ARM + 0.085
+    let m = solid(Room { lo: v(-0.100, -0.570, -0.100), hi: v(0.100, -0.360, 0.100), cell: 0.0022, slack: 1.6 }, { q =>
+        let t = 0.0 - q.y - top
+        let a = std.f32.atan2(q.x, q.z)
+        let wide = mix(0.0640, 0.0480, sat(t / 0.15))
+        let turn = (t + a * 0.0045) / 0.0240 + 8.0
+        let y = turn - std.f32.floor(turn)
+        let base = std.f32.sqrt(q.x * q.x + (q.z - 0.004) * (q.z - 0.004)) - wide
+        let d = hi(shell(base - 0.0045 * y, 0.0065), ab(t - 0.072) - 0.078)
+        for at in [0.004f32, 0.140] { d = join(d, trim(base - 0.0030, ab(t - at) - 0.0060, 0.0120, 0.0070)) }
+        d
+    })
+    m.paint({ s =>
+        let t = 0.0 - s.p.y - top
+        if ab(t - 0.004) < 0.0072 || ab(t - 0.140) < 0.0072 { gu_gold(s) } else { Paint { gloss: 0.12, ..dull(GU_LEATHER, s) } }
+    })
+    m.line({ s => std.f32.sqrt(s.p.x * s.p.x + (s.p.z - 0.004) * (s.p.z - 0.004)) < mix(0.0640, 0.0480, sat((0.0 - s.p.y - top) / 0.15)) - 0.0030 })
+    m.place(scene.first_place(scene.B_ARM_R + 1))
+    m.bind(scene.B_ARM_R + 2)
+    m.pair()
+    move m
+}
+
+fn gu_beads() -> Raw {
+    let n: u64 = 46
+    // Bigger beads take more room, so walk round by size.
+    let at: f32 = 0.0
+    let sizes_: Vec<f32> = []
+    let turns: Vec<f32> = []
+    for i in 0..n {
+        let front = 0.5 - 0.5 * std.f32.cos((i.to_f32() + 0.5) / n.to_f32() * sim.TAU)
+        let r = mix(0.0085, 0.0235, std.f32.pow(front, 1.4))
+        turns.push(at + r)
+        sizes_.push(r)
+        at += r * 2.0
+    }
+    let loop_ = curve([
+        Knot { p: v(-0.125, 1.655, 0.0), r: 0.01, q: 0.01 }, Knot { p: v(-0.070, 1.668, 0.088), r: 0.01, q: 0.01 }, Knot { p: v(0.040, 1.615, 0.108), r: 0.01, q: 0.01 }
+        Knot { p: v(0.0, 1.480, 0.122), r: 0.01, q: 0.01 }, Knot { p: v(0.0, 1.320, 0.098), r: 0.01, q: 0.01 }, Knot { p: v(0.0, 1.195, 0.046), r: 0.01, q: 0.01 }, Knot { p: v(0.0, 1.165, 0.0), r: 0.01, q: 0.01 }
+    ], 12)
+    // Measure along the half loop, so that beads touch.
+    let far: Vec<f32> = [0.0]
+    for i in 1..loop_.k.len() { far.push(far[i - 1] + gu_bead_place(loop_.k[i].p, 0.016).sub(gu_bead_place(loop_.k[i - 1].p, 0.016)).length()) }
+    let half_way = far[far.len() - 1]
+    let spots: Vec<scene.V3> = []
+    for i in 0..n {
+        let t = turns[i] / at * 2.0
+        let want = (if t > 1.0 { 2.0 - t } else { t }) * half_way
+        let j: u64 = 0
+        while j + 2 < far.len() && far[j + 1] < want { j += 1 }
+        let p = gu_bead_place(loop_.k[j].p.mix(loop_.k[j + 1].p, sat((want - far[j]) / hi(far[j + 1] - far[j], 0.0001))), sizes_[i])
+        if t > 1.0 { p.z = 0.0 - p.z }
+        spots.push(p)
+    }
+    let m = solid(Room { lo: v(-0.170, 1.110, -0.170), hi: v(0.270, 1.720, 0.170), cell: 0.0029 }, { p =>
+        let d: f32 = 9.0
+        for i in 0..n {
+            d = blend(d, p.sub(spots[i]).length() - sizes_[i], 0.003)
+            d = lo(d, seg(p, spots[i], spots[(i + 1) % n], 0.0040, 0.0040))
+        }
+        d
+    })
+    m.paint({ s => Paint { col: GU_BONE.mul((0.55 + 0.55 * noise(s.p.mul(70.0)) + 0.15 * s.n.x) * (1.0 - 0.75 * s.dent)), mat: scene.PLAIN, gloss: 0.50 } })
+    m.weigh({ s => trunk_skin(s.p) })
+    m.care = 1.5
+    m.afar = 1.6
+    move m
+}
+
+fn gu_belt() -> Raw {
+    let m = solid(Room { lo: v(-0.24, 0.99, -0.27), hi: v(0.25, 1.20, 0.27), cell: 0.0030, slack: 1.6 }, { p =>
+        let a = std.f32.atan2(p.z, p.x)
+        let y = p.y - 1.095
+        let d = rim(gu_trunk(p) - 0.030 - 0.0025 * std.f32.sin(a * 15.0 + y * 80.0), ab(y) - 0.050, 0.010)
+        // Two straps over the sash.
+        for at in [-0.022f32, 0.024] { d = join(d, trim(gu_trunk(p) - 0.034, ab(y - at) - 0.0110, 0.0220, 0.0060)) }
+        d
+    })
+    m.paint({ s => dull(if ab(ab(s.p.y - 1.096) - 0.023) < 0.0125 { GU_LEATHER.mul(1.3) } else { GU_BLACK.mul(0.8) }, s) })
+    m.weigh({ s => trunk_skin(s.p) })
+    move m
+}
+
+/// The gold buckle: a pointed mask between two wings.
+fn gu_buckle() -> Raw {
+    let mask = outline([.Corner { x: 0.0, y: 0.052 }, .Bend { x: 0.020, y: 0.030 }, .Corner { x: 0.046, y: 0.034 }, .Bend { x: 0.040, y: 0.010 }, .Corner { x: 0.082, y: 0.006 }, .Bend { x: 0.046, y: -0.016 }, .Corner { x: 0.030, y: -0.036 }, .Bend { x: 0.014, y: -0.032 }, .Corner { x: 0.0, y: -0.056 }
+        .Bend { x: -0.014, y: -0.032 }, .Corner { x: -0.030, y: -0.036 }, .Bend { x: -0.046, y: -0.016 }, .Corner { x: -0.082, y: 0.006 }, .Bend { x: -0.040, y: 0.010 }, .Corner { x: -0.046, y: 0.034 }, .Bend { x: -0.020, y: 0.030 }], 4)
+    let at = v(trunk_front(1.095, 0.0) + 0.020, 1.095, 0.0)
+    let m = solid(Room { lo: at.sub(v(0.034, 0.088, 0.125)), hi: at.add(v(0.044, 0.084, 0.125)), cell: 0.0021 }, { p =>
+        let q = p.sub(at)
+        let bow = q.x + q.z * q.z * 2.4
+        let d = mask.plate(v(q.z / 1.4, q.y / 1.4, bow), 0.018, 0.016)
+        d = blend(d, egg(v(bow - 0.016, q.y - 0.002, q.z), v(0.014, 0.034, 0.018)), 0.004)
+        carve(d, ab(ab(q.z) - 0.026 + q.y * 0.3) - 0.0012 + hi(0.010 - bow, 0.0), 0.003)
+    })
+    m.paint({ s => gu_gold(s) })
+    m.bind(scene.B_SPINE)
+    m.fine = 1.6
+    move m
+}
+
+/// A cord from the belt with a ring, a knot and a gold tassel.
+fn gu_cord(k: u64) -> Raw {
+    let z = -0.075 - 0.03 * k.to_f32()
+    let top = v(0.165, 1.075, z)
+    let end = v(0.250, 0.78, z - 0.030 - 0.02 * k.to_f32())
+    let long = end.sub(top).length()
+    let at = frame(top, top.sub(end), v(1.0, 0.0, 0.0))
+    let m = solid(Room { lo: v(-0.032, 0.0 - long - 0.02, -0.032), hi: v(0.032, 0.02, 0.032), cell: 0.0022, slack: 1.6 }, { q =>
+        let t = 0.0 - q.y
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let a = std.f32.atan2(q.z, q.x)
+        let d = rim(r - 0.0050 - 0.0010 * std.f32.sin(a * 2.0 + t * 260.0), ab(t - 0.100) - 0.100, 0.002)
+        if k == 0 { d = join(d, ring(v(q.y + 0.075, q.x, q.z), 0.021, 0.0050)) }
+        d = join(d, egg(q.add(v(0.0, 0.196, 0.0)), v(0.012, 0.010, 0.012)))
+        d = join(d, rim(r - 0.0110, ab(t - 0.216) - 0.0120, 0.004))
+        let hair_ = rim(r - 0.0100 - 0.10 * (t - 0.225) - 0.0014 * std.f32.sin(a * 14.0), ab(t - 0.266) - 0.0420, 0.004)
+        join(d, hair_)
+    })
+    m.paint({ s =>
+        let t = 0.0 - s.p.y
+        if t > 0.190 && t < 0.229 || k == 0 && ab(t - 0.075) < 0.028 { gu_gold(s) } else { Paint { dye: 1.0, ..dull(v(0.75, 0.75, 0.75), s) } }
+    })
+    m.place(at)
+    m.bind(scene.GU_CORD + k)
+    m.last = 1
+    move m
+}
+
+fn gu_trousers() -> Raw {
+    let m = solid(Room { lo: v(-0.30, 0.34, -0.46), hi: v(0.30, 1.32, 0.46), cell: 0.0044, slack: 2.6 }, { p =>
+        let q = into(scene.first_place(scene.B_LEG_R), half(p))
+        let t = 0.0 - q.y
+        let a = std.f32.atan2(q.z, q.x)
+        let drift = noise(half(p).mul(6.0)) * 2.0
+        // Narrower at the thigh than Wei Shan's, with one great soft bag at the knee.
+        let wide = 0.112 + 0.056 * bump(0.42, 0.24, t) - 0.046 * step(0.495, 0.545, t) - 0.045 * step(0.10, -0.06, t)
+        // Long folds hang from hip to knee, and spill over the wraps in points.
+        let long = 0.013 * std.f32.sin(a * 5.0 + drift + t * 2.0) * step(0.06, 0.26, t)
+        let small = 0.004 * std.f32.sin(a * 11.0 + drift * 2.0 + t * 7.0) * step(0.20, 0.40, t)
+        let cross_ = 0.007 * std.f32.sin(t * 24.0 + std.f32.cos(a + 0.6) * 2.4 + drift) * step(0.30, 0.42, t)
+        let x = q.x - 0.012 * bump(0.38, 0.3, t)
+        let leg = rim(std.f32.sqrt(x * x + q.z * q.z) - wide - long - small - cross_, ab(t - 0.21) - 0.340, 0.02)
+        leg = hi(leg, (0.005 - ab(p.z)) * step(0.10, 0.13, t) - step(0.13, 0.10, t))
+        let hip = egg(p.sub(v(-0.006, 0.985, 0.0)), v(0.132, 0.105, 0.170))
+        hi(blend(leg, hip, 0.05), p.y - 1.075)
+    })
+    m.paint({ s =>
+        let q = into(scene.first_place(scene.B_LEG_R), half(s.p))
+        let c = gu_weave(GU_BLACK.mul(1.25), std.f32.atan2(q.z, q.x) * 0.14, q.y, 31.0)
+        Paint { col: c.mul(0.80 + 0.9 * s.edge - 0.65 * s.dent), mat: scene.PLAIN, gloss: 0.0 }
+    })
+    m.weigh({ s => leg_skin(s.p) })
+    m.halve(0.0044)
+    move m
+}
+
+/// How far below the knee each gold star sits.
+const GU_STARS: [f32; 4] = [0.055, 0.145, 0.232, 0.315]
+
+fn gu_boot() -> Raw {
+    let place = scene.first_place(scene.B_LEG_R + 1)
+    let m = solid(Room { lo: v(-0.17, -0.01, 0.05), hi: v(0.28, 0.60, 0.40), cell: 0.0029, slack: 1.7 }, { p =>
+        let s = into(place, p)
+        let t = 0.0 - s.y
+        let a = std.f32.atan2(s.z, s.x)
+        let r = std.f32.sqrt((s.x + 0.004) * (s.x + 0.004) + s.z * s.z)
+        let turn = (t + 0.010 * std.f32.sin(a * 2.0) + a * 0.004) / 0.0400 + 4.0
+        let d = rim(r - gu_shin(t) - 0.0065 * (turn - std.f32.floor(turn)), ab(t - 0.225) - 0.190, 0.006)
+        join(blend(d, shoe(p), 0.012), sole(p))
+    })
+    m.paint({ z => Paint { gloss: 0.10, ..dull(if z.p.y < 0.024 { v(0.012, 0.008, 0.006) } else { GU_LEATHER.mul(0.85) }, z) } })
+    m.weigh({ z => gu_boot_skin(z.p) })
+    m.pair()
+    move m
+}
+
+priv fn gu_weave(col: scene.V3, across: f32, down: f32, seed: f32) -> scene.V3 {
+    let thread = 0.80 + 0.22 * noise(v(across * 420.0, down * 26.0, seed)) + 0.22 * noise(v(across * 26.0, down * 420.0, seed + 5.0))
+    let dust = noise(v(across * 7.0, down * 5.0, seed + 9.0))
+    col.mul(thread).mix(v(0.060, 0.052, 0.050), 0.22 * dust * dust)
+}
+
+fn gu_strip(k: u64) -> Raw {
+    // Where it hangs, how wide, how long and by which panel.
+    let (mid, wide, long, by): (f32, f32, f32, u64) = match k {
+        0 => (sim.PI, 0.46, 0.86, 1), 1 => (0.46, 0.17, 0.98, 2), 2 => (-0.52, 0.20, 0.92, 3), 3 => (1.45, 0.19, 1.00, 4), 4 => (-1.40, 0.22, 0.96, 5), _ => (2.45, 0.20, 0.98, 4)
+    }
+    let seed = 20.0 + k.to_f32() * 1.9
+    let m = cloth(steps(if k == 0 { 34 } else { 16 }, []), steps(80, []), 0.0050, { u, w => gu_strip_at(u, w, mid, wide, long, seed) })
+    let team = k == 0
+    m.paint({ s =>
+        let (x, y) = (s.u * wide * 0.2, s.v * long)
+        if team {
+            // Painted light for the dye, with a darker ring and bars that read in both colours.
+            let r = std.f32.sqrt((s.u - 0.5) * (s.u - 0.5) * wide * wide * 0.05 + (s.v - 0.62) * (s.v - 0.62) * long * long)
+            let mark = hi(bump(0.052, 0.010, r), step(0.010, 0.006, ab(ab(s.v - 0.62) * long - 0.085)) * step(0.36, 0.33, ab(s.u - 0.5)))
+            return Paint { col: gu_weave(v(0.92, 0.92, 0.92), x, y, seed).mul(1.0 - 0.60 * mark - 0.35 * step(0.85, 1.0, s.v)), mat: scene.PLAIN, gloss: 0.0, dye: 1.0 }
+        }
+        Paint { col: gu_weave(if k % 2 == 1 { GU_BLACK } else { GU_RED }, x, y, seed).mul(1.0 - 0.5 * step(0.7, 1.0, s.v)), mat: scene.PLAIN, gloss: 0.0 }
+    })
+    let b = (scene.GU_PANEL + by * 2).to_u8()
+    m.weigh({ s =>
+        let (low, top) = (step(0.28, 0.60, s.v), step(0.18, 0.0, s.v))
+        Skin { bone: [b, b + 1, 0, 0], pull: [(1.0 - low) * (1.0 - top), low, top, 0.0] }
+    })
+    m.care = 2.0
+    move m
+}
+
+priv fn gu_strip_at(u: f32, w: f32, mid: f32, wide: f32, long: f32, seed: f32) -> scene.V3 {
+    let a = mid + (u - 0.5) * wide * (1.0 + 0.10 * w) + 0.10 * std.f32.sin(w * 4.0 + seed) * w
+    let wave = 0.016 * std.f32.sin(w * 9.0 + seed) * w + 0.010 * std.f32.sin((u - 0.5) * 5.0 + w * 5.0) * w
+    scene.skirt(a, 1.066 - long * w * (1.0 - 0.22 * gu_torn(u, seed) * step(0.6, 1.0, w)), 0.040 + wave - 0.004 * w)
+}
+
+priv fn gu_bead_place(p: scene.V3, r: f32) -> scene.V3 {
+    if p.y > 1.560 { return p }
+    let x: f32 = 0.42
+    for _ in 0..34u64 { x -= gu_trunk(v(x, p.y, p.z)) - 0.030 - r * 0.8 }
+    v(x, p.y, p.z)
+}
+
+priv fn gu_border(u: f32, down: f32) -> f32 {
+    let x = (0.5 - ab(u - 0.5)) / 0.24
+    if x > 1.0 { return 0.0 }
+    let line = hi(step(0.05, 0.02, ab(x - 0.16)), step(0.05, 0.02, ab(x - 0.92)))
+    let (_, y) = every(down, 0.30)
+    let (a, b) = ((x - 0.54) * 0.24, y)
+    let r = std.f32.sqrt(a * a + b * b)
+    let hook = step(0.022, 0.010, ab(r - 0.030 - 0.030 * (std.f32.atan2(b, a) / sim.TAU + 0.5)))
+    let (_, z) = every(down + 0.15, 0.30)
+    hi(line, hi(hook, step(0.030, 0.016, ab(a) + ab(z))))
+}
+
+priv fn gu_star() -> Outline {
+    outline([.Corner { x: 0.0, y: 0.052 }, .Bend { x: 0.018, y: 0.018 }, .Corner { x: 0.072, y: 0.010 }, .Bend { x: 0.028, y: -0.010 }, .Corner { x: 0.0, y: -0.050 }, .Bend { x: -0.028, y: -0.010 }, .Corner { x: -0.072, y: 0.010 }, .Bend { x: -0.018, y: 0.018 }], 4)
+}
+
+priv fn gu_shin(t: f32) -> f32 { 0.074 + 0.017 * bump(0.14, 0.17, t) - 0.014 * step(0.22, 0.36, t) }
+
+priv fn gu_boot_skin(p: scene.V3) -> Skin {
+    let w = step(0.330, 0.400, 0.0 - on_bone(scene.B_LEG_R + 1, p).y)
+    let toe = step(0.105, 0.155, p.x) * w
+    let b = scene.B_LEG_R.to_u8()
+    Skin { bone: [b + 1, b + 2, b + 3, 0], pull: [1.0 - w, w - toe, toe, 0.0] }
+}
+
+fn gu_boot_gold() -> Raw {
+    let place = scene.first_place(scene.B_LEG_R + 1)
+    let star = gu_star()
+    let m = solid(Room { lo: v(-0.17, 0.00, 0.05), hi: v(0.28, 0.60, 0.40), cell: 0.0027, slack: 1.7 }, { p =>
+        let s = into(place, p)
+        let t = 0.0 - s.y
+        let a = std.f32.atan2(s.z, s.x)
+        let r = std.f32.sqrt((s.x + 0.004) * (s.x + 0.004) + s.z * s.z)
+        let wide = gu_shin(t)
+        let d: f32 = 9.0
+        for at in GU_STARS { d = join(d, hi(star.plate(v(a * (wide + 0.006), at - t, r - wide - 0.008), 0.0095, 0.010), ab(a) - 1.3)) }
+        let f = p.sub(v(0.0, 0.0, scene.FOOT_OUT))
+        let cap = hi(hi(shoe(p) - 0.0045, 0.0 - shoe(p) - 0.006), hi(f.y - 0.044 - 0.25 * hi(f.x - 0.120, 0.0), hi(0.055 - f.x, 0.022 - f.y)) * 0.9)
+        join(d, cap)
+    })
+    m.paint({ s => gu_gold(s) })
+    m.weigh({ z => gu_boot_skin(z.p) })
+    m.pair()
+    m.care = 0.9
+    move m
+}

@@ -7,7 +7,7 @@
 namespace scene
 
 /// How a character carries the weapon. Only the arms of these stances count: `arms`, `aim`, `hold`,
-/// `free`, `palm` and `elbows`.
+/// `free`, `palm`, `aim_l`, `twin` and `elbows`.
 @derive(Copy)
 pub struct Manner {
     idle: Stance
@@ -19,7 +19,7 @@ pub struct Manner {
 }
 
 /// This body with those arms.
-pub fn Stance.armed(s: Stance, a: Stance) -> Stance { Stance { arms: a.arms, aim: a.aim, hold: a.hold, free: a.free, palm: a.palm, elbows: a.elbows, ..s } }
+pub fn Stance.armed(s: Stance, a: Stance) -> Stance { Stance { arms: a.arms, aim: a.aim, hold: a.hold, free: a.free, palm: a.palm, roll_l: a.roll_l, aim_l: a.aim_l, twin: a.twin, elbows: a.elbows, ..s } }
 
 pub fn eased(t: f32) -> f32 { std.f32.smoothstep(0.0, 1.0, t) }
 
@@ -257,9 +257,9 @@ pub fn Manner.stance(m: Manner, u: sim.Unit, from: Stance, time: f32) -> Option<
                 hips: v3(-0.16, 0.47, 0.02), turn: v3(0.10, 0.10, 0.0), chest: v3(0.05, 0.38, 0.06), look: v3(0.0, 0.60, 0.10)
                 foot_r: v3(-0.46, 0.14, 0.17), foot_l: v3(-0.42, 0.14, -0.17), step_r: sim.v2(-0.2, 1.25), step_l: sim.v2(0.2, 1.25), knees: sim.v2(0.3, 0.3)
                 arms: v3(0.16, 0.92, 0.62), aim: v3(-1.30, 0.95, 0.0), hold: m.loose.hold, elbows: m.loose.elbows
-                drop: 0.6, palm_r: v3(0.12, -0.44, 0.30), free: 1.0, palm: v3(0.14, -0.44, -0.30)
+                drop: 0.6, palm_r: v3(0.12, 0.88, 0.30), free: 1.0, palm: v3(0.14, 0.88, -0.30)
             }
-            let flat = Stance { drop: 1.0, palm_r: v3(0.02, -0.12, 0.60), palm: v3(0.04, -0.36, -0.48), arms: v3(-0.16, 0.84, 0.86), aim: v3(-1.40, 0.35, 0.0), ..lying_body() }
+            let flat = Stance { drop: 1.0, palm_r: v3(0.02, 1.20, 0.60), palm: v3(0.04, 0.96, -0.48), arms: v3(-0.16, 0.84, 0.86), aim: v3(-1.40, 0.35, 0.0), ..lying_body() }
             let bounce = flat
             bounce.lift += 0.06
             bounce.whole.y += 0.12
@@ -272,7 +272,7 @@ pub fn Manner.stance(m: Manner, u: sim.Unit, from: Stance, time: f32) -> Option<
 
 priv fn run_twist(stride: f32) -> f32 { 0.50 * std.f32.sin((stride / RUN_LONG - RUN_DOWN * 0.5) * sim.TAU) }
 
-priv fn Stance.swayed(s: Stance, yaw: f32) -> Stance {
+fn Stance.swayed(s: Stance, yaw: f32) -> Stance {
     let (sn, cs) = std.f32.sin_cos(yaw)
     Stance { arms: v3(s.arms.x * cs + s.arms.z * sn, s.arms.y, s.arms.z * cs - s.arms.x * sn), aim: v3(s.aim.x + yaw, s.aim.y, s.aim.z), ..s }
 }

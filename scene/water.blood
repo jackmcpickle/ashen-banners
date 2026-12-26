@@ -1,0 +1,255 @@
+/// Wei Shan's magic: bands, sheets, drops, froth and whirlpools of water. Everything here is drawn to the
+/// reach that `sim.skill_move` gives the skill, so its edge is the edge of the danger.
+///
+/// The other champions' magic can follow the same pattern: remember what's running in `Flow`, step it with
+/// the match, and draw it each frame from ribbons and grains.
+namespace scene
+
+// Shapes drawn by `shade_effect` in game/native/effects.inc.
+const DROP: f32 = 9.0
+const FROTH: f32 = 10.0
+const WHIRL: f32 = 11.0
+const BAND: f32 = 20.0
+const SHEET: f32 = 21.0
+
+const FOAM: V3 = V3 { x: 0.90, y: 0.98, z: 1.0 }
+
+@derive(Copy, Eq)
+priv enum Tide { Undertow, Floodgate, NineBends }
+
+/// One skill's water. It keeps its place in step with the champion while the skill runs, then fades out.
+@derive(Copy)
+priv struct Flow { tide: Tide, seat: u8, at: V3, dir: f32, t: f32 = 0.0, life: f32, reach: f32, left: f32 = 0.0 }
+
+/// A place that a charge went through, for the sheets that peel off to either side of it.
+@derive(Copy)
+priv struct Wake { seat: u8, at: V3, dir: f32, far: f32, t: f32 = 0.0, reach: f32 }
+
+pub struct Waters { flows: Vec<Flow>, wakes: Vec<Wake> }
+
+pub fn Waters.new() -> Waters { Waters { flows: [], wakes: [] } }
+
+const WAKE_LIFE: f32 = 0.55
+/// How long water takes to fall once its skill is over.
+const FADE: f32 = 0.35
+
+/// One stretch of ribbon from `a` to `b`. `up_a` and `up_b` reach from its middle to its upper edge, `u` is
+/// metres from its start, and each end has its own opacity.
+pub fn ribbon(mut f: Frame, shape: f32, a: V3, b: V3, up_a: V3, up_b: V3, u: (f32, f32), show: (f32, f32)) {
+    f.fx.push(Inst { row0: [a.x, a.y, a.z, up_a.x], row1: [b.x, b.y, b.z, up_a.y], row2: [up_b.x, up_b.y, up_b.z, up_a.z], color: [1.0, 1.0, 1.0, show.0], misc: [shape, u.0, u.1, show.1] })
+}
+
+/// Starts a skill's water as it leaves the hand.
+pub fn Waters.cast(mut s: Waters, seat: u8, skill: u8, at: V3, dir: f32) {
+    let m = sim.skill_move(0, skill)
+    let tide: Tide = match skill { 1 => .Undertow, 2 => .Floodgate, _ => .NineBends }
+    s.flows.push(Flow { tide, seat, at, dir, life: if tide is .Undertow { 0.80 } else { m.dur }, reach: m.range })
+}
+
+/// Keeps a running skill with its champion.
+pub fn Waters.carry(mut s: Waters, seat: u8, at: V3, dir: f32) {
+    for q in mut s.flows {
+        if q.seat != seat || q.left > 0.0 { continue }
+        if q.tide is .Floodgate {
+            let far: f32 = 0.0
+            for k in s.wakes { if k.seat == seat { far = sim.fmax(far, k.far) } }
+            s.wakes.push(Wake { seat, at, dir, far: far + at.sub(q.at).length(), reach: q.reach })
+        }
+        if !(q.tide is .Undertow) { q.at = at }
+        q.dir = dir
+    }
+}
+
+/// The champion stopped, or was stopped: what's still running starts to fall.
+pub fn Waters.stop(mut s: Waters, seat: u8) { for q in mut s.flows { if q.seat == seat && !(q.tide is .Undertow) && q.left <= 0.0 { q.left = 0.001 } } }
+
+pub fn Waters.step(mut s: Waters, dt: f32) {
+    for q in mut s.flows {
+        q.t += dt
+        if q.left > 0.0 || q.t > q.life { q.left += dt }
+    }
+    s.flows.retain(|q| q.left < FADE)
+    for k in mut s.wakes { k.t += dt }
+    s.wakes.retain(|k| k.t < WAKE_LIFE)
+}
+
+/// Drops and froth that a running skill throws off this step.
+pub fn Waters.spill(s: Waters, mut e: Effects, tick: u64) {
+    for q in s.flows {
+        if q.left > 0.0 { continue }
+        match q.tide {
+            .Undertow => {
+                // Drawn in from the edge, faster and faster.
+                if q.t < 0.45 { for _ in 0..3u64 {
+                    let a = e.rng.span(0.0, sim.TAU)
+                    let r = q.reach * e.rng.span(0.72, 1.0)
+                    let speed = e.rng.span(9.0, 14.0)
+                    e.drop(q.at.add(round(a, r, 0.15)), round(a + sim.PI * 0.72, speed, e.rng.span(1.0, 2.6)), 0.05)
+                } }
+            }
+            .Floodgate => {
+                let ahead = lift(sim.from_angle(q.dir), 0.0)
+                let out = v3(-ahead.z, 0.0, ahead.x)
+                for n in 0..3u64 {
+                    let k: f32 = if n % 2 == 0 { 1.0 } else { -1.0 }
+                    let from = q.at.add(out.mul(k * e.rng.span(0.4, 1.0))).add(v3(0.0, e.rng.span(0.2, 0.9), 0.0))
+                    e.drop(from, out.mul(k * e.rng.span(2.0, 6.0)).add(ahead.mul(e.rng.span(1.0, 6.0))).add(v3(0.0, e.rng.span(3.0, 6.5), 0.0)), 0.05)
+                }
+                let k: f32 = if tick % 2 == 0 { 1.0 } else { -1.0 }
+                e.froth(q.at.add(out.mul(k * 0.7)), out.mul(k * 3.0), 0.24)
+            }
+            .NineBends => {
+                let a = bend_turn(q.t) + (tick % 2).to_f32() * sim.PI
+                for _ in 0..2u64 {
+                    let b = a - e.rng.span(0.0, 0.8)
+                    e.drop(q.at.add(round(b, q.reach * 0.95, e.rng.span(0.2, 0.7))), round(b + 1.35, e.rng.span(5.0, 9.0), e.rng.span(1.5, 4.0)), 0.055)
+                }
+                if tick % 2 == 0 { e.froth(q.at.add(round(a, q.reach * 0.92, 0.05)), round(a + 1.4, 2.5, 0.2), 0.17) }
+            }
+        }
+    }
+}
+
+priv fn Effects.drop(mut e: Effects, pos: V3, vel: V3, size: f32) {
+    let life = e.rng.span(0.35, 0.65)
+    e.add(Spark { shape: DROP, pos, vel, fall: 13.0, life, size: size * e.rng.span(0.5, 1.2), col: v3(0.62, 0.90, 1.0) })
+}
+priv fn Effects.froth(mut e: Effects, pos: V3, vel: V3, size: f32) {
+    let seed = e.rng.unit()
+    e.add(Spark { shape: FROTH, pos: pos.add(v3(0.0, size * 0.5, 0.0)), vel, life: e.rng.span(0.35, 0.6), size, grow: 0.8, col: FOAM, a: 0.85, p1: seed })
+}
+
+/// How far the whirl has turned after `t` seconds: against the clock from above, as the glaive goes.
+priv fn bend_turn(t: f32) -> f32 { t * -7.5 }
+
+pub fn Waters.draw(s: Waters, mut f: Frame, g: Ground, c: Camera) {
+    for q in s.flows {
+        if !c.sees(q.at, q.reach + 1.0, 90.0) { continue }
+        let show = (1.0 - sim.clampf(q.left / FADE, 0.0, 1.0)) * std.f32.smoothstep(0.0, 0.10, q.t)
+        match q.tide {
+            .Undertow => {
+                let age = sim.clampf(q.t / q.life, 0.0, 0.99)
+                pool(mut f, q.at, q.reach, age, 0.85)
+                for k in 0..3u64 { undertow_band(mut f, g, q, k.to_f32() / 3.0 * sim.TAU, age) }
+                f.light(q.at.add(v3(0.0, 0.9, 0.0)), 1.9, v3(0.18, 0.75, 1.0).mul(1.0 - age))
+            }
+            .Floodgate => f.light(q.at.add(v3(0.0, 0.8, 0.0)), 1.4, v3(0.18, 0.60, 0.85).mul(show * 0.8))
+            .NineBends => {
+                // Low water right out at the glaive's reach, and one band that climbs round him.
+                pool(mut f, q.at, q.reach, 0.3, 0.55 * show)
+                for k in 0..2u64 { low_bend(mut f, g, q, bend_turn(q.t) + k.to_f32() * sim.PI, show) }
+                high_bend(mut f, q, bend_turn(q.t) * 0.85 + 1.2, show)
+                f.light(q.at.add(v3(0.0, 1.2, 0.0)), 2.0, v3(0.18, 0.70, 1.0).mul(show))
+            }
+        }
+    }
+    for k in 1..s.wakes.len() {
+        let (a, b) = (s.wakes[k - 1], s.wakes[k])
+        if a.seat != b.seat || b.far < a.far || !c.sees(b.at, 4.0, 90.0) { continue }
+        for side in [1.0f32, -1.0] {
+            let (sa, sb) = (wake_show(a), wake_show(b))
+            let (la, lb) = (peel(a, side, 0.0), peel(b, side, 0.0))
+            for k in 1..CURL + 1 {
+                let h = k.to_f32() / CURL.to_f32()
+                let (ha, hb) = (peel(a, side, h), peel(b, side, h))
+                let (ua, ub) = (ha.sub(la).mul(0.5), hb.sub(lb).mul(0.5))
+                ribbon(mut f, SHEET, la.add(ua), lb.add(ub), ua, ub, (a.far, b.far), (sa, sb))
+                // How far up the wave this strip begins and ends.
+                let last = f.fx.len() - 1
+                f.fx[last].color = [h - 1.0 / CURL.to_f32(), h, 0.0, sa]
+                la = ha
+                lb = hb
+            }
+        }
+    }
+}
+
+/// A whirlpool on the ground.
+priv fn pool(mut f: Frame, at: V3, r: f32, age: f32, show: f32) { painted(mut f, WHIRL, at, r, v3(1.0, 1.0, 1.0), show, age, 0.0) }
+
+/// Strips from the foot of a wave to its lip.
+const CURL: u64 = 5
+
+priv fn wake_show(k: Wake) -> f32 { std.f32.smoothstep(1.0, 0.55, k.t / WAKE_LIFE) * std.f32.smoothstep(0.0, 2.2, k.far) * 0.92 }
+
+/// A place on the wave to one side of a charge, `h` of the way from its foot to its lip. The wave peels out
+/// from the body toward the edge of the charge's reach, rises, curls outward over itself, and falls.
+priv fn peel(k: Wake, side: f32, h: f32) -> V3 {
+    let ahead = lift(sim.from_angle(k.dir), 0.0)
+    let out = v3(-ahead.z, 0.0, ahead.x).mul(side)
+    let age = k.t / WAKE_LIFE
+    let tall = 1.55 * std.f32.sin(sim.fmin(0.20 + age * 0.95, 1.0) * sim.PI)
+    // The face leans, then rolls through most of a half turn.
+    let roll = h * h * 2.7
+    let curl = tall * 0.36
+    let lean = curl * (1.0 - std.f32.cos(roll)) + tall * 0.10 * h
+    let up = tall * 0.62 * sim.fmin(h * 1.7, 1.0) + curl * std.f32.sin(roll)
+    // The lip never passes the reach.
+    let foot = sim.mix(0.25, k.reach - curl * 1.95 - tall * 0.10, std.f32.smoothstep(0.0, 0.8, age))
+    k.at.add(out.mul(foot + lean)).add(v3(0.0, up, 0.0))
+}
+
+const STRETCHES: u64 = 16
+
+/// Bands that spiral in from the edge and tighten round him.
+priv fn undertow_band(mut f: Frame, g: Ground, q: Flow, turn: f32, age: f32) {
+    let head = sim.mix(1.0, 0.14, std.f32.smoothstep(0.0, 0.75, age))
+    let show = std.f32.smoothstep(0.0, 0.10, age) * std.f32.smoothstep(1.0, 0.70, age)
+    let last = (v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0), 0.0f32, 0.0f32)
+    let n = STRETCHES * 2
+    // The tighter it winds, the further round it reaches and the thinner it gets.
+    let sweep = 2.0 + 2.6 * (1.0 - head)
+    for i in 0..n + 1 {
+        let x = i.to_f32() / n.to_f32()
+        // x 0 is the tail, further out and behind.
+        let r = q.reach * 0.97 * sim.fmin(head + (1.0 - x) * (1.0 - x) * 0.34, 1.0)
+        let a = turn - q.t * 7.0 + (1.0 - x) * sweep
+        let fat = std.f32.sin(x * sim.PI) * (0.09 + 0.14 * head) + 0.015
+        let p = on_ground(g, q.at, a, r, fat + 0.06)
+        let up = v3(0.0, fat * 0.8, 0.0).add(round(a, fat * 0.6, 0.0))
+        let now = (p, up, x * r * 2.0, show * std.f32.smoothstep(0.0, 0.35, x))
+        if i > 0 { ribbon(mut f, BAND, last.0, now.0, last.1, now.1, (last.2, now.2), (last.3, now.3)) }
+        last = now
+    }
+}
+
+/// Half a ring of water whose outer edge runs at the skill's reach, knee high.
+priv fn low_bend(mut f: Frame, g: Ground, q: Flow, turn: f32, show: f32) {
+    let last = (v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0), 0.0f32, 0.0f32)
+    for i in 0..STRETCHES + 1 {
+        let x = i.to_f32() / STRETCHES.to_f32()
+        let a = turn + (1.0 - x) * 2.5
+        let fat = 0.05 + 0.36 * std.f32.sin(sim.fmin(x * 1.25, 1.0) * sim.PI * 0.62)
+        let r = q.reach - 0.12 - fat * 0.5
+        let p = on_ground(g, q.at, a, r, 0.28 + 0.16 * std.f32.sin(x * 5.0))
+        let up = v3(0.0, fat, 0.0).add(round(a, fat * 0.5, 0.0))
+        let now = (p, up, x * 2.5 * r, show * std.f32.smoothstep(0.0, 0.40, x) * std.f32.smoothstep(1.0, 0.94, x))
+        if i > 0 { ribbon(mut f, BAND, last.0, now.0, last.1, now.1, (last.2, now.2), (last.3, now.3)) }
+        last = now
+    }
+}
+
+/// The band that climbs from his feet to his shoulders. It's thin and kept close, so that the crowd shows.
+priv fn high_bend(mut f: Frame, q: Flow, turn: f32, show: f32) {
+    let n = STRETCHES * 2
+    let last = (v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0), 0.0f32, 0.0f32)
+    for i in 0..n + 1 {
+        let x = i.to_f32() / n.to_f32()
+        let a = turn + (1.0 - x) * 8.6
+        let r = 0.75 + 1.75 * std.f32.sin(sim.fmin(x * 1.15, 1.0) * sim.PI * 0.75)
+        let fat = 0.03 + 0.21 * std.f32.sin(x * sim.PI)
+        let p = q.at.add(round(a, r, 0.15 + x * 1.75))
+        let up = v3(0.0, fat, 0.0).add(round(a, fat * 0.45, 0.0))
+        let now = (p, up, x * 14.0, show * 0.85 * std.f32.smoothstep(0.0, 0.2, x) * std.f32.smoothstep(1.0, 0.92, x))
+        if i > 0 { ribbon(mut f, BAND, last.0, now.0, last.1, now.1, (last.2, now.2), (last.3, now.3)) }
+        last = now
+    }
+}
+
+/// `high` metres over the ground, `r` metres from `at` in the direction `a`.
+priv fn on_ground(g: Ground, at: V3, a: f32, r: f32, high: f32) -> V3 {
+    let p = at.add(round(a, r, 0.0))
+    // Beside a cliff the water stays with the fight and doesn't climb.
+    let y = sim.clampf(g.at(sim.v2(p.x, -p.z)), at.y - 1.2, at.y + 0.8)
+    v3(p.x, y + high, p.z)
+}

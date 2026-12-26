@@ -116,6 +116,9 @@ static inline size_t ab_pieces(const void *v, size_t size, const uint32_t *ix, s
 // Texels across the two shadow maps. shade.inc knows them too.
 enum { SHADOW = 2048, WIDE_SHADOW = 4096 };
 
+// Anything fainter than this is left out of the camera's view altogether, and only casts its shadow.
+#define AB_FAINT 0.04f
+
 enum { NEAR_SHADOW, FAR_SHADOW, CAMERA, VIEWS };
 typedef struct { AbSides sides[VIEWS]; float eye[3], tall; } AbEyes;
 

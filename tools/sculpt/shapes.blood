@@ -314,7 +314,10 @@ pub fn Outline.plate(o: Outline, p: scene.V3, thick: f32, bevel: f32) -> f32 {
     hi(hi(face, ground), d)
 }
 /// A carved ridge: flat sides that meet in an edge along the middle, with a flute down each.
-pub fn Curve.ridge(c: Curve, p: scene.V3) -> f32 {
+pub fn Curve.ridge(c: Curve, p: scene.V3) -> f32 { c.carved(p, 0.0) }
+/// The same, but it reaches `root` metres further down, to stand on what lies below. Carving that only
+/// hovers leaves tunnels, which no thinning can close.
+pub fn Curve.carved(c: Curve, p: scene.V3, root: f32) -> f32 {
     let far = c.about(p)
     if far > c.reach * 0.5 + 0.02 { return far }
     let n = c.near(p)
@@ -324,6 +327,6 @@ pub fn Curve.ridge(c: Curve, p: scene.V3) -> f32 {
     let roof = 1.0 - ab(lean) / (if lean > 0.0 { 1.30 } else { 0.70 })
     let flute = 0.16 * bump(0.55, 0.30, ab(x))
     let top = n.rise - n.q * (0.20 + 1.15 * hi(roof, 0.0) - flute)
-    let d = hi(hi(ab(n.side) - n.r, top * 0.72), -n.rise - n.q)
+    let d = hi(hi(ab(n.side) - n.r, top * 0.72), -n.rise - n.q - root)
     if n.past == 0.0 { d } else { len2(hi(d, 0.0), n.past) }
 }

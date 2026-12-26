@@ -11,10 +11,14 @@ const RING: f32 = 1.0
 const SLASH: f32 = 2.0
 const STREAK: f32 = 3.0
 const PUFF: f32 = 4.0
-const RUNE: f32 = 5.0
 const BOLT: f32 = 6.0
 const FOOT: f32 = 7.0
 const BLOB: f32 = 8.0
+// Marks from game/native/effects.inc, painted on the ground under everyone's feet.
+const ZONE: f32 = 12.0
+const WAVE: f32 = 13.0
+const SCORCH: f32 = 14.0
+const SPIRIT: f32 = 30.0
 
 @derive(Copy)
 pub struct Spark {
@@ -62,22 +66,22 @@ pub struct Chip {
 @derive(Copy)
 pub struct Popup { pos: V3, t: f32, value: u64, crit: bool }
 
-pub struct Effects { sparks: Vec<Spark>, chips: Vec<Chip>, popups: Vec<Popup>, rng: sim.Rng, shake: f32 }
+pub struct Effects { sparks: Vec<Spark>, chips: Vec<Chip>, popups: Vec<Popup>, waters: Waters, magic: Magic, rng: sim.Rng, beat: u64, shake: f32 }
 
-pub fn Effects.new() -> Effects { Effects { sparks: [], chips: [], popups: [], rng: sim.Rng.new(99), shake: 0.0 } }
+pub fn Effects.new() -> Effects { Effects { sparks: [], chips: [], popups: [], waters: Waters.new(), magic: Magic.new(), rng: sim.Rng.new(99), beat: 0, shake: 0.0 } }
 
 /// The colour of each champion's blade trails and spells.
 pub fn hero_glow(id: u64) -> V3 {
     match id {
         0 => v3(0.25, 0.85, 1.0), 1 => v3(1.0, 0.28, 0.55), 2 => v3(1.0, 0.62, 0.22)
-        3 => v3(0.50, 0.58, 1.0), 4 => v3(0.95, 0.95, 0.80), _ => v3(1.0, 0.36, 0.10)
+        3 => v3(0.48, 0.42, 1.0), 4 => v3(0.45, 1.0, 0.76), _ => v3(1.0, 0.36, 0.10)
     }
 }
 
 const EARTH: V3 = V3 { x: 0.24, y: 0.20, z: 0.15 }
 const EMBER: V3 = V3 { x: 1.0, y: 0.55, z: 0.20 }
 
-priv fn Effects.add(mut e: Effects, s: Spark) { if e.sparks.len() < 1400 { e.sparks.push(s) } }
+pub fn Effects.add(mut e: Effects, s: Spark) { if e.sparks.len() < 1400 { e.sparks.push(s) } }
 priv fn Effects.toss(mut e: Effects, c: Chip) { if e.chips.len() < 260 { e.chips.push(c) } }
 
 /// Drops item `i`, which must be in the list, and moves the last item into its place.
@@ -109,7 +113,7 @@ priv fn Effects.spray(mut e: Effects, pos: V3, dir: f32, n: u64, speed: f32, col
     }
 }
 
-priv fn Effects.dust(mut e: Effects, pos: V3, n: u64, r: f32, col: V3) {
+pub fn Effects.dust(mut e: Effects, pos: V3, n: u64, r: f32, col: V3) {
     for k in 0..n {
         let a = k.to_f32() / n.to_f32() * sim.TAU + e.rng.span(-0.3, 0.3)
         let s = r * e.rng.span(1.0, 2.2)
@@ -120,7 +124,7 @@ priv fn Effects.dust(mut e: Effects, pos: V3, n: u64, r: f32, col: V3) {
 }
 
 /// Stones thrown up from the ground.
-priv fn Effects.stones(mut e: Effects, pos: V3, n: u64, speed: f32, size: f32, col: V3) {
+pub fn Effects.stones(mut e: Effects, pos: V3, n: u64, speed: f32, size: f32, col: V3) {
     for _ in 0..n {
         let a = e.rng.span(0.0, sim.TAU)
         let up = speed * e.rng.span(0.7, 1.4)
@@ -144,7 +148,7 @@ priv fn Effects.spikes(mut e: Effects, g: Ground, c: sim.V2, r: f32, n: u64, siz
 }
 
 /// Feathers let go into the air, along `dir` or, with a `wide` of a half turn, all round.
-priv fn Effects.plumes(mut e: Effects, pos: V3, dir: f32, wide: f32, n: u64, speed: f32, col: V3, floor: f32) {
+pub fn Effects.plumes(mut e: Effects, pos: V3, dir: f32, wide: f32, n: u64, speed: f32, col: V3, floor: f32) {
     for _ in 0..n {
         let a = dir + e.rng.span(-wide, wide)
         let d = lift(sim.from_angle(a), 0.0).mul(speed * e.rng.span(0.5, 1.0))
@@ -209,7 +213,7 @@ pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
                     e.hero_lands(w, g, u, id, ev, floor_at, glow)
                 } else {
                     // A colossus or a serpent striking the ground.
-                    e.add(Spark { shape: RING, pos: floor_at, life: 0.5, size: 1.5, grow: ev.value * 2.0, col: v3(0.6, 0.8, 1.0), flat: true, a: 0.8 })
+                    e.add(Spark { shape: WAVE, pos: floor_at, life: 0.5, size: 1.5, grow: ev.value * 2.0, col: v3(0.6, 0.8, 1.0), flat: true, a: 0.8 })
                     e.spikes(g, ev.pos, ev.value * 0.62, 9, 0.75)
                     e.stones(floor_at, 9, 7.0, 0.30, v3(0.22, 0.21, 0.20))
                     e.dust(floor_at, 12, ev.value * 0.42, v3(0.22, 0.20, 0.18))
@@ -225,19 +229,19 @@ pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
                 if id == 4 { e.spray(at, ev.dir, 3, 11.0, v3(0.9, 0.9, 0.8), 0.22, 0.16) }
             }
             .LevelUp | .Bought => {
-                e.add(Spark { shape: RING, pos: floor_at, life: 0.8, size: 0.6, grow: 4.0, col: v3(1.0, 0.82, 0.35), flat: true })
+                e.add(Spark { shape: WAVE, pos: floor_at, life: 0.8, size: 0.6, grow: 4.0, col: v3(1.0, 0.82, 0.35), flat: true })
                 for k in 0..14u64 { e.add(Spark { shape: STREAK, pos: floor_at.add(round(k.to_f32() * 0.449, 0.85, 0.0)), vel: v3(0.0, e.rng.span(2.5, 6.0), 0.0), life: 0.8, size: 0.34, col: v3(1.0, 0.82, 0.35) }) }
             }
             .ItemUsed => {
-                e.add(Spark { shape: RING, pos: floor_at, life: 0.5, size: 1.0, grow: 9.0, col: glow, flat: true })
+                e.add(Spark { shape: WAVE, pos: floor_at, life: 0.5, size: 1.0, grow: 9.0, col: glow, flat: true })
                 e.burst(at, 20, 7.0, glow, 0.3, 0.6)
             }
             .Shrine | .Warp | .Secret => {
-                for k in 0..3u64 { e.add(Spark { shape: RING, pos: floor_at, life: 0.7 + k.to_f32() * 0.25, size: 0.5, grow: 7.0 - k.to_f32() * 1.8, col: v3(0.45, 0.72, 1.0), flat: true, a: 0.8 }) }
+                for k in 0..3u64 { e.add(Spark { shape: WAVE, pos: floor_at, life: 0.7 + k.to_f32() * 0.25, size: 0.5, grow: 7.0 - k.to_f32() * 1.8, col: v3(0.45, 0.72, 1.0), flat: true, a: 0.8 }) }
                 for k in 0..22u64 { e.add(Spark { shape: STREAK, pos: floor_at.add(round(k.to_f32() * 0.286, 1.1, 0.0)), vel: round(k.to_f32() * 0.286 + 1.4, 1.4, e.rng.span(3.0, 8.0)), life: 0.9, size: 0.36, col: v3(0.45, 0.72, 1.0) }) }
             }
             .HeroDown | .TowerDown | .BossDown | .SealBroken | .TombOpen => {
-                e.add(Spark { shape: RING, pos: floor_at, life: 1.0, size: 1.0, grow: 12.0, col: v3(1.0, 0.7, 0.35), flat: true })
+                e.add(Spark { shape: WAVE, pos: floor_at, life: 1.0, size: 1.0, grow: 12.0, col: v3(1.0, 0.7, 0.35), flat: true })
             }
             _ => {}
         }
@@ -281,18 +285,20 @@ priv fn Effects.hero_lands(mut e: Effects, w: sim.World, g: Ground, u: sim.Unit,
     let art = u.act is .Skill && ev.ix == 3
     let ring = w.move_of(u).shape is .Ring
     if id == 2 && (ring || ev.size >= 2.0) {
-        // Rock answers the maul: cracks, a crown of spikes, and stones in the air.
+        // Rock answers the maul with a crown of spikes. A skill's cracks and stones are in magic.blood.
         let r = sim.fmin(ev.value, 10.0)
-        e.add(Spark { shape: RING, pos: foot, life: 0.38, size: r * 0.35, grow: r * 1.7, col: glow, flat: true, a: 0.75 })
-        if ring { e.spikes(g, ev.pos, r * 0.52, if art { 13 } else { 8 }, if art { 1.05 } else { 0.62 }) }
-        if art { e.spikes(g, ev.pos, r * 0.88, 17, 0.75) }
-        e.stones(foot, if art { 16 } else { 6 }, if art { 9.0 } else { 6.0 }, if art { 0.34 } else { 0.20 }, v3(0.235, 0.195, 0.150))
+        if ring { e.spikes(g, ev.pos, r * 0.52, if art { 13 } else { 8 }, if art { 0.80 } else { 0.55 }) }
+        if art { e.spikes(g, ev.pos, r * 0.88, 17, 0.42) }
+        if !(u.act is .Skill) {
+            e.add(Spark { shape: WAVE, pos: foot, life: 0.38, size: r * 0.35, grow: r * 1.7, col: glow, flat: true, a: 0.75 })
+            e.stones(foot, 6, 6.0, 0.20, v3(0.235, 0.195, 0.150))
+        }
         e.dust(foot, if art { 14 } else { 8 }, r * 0.40, EARTH)
         return
     }
     if art { return }
     if ev.size >= 2.0 {
-        e.add(Spark { shape: RING, pos: foot, life: 0.36, size: ev.value * 0.35, grow: ev.value * 1.8, col: glow, flat: true, a: 0.7 })
+        e.add(Spark { shape: WAVE, pos: foot, life: 0.36, size: ev.value * 0.35, grow: ev.value * 1.8, col: glow, flat: true, a: 0.7 })
         e.dust(foot, 6, ev.value * 0.35, EARTH)
     }
 }
@@ -300,42 +306,14 @@ priv fn Effects.hero_lands(mut e: Effects, w: sim.World, g: Ground, u: sim.Unit,
 /// The moment a skill leaves the hand.
 priv fn Effects.cast(mut e: Effects, g: Ground, id: u64, ev: sim.Event, foot: V3, glow: V3) {
     let chest = foot.add(v3(0.0, 1.1, 0.0))
-    if ev.ix == 3 {
-        // Every fury art opens with a ring and a rush of light upward.
-        e.add(Spark { shape: RING, pos: foot, life: 0.6, size: 1.0, grow: 11.0, col: glow, flat: true, a: 0.9 })
-        for k in 0..16u64 {
-            let a = k.to_f32() / 16.0 * sim.TAU
-            e.add(Spark { shape: STREAK, pos: foot.add(round(a, 1.3, 0.0)), vel: v3(0.0, e.rng.span(5.0, 10.0), 0.0), life: 0.6, size: 0.42, col: glow })
-        }
-    }
+    if id != 0 { e.magic.cast(id, ev.ix, ev.hero, foot, ev.dir, ev.value) }
     match (id, ev.ix) {
-        // Undertow: rings of water that close on him, and spray running inward.
-        (0, 1) => {
-            for k in 0..3u64 { e.add(Spark { shape: RING, pos: foot, life: 0.42 + k.to_f32() * 0.10, size: 8.0 - k.to_f32() * 1.6, grow: -13.0, col: glow, flat: true, a: 0.75 }) }
-            for k in 0..26u64 {
-                let a = k.to_f32() * 0.2417
-                e.add(Spark { shape: STREAK, pos: foot.add(round(a, 7.0, 0.4)), vel: round(a + 2.6, 13.0, 1.5), fall: 4.0, life: 0.42, size: 0.40, col: glow })
-            }
-        }
-        // Swallow Dive and Thousand Feathers start with a burst of wings.
-        (1, 1) | (1, 3) => e.plumes(chest, ev.dir + sim.PI, 1.0, 9, 5.0, v3(0.62, 0.10, 0.22), foot.y)
-        (1, 2) => { for k in 0..3u64 { e.add(Spark { shape: SLASH, pos: foot.add(v3(0.0, 0.7 + k.to_f32() * 0.4, 0.0)), life: 0.45, size: 4.0 - k.to_f32() * 0.4, col: glow, a: 0.7, turn: ev.dir + k.to_f32() * 2.1, tilt: 0.12 * (k.to_f32() - 1.0), flat: true, p1: sim.PI, p2: 1.0 }) } }
+        (0, _) => e.waters.cast(ev.hero, ev.ix, foot, ev.dir)
+        (1, 1) => e.plumes(chest, ev.dir + sim.PI, 1.0, 5, 4.0, v3(0.62, 0.05, 0.08), foot.y)
         // Stonehide: slabs rise round him.
         (2, 2) => {
             e.spikes(g, ev.pos, 1.25, 8, 0.55)
             e.dust(foot, 7, 1.0, EARTH)
-        }
-        (3, 1) => { for k in 0..4u64 { e.add(Spark { shape: BOLT, pos: chest.add(round(k.to_f32() * 1.57, 0.4, 0.6)), life: 0.18, size: 1.5, col: glow, p1: e.rng.unit() }) } }
-        // Backwing: feathers where she stood.
-        (4, 2) => e.plumes(chest, ev.dir, sim.PI, 14, 4.5, v3(0.70, 0.70, 0.66), foot.y)
-        // Reap: one long hooked cut, and souls drawn back along it.
-        (5, 1) => {
-            e.add(Spark { shape: SLASH, pos: chest, life: 0.5, size: 6.0, col: glow, a: 0.8, turn: ev.dir, tilt: 0.05, flat: true, p1: 1.6, p2: -1.0 })
-            for k in 0..14u64 {
-                let a = ev.dir + (k.to_f32() - 6.5) * 0.2
-                let d = lift(sim.from_angle(a), 0.0)
-                e.add(Spark { shape: STREAK, pos: chest.add(d.mul(5.6)), vel: d.mul(-11.0), life: 0.45, size: 0.38, col: v3(1.0, 0.45, 0.16) })
-            }
         }
         _ => {}
     }
@@ -346,11 +324,14 @@ priv fn Effects.follow_hero(mut e: Effects, w: sim.World, g: Ground, u: sim.Unit
     let foot = lift(u.pos, g.at(u.pos) + 0.08)
     let beat = w.tick + id * 5
     let wet = w.map.tile_at(u.pos) is .Water
+    if !(u.act is .Skill) {
+        if id == 0 { e.waters.stop(u.hero) } else { e.magic.stop(u.hero) }
+    }
     let spray = v3(0.55, 0.75, 0.80)
     match u.act {
         .Run => {
             if wet && beat % 7 == 0 {
-                e.add(Spark { shape: RING, pos: lift(u.pos, -0.24), life: 0.6, size: 0.2, grow: 1.6, col: spray, flat: true, a: 0.5 })
+                e.add(Spark { shape: WAVE, pos: lift(u.pos, -0.24), life: 0.6, size: 0.2, grow: 1.6, col: spray, flat: true, a: 0.5 })
                 e.burst(lift(u.pos, -0.2), 3, 3.0, spray, 0.14, 0.30)
             } else if !wet && beat % 11 == 0 {
                 let q = e.rng.unit()
@@ -369,46 +350,11 @@ priv fn Effects.follow_hero(mut e: Effects, w: sim.World, g: Ground, u: sim.Unit
 
 /// Skills that last: drawn a little every tick, where the champion is now.
 priv fn Effects.long_skill(mut e: Effects, w: sim.World, g: Ground, u: sim.Unit, id: u64, foot: V3) {
-    let glow = hero_glow(id)
     let art = u.act_ix == 3
     let t = w.tick
+    if id != 0 { e.magic.carry(id, u.hero, u.act_ix, foot, u.facing) }
     match id {
-        0 => {
-            if art && t % 5 == 0 {
-                // Nine Bends: coils of water at three heights, and spray off the rim.
-                let k = (t / 5 % 3).to_f32()
-                let a = u.act_t * -15.0
-                e.add(Spark { shape: SLASH, pos: foot.add(v3(0.0, 0.35 + k * 0.55, 0.0)), life: 0.42, size: 5.4 - k * 0.9, col: glow, a: 0.62, turn: a, tilt: 0.10 * (k - 1.0), flat: true, p1: sim.PI, p2: 1.0 })
-                e.add(Spark { shape: RING, pos: foot, life: 0.5, size: 4.6, grow: 2.0, col: v3(0.30, 0.65, 0.75), flat: true, a: 0.35 })
-                for j in 0..5u64 {
-                    let b = a + j.to_f32() * 1.257
-                    e.add(Spark { shape: STREAK, pos: foot.add(round(b, 4.6, 0.5)), vel: round(b + 1.2, 7.0, e.rng.span(2.0, 5.0)), fall: 13.0, life: 0.45, size: 0.30, col: v3(0.55, 0.90, 1.0) })
-                }
-            } else if !art && u.act_ix == 2 && t % 2 == 0 {
-                // Floodgate: a bow wave.
-                for s in 0..2u64 {
-                    let b = u.facing + (if s == 0 { 1.1 } else { -1.1 })
-                    let d = lift(sim.from_angle(b), 0.0)
-                    let q = e.rng.unit()
-                    e.add(Spark { shape: STREAK, pos: foot.add(d.mul(0.7)).add(v3(0.0, 0.4, 0.0)), vel: d.mul(8.0).add(v3(0.0, 4.0, 0.0)), fall: 16.0, life: 0.40, size: 0.50, col: glow })
-                    e.add(Spark { shape: PUFF, pos: foot.add(d.mul(0.9)), vel: d.mul(2.5).add(v3(0.0, 0.6, 0.0)), life: 0.55, size: 0.45, grow: 1.4, col: v3(0.42, 0.60, 0.64), a: 0.35, p1: q })
-                }
-            }
-        }
-        1 => {
-            let ahead = lift(sim.from_angle(u.facing), 0.0)
-            if art {
-                // Thousand Feathers: cuts that cross in front of her, and plumes blown off them.
-                if t % 6 == 0 {
-                    let s: f32 = if t % 12 == 0 { 1.0 } else { -1.0 }
-                    e.add(Spark { shape: SLASH, pos: foot.add(v3(0.0, 1.05, 0.0)), life: 0.22, size: e.rng.span(3.8, 5.2), col: glow, a: 0.62, turn: u.facing + e.rng.span(-0.35, 0.35), tilt: s * e.rng.span(0.15, 1.0), flat: true, p1: 1.3, p2: s })
-                }
-                if t % 2 == 0 {
-                    let col = [v3(0.62, 0.10, 0.22), v3(0.66, 0.52, 0.55), v3(0.05, 0.03, 0.05)][t / 2 % 3]
-                    e.plumes(foot.add(ahead.mul(1.0)).add(v3(0.0, 1.2, 0.0)), u.facing, 0.85, 1, 13.0, col, foot.y)
-                }
-            } else if u.act_ix == 1 && t % 2 == 0 { e.plumes(foot.add(v3(0.0, 1.0, 0.0)), u.facing + sim.PI, 0.6, 2, 3.0, v3(0.62, 0.10, 0.22), foot.y) }
-        }
+        0 => e.waters.carry(u.hero, foot, u.facing)
         2 => {
             // Falling Mountain: pebbles lift while he's in the air.
             if art && t % 4 == 0 {
@@ -419,20 +365,16 @@ priv fn Effects.long_skill(mut e: Effects, w: sim.World, g: Ground, u: sim.Unit,
         5 => {
             if art {
                 // Pyre Walk: tongues of fire round his feet, embers above, scorched ground behind.
-                for _ in 0..2u64 {
-                    let a = e.rng.span(0.0, sim.TAU)
-                    let r = 5.4 * std.f32.sqrt(e.rng.span(0.10, 1.0))
-                    let p = u.pos.add(sim.from_angle(a).mul(r))
-                    let hot = v3(1.0, 0.30, 0.06).mix(v3(1.0, 0.62, 0.18), e.rng.unit())
-                    e.add(Spark { shape: STREAK, pos: lift(p, g.at(p) + 0.30), vel: v3(0.0, e.rng.span(1.6, 3.4), 0.0), life: 0.45, size: e.rng.span(0.45, 0.85), col: hot, a: 0.85 })
-                }
                 if t % 4 == 0 {
                     let a = e.rng.span(0.0, sim.TAU)
                     e.add(Spark { shape: STREAK, pos: foot.add(round(a, e.rng.span(1.0, 5.0), 0.6)), vel: round(a + 1.5, 1.8, e.rng.span(2.0, 4.0)), life: 1.0, size: 0.12, col: EMBER })
                 }
+                // One burning circle, which goes where he goes: it lasts until the next step brings another.
+                let m = w.move_of(u)
+                let show = sim.fmin(u.act_t * 5.0, 1.0) * sim.clampf((m.dur - u.act_t) * 4.0, 0.0, 1.0)
+                e.add(Spark { shape: SCORCH, pos: foot, life: sim.DT * 1.5, size: m.range, col: EMBER, a: show, p1: 0.3 })
                 if t % 9 == 0 {
                     let q = e.rng.unit()
-                    e.add(Spark { shape: RUNE, pos: foot.add(v3(0.0, 0.02, 0.0)), life: 0.9, size: 5.4, col: v3(1.0, 0.24, 0.05), flat: true, a: 0.32, p1: q })
                     e.add(Spark { shape: PUFF, pos: foot.add(round(q * 6.0, 4.0, 1.4)), vel: v3(0.0, 1.6, 0.0), life: 1.1, size: 0.6, grow: 0.8, col: v3(0.045, 0.036, 0.034), a: 0.30, p1: q })
                 }
             }
@@ -442,7 +384,7 @@ priv fn Effects.long_skill(mut e: Effects, w: sim.World, g: Ground, u: sim.Unit,
 }
 
 /// Ground spells keep working for as long as they last.
-priv fn Effects.tend_zone(mut e: Effects, w: sim.World, g: Ground, z: sim.Zone) {
+pub fn Effects.tend_zone(mut e: Effects, w: sim.World, g: Ground, z: sim.Zone) {
     let col = hero_glow(z.kind.to_u64())
     let a = e.rng.span(0.0, sim.TAU)
     let p = z.pos.add(sim.from_angle(a).mul(z.radius * std.f32.sqrt(e.rng.unit())))
@@ -455,33 +397,35 @@ priv fn Effects.tend_zone(mut e: Effects, w: sim.World, g: Ground, z: sim.Zone) 
                 // Toll of Heaven: the bell swings, and with every stroke the storm comes down.
                 let toll = w.tick % 42
                 if toll == 0 {
-                    e.add(Spark { shape: RING, pos: lift(z.pos, g.at(z.pos) + 0.2), life: 0.75, size: 1.0, grow: 13.0, col, flat: true, a: 0.8 })
+                    e.add(Spark { shape: WAVE, pos: lift(z.pos, g.at(z.pos) + 0.2), life: 0.75, size: 1.0, grow: 13.0, col, flat: true, a: 0.8 })
                     e.add(Spark { shape: RING, pos: lift(z.pos, g.at(z.pos) + 6.2), life: 0.45, size: 0.8, grow: 7.0, col: v3(1.0, 0.85, 0.5), flat: true, a: 0.6 })
                 }
-                if w.tick % 5 == 0 { e.strike(at, 9.0, col, q) }
+                if w.tick % 6 == 0 { e.strike(at, 8.0, col, q) }
             } else if w.tick % 9 == 0 { e.strike(at, 3.2, col, q) }
             if w.tick % 3 == 0 { e.add(Spark { shape: STREAK, pos: at.add(v3(0.0, 0.2, 0.0)), vel: v3(0.0, e.rng.span(1.5, 4.0), 0.0), life: 0.35, size: 0.20, col }) }
         }
         4 => {
             // Black Rain: dark shafts that fall and stay standing a while.
             let lean = v3(3.5, -30.0, 1.5)
-            e.toss(Chip { mesh: M_ARROW, pos: at.add(v3(-1.05, 9.0, -0.45)), vel: lean, turn: 0.4, tip: -1.45, life: 0.95, size: 1.15, col: v3(1.0, 1.0, 1.0), rest: at.y + 0.40 })
-            if w.tick % 2 == 0 { e.add(Spark { shape: STREAK, pos: at.add(v3(-1.0, 8.0, -0.4)), vel: lean, life: 0.26, size: 0.60, col: v3(0.45, 0.45, 0.55), a: 0.55 }) }
+            let dark = v3(0.42, 0.20, 0.95)
+            e.toss(Chip { mesh: M_ARROW, pos: at.add(v3(-1.05, 9.0, -0.45)), vel: lean, turn: 0.4, tip: -1.45, life: 0.95, size: 1.15, col: v3(0.10, 0.07, 0.16), rest: at.y + 0.40 })
+            // Each falls in a violet glow, and marks where it lands.
+            e.magic.shaft(at.add(v3(-0.9, 7.8, -0.4)), at)
+            if w.tick % 3 == 0 { e.add(Spark { shape: ZONE, pos: at.add(v3(0.0, 0.10, 0.0)), life: 0.35, size: 0.45, col: dark, a: 0.7 }) }
             if w.tick % 4 == 0 { e.add(Spark { shape: PUFF, pos: at.add(v3(0.0, 0.12, 0.0)), vel: v3(0.0, 0.5, 0.0), life: 0.4, size: 0.18, grow: 0.8, col: EARTH, a: 0.30, p1: q }) }
             if w.tick % 12 == 0 { e.plumes(at.add(v3(0.0, 5.0, 0.0)), a, sim.PI, 1, 1.5, v3(0.05, 0.05, 0.06), at.y) }
         }
         _ => {
-            // Grave Lantern: slow lights that rise and wink out.
-            if w.tick % 3 == 0 { e.add(Spark { shape: STREAK, pos: at.add(v3(0.0, 0.2, 0.0)), vel: v3(0.0, e.rng.span(0.8, 2.2), 0.0), life: 1.1, size: 0.24, col }) }
-            if w.tick % 16 == 0 { e.add(Spark { shape: SOFT, pos: at.add(v3(0.0, 0.7, 0.0)), vel: v3(0.0, 0.9, 0.0), life: 1.2, size: 0.42, col: v3(0.55, 1.0, 0.45), a: 0.7 }) }
+            // Grave Lantern: sparks off the burning ground.
+            if w.tick % 4 == 0 { e.add(Spark { shape: STREAK, pos: at.add(v3(0.0, 0.1, 0.0)), vel: v3(e.rng.span(-0.4, 0.4), e.rng.span(0.8, 2.2), e.rng.span(-0.4, 0.4)), life: 1.0, size: 0.13, col: EMBER }) }
         }
     }
 }
 
 /// One bolt from `high` up, with a small flash and a scorch where it lands.
 priv fn Effects.strike(mut e: Effects, at: V3, high: f32, col: V3, q: f32) {
-    e.add(Spark { shape: BOLT, pos: at.add(v3(0.0, high * 0.5, 0.0)), life: 0.20, size: high * 0.5, col, p1: q })
-    e.add(Spark { shape: RUNE, pos: at.add(v3(0.0, 0.10, 0.0)), life: 0.22, size: 0.9, col, flat: true, a: 0.7 })
+    e.magic.strike(at, high, (q - 0.5) * high * 0.35)
+    e.add(Spark { shape: ZONE, pos: at.add(v3(0.0, 0.10, 0.0)), life: 0.22, size: 0.9, col, flat: true, a: 0.7 })
     e.burst(at.add(v3(0.0, 0.15, 0.0)), 3, 6.0, col, 0.20, 0.22)
 }
 
@@ -501,7 +445,16 @@ priv fn Effects.weather(mut e: Effects, w: sim.World, g: Ground, at: sim.V2) {
     e.toss(Chip { mesh: M_FEATHER, pos: lift(p, floor + e.rng.span(2.5, 5.0)), vel: v3(drift.x, -0.7, drift.z), turn: a, tip: 0.6, spin: e.rng.span(1.0, 3.0), life: 4.5, size: 0.16, tall: 1.8, col, rest: floor + 0.03 })
 }
 
-pub fn Effects.step(mut e: Effects, dt: f32) {
+pub fn Effects.step(mut e: Effects, g: Ground, dt: f32) {
+    e.beat += 1
+    let waters = std.mem.replace(mut e.waters, Waters.new())
+    waters.step(dt)
+    waters.spill(mut e, e.beat)
+    e.waters = move waters
+    let magic = std.mem.replace(mut e.magic, Magic.new())
+    magic.step(dt)
+    magic.shed(mut e, g, e.beat)
+    e.magic = move magic
     let k: u64 = 0
     while k < e.sparks.len() {
         let s = e.sparks[k]
@@ -560,19 +513,25 @@ priv fn glow_board(c: Camera, p: V3, r: f32) -> Mat {
 /// A square lying on the ground with its x axis along `turn`, rolled by `tilt`.
 pub fn mark(p: V3, turn: f32, tilt: f32, r: f32) -> Mat { Mat.at(p).rot_y(turn).rot_x(tilt - sim.PI * 0.5).scale(r, r, 1.0) }
 
-pub fn Effects.draw(e: Effects, mut f: Frame, c: Camera) {
+pub fn Effects.draw(e: Effects, mut f: Frame, g: Ground, c: Camera) {
+    e.waters.draw(mut f, g, c)
+    e.magic.draw(mut f, g, c)
     for s in e.sparks {
         if !c.sees(s.pos, s.size + 1.0, 90.0) { continue }
         let age = s.t / s.life
+        if s.shape == ZONE || s.shape == WAVE || s.shape == SCORCH {
+            let faded: f32 = if s.shape != ZONE { 1.0 } else { std.f32.smoothstep(1.0, 0.4, age) }
+            painted(mut f, s.shape, s.pos, s.size, s.col, s.a * faded, age, s.p1)
+            continue
+        }
         let a: f32 = if s.shape == SOFT { s.a * (1.0 - age) } else { s.a }
-        let m = if s.flat { mark(s.pos, s.turn, s.tilt, s.size) } else if s.shape == STREAK {
+        let m = if s.flat { mark(s.pos, s.turn, s.tilt, s.size) } else if s.shape == STREAK || s.shape == QUILL {
             // Stretch along the way it's going, as seen from here.
             let v = s.vel.norm()
             let side = v.cross(c.fwd).norm()
-            Mat { x: v.mul(s.size * 1.7), y: side.mul(s.size * 0.16), z: c.fwd, t: s.pos }
+            Mat { x: v.mul(s.size * 1.7), y: side.mul(s.size * (if s.shape == QUILL { 0.30 } else { 0.16 })), z: c.fwd, t: s.pos }
         } else if s.shape == BOLT { board(c, s.pos, s.size * 0.32, s.size) } else { glow_board(c, s.pos, s.size) }
-        // Runes read their second number as strength, everything else as age.
-        f.fx.push(inst(m, s.col, a, [s.shape, if s.shape == RUNE { 1.0 - age } else { age }, s.p1, s.p2]))
+        f.fx.push(inst(m, s.col, a, [s.shape, age, s.p1, s.p2]))
     }
     for k in e.chips {
         if !c.sees(k.pos, 2.0, 60.0) { continue }
@@ -582,8 +541,16 @@ pub fn Effects.draw(e: Effects, mut f: Frame, c: Camera) {
     }
 }
 
+/// The light an arrow drags after it.
+priv fn wake_of(mut f: Frame, tip: V3, d: V3, side: V3, long: f32, wide: f32, col: V3) {
+    let up = side.mul(wide)
+    ribbon(mut f, SPEED, tip.sub(d.mul(long)), tip.add(d.mul(0.5)), up.mul(0.2), up, (0.0, long), (0.0, 1.0))
+    let last = f.fx.len() - 1
+    f.fx[last].color = [col.x, col.y, col.z, 0.0]
+}
+
 /// Arrows, bolts and spell circles come straight from the match.
-pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32) {
+pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32, magic: Magic) {
     let plain = v3(1.0, 1.0, 1.0)
     for s in w.shots {
         let p = s.pos.add(s.dir.mul(s.speed * sim.DT * alpha))
@@ -596,14 +563,14 @@ pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32) 
         match s.kind {
             .Arrow => {
                 f.put(M_ARROW, m.scale(1.1, 1.1, 1.1), plain, 0.0, 0.0)
-                if s.hero != sim.NO_HERO { f.fx.push(inst(Mat { x: d.mul(1.1), y: side.mul(0.07), z: c.fwd, t: at.sub(d.mul(0.8)) }, v3(0.9, 0.9, 0.78), 0.5, [STREAK, 0.0, 0.0, 0.0])) }
+                if s.hero != sim.NO_HERO { wake_of(mut f, at, d, side, 3.0, 0.13, v3(0.25, 1.0, 0.62)) }
             }
             .Lance => {
                 f.put(M_ARROW, m.scale(2.2, 2.4, 2.4), plain, 0.3, 0.0)
-                f.fx.push(inst(Mat { x: d.mul(2.6), y: side.mul(0.24), z: c.fwd, t: at.sub(d.mul(1.4)) }, v3(1.0, 0.92, 0.6), 0.8, [STREAK, 0.0, 0.0, 0.0]))
+                wake_of(mut f, at, d, side, 5.0, 0.22, v3(0.25, 1.0, 0.62))
             }
             .Bolt => {
-                f.fx.push(inst(Mat { x: d.mul(1.5), y: side.mul(0.26), z: c.fwd, t: at }, v3(0.55, 0.65, 1.0), 1.0, [STREAK, 0.0, 0.0, 0.0]))
+                bolt(mut f, at.sub(d.mul(2.4)), at.add(d.mul(0.3)), 0.36, v3(0.22, 0.34, 1.0), 1.0, s.pos.x + s.pos.y)
                 f.fx.push(inst(glow_board(c, at, 0.45), v3(0.5, 0.6, 1.0), 0.9, [SOFT, 0.0, 0.0, 0.0]))
             }
             .Ember => {
@@ -617,18 +584,57 @@ pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32) 
     for z in w.zones {
         let at = lift(z.pos, g.at(z.pos) + 0.14)
         if !c.sees(at, z.radius, 90.0) { continue }
-        f.fx.push(inst(mark(at, 0.0, 0.0, z.radius), hero_glow(z.kind.to_u64()), 0.65, [RUNE, sim.fmin(z.life * 2.0, 1.0), 0.0, 0.0]))
+        if z.kind == 5 {
+            grave_lantern(mut f, z, at, magic.planted(at), c, w.time)
+            continue
+        }
+        let show = sim.fmin(z.life * 2.0, 1.0)
+        if z.kind == 3 { painted(mut f, STORM, at, z.radius, VIOLET, show, 0.0, std.f32.fract(z.pos.x * 0.37 + z.pos.y * 0.61)) } else { painted(mut f, ZONE, at, z.radius, v3(0.50, 0.24, 1.15), show, 0.0, 0.0) }
+        if z.kind == 3 { f.light(at.add(v3(0.0, 1.5, 0.0)), 1.9, v3(0.50, 0.30, 1.2).mul(show)) }
         if z.kind == 3 && z.radius > 8.0 {
             // The bell hangs over the storm, above everyone's head.
             let k = sim.fmin(z.life * 3.0, 1.0)
             let swing = std.f32.sin((w.tick % 84).to_f32() / 84.0 * sim.TAU) * 0.42
+            // Storm clouds round it, lit from below.
+            for n in 0..9u64 {
+                let i = n.to_f32()
+                let p = at.add(round(i * 0.698 + w.time * 0.10, 2.6 + 1.9 * std.f32.fract(i * 0.618), 9.4 + 0.7 * std.f32.fract(i * 0.37)))
+                f.fx.push(inst(board(c, p, 2.6, 1.1), v3(0.15, 0.10, 0.28), 0.95 * k, [PUFF, 0.10, std.f32.fract(i * 0.37), 0.0]))
+            }
             f.put(M_BELL, Mat.at(at.add(v3(0.0, 9.2, 0.0))).rot_z(swing).scale(1.35 * k, 1.35 * k, 1.35 * k), plain, 0.15, 0.0)
-        } else if z.kind == 5 {
-            let bob = std.f32.sin(w.time * 2.0) * 0.12
-            f.put(M_POST_LAMP, Mat.at(at.add(v3(-0.46, 0.30 + bob, 0.0))).scale(1.0, 1.0, 1.0), v3(0.75, 0.85, 0.30), 0.3, 0.0)
         }
     }
 }
+
+/// Paints a mark of radius `r` on the ground round `p`. The square that carries it is larger, so that it
+/// covers the ground where that falls away.
+pub fn painted(mut f: Frame, shape: f32, p: V3, r: f32, col: V3, a: f32, age: f32, own: f32) { f.marks.push(inst(mark(p, 0.0, 0.0, r * 1.04 + sim.fmin(r * 0.17, 1.2)), col, a, [shape, age, own, r])) }
+
+/// Gu Moran's lantern on its post, in a circle of burning ground out of which spirits climb to it.
+priv fn grave_lantern(mut f: Frame, z: sim.Zone, at: V3, dir: f32, c: Camera, time: f32) {
+    let show = sim.fmin(z.life * 2.0, 1.0)
+    painted(mut f, SCORCH, at, z.radius, EMBER, show, 0.0, std.f32.fract(z.pos.x * 0.37 + z.pos.y * 0.61))
+    let bob = std.f32.sin(time * 2.0) * 0.05
+    // The post stands before him, where he planted his shaft; the circle keeps its own middle.
+    let post = at.add(lift(sim.from_angle(dir), 0.0).mul(1.2))
+    f.put(M_POST_LAMP, Mat.at(post.add(v3(-0.46, bob, 0.0))), v3(1.0, 0.42, 0.10), 0.5, 0.0)
+    let flame = post.add(v3(0.0, 2.3, 0.0))
+    f.fx.push(inst(glow_board(c, flame, 0.75), v3(1.0, 0.45, 0.12), 0.55 * show, [SOFT, 0.0, 0.0, 0.0]))
+    f.light(flame, 1.7, v3(0.62, 0.26, 0.08).mul(show))
+    for k in 0..SPIRITS {
+        let i = k.to_f32()
+        // Each climbs in its own time, winding in from the ground to the flame, and then the next one does.
+        let turn = time * 0.42 + i / SPIRITS.to_f32()
+        let age = std.f32.fract(turn)
+        let seed = std.f32.fract(i * 0.618 + std.f32.floor(turn) * 0.377)
+        let a = seed * sim.TAU + age * 2.4
+        let p = at.mix(post, age).add(round(a, sim.mix(z.radius * (0.30 + 0.40 * seed), 0.5, age), sim.mix(0.55, 2.7, age)))
+        let tall = 0.95 * (1.0 - 0.40 * age)
+        f.fx.push(inst(board(c, p, tall * 0.62, tall), v3(1.35, 0.36, 0.04), show, [SPIRIT, age, seed, 0.0]))
+    }
+}
+
+const SPIRITS: u64 = 6
 
 /// The ring under a champion's feet, and soft light round lamps and shrines.
 pub fn foot_ring(mut f: Frame, p: V3, r: f32, col: V3, a: f32) { f.fx.push(inst(mark(p, 0.0, 0.0, r), col, a, [FOOT, 0.0, 0.0, 0.0])) }

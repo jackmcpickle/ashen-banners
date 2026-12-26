@@ -1,0 +1,354 @@
+/// Bao Tie: his frame, what hangs from him, and his stances.
+namespace scene
+
+/// His spring bones, from `B_LOOSE` on. tools/sculpt/bao_dress.blood hangs things on them.
+pub const BAO_BRAID: u64 = 25
+pub const BAO_PANEL: u64 = 28
+pub const BAO_CLOTH: u64 = 30
+/// Four stacks of three plates.
+pub const BAO_TASSET: u64 = 36
+pub const BAO_TASSEL: u64 = 48
+pub const BAO_BONES: u64 = 52
+
+/// His joints are set much wider than other men's, and his arms and hands are huge.
+pub const BAO: Build = Build {
+    shoulder: V3 { x: -0.014, y: 1.580, z: 0.385 }, collar: V3 { x: 0.0, y: 1.570, z: 0.120 }, hip: V3 { x: 0.0, y: 0.9625, z: 0.165 }
+    neck: V3 { x: 0.0, y: 1.640, z: 0.0 }, head: V3 { x: 0.030, y: 1.725, z: 0.0 }, jaw: V3 { x: 0.080, y: 1.765, z: 0.0 }
+    upper_arm: 0.330, forearm: 0.285, foot_out: 0.3398, hand: 1.197, pad: 0.20
+}
+
+/// The surface his skirts hang on: at angle `a` round the body and height `y`, `out` metres further out.
+pub fn bao_skirt(a: f32, y: f32, out: f32) -> V3 {
+    let (s, c) = std.f32.sin_cos(a)
+    let drop = 1.060 - y
+    let flare = 0.30 * drop + 0.08 * drop * drop
+    v3(c * (0.222 + out + flare) + 0.010, y, s * (0.300 + out + flare * 0.90))
+}
+
+/// The braid's middle line, from 0 under the chin to 1 at its tip.
+pub fn bao_braid(w: f32) -> V3 { v3(0.268 + 0.052 * std.f32.sin(w * 2.2), 1.636 - 0.330 * w, 0.0) }
+
+/// The cloths under the armour, a coat-tail at the right and left and a panel behind: the middle of each, its width and its length.
+pub fn bao_cloth(k: u64) -> (f32, f32, f32) { match k { 0 => (1.42, 1.40, 0.50), 1 => (-1.42, 1.40, 0.50), _ => (sim.PI, 1.12, 0.50) } }
+/// The stacks of plates over them, in the same way: two in front and two behind.
+pub fn bao_tasset(k: u64) -> (f32, f32, f32) { match k { 0 => (0.98, 0.98, 0.360), 1 => (-0.98, 0.98, 0.360), 2 => (2.12, 1.00, 0.330), _ => (-2.12, 1.00, 0.330) } }
+/// The rope's two ends, from the knot to the end of the tassel.
+pub fn bao_end(w: f32, side: f32) -> V3 { v3(0.372 + 0.040 * w, 0.975 - 0.330 * w, side * (0.034 + 0.078 * w)) }
+
+pub fn bao_strands() -> Vec<Strand> {
+    let out: Vec<Strand> = []
+    let none = v3(0.0, 0.0, 0.0)
+    // All of it is heavy: it follows late, hangs straight and barely feels the wind.
+    out.push(Strand { bone: BAO_BRAID, from: B_HEAD, n: 3, pace: 2.2, hang: 0.55, air: 0.06, trunk: 0.325, joint: [bao_braid(0.0), bao_braid(0.34), bao_braid(0.67), bao_braid(1.0)] })
+    out.push(Strand { bone: BAO_PANEL, from: B_HIPS, n: 2, pace: 2.0, hang: 0.85, air: 0.10, clear: 0.030, wide: 0.10, joint: [bao_skirt(0.0, 1.040, 0.045), bao_skirt(0.0, 0.800, 0.045), bao_skirt(0.0, 0.540, 0.045), none] })
+    for k in 0..3u64 {
+        let (mid, wide, long) = bao_cloth(k)
+        out.push(Strand { bone: BAO_CLOTH + k * 2, from: B_HIPS, n: 2, pace: 2.2, hang: 0.55, air: 0.16, clear: 0.055, wide: wide * 0.15, joint: [bao_skirt(mid, 1.040, 0.020), bao_skirt(mid, 1.040 - long * 0.52, 0.020), bao_skirt(mid, 1.040 - long, 0.020), none] })
+    }
+    for k in 0..4u64 {
+        let (mid, wide, long) = bao_tasset(k)
+        // A bone for each plate, so that the stack fans over a raised thigh.
+        out.push(Strand { bone: BAO_TASSET + k * 3, from: B_HIPS, n: 3, pace: 3.0, hang: 0.50, air: 0.03, clear: 0.075, wide: wide * 0.13, joint: [bao_skirt(mid, 1.050, 0.060), bao_skirt(mid, 1.050 - long / 3.0, 0.060), bao_skirt(mid, 1.050 - long * 2.0 / 3.0, 0.060), bao_skirt(mid, 1.050 - long, 0.060)] })
+    }
+    for k in 0..2u64 {
+        let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+        out.push(Strand { bone: BAO_TASSEL + k * 2, from: B_HIPS, n: 2, pace: 1.9, hang: 0.95, air: 0.08, joint: [bao_end(0.0, side), bao_end(0.45, side), bao_end(1.0, side), none] })
+    }
+    move out
+}
+
+/// Braced and unmoved: the maul over his right shoulder, his left fist clenched at his side.
+pub fn bao_stonehide() -> Stance {
+    Stance {
+        hips: v3(-0.02, 0.900, 0.0), turn: v3(0.06, -0.02, 0.0), chest: v3(0.02, -0.02, 0.0), look: v3(0.10, 0.04, 0.0)
+        foot_r: v3(-0.02, 0.10, 0.46), foot_l: v3(0.04, 0.10, -0.46), step_r: sim.v2(-0.55, 0.0), step_l: sim.v2(0.50, 0.0), knees: sim.v2(0.55, 0.50)
+        arms: v3(0.05, 1.76, 0.42), aim: v3(2.20, 0.30, -1.571), hold: sim.v2(-0.18, 0.20), elbows: sim.v2(1.00, 1.35)
+        free: 1.0, palm: v3(0.30, 1.10, -0.70)
+    }
+}
+
+/// Bent over the maul, which he has driven straight down between his feet.
+pub fn bao_faultline() -> Stance {
+    Stance {
+        hips: v3(-0.42, 0.735, 0.0), turn: v3(0.0, 0.48, 0.0), chest: v3(0.0, 0.62, 0.0), look: v3(0.0, 0.14, 0.0)
+        foot_r: v3(-0.10, 0.10, 0.52), foot_l: v3(-0.10, 0.10, -0.52), step_r: sim.v2(-0.55, 0.0), step_l: sim.v2(0.55, 0.0), knees: sim.v2(0.75, 0.75)
+        arms: v3(0.60, 0.83, 0.0), aim: v3(0.0, -0.84, 1.571), hold: sim.v2(0.08, -0.20), elbows: sim.v2(0.55, 0.55), jaw: 0.42
+    }
+}
+
+/// In the air with the maul overhead, knees drawn up, roaring.
+pub fn bao_falling() -> Stance {
+    Stance {
+        hips: v3(0.0, 0.95, 0.0), turn: v3(0.10, -0.12, 0.0), chest: v3(0.05, -0.16, 0.0), look: v3(0.0, 0.10, 0.0)
+        foot_r: v3(0.26, 0.42, 0.34), foot_l: v3(-0.24, 0.26, -0.26), step_r: sim.v2(-0.3, -0.15), step_l: sim.v2(0.2, 0.75), knees: sim.v2(0.55, 0.35)
+        arms: v3(0.12, 2.06, -0.02), aim: v3(1.45, 0.36, -1.571), hold: sim.v2(-0.24, 0.30), elbows: sim.v2(1.30, 1.30), jaw: 0.55
+    }
+}
+
+// Steps are worked out for a man of the usual width, so his moves are too, and he is widened at the end.
+
+/// How much further out each foot stands. It is the same everywhere, so that a planted foot stays planted.
+const BAO_WIDE: f32 = 0.105
+
+/// How far on his back he is: he is thicker there than others, and lies higher.
+priv fn bao_flat(s: Stance) -> f32 { std.f32.smoothstep(0.9, 1.5, 0.0 - s.whole.y) }
+priv fn bao_widened(s: Stance) -> Stance {
+    let o = s
+    o.foot_r.z += BAO_WIDE
+    o.foot_l.z -= BAO_WIDE
+    o.lift += 0.10 * bao_flat(s)
+    o
+}
+priv fn bao_narrowed(s: Stance) -> Stance {
+    let o = s
+    o.foot_r.z -= BAO_WIDE
+    o.foot_l.z += BAO_WIDE
+    o.lift -= 0.10 * bao_flat(s)
+    o
+}
+
+/// At rest: the maul stands on its head at his right with his hand on the haft, and his left fist is at his hip.
+fn bao_idle(time: f32) -> Stance {
+    let b = std.f32.sin(time * 1.5)
+    Stance {
+        hips: v3(-0.02, 0.930 + b * 0.005, 0.0), turn: v3(0.0, -0.02, 0.0), chest: v3(-0.05, 0.02 + b * 0.018, 0.0), look: v3(0.0, 0.05 + b * 0.008, 0.0)
+        foot_r: v3(-0.04, 0.10, 0.265), foot_l: v3(0.10, 0.10, -0.255), step_r: sim.v2(-0.50, 0.0), step_l: sim.v2(0.40, 0.0), knees: sim.v2(0.50, 0.42)
+        arms: v3(0.27, 0.985, 0.78), aim: v3(0.0, -1.560, 1.571), hold: sim.v2(-0.20, 0.10), elbows: sim.v2(0.85, 1.15)
+        free: 1.0, palm: v3(0.08, 1.10, -0.46)
+    }
+}
+
+const BAO_HOLD: sim.V2 = sim.V2 { x: 0.24, y: -0.18 }
+
+pub fn bao_manner(time: f32) -> Manner {
+    Manner {
+        idle: bao_narrowed(bao_widened(bao_idle(time)))
+        // Slung low across him, its head by his right hip: never between him and whoever looks over his shoulder.
+        run: Stance { arms: v3(0.36, 1.00, 0.10), aim: v3(-1.12, -0.24, 0.3), hold: BAO_HOLD, elbows: sim.v2(0.95, 0.85) }
+        guard: Stance { arms: v3(0.50, 1.10, 0.10), aim: v3(1.45, 0.42, LEFTWARD), hold: sim.v2(-0.20, 0.26), elbows: sim.v2(0.95, 1.10) }
+        loose: Stance { arms: v3(0.10, 0.95, 0.66), aim: v3(-1.00, -0.35, 0.0), hold: sim.v2(0.05, 0.3), elbows: sim.v2(1.1, 1.0), free: 1.0, palm: v3(0.24, 1.30, -0.70) }
+        lying: Stance { arms: v3(0.06, 1.00, 0.92), aim: v3(0.0, 1.50, 0.0), hold: sim.v2(0.0, 0.3), elbows: sim.v2(0.9, 0.9), free: 1.0, palm: v3(0.08, 1.04, -0.66) }
+    }
+}
+
+/// A moment of a swing, as `cut_at` has it for a lighter man: he sits lower and leans on it more.
+priv fn bao_swing(arms: V3, aim: V3, twist: f32, low: f32, lean: f32) -> Stance {
+    Stance {
+        hips: v3(-0.06, low, 0.0), turn: v3(twist * 0.40, lean * 0.42, 0.0), chest: v3(twist * 0.66, lean * 0.72, 0.0), look: v3(twist * 0.08, 0.08, 0.0)
+        arms, aim, hold: BAO_HOLD, elbows: sim.v2(0.95, 0.90), knees: sim.v2(0.45, 0.45)
+    }
+}
+
+/// Driven into the ground ahead of him, bent over it.
+priv fn bao_pounded() -> Stance { Stance { jaw: 0.30, ..bao_swing(v3(0.52, 0.68, 0.02), v3(0.0, -0.55, 0.0), 0.05, 0.66, 0.98) } }
+/// Hauled up behind his head.
+priv fn bao_hoisted() -> Stance { bao_swing(v3(0.02, 1.96, 0.06), v3(0.05, 2.30, 0.0), -0.10, 0.88, -0.30) }
+
+/// The four light blows: across from the right, back from the left, up from the ground, and down on it.
+/// The maul starts late and drags him after it, and he stands planted until he has it in hand again.
+priv fn bao_light(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    let (wind, hit, past, rest): (Stance, Stance, Stance, Stance) = match ix {
+        0 => (
+            bao_swing(v3(0.06, 1.12, 0.42), v3(-2.05, -0.10, LEFTWARD), -1.00, 0.80, 0.14), bao_swing(v3(0.52, 1.02, 0.10), v3(-0.04, -0.12, LEFTWARD), -0.05, 0.74, 0.30)
+            bao_swing(v3(0.34, 1.00, -0.18), v3(1.55, -0.16, LEFTWARD), 1.05, 0.73, 0.34), bao_swing(v3(0.32, 0.98, -0.16), v3(1.50, -0.34, LEFTWARD), 0.90, 0.76, 0.28)
+        )
+        1 => (
+            bao_swing(v3(0.28, 1.08, -0.24), v3(1.80, -0.05, RIGHTWARD), 1.05, 0.78, 0.18), bao_swing(v3(0.52, 1.02, 0.04), v3(0.04, -0.12, RIGHTWARD), 0.10, 0.73, 0.30)
+            bao_swing(v3(0.20, 1.00, 0.40), v3(-1.55, -0.16, RIGHTWARD), -0.95, 0.74, 0.30), bao_swing(v3(0.18, 0.96, 0.42), v3(-1.45, -0.36, RIGHTWARD), -0.80, 0.77, 0.24)
+        )
+        2 => (
+            bao_swing(v3(0.16, 0.90, 0.40), v3(-1.75, -0.55, 2.4), -0.95, 0.68, 0.42), bao_swing(v3(0.52, 1.02, 0.06), v3(0.0, -0.06, 2.7), 0.05, 0.76, 0.22)
+            bao_swing(v3(0.30, 1.52, -0.06), v3(0.60, 1.10, 2.7), 0.70, 0.88, -0.14), bao_swing(v3(0.20, 1.62, 0.00), v3(0.40, 1.50, 1.6), 0.40, 0.88, -0.12)
+        )
+        _ => (Stance { foot_r: v3(0.0, 0.10, 0.2), ..bao_hoisted() }, Stance { jaw: 0.30, ..bao_swing(v3(0.54, 0.86, 0.02), v3(0.0, -0.30, 0.0), 0.05, 0.70, 0.72) }, bao_pounded(), Stance { jaw: 0.0, ..bao_pounded() })
+    }
+    let beats = [Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.62, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.10, s: past }, Beat { t: m.dur, s: rest }]
+    play(beats, t).stepping(from, m, t, ix % 2 == 0)
+}
+
+/// Both feet planted wide, one a little ahead.
+priv fn bao_planted(s: Stance) -> Stance { Stance { foot_r: v3(-0.24, 0.10, 0.32), foot_l: v3(0.16, 0.10, -0.31), step_r: sim.v2(-0.55, 0.0), step_l: sim.v2(0.40, 0.0), ..s } }
+/// Off the ground, `up` metres, knees drawn up.
+priv fn bao_airborne(s: Stance, up: f32) -> Stance { Stance { lift: up, foot_r: v3(0.16, 0.42, 0.22), foot_l: v3(-0.24, 0.30, -0.18), step_r: sim.v2(-0.25, -0.05), step_l: sim.v2(0.2, 0.75), jaw: 0.50, ..s } }
+
+/// The five heavies, by how many light blows came before: a leap onto the maul, a blow that lifts, a flurry of
+/// shoves with its head, a swing all the way round, and a slam from the air.
+priv fn bao_heavy(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    match ix {
+        0 => {
+            let wind = Stance { lift: 0.20, ..bao_hoisted() }
+            let hit = bao_swing(v3(0.54, 0.84, 0.02), v3(0.0, -0.28, 0.0), 0.05, 0.68, 0.76)
+            let done = bao_pounded()
+            play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.66, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.06, s: done }, Beat { t: m.dur * 0.84, s: done }, Beat { t: m.dur, s: Stance { jaw: 0.0, ..hit } }], t).stepping(from, m, t, false)
+        }
+        1 => {
+            let wind = bao_swing(v3(0.18, 0.86, 0.38), v3(-1.10, -0.62, 2.9), -0.85, 0.62, 0.56)
+            let hit = bao_swing(v3(0.54, 1.02, 0.05), v3(-0.02, -0.02, UPWARD), 0.0, 0.76, 0.20)
+            let past = Stance { lift: 0.06, jaw: 0.35, ..bao_swing(v3(0.28, 1.74, 0.04), v3(0.10, 1.35, UPWARD), 0.25, 0.95, -0.28) }
+            let rest = bao_swing(v3(0.24, 1.56, 0.12), v3(-0.10, 1.30, 2.6), 0.0, 0.86, -0.06)
+            play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.62, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.11, s: past }, Beat { t: m.dur * 0.76, s: past }, Beat { t: m.dur, s: rest }], t).stepping(from, m, t, true)
+        }
+        2 => {
+            let every = (m.dur * 0.9 - m.at) / (m.hits - 1).to_f32()
+            let beats: Vec<Beat> = []
+            for k in 0..m.hits.to_u64() {
+                let side: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+                let back = bao_swing(v3(0.18, 1.08, 0.18), v3(-0.22 * side, -0.02, LEFTWARD), -0.45, 0.78, 0.12)
+                let out = bao_swing(v3(0.56, 1.06, 0.06), v3(0.06 * side, -0.05, LEFTWARD), 0.35, 0.72, 0.40)
+                let at = m.at + every * k.to_f32()
+                if k == 0 { beats.push(Beat { t: 0.0, s: from.unwound(back) }) }
+                beats.push(Beat { t: at - (if k == 0 { m.at * 0.45 } else { every * 0.48 }), s: back })
+                beats.push(Beat { t: at, s: out })
+            }
+            beats.push(Beat { t: m.dur, s: bao_swing(v3(0.44, 0.98, 0.10), v3(-0.10, -0.24, LEFTWARD), 0.10, 0.75, 0.30) })
+            play(beats, t).shuffling(from, m, t)
+        }
+        3 => {
+            let wind = bao_swing(v3(0.08, 1.02, 0.42), v3(-2.00, -0.16, LEFTWARD), -1.05, 0.70, 0.24)
+            let out = bao_swing(v3(0.36, 0.98, 0.26), v3(-0.95, -0.12, LEFTWARD), -0.30, 0.74, 0.10)
+            let s = play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.52, s: wind }, Beat { t: m.at, s: out }, Beat { t: m.dur, s: out }], t)
+            s.whole.x = sim.TAU * std.f32.smoothstep(m.at * 0.45, m.dur * 0.94, t)
+            let feet = whirled_feet(s)
+            let k = eased(t / 0.10)
+            feet.foot_r = stepped(from.foot_r, feet.foot_r, k)
+            feet.foot_l = stepped(from.foot_l, feet.foot_l, k)
+            feet
+        }
+        _ => {
+            let dip = bao_planted(bao_swing(v3(0.18, 0.98, 0.36), v3(-0.60, 0.50, 0.0), -0.40, 0.58, 0.44))
+            let air = bao_airborne(bao_hoisted(), 0.70)
+            let hit = bao_planted(bao_pounded())
+            play([Beat { t: 0.0, s: from.unwound(dip) }, Beat { t: m.at * 0.30, s: dip }, Beat { t: m.at * 0.70, s: air }, Beat { t: m.at, s: hit }, Beat { t: m.dur * 0.84, s: hit }, Beat { t: m.dur, s: Stance { hips: v3(-0.06, 0.74, 0.0), jaw: 0.0, ..hit } }], t)
+        }
+    }
+}
+
+priv fn bao_skill(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    match ix {
+        1 => {
+            // Straight up on his toes, and straight down between his feet, with all of him behind it.
+            let low = bao_narrowed(bao_faultline())
+            let up = Stance { hips: v3(-0.10, 0.96, 0.0), turn: v3(0.0, -0.06, 0.0), chest: v3(0.0, -0.10, 0.0), arms: v3(0.40, 1.95, 0.0), lift: 0.10, step_r: sim.v2(-0.55, 0.45), step_l: sim.v2(0.55, 0.45), jaw: 0.10, ..low }
+            let deep = Stance { hips: v3(-0.36, 0.670, 0.0), ..low }
+            play([Beat { t: 0.0, s: from.unwound(up) }, Beat { t: m.at * 0.66, s: up }, Beat { t: m.at, s: low }, Beat { t: m.at + 0.10, s: deep }, Beat { t: m.dur, s: Stance { jaw: 0.0, ..low } }], t)
+        }
+        2 => {
+            // The maul goes up onto his shoulder, he stamps, and he stands like a rock.
+            let s = bao_narrowed(bao_stonehide())
+            let stamp = Stance { hips: v3(-0.02, 0.860, 0.0), jaw: 0.15, ..s }
+            let over = play([Beat { t: 0.0, s: from.unwound(s) }, Beat { t: m.at, s: stamp }, Beat { t: m.at + 0.09, s: stamp }, Beat { t: m.dur, s }], t)
+            let k = eased(t / m.at)
+            over.foot_r = stepped(from.foot_r, s.foot_r, k)
+            over.foot_l = stepped(from.foot_l, s.foot_l, k)
+            over
+        }
+        _ => {
+            // One great leap and the slam; then twice more, lower, as the sim's three blows fall. It carries him
+            // forward all the while, so between blows he is in the air.
+            let dip = bao_planted(bao_swing(v3(0.22, 0.92, 0.34), v3(-0.70, -0.10, 0.0), -0.40, 0.56, 0.50))
+            let top = bao_narrowed(Stance { lift: 1.10, ..bao_falling() })
+            let over = bao_airborne(bao_hoisted(), 1.00)
+            let hit = Stance { jaw: 0.55, ..bao_planted(bao_pounded()) }
+            let every = (m.dur * 0.9 - m.at) / (m.hits - 1).to_f32()
+            let beats: Vec<Beat> = [Beat { t: 0.0, s: from.unwound(dip) }, Beat { t: m.at * 0.22, s: dip }, Beat { t: m.at * 0.58, s: Stance { aim: v3(top.aim.x, top.aim.y, dip.aim.z), ..top } }, Beat { t: m.at * 0.80, s: over }, Beat { t: m.at, s: hit }]
+            for k in 1..m.hits.to_u64() {
+                let at = m.at + every * k.to_f32()
+                beats.push(Beat { t: at - every * 0.74, s: hit })
+                beats.push(Beat { t: at - every * 0.32, s: bao_airborne(bao_hoisted(), 0.42) })
+                beats.push(Beat { t: at, s: hit })
+            }
+            beats.push(Beat { t: m.dur, s: Stance { jaw: 0.0, ..hit } })
+            let s = play(beats, t)
+            // The sim carries him on while he is down, so his feet stay behind where they landed, and catch up in the air.
+            let hold = every * 0.26
+            let since = t - m.at - every * std.f32.floor(sim.fmax(t - m.at, 0.0) / every)
+            let last = t > m.at + every * ((m.hits - 1).to_f32() - 0.02)
+            if t > m.at {
+                let back = m.lunge * (if last { sim.fmin(since, 0.13) } else { sim.fmin(since, hold) * (1.0 - eased((since - hold) / (every * 0.30))) })
+                s.foot_r.x -= back
+                s.foot_l.x -= back
+            }
+            s
+        }
+    }
+}
+
+/// How Bao Tie stands at this moment of what he is doing. `from` is how he stood when it began.
+pub fn bao_stance(u: sim.Unit, m: sim.Move, from: Stance, time: f32) -> Stance {
+    let was = bao_narrowed(from)
+    let t = u.act_t
+    if bao_manner(time).stance(u, was, time) is .Some(found) {
+        let s = found
+        if u.act is .Run {
+            // Every footfall takes his whole weight: he sinks further on it and rolls over it.
+            let k = eased(t / 0.12)
+            let a = (u.stride / RUN_LONG - RUN_DOWN * 0.5) * sim.TAU
+            s.hips.y -= k * (0.030 + 0.034 * std.f32.cos(2.0 * a - 0.45))
+            s.hips.z += k * 0.030 * std.f32.cos(a)
+            s.turn.z += k * 0.07 * std.f32.cos(a)
+            s.arms.y -= k * 0.035 * std.f32.cos(2.0 * a - 1.4)
+        }
+        if u.act is .Dead {
+            // His maul is too thick to lie where a spear would.
+            s.arms = s.arms.add(v3(0.16, 0.0, 0.22).mul(s.drop))
+        }
+        return bao_widened(s)
+    }
+    bao_widened(match u.act {
+        .Light => bao_light(u.act_ix.to_u64(), m, was, t)
+        .Heavy => bao_heavy(u.act_ix.to_u64(), m, was, t)
+        _ => bao_skill(u.act_ix.to_u64(), m, was, t)
+    })
+}
+
+/// A sample of all his stances, for the sculptor to learn what can be seen of him.
+pub fn bao_stances() -> Vec<Stance> {
+    let idle = bao_widened(bao_idle(0.0))
+    let out: Vec<Stance> = [idle, bao_stonehide(), bao_faultline(), bao_falling()]
+    for a in [sim.Act.Guard, sim.Act.Stagger, sim.Act.Launched, sim.Act.Down, sim.Act.Dash, sim.Act.Dead] {
+        out.push(bao_stance(sim.Unit { act: a, act_t: if a is .Dead { 0.3 } else { 0.12 }, act_dur: 0.6 }, sim.Move {}, idle, 0.0))
+    }
+    for k in 0..3u64 { out.push(bao_stance(sim.Unit { act: .Run, act_t: 1.0, stride: 0.3 + k.to_f32() * 0.9, vel: sim.v2(6.0, 0.0) }, sim.Move {}, idle, 0.0)) }
+    for k in 0..4u64 {
+        let m = sim.light_move(2, k.to_u8())
+        out.push(bao_widened(bao_light(k, m, bao_narrowed(idle), m.at * 0.62)))
+        out.push(bao_widened(bao_light(k, m, bao_narrowed(idle), m.at + 0.10)))
+    }
+    let slam = sim.heavy_move(2, 4)
+    out.push(bao_widened(bao_heavy(4, slam, bao_narrowed(idle), slam.at * 0.70)))
+    out.push(bao_widened(bao_heavy(4, slam, bao_narrowed(idle), slam.at)))
+    move out
+}
+
+test "Bao Tie's blows land ahead of him with both hands on the haft, and his slams reach the ground" {
+    let idle = bao_stance(sim.Unit { act_t: 9.0 }, sim.Move {}, Stance {}, 0.0)
+    for k in 0..7u64 {
+        let heavy = k >= 4
+        let ix = (if heavy { k - 4 } else { k }).to_u8()
+        let m = if heavy { sim.heavy_move(2, ix) } else { sim.light_move(2, ix) }
+        let s = bao_stance(sim.Unit { act: if heavy { .Heavy } else { .Light }, act_ix: ix, act_t: m.at, act_dur: m.dur }, m, idle, 0.0)
+        let bones = s.solve_as(BAO)
+        let tool = bones[B_WEAPON].after(BAO.place(B_WEAPON))
+        let head = tool.point(v3(0.78, 0.0, 0.0))
+        assert head.x > 0.9 && sim.fabs(head.z) < 0.3
+        for side in 0..2u64 {
+            let b = if side == 0 { B_ARM_R + 3 } else { B_ARM_L + 3 }
+            let z: f32 = if side == 0 { -0.020 } else { 0.020 }
+            let palm = bones[b].point(BAO.place(b).point(v3(0.0, -0.133, z).mul(BAO.hand)))
+            assert palm.sub(tool.point(v3(if side == 0 { s.hold.x } else { s.hold.y }, 0.0, 0.0))).length() < 0.012
+        }
+    }
+    for n in [1u8, 3] {
+        let m = sim.skill_move(2, n)
+        let s = bao_stance(sim.Unit { act: .Skill, act_ix: n, act_t: m.at, act_dur: m.dur }, m, idle, 0.0)
+        let bones = s.solve_as(BAO)
+        assert bones[B_WEAPON].after(BAO.place(B_WEAPON)).point(v3(0.78, 0.0, 0.0)).y < 0.45
+    }
+}
+
+test "standing wider takes nothing from Bao Tie's moves when it is undone" {
+    for s in bao_stances() {
+        let o = bao_widened(bao_narrowed(s))
+        assert o.foot_r.sub(s.foot_r).length() + o.foot_l.sub(s.foot_l).length() + sim.fabs(o.lift - s.lift) < 0.0001
+    }
+}

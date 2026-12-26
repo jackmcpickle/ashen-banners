@@ -1,0 +1,376 @@
+/// Luo Qing: what hangs from her, and her stances.
+namespace scene
+
+/// Her spring bones, from `B_LOOSE` on: the tail's stem and its two ends, the ribbon's two ends, the sash's
+/// two long ends behind and two short ones before, and the tassets.
+pub const LUO_TAIL: u64 = 25
+pub const LUO_RIBBON: u64 = 34
+pub const LUO_SASH: u64 = 40
+pub const LUO_ENDS: u64 = 46
+pub const LUO_TASSET: u64 = 50
+pub const LUO_FRONT: u64 = 55
+pub const LUO_BONES: u64 = 58
+
+/// The joints of the tail's stem, which rises from the clasp and arcs over behind her.
+pub fn luo_stem() -> [V3; 4] { [v3(-0.046, 1.940, 0.0), v3(-0.085, 2.110, 0.030), v3(-0.225, 2.215, 0.110), v3(-0.380, 2.125, 0.200)] }
+/// Those of the end on `side`.
+pub fn luo_end(side: f32) -> [V3; 4] {
+    if side > 0.0 { [v3(-0.380, 2.125, 0.200), v3(-0.485, 1.920, 0.270), v3(-0.545, 1.680, 0.300), v3(-0.650, 1.460, 0.255)] }
+    else { [v3(-0.380, 2.125, 0.200), v3(-0.470, 1.880, 0.150), v3(-0.490, 1.590, 0.085), v3(-0.600, 1.310, 0.110)] }
+}
+/// The middle line of the ribbon's end on `side`, from 0 at the clasp to 1.
+pub fn luo_ribbon(w: f32, side: f32) -> V3 {
+    v3(-0.070 - 0.52 * w, 1.945 + 0.30 * w - 0.62 * w * w, side * (0.030 + 0.22 * w - 0.10 * w * w))
+}
+/// The middle line of the sash's long end on `side`; 2 is the one before her right hip.
+pub fn luo_sash(w: f32, side: f32) -> V3 {
+    if side > 1.0 { return luo_hip(0.62, 1.072 - 0.70 * w, 0.088 - 0.050 * w) }
+    v3(-0.115 - 0.21 * w - 0.10 * w * w, 1.075 - (if side > 0.0 { 0.80 } else { 0.72 }) * w, side * (0.075 + 0.10 * w))
+}
+/// How far out the hips are at angle `a` and height `y`, and `out` metres more.
+pub fn luo_hip(a: f32, y: f32, out: f32) -> V3 {
+    let (s, c) = std.f32.sin_cos(a)
+    let drop = 1.075 - y
+    let flare = 0.44 * drop - 0.10 * drop * drop
+    v3(c * (0.098 + out + flare) - 0.004, y, s * (0.138 + out + flare * 0.85))
+}
+/// The five tassets: the middle of each, its width in radians and its length.
+pub fn luo_tasset(k: u64) -> (f32, f32, f32) {
+    match k { 0 => (0.78, 0.92, 0.270), 1 => (-0.78, 0.92, 0.270), 2 => (1.86, 1.12, 0.235), 3 => (-1.86, 1.12, 0.235), _ => (sim.PI, 1.24, 0.200) }
+}
+
+pub fn luo_strands() -> Vec<Strand> {
+    let out: Vec<Strand> = []
+    let none = v3(0.0, 0.0, 0.0)
+    out.push(Strand { bone: LUO_TAIL, from: B_HEAD, joint: luo_stem(), n: 3, pace: 3.6, hang: 0.55, air: 0.60, trunk: 0.21, calm: 7.0 })
+    out.push(Strand { bone: LUO_TAIL + 3, from: LUO_TAIL + 2, joint: luo_end(1.0), n: 3, pace: 2.1, hang: 0.80, air: 0.70, trunk: 0.21, calm: 7.0 })
+    out.push(Strand { bone: LUO_TAIL + 6, from: LUO_TAIL + 2, joint: luo_end(-1.0), n: 3, pace: 1.9, hang: 0.80, air: 0.70, trunk: 0.21, calm: 7.0 })
+    for k in 0..2u64 {
+        let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+        out.push(Strand { bone: LUO_RIBBON + k * 3, from: B_HEAD, n: 3, pace: 2.4 - 0.25 * k.to_f32(), hang: 0.70, air: 0.80, trunk: 0.20, calm: 7.0, joint: [luo_ribbon(0.0, side), luo_ribbon(0.333, side), luo_ribbon(0.667, side), luo_ribbon(1.0, side)] })
+    }
+    for k in 0..2u64 {
+        let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+        out.push(Strand { bone: LUO_SASH + k * 3, from: B_HIPS, n: 3, pace: 1.9 - 0.15 * k.to_f32(), hang: 0.80, air: 0.90, clear: 0.010, wide: 0.05, trunk: 0.15, calm: 7.0, joint: [luo_sash(0.0, side), luo_sash(0.333, side), luo_sash(0.667, side), luo_sash(1.0, side)] })
+    }
+    out.push(Strand { bone: LUO_FRONT, from: B_HIPS, n: 3, pace: 1.7, hang: 0.88, air: 0.8, clear: 0.001, calm: 7.0, joint: [luo_sash(0.0, 2.0), luo_sash(0.333, 2.0), luo_sash(0.667, 2.0), luo_sash(1.0, 2.0)] })
+    for k in 0..2u64 {
+        let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+        let long: f32 = if k == 0 { 0.64 } else { 0.47 }
+        out.push(Strand { bone: LUO_ENDS + k * 2, from: B_HIPS, n: 2, pace: 1.7, hang: 0.92, air: 0.45, clear: 0.001, joint: [v3(0.142, 1.070, side * 0.012), v3(0.185, 1.070 - long * 0.5, side * 0.030), v3(0.200, 1.070 - long, side * 0.046), none] })
+    }
+    for k in 0..5u64 {
+        let (mid, wide, long) = luo_tasset(k)
+        out.push(Strand { bone: LUO_TASSET + k, from: B_HIPS, n: 1, pace: 3.0, hang: 0.30, joint: [luo_hip(mid, 1.060, 0.027), luo_hip(mid, 1.060 - long, 0.027), none, none] })
+    }
+    move out
+}
+
+/// Both arms at once: where each hand is and where its blade points (yaw to her left, and pitch).
+priv fn luo_arms(right: V3, aim: sim.V2, left: V3, aim_l: sim.V2) -> Stance {
+    Stance { arms: right, aim: v3(aim.x, aim.y, 0.0), hold: sim.v2(0.0, 0.0), free: 1.0, twin: 1.0, palm: left, aim_l, elbows: sim.v2(1.0, 1.0) }
+}
+
+/// Low and wide, the blades crossed before her.
+pub fn luo_feathers() -> Stance {
+    Stance {
+        hips: v3(-0.05, 0.70, 0.0), turn: v3(0.0, 0.14, 0.0), chest: v3(0.0, 0.40, 0.0), look: v3(0.0, 0.14, 0.0)
+        foot_r: v3(0.0, 0.10, 0.66), foot_l: v3(-0.05, 0.10, -0.66), step_r: sim.v2(-0.75, 0.0), step_l: sim.v2(0.75, 0.0), knees: sim.v2(0.95, 0.95)
+        ..luo_arms(v3(0.30, 1.22, 0.36), sim.v2(1.12, -0.38), v3(0.33, 1.22, -0.36), sim.v2(-1.12, -0.38))
+    }.elbowed(1.95, 1.95)
+}
+priv fn Stance.elbowed(s: Stance, r: f32, l: f32) -> Stance { Stance { elbows: sim.v2(r, l), ..s } }
+
+/// Flat out over the ground, one blade reaching ahead and the other trailing like a wing.
+pub fn luo_dive() -> Stance {
+    Stance {
+        hips: v3(0.0, 0.72, 0.0), turn: v3(0.18, 0.95, 0.0), chest: v3(0.25, 0.28, 0.0), look: v3(0.0, 0.16, 0.0)
+        foot_r: v3(-0.80, 0.34, 0.10), foot_l: v3(-0.02, 0.34, -0.12), step_r: sim.v2(-0.05, 1.15), step_l: sim.v2(0.0, 0.95), knees: sim.v2(0.10, 0.25)
+        ..luo_arms(v3(0.98, 0.80, 0.14), sim.v2(0.10, -0.12), v3(0.06, 1.38, -0.54), sim.v2(2.60, -0.12))
+    }
+}
+
+/// Up on one long leg with the other drawn in, both arms wide.
+pub fn luo_eddy() -> Stance {
+    Stance {
+        hips: v3(0.0, 0.98, 0.0), turn: v3(-0.10, -0.06, 0.0), chest: v3(-0.10, -0.06, 0.12), look: v3(-0.45, 0.02, 0.0)
+        foot_r: v3(0.10, 0.70, -0.01), foot_l: v3(-0.03, 0.17, -0.04), step_r: sim.v2(-0.1, 0.95), step_l: sim.v2(0.0, 1.10), knees: sim.v2(0.45, 0.05)
+        lift: 0.28
+        ..luo_arms(v3(0.18, 1.33, 0.68), sim.v2(-1.45, -0.20), v3(0.02, 1.62, -0.62), sim.v2(1.75, 0.06))
+    }
+}
+
+pub fn luo_idle(time: f32) -> Stance {
+    let b = std.f32.sin(time * 2.1)
+    Stance {
+        hips: v3(-0.02, 0.930 + b * 0.004, -0.03), turn: v3(-0.30, 0.02, -0.04), chest: v3(0.14, 0.03 + b * 0.012, 0.05), look: v3(0.0, 0.05 + b * 0.01, 0.0)
+        foot_r: v3(-0.17, 0.10, 0.17), foot_l: v3(0.15, 0.10, -0.15), step_r: sim.v2(-0.70, 0.0), step_l: sim.v2(0.10, 0.0), knees: sim.v2(0.50, 0.15)
+        ..luo_arms(v3(0.10, 0.93 + b * 0.005, 0.40), sim.v2(-0.35, -0.62), v3(0.20, 1.02 + b * 0.004, -0.38), sim.v2(0.45, -0.50))
+    }.elbowed(0.55, 0.60)
+}
+
+
+/// Slighter in the shoulder than most, long in the leg, and with smaller hands.
+pub fn luo_build() -> Build {
+    Build { shoulder: v3(-0.014, 1.508, 0.196), collar: v3(0.0, 1.510, 0.060), hip: v3(0.0, 0.980, 0.094), upper_arm: 0.285, forearm: 0.255, thigh: 0.462, shin: 0.435, foot_out: 0.2722, hand: 0.817 }
+}
+
+/// Turns the left hand and its blade about her with the shoulders, as `swayed` does the right.
+priv fn luo_left_swayed(s: Stance, yaw: f32) -> Stance {
+    let (sn, cs) = std.f32.sin_cos(yaw)
+    Stance { palm: v3(s.palm.x * cs + s.palm.z * sn, s.palm.y, s.palm.z * cs - s.palm.x * sn), aim_l: sim.v2(s.aim_l.x + yaw, s.aim_l.y), ..s }
+}
+
+pub fn luo_manner(time: f32) -> Manner {
+    Manner {
+        idle: luo_idle(time)
+        // Blades swept back like wings.
+        run: luo_arms(v3(-0.06, 1.04, 0.45), sim.v2(-2.72, -0.10), v3(-0.06, 1.04, -0.45), sim.v2(2.72, -0.10)).elbowed(0.7, 0.7)
+        guard: luo_arms(v3(0.40, 1.10, 0.16), sim.v2(0.55, 0.80), v3(0.44, 1.12, -0.16), sim.v2(-0.55, 0.80)).elbowed(0.7, 0.7)
+        loose: luo_arms(v3(0.04, 1.12, 0.60), sim.v2(-0.90, 0.35), v3(0.08, 1.00, -0.58), sim.v2(1.05, 0.05)).elbowed(1.0, 1.0)
+        lying: luo_arms(v3(0.00, 1.04, 0.52), sim.v2(-1.57, -0.80), v3(0.00, 1.16, -0.56), sim.v2(1.57, -0.25)).elbowed(0.9, 0.9)
+    }
+}
+
+/// A moment of a cut: each hand and where its blade points, and how the body turns with them.
+priv fn luo_cut(right: V3, aim: sim.V2, left: V3, aim_l: sim.V2, twist: f32, low: f32, lean: f32) -> Stance {
+    Stance {
+        hips: v3(-0.02, low, 0.0), turn: v3(twist * 0.45, lean * 0.45, 0.0), chest: v3(twist * 0.70, lean * 0.70, 0.0), look: v3(twist * 0.10, 0.08, 0.0), knees: sim.v2(0.25, 0.25)
+        ..luo_arms(right, aim, left, aim_l)
+    }.elbowed(1.05, 1.05)
+}
+/// The same cut from the other side.
+priv fn luo_flipped(s: Stance) -> Stance {
+    let o = s
+    o.arms = across(s.palm)
+    o.palm = across(s.arms)
+    o.aim = v3(0.0 - s.aim_l.x, s.aim_l.y, 0.0)
+    o.aim_l = sim.v2(0.0 - s.aim.x, s.aim.y)
+    o.turn.x = 0.0 - s.turn.x
+    o.chest.x = 0.0 - s.chest.x
+    o.look.x = 0.0 - s.look.x
+    o
+}
+/// Where a hand waits while the other cuts: drawn back beside the ribs, its blade behind it.
+const LUO_BACK: V3 = V3 { x: -0.08, y: 1.16, z: 0.46 }
+
+/// Across at the height of the breast, from the right to the left: before, as it lands, and after.
+priv fn luo_across() -> (Stance, Stance, Stance) {
+    let back = across(LUO_BACK)
+    (
+        luo_cut(v3(0.00, 1.32, 0.50), sim.v2(-1.95, 0.30), v3(0.26, 1.10, -0.30), sim.v2(0.60, 0.10), -0.75, 0.84, 0.08),
+        luo_cut(v3(0.62, 1.20, 0.08), sim.v2(0.0, -0.05), v3(0.02, 1.10, -0.44), sim.v2(1.70, -0.10), 0.35, 0.78, 0.30),
+        luo_cut(v3(0.36, 1.06, -0.26), sim.v2(1.75, -0.30), back, sim.v2(2.40, -0.10), 0.95, 0.79, 0.26)
+    )
+}
+/// Up from the right knee to over the left shoulder.
+priv fn luo_rising() -> (Stance, Stance, Stance) {
+    let back = across(LUO_BACK)
+    (
+        luo_cut(v3(0.02, 0.80, 0.42), sim.v2(-1.50, -0.65), v3(0.24, 1.12, -0.32), sim.v2(0.80, 0.10), -0.70, 0.72, 0.36),
+        luo_cut(v3(0.60, 1.10, 0.10), sim.v2(-0.05, 0.05), v3(0.02, 1.08, -0.44), sim.v2(1.60, -0.10), 0.25, 0.80, 0.18),
+        luo_cut(v3(0.28, 1.68, -0.16), sim.v2(1.10, 0.95), back, sim.v2(2.30, -0.20), 0.80, 0.92, -0.10)
+    )
+}
+/// Down from over the right shoulder.
+priv fn luo_falling() -> (Stance, Stance, Stance) {
+    let back = across(LUO_BACK)
+    (
+        luo_cut(v3(-0.02, 1.76, 0.26), sim.v2(-2.60, 0.60), v3(0.28, 1.06, -0.30), sim.v2(0.60, -0.10), -0.55, 0.92, -0.14),
+        luo_cut(v3(0.62, 1.16, 0.12), sim.v2(0.0, -0.02), v3(0.02, 1.10, -0.44), sim.v2(1.70, 0.0), 0.25, 0.76, 0.38),
+        luo_cut(v3(0.38, 0.84, -0.18), sim.v2(0.90, -0.80), back, sim.v2(2.40, 0.10), 0.70, 0.70, 0.50)
+    )
+}
+/// Both at once, from wide apart to crossed.
+priv fn luo_shears() -> (Stance, Stance, Stance) {
+    (
+        luo_cut(v3(0.02, 1.40, 0.56), sim.v2(-1.50, 0.30), v3(0.02, 1.40, -0.56), sim.v2(1.50, 0.30), 0.0, 0.90, -0.10),
+        luo_cut(v3(0.58, 1.20, 0.18), sim.v2(0.12, -0.02), v3(0.60, 1.14, -0.18), sim.v2(-0.12, -0.02), 0.0, 0.76, 0.36),
+        luo_cut(v3(0.44, 1.10, -0.10), sim.v2(1.20, -0.30), v3(0.48, 1.00, 0.10), sim.v2(-1.20, -0.30), 0.0, 0.74, 0.42)
+    )
+}
+priv fn luo_flip3(k: (Stance, Stance, Stance)) -> (Stance, Stance, Stance) { (luo_flipped(k.0), luo_flipped(k.1), luo_flipped(k.2)) }
+
+/// Turned right round on the way through, up off both feet and down again facing ahead.
+priv fn luo_leapt(s: Stance, turn: f32, high: f32, up: f32, down: f32, t: f32) -> Stance {
+    let k = std.f32.smoothstep(up, up + 0.05, t)
+    let air = k * std.f32.smoothstep(down, down - 0.07, t)
+    let o = s
+    o.whole.x += turn
+    o.foot_r = s.foot_r.mix(v3(0.20, 0.10, 0.14), k)
+    o.foot_l = s.foot_l.mix(v3(-0.22, 0.10, -0.14), k)
+    o.foot_r.y += 0.34 * air
+    o.foot_l.y += 0.16 * air
+    o.step_r.y = sim.mix(o.step_r.y, 0.7 * air, k)
+    o.step_l.y = sim.mix(o.step_l.y, 0.8 * air, k)
+    o.lift += high * air
+    o
+}
+
+/// The six light cuts, hand after hand: across, back across, up, down, both shut like shears, and a
+/// whole turn with both.
+priv fn luo_light(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    if ix >= 5 {
+        let wind = luo_cut(v3(-0.02, 1.20, 0.50), sim.v2(-1.90, 0.10), v3(0.30, 1.14, 0.06), sim.v2(-1.10, 0.05), -0.85, 0.76, 0.14)
+        let hit = luo_cut(v3(0.60, 1.22, 0.14), sim.v2(0.0, 0.0), v3(0.06, 1.24, -0.60), sim.v2(1.75, 0.05), 0.10, 0.86, 0.08)
+        let out = luo_cut(v3(0.30, 1.22, 0.52), sim.v2(-0.90, 0.05), v3(-0.02, 1.26, -0.62), sim.v2(1.90, 0.05), 0.0, 0.88, 0.06)
+        let s = play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.45, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.dur, s: out }], t).stepping(from, m, t, false)
+        return luo_leapt(s, sim.TAU * std.f32.smoothstep(m.at * 0.9, m.dur, t), 0.26, m.at * 0.5, m.dur, t)
+    }
+    let (wind, hit, past) = match ix {
+        0 => luo_across(), 1 => luo_flip3(luo_across()), 2 => luo_rising(), 3 => luo_flip3(luo_falling()), _ => luo_shears()
+    }
+    let rest = past
+    rest.hips.y += 0.04
+    play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.48, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.055, s: past }, Beat { t: m.dur, s: rest }], t).stepping(from, m, t, ix % 2 == 0)
+}
+
+/// Cut after cut, a hand at a time, landing when the sim says.
+priv fn luo_flurry(m: sim.Move, from: Stance, t: f32, start: Stance, end: Stance) -> Stance {
+    let every = (m.dur * 0.9 - m.at) / (m.hits - 1).to_f32()
+    let beats: Vec<Beat> = [Beat { t: 0.0, s: from.unwound(start) }, Beat { t: m.at * 0.55, s: start }]
+    for k in 0..m.hits.to_u64() {
+        let last = k + 1 == m.hits.to_u64()
+        let (wind, hit, past) = if last { luo_shears() } else { match k % 6 {
+            0 => luo_across(), 1 => luo_flip3(luo_falling()), 2 => luo_rising(), 3 => luo_flip3(luo_across()), 4 => luo_falling(), _ => luo_flip3(luo_rising())
+        } }
+        let at = m.at + every * k.to_f32()
+        if k > 0 { beats.push(Beat { t: at - every * 0.42, s: wind }) }
+        beats.push(Beat { t: at, s: hit })
+        beats.push(Beat { t: at + every * 0.28, s: hit.mix(past, 0.75) })
+    }
+    beats.push(Beat { t: m.dur, s: end })
+    play(beats, t).shuffling(from, m, t)
+}
+
+/// The five heavies: both blades down together, both up, a flurry, a circle, and a stoop from the air.
+priv fn luo_heavy(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    let low = luo_cut(v3(0.46, 0.86, 0.20), sim.v2(0.10, -0.55), v3(0.50, 0.86, -0.20), sim.v2(-0.10, -0.55), 0.0, 0.64, 0.66)
+    match ix {
+        0 => {
+            let wind = Stance { lift: 0.24, ..luo_cut(v3(-0.04, 1.78, 0.24), sim.v2(-2.90, 0.45), v3(-0.04, 1.78, -0.24), sim.v2(2.90, 0.45), 0.0, 0.94, -0.30) }
+            let hit = luo_cut(v3(0.62, 1.08, 0.16), sim.v2(0.05, -0.12), v3(0.64, 1.08, -0.16), sim.v2(-0.05, -0.12), 0.0, 0.68, 0.56)
+            play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.60, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.06, s: low }, Beat { t: m.dur * 0.80, s: low }, Beat { t: m.dur, s: low.mix(luo_idle(0.0), 0.35) }], t).stepping(from, m, t, false)
+        }
+        1 => {
+            let wind = luo_cut(v3(-0.02, 0.76, 0.36), sim.v2(-2.30, -0.50), v3(-0.02, 0.76, -0.36), sim.v2(2.30, -0.50), 0.0, 0.58, 0.56)
+            let hit = luo_cut(v3(0.62, 1.12, 0.16), sim.v2(0.05, 0.05), v3(0.62, 1.12, -0.16), sim.v2(-0.05, 0.05), 0.0, 0.78, 0.20)
+            let up = Stance { lift: 0.14, ..luo_cut(v3(0.20, 1.84, 0.30), sim.v2(-0.40, 1.15), v3(0.20, 1.84, -0.30), sim.v2(0.40, 1.15), 0.0, 0.96, -0.30) }
+            play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.58, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.08, s: up }, Beat { t: m.dur * 0.72, s: up }, Beat { t: m.dur, s: Stance { lift: 0.0, ..up.mix(luo_idle(0.0), 0.5) } }], t).stepping(from, m, t, true)
+        }
+        2 => {
+            let (wind, _, _) = luo_across()
+            luo_flurry(m, from, t, wind, luo_shears().2)
+        }
+        3 => {
+            let wind = luo_cut(v3(-0.04, 1.14, 0.48), sim.v2(-2.00, 0.0), v3(0.30, 1.10, 0.06), sim.v2(-1.10, 0.0), -0.90, 0.70, 0.20)
+            let out = luo_cut(v3(0.16, 1.22, 0.62), sim.v2(-1.30, 0.0), v3(-0.02, 1.22, -0.62), sim.v2(1.80, 0.0), 0.0, 0.80, 0.10)
+            let s = play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.45, s: wind }, Beat { t: m.at, s: out }, Beat { t: m.dur, s: out }], t)
+            s.foot_r = stepped(from.foot_r, v3(0.20, 0.10, 0.14), eased(t / 0.09))
+            s.foot_l = stepped(from.foot_l, v3(-0.22, 0.10, -0.14), eased(t / 0.09))
+            luo_leapt(s, sim.TAU * 2.0 * std.f32.smoothstep(m.at * 0.45, m.dur * 0.95, t), 0.30, m.at * 0.45, m.dur * 0.95, t)
+        }
+        _ => {
+            let dip = luo_cut(v3(-0.10, 1.00, 0.46), sim.v2(-2.50, -0.20), v3(-0.10, 1.00, -0.46), sim.v2(2.50, -0.20), 0.0, 0.58, 0.40)
+            dip.foot_r = v3(-0.24, 0.10, 0.20)
+            dip.foot_l = v3(0.20, 0.10, -0.18)
+            // Wings up, then down on the point of both.
+            let air = Stance { lift: 0.95, foot_r: v3(-0.30, 0.46, 0.12), foot_l: v3(0.06, 0.62, -0.12), step_r: sim.v2(-0.1, 1.1), step_l: sim.v2(0.1, 0.9), ..luo_cut(v3(-0.10, 1.74, 0.50), sim.v2(-1.90, 0.55), v3(-0.10, 1.74, -0.50), sim.v2(1.90, 0.55), 0.0, 0.94, -0.36) }
+            let hit = low
+            hit.hips.y = 0.54
+            hit.arms.y = 0.74
+            hit.palm.y = 0.74
+            hit.foot_r = v3(-0.36, 0.13, 0.22)
+            hit.foot_l = v3(0.26, 0.10, -0.20)
+            hit.step_r = sim.v2(-0.4, 0.45)
+            hit.step_l = sim.v2(0.2, 0.0)
+            let rest = hit.mix(luo_idle(0.0), 0.35)
+            play([Beat { t: 0.0, s: from.unwound(dip) }, Beat { t: m.at * 0.26, s: dip }, Beat { t: m.at * 0.66, s: air }, Beat { t: m.at, s: hit }, Beat { t: m.dur * 0.78, s: hit }, Beat { t: m.dur, s: rest }], t)
+        }
+    }
+}
+
+priv fn luo_skill(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    match ix {
+        1 => {
+            let fly = luo_dive()
+            // She lands low, sliding, with the leading blade swept through.
+            let land = luo_cut(v3(0.36, 1.00, -0.20), sim.v2(1.40, -0.20), v3(-0.16, 1.14, -0.46), sim.v2(2.50, 0.05), 0.60, 0.62, 0.42)
+            land.foot_r = v3(-0.44, 0.13, 0.16)
+            land.foot_l = v3(0.30, 0.10, -0.14)
+            land.step_r = sim.v2(-0.4, 0.45)
+            let far = fly
+            far.arms.x += 0.03
+            play([Beat { t: 0.0, s: from.unwound(fly) }, Beat { t: 0.055, s: fly }, Beat { t: m.dur * 0.70, s: far }, Beat { t: m.dur, s: land }], t)
+        }
+        2 => {
+            // Two turns in the air with both blades out.
+            let s = luo_eddy()
+            let into = eased(t / (m.at * 0.9))
+            let out = from.unwound(s).mix(s, into)
+            let q = sim.clampf((t - 0.03) / (m.dur - 0.05), 0.0, 1.0)
+            out.whole.x = sim.TAU * 2.0 * (0.72 * q + 0.28 * eased(q))
+            out.lift = s.lift * into + 0.16 * std.f32.sin(q * sim.PI)
+            let stop = eased((t - m.dur + 0.15) / 0.15)
+            let land = luo_idle(0.0)
+            land.hips.y = 0.80
+            out.foot_r = out.foot_r.mix(v3(-0.20, 0.10, 0.18), stop)
+            out.foot_l = out.foot_l.mix(v3(0.18, 0.10, -0.15), stop)
+            out.step_r = luo_ease_step(out.step_r, land.step_r, stop)
+            out.step_l = luo_ease_step(out.step_l, land.step_l, stop)
+            out.hips.y = sim.mix(out.hips.y, land.hips.y, stop)
+            out.lift = sim.mix(out.lift, 0.0, stop)
+            out
+        }
+        _ => luo_flurry(m, from, t, luo_feathers(), Stance { lift: 0.0, ..luo_shears().0 })
+    }
+}
+priv fn luo_ease_step(a: sim.V2, b: sim.V2, k: f32) -> sim.V2 { a.add(b.sub(a).mul(k)) }
+
+/// She falls with her blades still in her hands: they come to rest beside her.
+priv fn luo_death(from: Stance, t: f32) -> Stance {
+    let man = luo_manner(0.0)
+    let struck = Stance { hips: v3(-0.10, 0.80, 0.03), turn: v3(0.25, -0.12, 0.0), chest: v3(0.30, -0.42, 0.10), look: v3(0.0, -0.45, 0.15), ..from.armed(man.loose) }
+    let kneel = Stance {
+        hips: v3(-0.16, 0.48, 0.02), turn: v3(0.10, 0.10, 0.0), chest: v3(0.05, 0.38, 0.06), look: v3(0.0, 0.60, 0.10)
+        foot_r: v3(-0.46, 0.14, 0.15), foot_l: v3(-0.42, 0.14, -0.15), step_r: sim.v2(-0.2, 1.25), step_l: sim.v2(0.2, 1.25), knees: sim.v2(0.3, 0.3)
+    }.armed(luo_arms(v3(0.12, 0.62, 0.46), sim.v2(-0.80, -0.25), v3(0.14, 0.62, -0.46), sim.v2(0.80, -0.25)))
+    let flat = lying_body().armed(man.lying)
+    let bounce = flat
+    bounce.lift += 0.05
+    bounce.whole.y += 0.10
+    play([Beat { t: 0.0, s: from.unwound(struck) }, Beat { t: 0.09, s: struck }, Beat { t: 0.28, s: kneel }, Beat { t: 0.36, s: kneel }, Beat { t: 0.62, s: flat }, Beat { t: 0.70, s: bounce }, Beat { t: 0.80, s: flat }], t)
+}
+
+/// How Luo Qing stands at this moment of what she is doing. `from` is how she stood when it began.
+pub fn luo_stance(u: sim.Unit, m: sim.Move, from: Stance, time: f32) -> Stance {
+    if u.act is .Dead { return luo_death(from, u.act_t) }
+    if luo_manner(time).stance(u, from, time) is .Some(s) {
+        return if u.act is .Run { luo_left_swayed(s, run_twist(u.stride) * 0.75 * eased(u.act_t / 0.12)) } else { s }
+    }
+    match u.act {
+        .Light => luo_light(u.act_ix.to_u64(), m, from, u.act_t)
+        .Heavy => luo_heavy(u.act_ix.to_u64(), m, from, u.act_t)
+        _ => luo_skill(u.act_ix.to_u64(), m, from, u.act_t)
+    }
+}
+
+/// A sample of all her stances, for the sculptor to learn what can be seen of her.
+pub fn luo_stances() -> Vec<Stance> {
+    let idle = luo_idle(0.0)
+    let out: Vec<Stance> = [idle, luo_dive(), luo_eddy(), luo_feathers()]
+    let man = luo_manner(0.0)
+    for k in 0..3u64 { out.push(run_body(0.3 + k.to_f32() * 0.9).armed(man.run)) }
+    for a in [sim.Act.Guard, sim.Act.Stagger, sim.Act.Launched, sim.Act.Down, sim.Act.Dash] {
+        out.push(luo_stance(sim.Unit { act: a, act_t: 0.12, act_dur: 0.6 }, sim.Move {}, idle, 0.0))
+    }
+    for k in 0..5u64 {
+        let m = sim.light_move(1, k.to_u8())
+        out.push(luo_light(k, m, idle, m.at * 0.48))
+        out.push(luo_light(k, m, idle, m.at + 0.055))
+    }
+    let slam = sim.heavy_move(1, 4)
+    out.push(luo_heavy(4, slam, idle, slam.at * 0.66))
+    out.push(luo_heavy(4, slam, idle, slam.at))
+    move out
+}

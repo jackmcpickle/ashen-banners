@@ -1,0 +1,203 @@
+/// Where the pieces of each fortress stand: the wall and its gates, the crane court inside them, and the
+/// terrace with its halls round the back. Both sides are the same, turned half round.
+namespace scene
+
+/// How far the wall stands from the fortress's heart, at the gates and round the back.
+pub const WALL_R: f32 = 18.3
+const BACK_R: f32 = 21.9
+/// How high the ground lies inside.
+const COURT_Y: f32 = 0.12
+/// Where halls stand along the terrace, as angles from straight back.
+const HALLS: [f32; 4] = [-1.08, -0.47, 0.47, 1.08]
+
+pub fn heart_of(jade: bool) -> sim.V2 { if jade { sim.v2(22.0, 22.0) } else { sim.mirror(sim.v2(22.0, 22.0)) } }
+/// The way from a fortress's heart straight back, away from the field.
+pub fn back_of(jade: bool) -> f32 { if jade { -0.75 * sim.PI } else { 0.25 * sim.PI } }
+
+/// Cuts down hills that would stand in a wall, and lays the court level. `h` is the ground without it.
+priv fn footing(h: f32, x: f32, y: f32) -> f32 {
+    let q = if x + y > 160.0 { sim.mirror(sim.v2(x, y)) } else { sim.v2(x, y) }
+    let d = q.dist(heart_of(true))
+    if d > 28.0 { return h }
+    let low = sim.mix(h, sim.fmin(h, 0.30), std.f32.smoothstep(27.0, 23.0, d))
+    sim.mix(low, COURT_Y, std.f32.smoothstep(24.5, 21.0, d))
+}
+
+/// The way a lane leaves a base, and how far open ground reaches to the left and right of it where the
+/// wall crosses, over the whole depth of a tower.
+pub fn gate_at(map: sim.Map, heart: sim.V2, lane: u64) -> (sim.V2, f32, f32) {
+    let pts = sim.lane_points(lane)
+    let jade = heart.x + heart.y < 160.0
+    let (a, b) = if jade { (pts[0], pts[1]) } else { (pts[pts.len() - 1], pts[pts.len() - 2]) }
+    let n = b.sub(a).norm()
+    let across = sim.v2(-n.y, n.x)
+    let (left, right) = (0.0f32, 0.0f32)
+    for i in 0..9u64 {
+        let c = heart.add(n.mul(WALL_R + (i.to_f32() - 4.0) * 0.3))
+        let (l, r) = (0.0f32, 0.0f32)
+        while l < 9.0 && map.open_at(c.add(across.mul(l))) { l += 0.1 }
+        while r < 9.0 && map.open_at(c.sub(across.mul(r))) { r += 0.1 }
+        left = sim.fmax(left, l)
+        right = sim.fmax(right, r)
+    }
+    (n, left, right)
+}
+
+priv fn Ground.fire(mut g: Ground, p: sim.V2, turn: f32) {
+    g.props.push(Prop { mesh: KIT_MESH + K_FIRE_BOWL, m: g.mat(p, turn, 0.05), col: lamp_color(M_BRAZIER), r: 2.0, girth: 0.5, top: 2.2, far: 95.0, halo: 1.7, lamp: 1.9 })
+}
+
+/// A gate leaf thrown right back, flat against the front of the tower at `m`, hinged `z` along it.
+priv fn Ground.leaf_door(mut g: Ground, m: Mat, z: f32, col: V3) {
+    let s: f32 = if z > 0.0 { 1.0 } else { -1.0 }
+    g.props.push(Prop { mesh: KIT_MESH + K_DOOR, m: m.move_by(TOWER_D + 0.21, 0.02, z).rot_y(s * sim.PI * 0.5), col, r: 3.0, girth: 1.4, top: 4.6 })
+}
+
+/// Iron Pass: a wall round the base with a gatehouse over each lane. Gates are as wide as the ground
+/// between them is open, so nothing here changes where anyone can walk. Two gates share the tower
+/// between them.
+priv fn ramparts(map: sim.Map, mut g: Ground, mut taken: Vec<bool>, jade: bool) {
+    let heart = heart_of(jade)
+    let col = team_color(if jade { .Jade } else { .Cinder })
+    let plain = v3(1.0, 1.0, 1.0)
+    let hanging = K_HANGING + (if jade { 0 } else { 1 })
+    // Gates, by the way they face.
+    let gates: Vec<(sim.V2, f32, f32)> = []
+    for lane in 0..sim.LANES { gates.push(gate_at(map, heart, lane)) }
+    let front = back_of(jade) + sim.PI
+    gates.sort_by({ (a: (sim.V2, f32, f32), b: (sim.V2, f32, f32)) -> Ordering => sim.wrap_angle(a.0.angle() - front).cmp(sim.wrap_angle(b.0.angle() - front)) })
+    // Each opening's two edges, at the wall's middle.
+    let edges: Vec<(sim.V2, sim.V2)> = []
+    for (n, left, right) in gates {
+        let across = sim.v2(-n.y, n.x)
+        let mid = heart.add(n.mul(WALL_R)).add(across.mul((left - right) * 0.5))
+        let wide = left + right + 0.3
+        edges.push((mid.sub(across.mul(wide * 0.5)), mid.add(across.mul(wide * 0.5))))
+        let m = Mat.at(lift(mid, 0.0)).rot_y(n.angle())
+        for piece in [K_GATE_STONE, K_GATE_HALL] { g.props.push(Prop { mesh: KIT_MESH + piece, m: m.scale(1.0, 1.0, wide / GATE_W), col, r: 8.0, girth: wide * 0.55, top: 12.5 }) }
+        claim(mut taken, mid, wide * 0.5 + 0.6)
+        // Out along the lane: fires and guardians, then stakes and flags at the edge of the woods.
+        for s in 0..2u64 {
+            let k: f32 = if s == 0 { 1.0 } else { -1.0 }
+            for (out, off, what) in [(23.0f32, 0.9f32, KIT_MESH + K_FIRE_BOWL), (26.0, 1.9, M_GUARDIAN), (29.4, 1.0, KIT_MESH + pennant_of(jade)), (32.0, 1.9, KIT_MESH + K_BARRIER), (35.8, 1.0, KIT_MESH + pennant_of(jade))] {
+                let c = heart.add(n.mul(out))
+                let edge: f32 = 0.0
+                while edge < 9.0 && map.open_at(c.add(across.mul(k * edge))) { edge += 0.2 }
+                let q = c.add(across.mul(k * (edge + off)))
+                if edge >= 9.0 || !map.tile_at(q).solid() || taken[sim.cell_of(q)] { continue }
+                claim(mut taken, q, 1.4)
+                if what == KIT_MESH + K_FIRE_BOWL {
+                    g.fire(q, n.angle())
+                    continue
+                }
+                let tint = if what == M_GUARDIAN { v3(0.235, 0.235, 0.250) } else { col }
+                g.props.push(Prop { mesh: what, m: g.mat(q, n.angle(), 0.12), col: tint, r: 3.0, girth: 0.9, top: if what == KIT_MESH + pennant_of(jade) { 4.3 } else { 2.6 }, far: if what == M_GUARDIAN { 78.0 } else { 125.0 } })
+            }
+        }
+    }
+    // Shared towers, wedges that fill the rock between two gates, and one at either end of the row.
+    for i in 0..gates.len() + 1 {
+        let shared = i > 0 && i < gates.len()
+        let (m, half) = if shared {
+            let (a, b) = (edges[i - 1].1, edges[i].0)
+            let c = a.add(b).mul(0.5)
+            (Mat.at(lift(c, 0.0)).rot_y(c.sub(heart).angle()).move_by(0.27, 0.0, 0.0), a.dist(b) * 0.5)
+        } else {
+            let n = if i == 0 { gates[0].0 } else { gates[i - 1].0 }
+            let out = sim.v2(-n.y, n.x).mul(if i == 0 { 0.0 - TOWER_R } else { TOWER_R })
+            (Mat.at(lift((if i == 0 { edges[0].0 } else { edges[i - 1].1 }).add(out), 0.0)).rot_y(n.angle()), TOWER_R)
+        }
+        for piece in [if shared { K_BASTION_WIDE } else { K_BASTION }, K_SLITS] { g.props.push(Prop { mesh: KIT_MESH + piece, m: if shared && piece != K_SLITS { m.scale(1.0, 1.0, half / WEDGE_R) } else { m }, col: plain, r: 6.0, girth: half + 0.2, top: 8.9 }) }
+        // A gilded lion on the outer face, over the open leaves; shared towers have banners beside it.
+        g.props.push(Prop { mesh: KIT_MESH + K_MASK, m: m.move_by(TOWER_D - 0.13, 5.45, 0.0).rot_z(-0.036), col: plain, r: 1.4, girth: half + 0.2, top: 3.6 })
+        if shared { for z in [-1.75f32, 1.75] { g.props.push(Prop { mesh: KIT_MESH + hanging, m: m.move_by(TOWER_D - 0.12, 7.55, z).rot_z(-0.036).scale(1.0, 0.68, 0.9), col, r: 3.0, girth: half + 0.2, top: 1.3 }) } }
+        g.props.push(Prop { mesh: KIT_MESH + hanging, m: m.rot_y(sim.PI).move_by(TOWER_D - 0.01, 5.9, 0.0).rot_z(-0.036), col, r: 3.0, girth: half + 0.2, top: 3.0 })
+        let wide = half * (1.0 + (if shared { WEDGE * TOWER_D } else { 0.0 })) - 0.06
+        let (a, b) = (m.point(v3(0.0, 0.0, 0.15 - half)), m.point(v3(0.0, 0.0, half - 0.15)))
+        g.screens.push(Screen { a: sim.v2(a.x, -a.z), b: sim.v2(b.x, -b.z), top: 7.9 })
+        // Along +z lies the gate before this tower, by heading.
+        if i > 0 { g.leaf_door(m, wide, col) }
+        if i < gates.len() { g.leaf_door(m, 0.0 - wide, col) }
+        // Nothing grows in front of it either.
+        for out in [0.0f32, 3.5] {
+            let p = m.point(v3(out, 0.0, 0.0))
+            claim(mut taken, sim.v2(p.x, -p.z), half + 1.0)
+        }
+    }
+    // The wall, from the last tower round the back to the first. It swings out behind the terrace.
+    let from = edges[gates.len() - 1].1.sub(heart).angle() + (TOWER_R * 2.0 - 0.4) / WALL_R
+    let whole = sim.wrap_angle(edges[0].0.sub(heart).angle() - (TOWER_R * 2.0 - 0.4) / WALL_R - from) + sim.TAU
+    let line: Vec<sim.V2> = []
+    let ran: Vec<f32> = [0.0]
+    for k in 0..401u64 {
+        let a = from + whole * k.to_f32() / 400.0
+        let off = sim.fabs(sim.wrap_angle(a - back_of(jade)))
+        line.push(heart.add(sim.from_angle(a).mul(sim.mix(WALL_R, BACK_R, std.f32.smoothstep(1.80, 1.48, off)))))
+        if k > 0 { ran.push(ran[k - 1] + line[k].dist(line[k - 1])) }
+    }
+    let n = std.f32.round(ran[400] / 2.0).to_u64()
+    let at: u64 = 0
+    let last = line[0]
+    for k in 0..n {
+        while at < 400 && ran[at] < ran[400] * (k + 1).to_f32() / n.to_f32() { at += 1 }
+        let d = line[at].sub(last)
+        let mid = last.add(line[at]).mul(0.5)
+        let m = Mat.at(lift(mid, 0.0)).rot_y(sim.v2(d.y, -d.x).angle())
+        last = line[at]
+        claim(mut taken, mid, 1.7)
+        g.props.push(Prop { mesh: KIT_MESH + K_CURTAIN, m: m.scale(1.0, 1.0, d.length() * 0.5), col: plain, r: 3.6, girth: 1.4, top: 5.6 })
+        if k % 6 == 3 { g.props.push(Prop { mesh: KIT_MESH + hanging, m: m.rot_y(sim.PI).move_by(0.79, 4.45, 0.0), col, r: 3.0, girth: 1.4, top: 1.1 }) }
+    }
+}
+
+/// A place on the terrace or before it, `off` round from straight back and `out` from the heart at `m`.
+priv fn Mat.round(m: Mat, off: f32, out: f32) -> Mat { m.rot_y(off).move_by(out, 0.0, 0.0) }
+
+/// The court's floor with the crane in it, and the terrace behind: halls up their steps, a balustrade
+/// between them, maples behind that, and a lantern to each side of every stair.
+priv fn crane_court(mut g: Ground, mut taken: Vec<bool>, jade: bool) {
+    let r = sim.Rng.new(911)
+    let heart = heart_of(jade)
+    let back = back_of(jade)
+    let col = team_color(if jade { .Jade } else { .Cinder })
+    let plain = v3(1.0, 1.0, 1.0)
+    let mid = heart.sub(sim.from_angle(back).mul(1.4142))
+    let floor = Mat.at(lift(mid, 0.0)).rot_y(back)
+    g.props.push(Prop { mesh: KIT_MESH + K_FLOOR, m: floor, col: plain, r: 20.0 })
+    g.props.push(Prop { mesh: KIT_MESH + K_CRANE, m: floor, col: plain, glow: 0.10, r: 13.5, far: 90.0 })
+    claim(mut taken, mid, FLOOR_R)
+    claim(mut taken, heart.add(sim.from_angle(back).mul(6.0)), 18.5)
+    let base = Mat.at(lift(heart, COURT_Y)).rot_y(back)
+    g.props.push(Prop { mesh: KIT_MESH + K_TERRACE, m: base, col: plain, r: 22.0 })
+    for a in HALLS {
+        g.props.push(Prop { mesh: KIT_MESH + K_HALL, m: base.round(a, 19.95).move_by(0.0, TERRACE_Y - 0.36, 0.0).rot_y(sim.PI), col, r: 6.0, girth: 3.4, top: 5.2 })
+        g.props.push(Prop { mesh: KIT_MESH + K_COURT_STAIR, m: base.round(a, TERRACE_R).rot_y(sim.PI), col: plain, r: 2.8 })
+        for s in [-1.0f32, 1.0] { g.props.push(Prop { mesh: KIT_MESH + K_COURT_LAMP, m: base.round(a + s * 0.150, 17.70), col: lamp_color(M_LANTERN), r: 1.6, girth: 0.4, top: 2.2, far: 95.0, halo: 1.6, lamp: 1.45 }) }
+    }
+    // The balustrade: a run between each pair of stairs, and one at either end.
+    for k in 0..HALLS.len() + 1 {
+        let a = if k == 0 { 0.03 - TERRACE_A } else { HALLS[k - 1] + 0.112 }
+        let b = if k == HALLS.len() { TERRACE_A - 0.03 } else { HALLS[k] - 0.112 }
+        let out = TERRACE_R + 0.18
+        let bays = std.f32.round((b - a) * out / 1.30)
+        for i in 0..bays.to_u64() + 1 {
+            let t = a + (b - a) * i.to_f32() / bays
+            g.props.push(Prop { mesh: KIT_MESH + K_BUD, m: base.round(t, out).move_by(0.0, TERRACE_Y, 0.0), col: plain, r: 0.9, far: 90.0 })
+            if i == bays.to_u64() { continue }
+            let half = (b - a) * 0.5 / bays
+            g.props.push(Prop { mesh: KIT_MESH + K_RAIL, m: base.round(t + half, out).move_by(0.0, TERRACE_Y, 0.0).rot_y(sim.PI * 0.5).scale(half * 2.0 * out - 0.34, 0.68, 0.85), col: plain, r: 0.9, far: 90.0 })
+        }
+    }
+    for (a, out) in [(-1.34f32, 19.9f32), (-0.775, 20.0), (-0.17, 20.1), (0.17, 20.1), (0.775, 20.0), (1.34, 19.9)] {
+        let s = r.span(0.95, 1.12)
+        g.props.push(Prop { mesh: KIT_MESH + K_RED_MAPLE, m: base.round(a, out).move_by(0.0, TERRACE_Y - 0.05, 0.0).rot_y(r.span(0.0, 6.0)).scale(s, s, s), col: v3(0.470, 0.050, 0.060), r: 3.8, girth: 2.0 * s, top: 4.8 * s })
+        for j in 0..2u64 {
+            let k = r.span(0.45, 0.75)
+            g.props.push(Prop { mesh: KIT_MESH + K_BOULDER + j, m: base.round(a + (j.to_f32() - 0.5) * 0.11, 19.35).move_by(0.0, TERRACE_Y - 0.12, 0.0).rot_y(r.span(0.0, 6.0)).scale(k, k, k), col: plain, r: 1.0, far: 80.0 })
+        }
+        // The leaves it has dropped, on the paving in front.
+        for _ in 0..3u64 { g.props.push(Prop { mesh: KIT_MESH + K_LEAVES, m: base.round(a + r.span(-0.24, 0.24), r.span(12.0, 16.8)).move_by(0.0, FLOOR_Y - COURT_Y - 0.045, 0.0).rot_y(r.span(0.0, 6.0)), col: v3(0.420, 0.045, 0.045), r: 1.8, far: 45.0 }) }
+    }
+    let f = sim.fountain(if jade { .Jade } else { .Cinder })
+    g.props.push(Prop { mesh: M_WELL, m: g.mat(f, 0.0, 0.0), col: col.mul(1.3), glow: 0.4, r: 3.0, halo: 2.6, lamp: 0.8 })
+}

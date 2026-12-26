@@ -16,6 +16,7 @@ enum { TEXTURES = 4, FLIGHT = 3, SAMPLES = 4, GLOWS = 8, PIECES = 256 };
 #define SHADE_SRC(...) #__VA_ARGS__
 static const char *shade_src =
 #include "shade.inc"
+#include "effects.inc"
 ;
 
 // Metal leaves smoothstep undefined when the edges run high to low, and shade.inc uses that.
@@ -60,18 +61,20 @@ typedef struct { Run *runs; size_t count, room; } View;
 
 static id<MTLDevice> device;
 static id<MTLCommandQueue> queue;
-static id<MTLRenderPipelineState> p_shadow, p_shadow_body, p_wide, p_wide_body, p_solid, p_fade, p_water, p_fx, p_quad, p_sky;
+static id<MTLRenderPipelineState> p_shadow, p_shadow_body, p_wide, p_wide_body, p_solid, p_fade, p_water, p_quad, p_sky;
 static id<MTLRenderPipelineState> p_body[2], p_body_fade[2], p_dressed[2], p_dressed_fade[2];  // by PLACE or PERSON
+static id<MTLRenderPipelineState> p_cut, p_cut_fade, p_shadow_cut, p_wide_cut;
+static id<MTLRenderPipelineState> p_fx[3];  // plain effects, magic, and marks on the ground
 static id<MTLComputePipelineState> p_cells;
-static id<MTLRenderPipelineState> p_air, p_smooth_x, p_smooth_y, p_pick, p_shrink, p_spread, p_final;
+static id<MTLRenderPipelineState> p_air, p_smooth_x, p_smooth_y, p_pick, p_shrink, p_spread, p_final, p_final_court, p_streaks;
 static id<MTLDepthStencilState> d_write, d_read, d_off;
 static id<MTLTexture> t_cells, t_ways, t_grain, t_near, t_far, t_far_next, t_color, t_depth, t_out, slots[TEXTURES];
-static id<MTLTexture> t_scene, t_flat, t_air, t_half, glow_down[GLOWS], glow_up[GLOWS];  // t_flat: the depth of t_scene
+static id<MTLTexture> t_scene, t_flat, t_air, t_half, t_streaks, glow_down[GLOWS], glow_up[GLOWS];  // t_flat: the depth of t_scene
 static NSUInteger glows;
 static AbPace pace;
 static _Atomic double took;  // milliseconds of GPU time for the last finished frame
 static id<MTLBuffer> insts[FLIGHT], quads[FLIGHT], bodies[FLIGHT], bones[FLIGHT];
-typedef struct Model { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span[2]; } Model;  // set: one more than its number, or 0; span: see dressed_v
+typedef struct Model { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span[2]; BOOL cut; } Model;  // set: one more than its number, or 0; span: see dressed_v
 
 static Mesh meshes[MESHES];
 static Model models[MODELS];
@@ -127,16 +130,19 @@ static AshenDelegate *delegate;
 
 enum { DEPTH_ONLY, WIDE_DEPTH_ONLY, SCENE, SCENE_BLEND, SCENE_OVER, SCREEN, SCREEN_BLEND, AIR_PASS, GLOW_PASS };
 
-enum { PLACE, PERSON, EITHER };
+enum { PLACE, PERSON, EITHER, COURT, FAMILY };  // which shader to build; COURT is for the finished picture near a temple, and FAMILY on for effects
 
 static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSString *f, int kind, int who) {
     MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
     d.vertexFunction = [lib newFunctionWithName:v];
     if (f) {
         MTLFunctionConstantValues *fixed = [MTLFunctionConstantValues new];
-        BOOL person = who != PLACE, place = who != PERSON;
+        BOOL person = who != PLACE, place = who != PERSON, court = who == COURT;
         [fixed setConstantValue:&person type:MTLDataTypeBool atIndex:0];
         [fixed setConstantValue:&place type:MTLDataTypeBool atIndex:1];
+        [fixed setConstantValue:&court type:MTLDataTypeBool atIndex:2];
+        int family = MAX(who - FAMILY, 0);
+        [fixed setConstantValue:&family type:MTLDataTypeInt atIndex:3];
         d.fragmentFunction = [lib newFunctionWithName:f constantValues:fixed error:nil];
     }
     if (!d.vertexFunction || (f && !d.fragmentFunction)) {
@@ -147,6 +153,7 @@ static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSSt
     if (kind <= SCENE) d.depthAttachmentPixelFormat = kind == WIDE_DEPTH_ONLY ? MTLPixelFormatDepth16Unorm : MTLPixelFormatDepth32Float;
     if (kind == SCENE) {
         d.rasterSampleCount = SAMPLES;
+        d.alphaToCoverageEnabled = [f hasPrefix:@"cut_"];
         c.pixelFormat = MTLPixelFormatRG11B10Float;
     } else if (kind == AIR_PASS) c.pixelFormat = MTLPixelFormatRGBA16Float;
     else if (kind == GLOW_PASS || kind == SCENE_BLEND || kind == SCENE_OVER) c.pixelFormat = MTLPixelFormatRG11B10Float;
@@ -269,11 +276,16 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         for (int who = PLACE; who <= PERSON; who++) p_body_fade[who] = pipeline(lib, @"body_v", @"fade_f", SCENE, who);
         for (int who = PLACE; who <= PERSON; who++) p_dressed[who] = pipeline(lib, @"dressed_v", @"dressed_f", SCENE, who);
         for (int who = PLACE; who <= PERSON; who++) p_dressed_fade[who] = pipeline(lib, @"dressed_v", @"dressed_fade_f", SCENE, who);
+        p_cut = pipeline(lib, @"dressed_v", @"cut_f", SCENE, PLACE);
+        p_cut_fade = pipeline(lib, @"dressed_v", @"cut_fade_f", SCENE, PLACE);
+        p_shadow_cut = pipeline(lib, @"shadow_cut_v", @"shadow_cut_f", DEPTH_ONLY, EITHER);
+        p_wide_cut = pipeline(lib, @"shadow_cut_v", @"shadow_cut_f", WIDE_DEPTH_ONLY, EITHER);
+        if (!p_cut || !p_cut_fade || !p_shadow_cut || !p_wide_cut) return 3;
         p_solid = pipeline(lib, @"solid_v", @"solid_f", SCENE, EITHER);
         p_fade = pipeline(lib, @"solid_v", @"fade_f", SCENE, EITHER);
         p_sky = pipeline(lib, @"full_v", @"sky_f", SCENE, EITHER);
         p_water = pipeline(lib, @"solid_v", @"water_f", SCENE_OVER, EITHER);
-        p_fx = pipeline(lib, @"fx_v", @"fx_f", SCENE_BLEND, EITHER);
+        for (int k = 0; k < 3; k++) if (!(p_fx[k] = pipeline(lib, @"fx_v", @"fx_f", SCENE_BLEND, FAMILY + k))) return 3;
         p_air = pipeline(lib, @"full_v", @"air_f", AIR_PASS, EITHER);
         p_smooth_x = pipeline(lib, @"full_v", @"smooth_x_f", AIR_PASS, EITHER);
         p_smooth_y = pipeline(lib, @"full_v", @"smooth_y_f", AIR_PASS, EITHER);
@@ -281,9 +293,11 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         p_shrink = pipeline(lib, @"full_v", @"shrink_f", GLOW_PASS, EITHER);
         p_spread = pipeline(lib, @"full_v", @"spread_f", GLOW_PASS, EITHER);
         p_final = pipeline(lib, @"full_v", @"final_f", SCREEN, EITHER);
+        p_streaks = pipeline(lib, @"full_v", @"streaks_f", AIR_PASS, EITHER);
+        p_final_court = pipeline(lib, @"full_v", @"final_f", SCREEN, COURT);
         p_quad = pipeline(lib, @"quad_v", @"quad_f", SCREEN_BLEND, EITHER);
         for (int who = PLACE; who <= PERSON; who++) if (!p_body[who] || !p_body_fade[who] || !p_dressed[who] || !p_dressed_fade[who]) return 3;
-        if (!p_shadow || !p_shadow_body || !p_wide || !p_wide_body || !p_solid || !p_fade || !p_sky || !p_water || !p_fx || !p_air || !p_smooth_x || !p_smooth_y || !p_pick || !p_shrink || !p_spread || !p_final || !p_quad) return 3;
+        if (!p_shadow || !p_shadow_body || !p_wide || !p_wide_body || !p_solid || !p_fade || !p_sky || !p_water || !p_air || !p_smooth_x || !p_smooth_y || !p_pick || !p_shrink || !p_spread || !p_final || !p_final_court || !p_streaks || !p_quad) return 3;
         d_write = depth_state(MTLCompareFunctionLessEqual, YES);
         d_read = depth_state(MTLCompareFunctionLessEqual, NO);
         d_off = depth_state(MTLCompareFunctionAlways, NO);
@@ -536,9 +550,16 @@ void ab_dress(uint32_t model, uint32_t set, float span) {
     models[model].span[0] = span;
 }
 
+void ab_cutout(uint32_t model) {
+    if (model < MODELS) models[model].cut = YES;
+}
+
 void ab_painted(uint32_t model) {
     if (model < MODELS) models[model].span[1] = 1;
 }
+
+static BOOL is_dressed(const Model *m) { return m && m->set && sets[m->set - 1].pictures[AB_COLOR]; }
+static BOOL is_cut(const Model *m) { return is_dressed(m) && m->cut; }
 
 // Where a frame's instances and bodies go, once for each view that sees them.
 typedef struct { AbInst *insts; AbBody *bodies; uint32_t inst, body; } Room;
@@ -549,6 +570,7 @@ static void look_at_range(int view, const AbEyes *eyes, Room *to, const AbInst *
     uint32_t first = to->inst;
     for (uint32_t i = r.first; i < r.first + r.count; i++) {
         const AbInst *in = &inst[i];
+        if (view == CAMERA && r.pass != 2 && in->color[3] < AB_FAINT) continue;  // a ribbon may start from nothing
         if (mesh->count == 1 && !ab_seen(eyes, view, ab_placed(mesh->ball, in->row0, in->row1, in->row2))) continue;
         for (uint32_t p = 0; mesh->count > 1 && p < mesh->count; p++) {
             if (ab_in_view(&eyes->sides[view], ab_placed(mesh->pieces[p].ball, in->row0, in->row1, in->row2))) add_run(v, (Run){mesh, NULL, p, to->inst, 1, r.pass});
@@ -565,6 +587,7 @@ static void look_at_bodies(int view, const AbEyes *eyes, Room *to, const AbBody 
         uint32_t first = to->body;
         for (uint32_t i = r.first; i < r.first + r.count; i++) {
             const AbBody *b = &body[i];
+            if (view == CAMERA && b->color[3] < AB_FAINT) continue;
             if (!b->bones || (size_t)b->bone + b->bones > nt || ab_level(eyes, view, m->levels[0].ball, m->until, m->count, b, &t[b->bone]) != level) continue;
             for (uint32_t p = 0; mesh->count > 1 && p < mesh->count; p++) {
                 const AbBone *at = &t[b->bone];
@@ -576,8 +599,6 @@ static void look_at_bodies(int view, const AbEyes *eyes, Room *to, const AbBody 
     }
 }
 
-static BOOL is_dressed(const Model *m) { return m && m->set && sets[m->set - 1].pictures[AB_COLOR]; }
-
 static void draw_run(id<MTLRenderCommandEncoder> e, Run r) {
     const AbPiece *p = &r.mesh->pieces[r.piece];
     [e setVertexBuffer:r.mesh->verts offset:0 atIndex:0];
@@ -585,15 +606,25 @@ static void draw_run(id<MTLRenderCommandEncoder> e, Run r) {
     [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:p->count indexType:MTLIndexTypeUInt32 indexBuffer:r.mesh->index indexBufferOffset:p->first * sizeof(uint32_t) instanceCount:r.count];
 }
 
-enum { ANY, BARE, DRESSED };
+enum { ANY, WHOLE, BARE, DRESSED, CUT };
 
-// Draws the runs of one pass: all of them, or only the models without textures, or only those with,
-// and then only the people or the places.
+static BOOL is_wanted(const Model *m, int which) {
+    switch (which) {
+        case ANY: return YES;
+        case CUT: return is_cut(m);
+        case WHOLE: return !is_cut(m);
+        case BARE: return !is_dressed(m);
+        default: return is_dressed(m) && !is_cut(m);
+    }
+}
+
+// Draws the runs of one pass that are wanted: any, or models that are whole or cut, bare or dressed, and
+// then only the people or the places.
 static void draw_pass(id<MTLRenderCommandEncoder> e, const View *v, uint32_t pass, int which, int who) {
     for (size_t k = 0; k < v->count; k++) {
         Run r = v->runs[k];
-        if (r.pass != pass || (which != ANY && is_dressed(r.model) != (which == DRESSED)) || (who != EITHER && ab_is_person((uint32_t)(r.model - models)) != (who == PERSON))) continue;
-        if (which == DRESSED) {
+        if (r.pass != pass || !is_wanted(r.model, which) || (who != EITHER && ab_is_person((uint32_t)(r.model - models)) != (who == PERSON))) continue;
+        if (which == DRESSED || which == CUT) {
             const Set *set = &sets[r.model->set - 1];
             [e setVertexBytes:r.model->span length:sizeof r.model->span atIndex:5];
             [e setFragmentTexture:set->pictures[AB_COLOR] atIndex:6];
@@ -635,6 +666,7 @@ static void size_targets(NSUInteger w, NSUInteger h) {
     NSUInteger part = h > 1000 ? 3 : 2;
     t_air = target(MTLPixelFormatRGBA16Float, (w + part - 1) / part, (h + part - 1) / part, 1, READ);
     t_half = target(MTLPixelFormatRGBA16Float, t_air.width, t_air.height, 1, READ);
+    t_streaks = target(MTLPixelFormatRGBA16Float, t_air.width, t_air.height, 1, READ);
     for (glows = 0; glows < GLOWS && (glows == 0 || h > 20); glows++) {
         w = glows ? (w + 1) / 2 : (w + 3) / 4;
         h = glows ? (h + 1) / 2 : (h + 3) / 4;
@@ -699,7 +731,12 @@ static void draw_wide(id<MTLCommandBuffer> cb, BOOL all) {
             still.next++;
             still.skip = 0;
         }
-        [e setRenderPipelineState:body ? p_wide_body : p_wide];
+        BOOL holes = body && is_cut(r.model);
+        [e setRenderPipelineState:holes ? p_wide_cut : body ? p_wide_body : p_wide];
+        if (holes) {
+            [e setVertexBytes:r.model->span length:sizeof r.model->span atIndex:5];
+            [e setFragmentTexture:sets[r.model->set - 1].pictures[AB_COLOR] atIndex:6];
+        }
         [e setVertexBuffer:body ? still.bodies : still.insts offset:0 atIndex:1];
         draw_run(e, r);
         left -= MIN(left, each * r.count);
@@ -731,8 +768,11 @@ static void draw_shadow(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger 
     [e setRenderPipelineState:p_shadow_body];
     [e setVertexBuffer:bodies[f] offset:0 atIndex:1];
     [e setVertexBuffer:bones[f] offset:0 atIndex:4];
-    draw_pass(e, &views[NEAR_SHADOW], 4, ANY, EITHER);
-    draw_pass(e, &views[NEAR_SHADOW], 5, ANY, EITHER);
+    draw_pass(e, &views[NEAR_SHADOW], 4, WHOLE, EITHER);
+    draw_pass(e, &views[NEAR_SHADOW], 5, WHOLE, EITHER);
+    [e setRenderPipelineState:p_shadow_cut];
+    draw_pass(e, &views[NEAR_SHADOW], 4, CUT, EITHER);
+    draw_pass(e, &views[NEAR_SHADOW], 5, CUT, EITHER);
     [e endEncoding];
 }
 
@@ -809,6 +849,10 @@ static void draw_scene(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
         draw_pass(e, &views[CAMERA], 5, DRESSED, who);
     }
     [e setCullMode:MTLCullModeNone];
+    [e setRenderPipelineState:p_cut];
+    draw_pass(e, &views[CAMERA], 4, CUT, EITHER);
+    [e setRenderPipelineState:p_cut_fade];
+    draw_pass(e, &views[CAMERA], 5, CUT, EITHER);
     [e setDepthStencilState:d_read];
     [e setRenderPipelineState:p_sky];  // at the far plane, so only where nothing stands
     [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
@@ -837,8 +881,15 @@ static void draw_clear(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
         [e setRenderPipelineState:p_water];
         draw_pass(e, &views[CAMERA], 1, ANY, EITHER);
     }
-    [e setRenderPipelineState:p_fx];
-    draw_pass(e, &views[CAMERA], 2, ANY, EITHER);
+    // scene/frame.blood gives each family a range of its own, so its first effect speaks for all.
+    const AbInst *all = insts[f].contents;
+    for (size_t k = 0; k < views[CAMERA].count; k++) {
+        Run r = views[CAMERA].runs[k];
+        if (r.pass != 2) continue;
+        float shape = all[r.first].misc[0];
+        [e setRenderPipelineState:p_fx[shape < 8.5f ? 0 : shape > 10.5f && shape < 19.5f ? 2 : 1]];
+        draw_run(e, r);
+    }
     [e endEncoding];
 }
 
@@ -849,6 +900,7 @@ static void draw_air(id<MTLCommandBuffer> cb, const AbGlobals *g) {
     finish(e);
     finish(fill_screen(cb, p_smooth_x, t_half, t_air, g));
     finish(fill_screen(cb, p_smooth_y, t_air, t_half, g));
+    if (g->weather[2] > 0) finish(fill_screen(cb, p_streaks, t_streaks, t_flat, g));
 }
 
 static void draw_glow(id<MTLCommandBuffer> cb, const AbGlobals *g) {
@@ -862,12 +914,13 @@ static void draw_glow(id<MTLCommandBuffer> cb, const AbGlobals *g) {
 
 // The finished picture, with the HUD on top.
 static void draw_final(id<MTLCommandBuffer> cb, const AbGlobals *g, id<MTLTexture> out, id<MTLBuffer> qb, size_t nq) {
-    id<MTLRenderCommandEncoder> e = fill_screen(cb, p_final, out, t_scene, g);
+    id<MTLRenderCommandEncoder> e = fill_screen(cb, g->weather[2] > 0 ? p_final_court : p_final, out, t_scene, g);
     float size[4] = {out.width, out.height, 2 * t_air.width, 2 * t_air.height};
     [e setFragmentBytes:size length:sizeof size atIndex:3];
     [e setFragmentTexture:t_air atIndex:1];
     [e setFragmentTexture:glows > 1 ? glow_up[0] : glow_down[0] atIndex:2];
     [e setFragmentTexture:t_flat atIndex:3];
+    [e setFragmentTexture:t_streaks atIndex:4];
     [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     if (nq && slots[0] && slots[1]) {
         [e setRenderPipelineState:p_quad];

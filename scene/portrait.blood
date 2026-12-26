@@ -3,7 +3,7 @@ namespace scene
 
 /// How much of the picture's height a champion of `tall` metres takes, and where their feet stand in it.
 const PORTRAIT_SHARE: f32 = 0.66
-const PORTRAIT_FEET: f32 = 0.82
+const PORTRAIT_FEET: f32 = 0.77
 const PORTRAIT_FOV: f32 = 0.62
 
 /// Places the camera before a champion who stands at `at` and faces `fwd`, right of the panel, and lights

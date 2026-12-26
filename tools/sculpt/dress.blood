@@ -26,7 +26,7 @@ priv fn one_side(mut m: Raw) {
 }
 fn front_of(m: Raw, t: u64) -> bool { m.spot[m.tri[t * 3].to_u64()].face + m.spot[m.tri[t * 3 + 1].to_u64()].face + m.spot[m.tri[t * 3 + 2].to_u64()].face > 2.5 }
 /// How many of the thinned part's triangles the model has for each one.
-priv fn copies(m: Raw) -> u64 { (if m.twin { 2 } else { 1u64 }) * (if m.sheet.x > 0.0 { 2 } else { 1u64 }) }
+priv fn copies(m: Raw) -> u64 { (if m.twin { 2 } else { 1u64 }) * (if m.sheet.x > 0.0 || m.backs { 2 } else { 1u64 }) }
 
 /// The folds up to `err` as a table: where each vertex ends up.
 priv fn gather(n: u64, folds: [Fold], err: f32) -> Vec<u32> {
@@ -59,9 +59,9 @@ priv fn budget(parts: [(u64, Vec<Fold>, f32, u64)], count: u64) -> f32 {
 }
 
 priv fn thinned(p: Piece, err: f32, crumb: f32, level: u64) -> Raw {
-    if err < 0.0 { return Raw { twin: p.full.twin, sheet: p.full.sheet, last: p.full.last, ..Raw.new() } }
+    if err < 0.0 { return Raw { twin: p.full.twin, backs: p.full.backs, sheet: p.full.sheet, last: p.full.last, ..Raw.new() } }
     let map = gather(p.full.spot.len(), p.folds, lo(err / care_at(p.full, level), RAGS))
-    let out = Raw { spot: [], coat: [], skin: [], tri: [], norm: [], care: ab(p.full.care), afar: p.full.afar, last: p.full.last, fine: p.full.fine, sheet: p.full.sheet, twin: p.full.twin, swap: p.full.swap }
+    let out = Raw { spot: [], coat: [], skin: [], tri: [], norm: [], care: ab(p.full.care), afar: p.full.afar, last: p.full.last, fine: p.full.fine, sheet: p.full.sheet, twin: p.full.twin, swap: p.full.swap, backs: p.full.backs, puff: p.full.puff }
     let name = Vec.filled<u32>(map.len(), NONE)
     for t in 0..std.num.min(p.full.decor, p.full.tri.len() / 3) {
         if p.full.sheet.x > 0.0 && !front_of(p.full, t) { continue }
@@ -74,6 +74,7 @@ priv fn thinned(p: Piece, err: f32, crumb: f32, level: u64) -> Raw {
                 out.spot.push(p.full.spot[k])
                 out.coat.push(p.full.coat[k])
                 out.skin.push(p.full.skin[k])
+                if !p.full.inner.is_empty() { out.inner.push(p.full.inner[k]) }
             }
             out.tri.push(name[k])
         }
@@ -292,15 +293,23 @@ pub fn dress(name: str, pieces: [Piece], poses: [Vec<scene.Mat>], plan: Plan, te
         if plan.counts[l] == 0 { break }
         let (raws, err) = if l == 0 { whittle(pieces, 0, plan.counts[0], poses, plan) } else { whittle(next, l, plan.counts[l], poses, plan) }
         errs.push(err)
+        if plan.tell {
+            std.sys.Stdio.write_out("  level $l, triangles by part:")?
+            for k in 0..raws.len() { std.sys.Stdio.write_out(" $k:${raws[k].tri.len() / 3 * copies(raws[k])}${if l == 0 && !raws[k].inner.is_empty() { "(lining ${(lining(raws[k]) * 100.0).to_u64()}%)" } else { "" }}")? }
+            std.sys.Stdio.write_out("\n")?
+        }
         if l == 0 {
             for k in 0..pieces.len() {
                 let n = cracks(thinned(pieces[k], err, 0.0, 0))
                 if n > 0 { std.sys.Stdio.write_out("$name: part $k has $n cracks\n")? }
             }
         }
-        next = std.tasks.par_map_dynamic(raws, 1, { m => begin(m.clone(), plan.unit) })
+        // Plates start again from the sculpt, whose rim is clean; what is hidden was cut from the rest raggedly.
+        let which: Vec<u64> = [k for k in 0..raws.len()]
+        next = std.tasks.par_map_dynamic(which, 1, { k => begin(if l == 0 && !pieces[k].full.inner.is_empty() { unlined(pieces[k].full, lining(raws[k]) > 0.12) } else { raws[k].clone() }, plan.unit) })
         for m in raws {
             let whole = backed(m)
+            if l > 0 && m.puff > 0.0 { for s in mut whole.spot { s.p = s.p.add(s.n.mul(lo(err, RAGS) * m.puff)) } }
             let first = charts.len()
             let chart = cut_out(whole, lows.len(), mut charts)
             for c in first..charts.len() { charts[c].dense *= SHARE[l] }
@@ -407,9 +416,39 @@ priv fn top_of(mut root: Vec<u32>, i: u32) -> u32 {
     k
 }
 
+/// The share of a plate's surface that is its inside, once what is hidden has gone.
+priv fn lining(m: Raw) -> f32 {
+    let (all, inside) = (1.0e-9f32, 0.0f32)
+    for t in 0..m.tri.len() / 3 {
+        let q = [m.tri[t * 3].to_u64(), m.tri[t * 3 + 1].to_u64(), m.tri[t * 3 + 2].to_u64()]
+        let size = m.spot[q[1]].p.sub(m.spot[q[0]].p).cross(m.spot[q[2]].p.sub(m.spot[q[0]].p)).length()
+        all += size
+        if m.inner[q[0]] && m.inner[q[1]] && m.inner[q[2]] { inside += size }
+    }
+    inside / all
+}
+/// A plate without its inside, to be given a back if that can be seen. Anything else stays as it is.
+priv fn unlined(m: Raw, back: bool) -> Raw {
+    let o = m.clone()
+    if m.inner.is_empty() || m.tri.is_empty() { return move o }
+    o.tri.clear()
+    for t in 0..std.num.min(m.decor, m.tri.len() / 3) {
+        let n: u64 = 0
+        for e in 0..3u64 { if m.inner[m.tri[t * 3 + e].to_u64()] { n += 1 } }
+        if n < 2 { for e in 0..3u64 { o.tri.push(m.tri[t * 3 + e]) } }
+    }
+    o.norm.clear()
+    o.inner.clear()
+    o.decor = 0xffffffff
+    o.backs = back
+    move o
+}
+
+/// Gives a sheet, or a plate without its inside, its back: a little way behind its front and turned
+/// over, and joined to it along the border, so that nobody sees between them.
 priv fn backed(m: Raw) -> Raw {
     let o = m.clone()
-    if m.sheet.x == 0.0 { return move o }
+    if m.sheet.x == 0.0 && !m.backs { return move o }
     // The way each place faces, by the triangles it has now.
     let way = Vec.filled<scene.V3>(m.spot.len(), v(0.0, 0.0, 0.0))
     for t in 0..m.tri.len() / 3 {
@@ -429,7 +468,7 @@ priv fn backed(m: Raw) -> Raw {
     for t in 0..m.tri.len() / 3 {
         for e in 0..3u64 {
             let (a, b) = (m.tri[t * 3 + e], m.tri[t * 3 + (e + 1) % 3])
-            if !border.contains(if a < b { (a, b) } else { (b, a) }) { continue }
+            if !border.contains(if a < b { (a, b) } else { (b, a) }) || (m.twin && m.spot[a.to_u64()].p.z == 0.0 && m.spot[b.to_u64()].p.z == 0.0) { continue }
             for i in [a, first + a, b, b, first + a, first + b] { o.tri.push(i) }
         }
     }

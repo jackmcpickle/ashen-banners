@@ -26,6 +26,8 @@ pub struct Stage {
     /// has to keep its own time.
     fell: f32 = -1.0
     cast: Cast
+    /// What each soldier is doing, by slot.
+    troops: Vec<TroopMark>
 }
 
 pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
@@ -34,17 +36,18 @@ pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
         ground: move ground, fonts: move fonts, frame: Frame.new(), fx: Effects.new(), notes: [],
         cam: Camera.look(v3(0.0, 10.0, 0.0), v3(1.0, 9.0, 0.0), 1.0), focus: v3(0.0, 0.0, 0.0), time: 0.0,
         motions: Vec.filled<Motion>(sim.MAX_UNITS, Motion {}), shown: Vec.filled<f32>(n, 1.0), bodies: Vec.filled<f32>(sim.MAX_UNITS, 1.0),
-        cast: Cast.new(),
+        cast: Cast.new(), troops: Vec.filled<TroopMark>(sim.MAX_UNITS, TroopMark {}),
     }
 }
 
 /// Call once after every sim step, while its events are still there.
 pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
     s.fx.listen(w, s.ground, seat)
-    s.fx.step(sim.DT)
+    s.fx.step(s.ground, sim.DT)
     listen_news(mut s.notes, w, w.heroes[seat.to_u64()].team, seat)
     for n in mut s.notes { n.t += sim.DT }
     s.notes.drop_front(s.notes.find_index(|n| n.t <= 4.2) ?? s.notes.len())
+    for i in 0..sim.MAX_UNITS { if w.units[i].alive && w.units[i].kind.troop() { s.troops[i].step(w.units[i], sim.DT) } }
     for k in 0..sim.HEROES {
         if !sculpted(w.heroes[k].id.to_u64()) { continue }
         let u = w.units[w.heroes[k].unit.ix.to_u64()]
@@ -137,8 +140,32 @@ priv fn Stage.ease_to(s: Stage, now: f32, want: f32) -> f32 {
     if sim.fabs(v - want) < 0.02 { want } else { v }
 }
 
+/// Whether a wall stands between `eye` and all of what's within `r` of `at`, and as high above it.
+pub fn Screen.covers(w: Screen, eye: V3, at: V3, r: f32) -> bool {
+    let e = sim.v2(eye.x, -eye.z)
+    let q = sim.v2(at.x, -at.z).sub(e)
+    let (a, b) = (w.a.sub(e), w.b.sub(e))
+    // Turned so that `b` lies to the left of `a`.
+    if a.x * b.y < a.y * b.x { std.mem.swap(mut a, mut b) }
+    if a.x * q.y - a.y * q.x < r * a.length() || q.x * b.y - q.y * b.x < r * b.length() { return false }
+    // How much of the way there the wall stands, at the nearest and at the farthest.
+    let d = q.length()
+    let along = b.sub(a)
+    let near = sim.fabs(a.x * b.y - a.y * b.x) / sim.fmax(along.length(), 0.01)
+    let far = sim.fmax(a.length(), b.length())
+    if d - r < far { return false }
+    let rise = at.y + r - eye.y
+    sim.fmax(eye.y + rise * near / d, eye.y + rise * far / d) < w.top
+}
+
 pub fn Stage.scenery(mut s: Stage) {
     let c = s.cam
+    // Towers near enough to hide much.
+    let walls: Vec<Screen> = []
+    for w in s.ground.screens {
+        let mid = lift(w.a.add(w.b).mul(0.5), 0.0)
+        if mid.sub(c.eye).length() < 32.0 && c.sees(mid, 4.0, 40.0) { walls.push(w) }
+    }
     for p in s.ground.vista { if c.sees(p.m.t, p.r, 245.0) { s.frame.put_prop(p.mesh, p.m, p.col, 1.0, 0.0) } }
     let focus = v3(s.focus.x, 0.0, s.focus.z)
     for cy in 0..CELLS {
@@ -156,6 +183,7 @@ pub fn Stage.scenery(mut s: Stage) {
                 let d = p.m.t.sub(c.eye).length()
                 if d > p.far { continue }
                 if !(near && p.girth > 0.0) && !c.sees(p.m.t, p.r, 125.0) { continue }
+                if d > 26.0 && walls.any(|w| w.covers(c.eye, p.m.t, p.r)) { continue }
                 let show: f32 = 1.0
                 if p.girth > 0.0 && (d < 26.0 || s.shown[i] < 1.0) {
                     show = s.ease_to(s.shown[i], if s.hides(p.m.t, p.girth, p.top) { 0.0 } else { 1.0 })
@@ -197,7 +225,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         let h = s.height(w, p)
         let at = lift(p, h + u.z)
         let big: f32 = if u.kind is .Citadel { 10.5 } else if u.kind is .Tower { 9.0 } else if u.kind.boss() { 6.0 } else { 1.8 }
-        if !u.kind.fixed() {
+        if !u.kind.fixed() && !u.kind.troop() {
             let o = s.motions[i]
             o.follow(w, u, s.time, s.dt)
             s.motions[i] = o
@@ -209,7 +237,8 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         if !mine {
             let blocks = match u.kind {
                 .Tower => s.hides(at, 2.6, 9.0), .Citadel => s.hides(at, 3.8, 10.2), .Wall => s.hides(at, 2.0, 3.2), .Sleeper | .Serpent => s.hides(at, 1.6, 5.0)
-                _ => at.add(v3(0.0, 1.0, 0.0)).sub(c.eye).length() < 2.6
+                // A captain's banner would fill the view.
+                _ => at.add(v3(0.0, 1.0, 0.0)).sub(c.eye).length() < (if u.kind is .Captain { 4.4 } else { 2.6 })
             }
             show = s.ease_to(s.bodies[i], if blocks { 0.0 } else { 1.0 })
             s.bodies[i] = show
@@ -229,14 +258,18 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         let seat_of = u.hero.to_u64()
         if u.kind is .Hero && sculpted(w.heroes[seat_of].id.to_u64()) {
             s.cast.draw(mut s.frame, seat_of, w.heroes[seat_of].id.to_u64(), Mat.at(at).rot_y(u.facing), team_color(u.team), alpha, show, if u.flash > 0.0 { 0.30 } else { 0.0 })
-        } else { draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, s.motions[i]) }
+        } else if u.kind.troop() { draw_troop(mut s.frame, s.troops[i], u, i, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, alpha, sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.30) }
+        else { draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, s.motions[i]) }
         s.frame.rim = 0.0
         if show < 1.0 { thin(mut s.frame, marks, show) }
         let ground_at = lift(p, h + 0.07)
         if !u.kind.fixed() && !(u.act is .Dead) { shade(mut s.frame, ground_at, u.radius * 1.9) }
         if u.kind is .Hero && !(u.act is .Dead) {
             foot_ring(mut s.frame, ground_at, 1.05, if mine { v3(1.0, 0.85, 0.45) } else { team_ui(u.team) }, if mine { 0.6 } else { 0.9 })
-            if u.shield_t > 0.0 && u.shield > 0.0 { ward(mut s.frame, at, s.time) }
+            if u.shield_t > 0.0 && u.shield > 0.0 {
+                // Bao Tie's own shield is amber; anyone else's, and what he's lent, is a pair of rings.
+                if w.heroes[u.hero.to_u64()].id == 2 { stonehide(mut s.frame, at, s.time, sim.clampf(u.shield / 200.0, 0.2, 1.0)) } else { ward(mut s.frame, at, s.time) }
+            }
             if u.bless_t > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 0.3, 0.0)), 1.3, v3(1.0, 0.8, 0.35), 0.16) }
         }
         if u.kind is .Tower && !(u.act is .Dead) {
@@ -248,8 +281,8 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
     }
     mist(mut s.frame, c, s.time)
     if !fallen { s.fell = -1.0 }
-    draw_shots(mut s.frame, w, s.ground, c, alpha)
-    s.fx.draw(mut s.frame, c)
+    draw_shots(mut s.frame, w, s.ground, c, alpha, s.fx.magic)
+    s.fx.draw(mut s.frame, s.ground, c)
 }
 
 /// Health bars and jumping numbers.
@@ -262,7 +295,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
         if !hero && !hurt { continue }
         if u.kind is .Wall | .Seal && u.since_hit > 6.0 { continue }
         let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
-        let top: f32 = match u.kind { .Hero => 2.55, .Captain => 2.75, .Clay => 3.2, .Sleeper => 6.4, .Serpent => 5.2, .Tower => 10.2, .Citadel => 11.0, .Wall => 3.6, .Seal => 3.0, _ => 2.15 }
+        let top: f32 = match u.kind { .Hero => 2.55, .Captain => 3.35, .Clay => 3.2, .Sleeper => 6.4, .Serpent => 5.2, .Tower => 10.2, .Citadel => 11.0, .Wall => 3.6, .Seal => 3.0, _ => 2.15 }
         let at = lift(p, s.ground.at(p) + u.z + top)
         if at.sub(s.cam.eye).length() > (if hero || u.kind.fixed() { 62.0 } else { 34.0 }) { continue }
         if s.cam.project(at, sw, sh) is .Some(q) {
@@ -287,13 +320,13 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
     }
 }
 
-/// The champion on show on the title screen, standing before the gate or the keep of their side.
+/// The champion on show on the title screen, standing in the court of their side.
 pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
     let jade = team is .Jade
-    let spot = if jade { sim.v2(31.2, 30.6) } else { sim.mirror(sim.v2(35.5, 34.0)) }
+    // In the middle of the court, with the bell behind.
+    let spot = heart_of(jade)
     let h = s.ground.at(spot)
-    // Turned to the low sun, which stands in the south-west.
-    let face: f32 = 0.785 - sim.PI
+    let face = back_of(jade) + sim.PI
     let at = lift(spot, h)
     // The champion stands right of centre, clear of the panel.
     let fwd = lift(sim.from_angle(face), 0.0)

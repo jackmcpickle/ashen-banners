@@ -1,0 +1,403 @@
+/// Luo Qing, the Twin Swallow: her head and hair.
+namespace tools.sculpt
+
+const LUO_HEAD: scene.V3 = scene.V3 { x: 0.018, y: 1.768, z: 0.0 }
+const LUO_SIZE: f32 = 1.16
+const LUO_SKIN: scene.V3 = scene.V3 { x: 0.470, y: 0.245, z: 0.155 }
+const LUO_INK: scene.V3 = scene.V3 { x: 0.0125, y: 0.0105, z: 0.0135 }
+const LUO_EYE: scene.V3 = scene.V3 { x: 0.0585, y: 0.0020, z: 0.0310 }
+const LUO_EYE_R: f32 = 0.0195
+const LUO_MOUTH: f32 = -0.0590
+
+/// The slit between the lids: long, and lifted at the outer corner.
+priv fn luo_lids(q: scene.V3) -> f32 {
+    let t = (q.z - 0.0135) / 0.0370
+    let s = hi(4.0 * t * (1.0 - t), 0.0)
+    let axis = luo_lid_axis(t)
+    hi(hi(q.y - axis - 0.0084 * std.f32.pow(s, 0.55), axis - 0.0049 * std.f32.pow(s, 0.8) - q.y), hi(0.0135 - q.z, q.z - 0.0505))
+}
+priv fn luo_lid_axis(t: f32) -> f32 { LUO_EYE.y - 0.0044 + 0.0096 * t }
+
+fn luo_skull(p: scene.V3) -> f32 {
+    let q = half(p)
+    let d = egg(q.sub(v(-0.014, 0.036, 0.0)), v(0.098, 0.094, 0.075))
+    d = blend(d, egg(q.sub(v(0.032, 0.040, 0.0)), v(0.055, 0.054, 0.058)), 0.03)
+    // A narrow mask, and a fine jaw that runs to a small chin.
+    d = blend(d, egg(q.sub(v(0.030, -0.026, 0.0)), v(0.0595, 0.070, 0.0510)), 0.030)
+    let corner = v(0.002, -0.042, 0.0370)
+    d = blend(d, blend(seg(q, corner, v(0.068, -0.0930, 0.0060), 0.0140, 0.0120), seg(q, corner, v(-0.012, -0.010, 0.060), 0.0120, 0.010), 0.02), 0.034)
+    d = blend(d, egg(q.sub(v(0.0740, -0.0950, 0.0)), v(0.0135, 0.0115, 0.0110)), 0.018)
+    // Young, full cheeks.
+    d = blend(d, egg(q.sub(v(0.038, -0.042, 0.026)), v(0.0480, 0.044, 0.0285)), 0.026)
+    // High cheekbones.
+    d = blend(d, seg(q, v(0.063, -0.017, 0.035), v(0.008, -0.004, 0.0600), 0.0135, 0.0080), 0.026)
+    d = blend(d, seg(q, v(0.0840, 0.0230, 0.012), v(0.0655, 0.0270, 0.050), 0.0088, 0.0080), 0.014)
+    d = carve(d, egg(q.sub(v(0.094, 0.0010, 0.031)), v(0.0190, 0.0125, 0.0225)), 0.012)
+    let ball_ = q.sub(LUO_EYE).length() - LUO_EYE_R
+    d = blend(d, ball_ - 0.0016, 0.005)
+    // The upper lid stands out over the eye, with its lashes painted on.
+    let t = sat((q.z - 0.0135) / 0.0370)
+    let rim_y = luo_lid_axis(t) + 0.0084 * std.f32.pow(4.0 * t * (1.0 - t), 0.55) + 0.0016
+    let fold = std.f32.sqrt((ball_ - 0.0020) * (ball_ - 0.0020) + (q.y - rim_y) * (q.y - rim_y)) - 0.0026
+    d = blend(d, hi(fold, hi(0.0140 - q.z, q.z - 0.0525)), 0.0022)
+    d = cut(d, hi(luo_lids(q), 0.045 - q.x))
+    // A short straight nose.
+    d = blend(d, seg(q, v(0.0820, 0.014, 0.0), v(0.0985, -0.023, 0.0), 0.0056, 0.0060), 0.012)
+    d = blend(d, egg(q.sub(v(0.0990, -0.0265, 0.0)), v(0.0080, 0.0060, 0.0056)), 0.007)
+    d = blend(d, egg(q.sub(v(0.0890, -0.0295, 0.0078)), v(0.0078, 0.0044, 0.0040)), 0.005)
+    d = carve(d, egg(q.sub(v(0.0935, -0.0355, 0.0050)), v(0.0045, 0.0024, 0.0024)), 0.0025)
+    // Full lips.
+    d = blend(d, egg(q.sub(v(0.066, -0.058, 0.0)), v(0.028, 0.021, 0.028)), 0.016)
+    let upper = seg(q, v(0.0935, -0.0545, 0.0036), v(0.0815, -0.0590, 0.0190), 0.0052, 0.0014)
+    let lower = seg(q, v(0.0918, -0.0652, 0.0), v(0.0812, -0.0610, 0.0165), 0.0066, 0.0016)
+    d = blend(blend(d, upper, 0.0035), lower, 0.0035)
+    d = cut(d, luo_mouth(q))
+    let e = into(scene.Mat.at(v(-0.008, -0.006, 0.0700)).rot_y(0.30).rot_z(0.18), q)
+    let ear = blend(egg(e, v(0.0130, 0.0235, 0.0050)), egg(e.sub(v(0.003, -0.019, 0.0)), v(0.008, 0.011, 0.005)), 0.006)
+    d = blend(d, carve(ear, egg(e.sub(v(0.002, 0.003, 0.007)), v(0.0090, 0.0175, 0.0052)), 0.004), 0.006)
+    // A long neck.
+    let neck = seg(q, v(-0.026, -0.040, 0.0), v(-0.034, -0.230, 0.0), 0.0440, 0.0500)
+    neck = blend(neck, seg(q, v(-0.018, -0.055, 0.046), v(0.018, -0.178, 0.014), 0.0080, 0.0060), 0.020)
+    blend(d, neck, 0.020)
+}
+
+priv fn luo_mouth(q: scene.V3) -> f32 {
+    let line = LUO_MOUTH - 1.4 * q.z * q.z
+    hi(ab(q.y - line) - 0.0006, hi(q.z - 0.0205, 0.060 - q.x))
+}
+
+fn luo_face() -> Raw {
+    let m = solid(Room { lo: v(-0.13, -0.24, -0.10), hi: v(0.125, 0.145, 0.10), cell: 0.0016 }, { p => hi(luo_skull(p), -0.215 - p.y) })
+    m.paint({ s =>
+        let q = half(s.p)
+        let c = LUO_SKIN.mul(1.0 - 0.40 * s.dent)
+        let warm = hi(0.8 * step(0.030, 0.0, q.sub(v(0.070, -0.030, 0.040)).length()), 0.6 * step(0.018, 0.0, q.sub(v(0.100, -0.027, 0.0)).length()))
+        c = v(c.x * (1.0 + 0.06 * warm), c.y * (1.0 - 0.14 * warm), c.z * (1.0 - 0.12 * warm))
+        // Dark round the eyes, and a wing of liner past the outer corner.
+        c = c.mul(1.0 - 0.38 * step(0.022, 0.006, q.sub(v(0.080, 0.007, 0.034)).length()))
+        let bow = 0.0036 * step(0.0, 0.007, ab(q.z - 0.0035)) * step(0.013, 0.004, q.z)
+        let red = lo(step(0.0062, 0.0040, (if q.y > LUO_MOUTH { q.y - LUO_MOUTH + 0.0012 - bow * 0.4 } else { (LUO_MOUTH - q.y) * 0.62 }) + 6.0 * q.z * q.z), step(0.0225, 0.0190, q.z)) * step(0.076, 0.082, q.x)
+        c = c.mix(v(0.360, 0.036, 0.038), red * 0.95)
+        let l = luo_lids(q)
+        let above = q.y > luo_lid_axis(sat((q.z - 0.0135) / 0.0370)) + 0.0006
+        let lash = step((if above { 0.0046 } else { 0.0014 }), 0.0006, l) * step(0.052, 0.056, q.x) * step(0.010, 0.0135, q.z)
+        c = c.mix(LUO_INK, lash * (if above { 0.97 } else { 0.6 }))
+        let wing = seg(v(0.0, q.y, q.z), v(0.0, 0.0058, 0.0480), v(0.0, 0.0125, 0.0580), 0.0018, 0.0002)
+        c = c.mix(LUO_INK, 0.9 * step(0.0009, 0.0, wing) * step(0.03, 0.04, q.x))
+        if luo_mouth(q) < 0.0008 && q.x < 0.075 { c = v(0.020, 0.004, 0.004) }
+        Paint { col: c, mat: scene.SKIN, gloss: 0.5 + 0.25 * red }
+    })
+    m.care = 3.0
+    m.afar = 1.5
+    m.fine = 2.6
+    move m
+}
+
+fn luo_eyes() -> Raw {
+    let m = solid(Room { lo: v(0.036, -0.022, -0.054), hi: v(0.082, 0.026, 0.054), cell: 0.0011 }, { p => half(p).sub(LUO_EYE).length() - LUO_EYE_R })
+    m.paint({ s =>
+        let q = half(s.p)
+        let (y, z) = (q.y - LUO_EYE.y - 0.0002, q.z - LUO_EYE.z + 0.0012)
+        let d = std.f32.sqrt(y * y + z * z)
+        let white = v(0.40, 0.36, 0.34).mul(step(0.0075, 0.0, y) * 0.6 + 0.4)
+        // Brown irises, lighter below.
+        let c = white.mix(v(0.105, 0.040, 0.015).mul(0.55 + 110.0 * hi(0.0 - y, 0.0)), step(0.0092, 0.0084, d))
+        c = c.mix(v(0.002, 0.002, 0.002), hi(step(0.0042, 0.0034, d), bump(0.0088, 0.0011, d)))
+        let side = s.p.z - (if s.p.z > 0.0 { LUO_EYE.z } else { 0.0 - LUO_EYE.z }) - 0.0024
+        let lit = step(0.0020, 0.0012, std.f32.sqrt(side * side + (y - 0.0028) * (y - 0.0028)))
+        Paint { col: c.mix(v(0.9, 0.9, 0.9), lit), mat: scene.SKIN, gloss: 0.95, glow: 0.10 * lit }
+    })
+    m.care = 3.0
+    m.fine = 3.0
+    m.last = 1
+    move m
+}
+
+/// `p` moved ahead or back until it lies on the skin.
+priv fn luo_on_skin(p: scene.V3) -> scene.V3 {
+    let x: f32 = 0.130
+    for _ in 0..30u64 { x -= luo_skull(v(x, p.y, p.z)) * 0.8 }
+    v(x, p.y, p.z)
+}
+
+/// Slim, straight, and drawn down to the nose.
+fn luo_brows() -> Raw {
+    let c = curve([
+        Knot { p: luo_on_skin(v(0.0, 0.0150, 0.0100)), r: 0.0020, q: 0.0014, up: v(1.0, 0.1, 0.0) }
+        Knot { p: luo_on_skin(v(0.0, 0.0215, 0.0240)), r: 0.0029, q: 0.0018, up: v(1.0, 0.1, 0.3) }
+        Knot { p: luo_on_skin(v(0.0, 0.0290, 0.0410)), r: 0.0024, q: 0.0016, up: v(0.8, 0.1, 0.6) }
+        Knot { p: luo_on_skin(v(0.0, 0.0290, 0.0540)), r: 0.0005, q: 0.0006, up: v(0.6, 0.1, 0.8) }
+    ], 6)
+    let m = solid(Room { lo: v(0.040, 0.0, -0.064), hi: v(0.112, 0.050, 0.064), cell: 0.0012 }, { p => c.oval(half(p)) })
+    m.paint({ _ => Paint { col: LUO_INK, mat: scene.PLAIN, gloss: 0.15 } })
+    m.fine = 2.0
+    m.care = 2.0
+    m.afar = 1.6
+    move m
+}
+
+/// Where the hair is gathered, in the head's own frame.
+const LUO_KNOT: scene.V3 = scene.V3 { x: -0.052, y: 0.132, z: 0.0 }
+
+fn luo_hair_paint(s: Spot, strand: f32) -> Paint { Paint { col: LUO_INK.mul(0.50 + 1.7 * strand * strand + 0.3 * s.edge - 0.4 * s.dent), mat: scene.HAIR, gloss: 0.42 } }
+
+/// Below 0 where hair grows.
+priv fn luo_hairline(q: scene.V3) -> f32 {
+    // Up from the brow and round the temple, down before the ear, over it, and behind it to the nape.
+    let front = 0.080 - 1.25 * hi(0.074 - q.x, 0.0) - 0.10 * q.z - 0.034 * step(0.056, 0.024, q.x)
+    let line = mix(front, 0.006, step(0.012, 0.000, q.x))
+    line = mix(line, -0.082 - 0.5 * lo(q.x + 0.06, 0.0), step(-0.020, -0.034, q.x))
+    (line - q.y) * 0.55
+}
+
+/// A lock on both sides or one, as places and half widths. The last place is its tip.
+priv fn luo_lock(p: [[f32; 3]], wide: f32, side: f32) -> Curve {
+    let k: Vec<Knot> = []
+    let n = p.len() - 1
+    for i in 0..p.len() {
+        let t = i.to_f32() / n.to_f32()
+        let r = if i == n { 0.0006 } else { wide * (0.95 + 0.75 * t - 1.05 * t * t) }
+        k.push(Knot { p: v(p[i][0], p[i][1], p[i][2] * side), r, q: hi(r * 0.46, 0.0006), up: v(0.55, 0.15, side) })
+    }
+    curve(k, 6)
+}
+
+fn luo_hair() -> Raw {
+    let locks: Vec<Curve> = []
+    // The fringe parts over her left eye: long locks fall past the temples, short ones cross the brow. Each is
+    // three fine strands that part toward their tips.
+    let fringe: [([[f32; 3]; 5], f32, f32); 6] = [
+        ([[0.034, 0.102, -0.006], [0.086, 0.110, 0.014], [0.098, 0.062, 0.050], [0.080, 0.000, 0.075], [0.071, -0.088, 0.071]], 0.0125, 1.0), ([[0.038, 0.100, -0.010], [0.092, 0.106, 0.004], [0.104, 0.076, 0.024], [0.102, 0.046, 0.042], [0.094, 0.018, 0.058]], 0.0088, 1.0)
+        ([[0.022, 0.092, 0.026], [0.066, 0.098, 0.054], [0.064, 0.030, 0.080], [0.046, -0.036, 0.083], [0.042, -0.080, 0.076]], 0.0115, 1.0), ([[0.034, 0.102, 0.004], [0.086, 0.110, 0.022], [0.098, 0.066, 0.052], [0.080, 0.008, 0.077], [0.066, -0.052, 0.079]], 0.0115, -1.0)
+        ([[0.038, 0.100, 0.010], [0.092, 0.104, 0.014], [0.102, 0.072, 0.032], [0.098, 0.048, 0.048], [0.090, 0.030, 0.060]], 0.0072, -1.0), ([[0.020, 0.092, 0.028], [0.062, 0.094, 0.056], [0.056, 0.024, 0.081], [0.040, -0.030, 0.084], [0.044, -0.070, 0.078]], 0.0105, -1.0)
+    ]
+    for n in 0..6u64 {
+        let (path, wide, side) = fringe[n]
+        for j in 0..3u64 {
+            let off = j.to_f32() - 1.0
+            let one = path
+            for i in 1..5u64 {
+                let t = i.to_f32() / 4.0
+                let stray = (dice(n.to_i32(), j.to_i32(), 5) - 0.5) * 0.010 * t * t
+                one[i][0] += off * wide * (0.75 - 0.25 * t) * (if n == 1 || n == 4 { 0.15 } else { 0.80 }) - stray
+                one[i][2] += off * wide * (if n == 1 || n == 4 { 0.85 } else { 0.10 }) + 0.004 * t * ab(off) + stray * 0.5
+                one[i][1] += (0.030 * dice(n.to_i32(), j.to_i32(), 8) * ab(off) + 0.004) * t * t
+            }
+            locks.push(luo_lock(one, wide * (if j == 1 { 0.72 } else { 0.56 }), side))
+        }
+    }
+    // Stray hairs that cross the brow and stand off the temples.
+    locks.push(luo_lock([[0.040, 0.100, -0.002], [0.104, 0.092, 0.004], [0.112, 0.055, 0.012], [0.107, 0.024, 0.022]], 0.0030, 1.0))
+    locks.push(luo_lock([[0.036, 0.100, 0.006], [0.098, 0.106, 0.022], [0.108, 0.060, 0.060], [0.098, -0.004, 0.084], [0.108, -0.046, 0.092]], 0.0032, 1.0))
+    locks.push(luo_lock([[0.036, 0.100, 0.010], [0.096, 0.104, 0.030], [0.102, 0.050, 0.066], [0.090, -0.010, 0.088], [0.096, -0.040, 0.098]], 0.0030, -1.0))
+    // Ends too short for the tail flick back over and behind the ears.
+    for side in [1.0f32, -1.0] {
+        locks.push(luo_lock([[0.004, 0.062, 0.066], [-0.034, 0.040, 0.082], [-0.076, 0.014, 0.090], [-0.112, 0.016, 0.104]], 0.0130, side))
+        locks.push(luo_lock([[-0.020, 0.040, 0.070], [-0.054, 0.004, 0.080], [-0.090, -0.028, 0.082], [-0.122, -0.034, 0.092]], 0.0135, side))
+        locks.push(luo_lock([[-0.034, 0.010, 0.068], [-0.058, -0.034, 0.071], [-0.080, -0.072, 0.066], [-0.104, -0.092, 0.070]], 0.0125, side))
+        locks.push(luo_lock([[-0.044, -0.020, 0.058], [-0.066, -0.060, 0.052], [-0.080, -0.096, 0.044], [-0.094, -0.124, 0.046]], 0.0110, side))
+    }
+    let m = solid(Room { lo: v(-0.165, -0.145, -0.125), hi: v(0.130, 0.185, 0.125), cell: 0.0020, slack: 1.9 }, { p =>
+        let grow = luo_hairline(half(p))
+        let w = p.sub(LUO_KNOT)
+        // Combed up from every side to the clasp, in broad locks.
+        let round = std.f32.atan2(w.z, w.x) * 7.0
+        let furrow = 1.0 - std.f32.pow(ab(std.f32.sin(round + 0.6 * std.f32.sin(p.y * 40.0))), 0.45)
+        let thick = (0.0170 - 0.0040 * furrow) * step(0.001, -0.018, grow)
+        let d = hi(luo_skull(p) - thick, grow)
+        d = blend(d, seg(p, LUO_KNOT.sub(v(-0.010, 0.030, 0.0)), LUO_KNOT.add(v(0.0, 0.012, 0.0)), 0.042, 0.026), 0.030)
+        for c in locks {
+            let at = c.near(p)
+            d = blend(d, c.oval(p) + 0.0004 * std.f32.sin(at.side * 760.0 + at.t * 4.0), 0.004)
+        }
+        d
+    })
+    m.paint({ s =>
+        for i in 0..locks.len() {
+            let n = locks[i].near(s.p)
+            if n.far < n.r * 1.15 { return luo_hair_paint(s, noise(v((n.side + i.to_f32()) * 520.0, n.t * 4.0, 3.0))) }
+        }
+        let w = s.p.sub(LUO_KNOT)
+        luo_hair_paint(s, noise(v(std.f32.atan2(w.z, w.x) * 30.0, w.length() * 10.0, 0.0)))
+    })
+    m.care = 1.3
+    m.fine = 1.2
+    move m
+}
+
+/// How far along a chain of three bones a place is, from 0 to 3, and how far off it.
+priv fn luo_along(p: scene.V3, joint: [scene.V3; 4]) -> (f32, f32) {
+    let (best, at) = (9.0f32, 0.0f32)
+    for i in 0..3u64 {
+        let d = joint[i + 1].sub(joint[i])
+        let t = sat(p.sub(joint[i]).dot(d) / d.dot(d))
+        let far = p.sub(joint[i].add(d.mul(t))).length()
+        if far < best {
+            best = far
+            at = i.to_f32() + t
+        }
+    }
+    (at, best)
+}
+/// Which of a chain's bones pulls at `t`, and how much the next one does.
+fn luo_link(t: f32) -> (u8, f32) {
+    let k = lo(std.f32.floor(hi(t - 0.42, 0.0)), 2.0)
+    if k >= 2.0 { return (2, 0.0) }
+    (k.to_u8(), step(k + 0.58, k + 1.42, t))
+}
+
+/// The tail: a stem that rises from the clasp and arcs over, and long locks that part into two curling ends.
+fn luo_ponytail() -> Raw {
+    let locks: Vec<Curve> = []
+    // Across and above the middle line, how wide, how far down it goes, and which end it joins.
+    let all: [[f32; 5]; 13] = [
+        [0.000, 0.040, 0.050, 0.62, 1.0], [0.040, 0.026, 0.044, 0.80, 1.0], [-0.040, 0.026, 0.044, 0.74, -1.0], [0.062, -0.008, 0.038, 1.00, 1.0], [-0.062, -0.008, 0.038, 1.00, -1.0]
+        [0.026, -0.030, 0.042, 0.90, 1.0], [-0.026, -0.030, 0.042, 0.92, -1.0], [0.000, -0.046, 0.034, 0.66, -1.0], [0.078, 0.022, 0.018, 0.86, 1.0], [-0.080, 0.020, 0.018, 0.90, -1.0]
+        [0.014, 0.060, 0.016, 0.72, 1.0], [-0.020, 0.054, 0.016, 0.96, -1.0], [0.050, -0.044, 0.018, 0.80, 1.0]
+    ]
+    for n in 0..13u64 {
+        let w = all[n]
+        let k: Vec<Knot> = []
+        for i in 0..12u64 {
+            let t = i.to_f32() / 11.0
+            let s = t * w[3]
+            let (p, up) = luo_tail_way(s, w[4])
+            // Bound tight at the clasp, full in the arc, and drawn to a point that curls.
+            let open = 0.24 + 0.76 * step(0.0, 0.26, s)
+            let shut = 1.0 - 0.60 * step(0.45, 1.0, t)
+            let flick = 0.095 * step(0.68, 1.0, t) * (if n % 3 == 0 { 1.0 } else if n % 3 == 1 { 0.4 } else { -0.35 })
+            let sway = 0.012 * std.f32.sin(t * 7.0 + n.to_f32() * 1.7) * step(0.1, 0.4, t)
+            let at = p.add(v(0.0, 0.0, w[0] * open * shut + sway + w[4] * flick * 0.5)).add(up.mul(w[1] * open * shut + flick))
+            let r = 1.90 * w[2] * (0.50 + 0.50 * step(0.0, 0.20, s)) * (1.0 - 0.45 * step(0.35, 0.75, t)) * (1.0 - 0.97 * std.f32.pow(step(0.62, 1.0, t), 0.8))
+            k.push(Knot { p: at, r: hi(r, 0.0040), q: hi(r * 0.56, 0.0034), up })
+        }
+        locks.push(curve(k, 3))
+    }
+    let m = solid(Room { lo: v(-0.860, 1.080, -0.220), hi: v(0.060, 2.440, 0.520), cell: 0.0044, slack: 1.8 }, { p =>
+        let d: f32 = 9.0
+        for c in locks {
+            let at = c.near(p)
+            let one = c.oval(p) + 0.0008 * std.f32.sin(at.side * 420.0 + at.t * 5.0)
+            d = if d > 8.0 { one } else { blend(d, one, 0.009) }
+        }
+        d
+    })
+    m.paint({ s =>
+        let (best, across, t) = (9.0f32, 0.0f32, 0.0f32)
+        for i in 0..locks.len() {
+            let n = locks[i].near(s.p)
+            if n.far < best {
+                best = n.far
+                across = n.side + i.to_f32()
+                t = n.t
+            }
+        }
+        luo_hair_paint(s, noise(v(across * 210.0, t * 5.0, 3.0)))
+    })
+    let first = scene.LUO_TAIL.to_u8()
+    m.weigh({ s =>
+        let (right, left) = (luo_along(s.p, scene.luo_end(1.0)), luo_along(s.p, scene.luo_end(-1.0)))
+        let (stem, far) = luo_along(s.p, scene.luo_stem())
+        if stem < 2.55 && far < lo(right.1, left.1) {
+            let (k, next) = luo_link(stem)
+            return Skin { bone: [first + k, first + k + 1, 0, 0], pull: [1.0 - next, next, 0.0, 0.0] }
+        }
+        // Past the stem's last bone the tail parts to two chains.
+        let (a, b) = (right.0, left.0)
+        let r = step(-0.030, 0.030, left.1 - right.1)
+        let t = mix(b, a, r)
+        if t <= 0.40 {
+            let on = 0.5 * (if far < lo(right.1, left.1) + 0.02 { step(2.55, 3.0, stem) } else { 1.0 }) + 0.5 * step(0.0, 0.40, t)
+            return Skin { bone: [first + 2, first + 3, first + 6, 0], pull: [1.0 - on, on * r, on * (1.0 - r), 0.0] }
+        }
+        let (k, next) = luo_link(t)
+        Skin { bone: [first + 3 + k, first + 4 + lo(k.to_f32(), 1.0).to_u8(), first + 6 + k, first + 7 + lo(k.to_f32(), 1.0).to_u8()], pull: [r * (1.0 - next), r * next, (1.0 - r) * (1.0 - next), (1.0 - r) * next] }
+    })
+    m.care = 1.2
+    m.afar = 1.2
+    move m
+}
+/// The tail's middle line at `s`, from 0 at the clasp to 1 at the tips, and which way is up from it.
+priv fn luo_tail_way(s: f32, side: f32) -> (scene.V3, scene.V3) {
+    let (a, b) = (scene.luo_stem(), scene.luo_end(side))
+    let q: [scene.V3; 7] = [a[0], a[1], a[2], a[3], b[1], b[2], b[3]]
+    let x = lo(s, 0.9999) * 6.0
+    let i = x.to_u64()
+    let t = x - i.to_f32()
+    let (p0, p1, p2, p3) = (q[if i == 0 { 0 } else { i - 1 }], q[i], q[i + 1], q[std.num.min(i + 2, 6)])
+    let (t2, t3) = (t * t, t * t * t)
+    let p = p0.mul((2.0 * t2 - t3 - t) * 0.5).add(p1.mul((3.0 * t3 - 5.0 * t2 + 2.0) * 0.5)).add(p2.mul((4.0 * t2 - 3.0 * t3 + t) * 0.5)).add(p3.mul((t3 - t2) * 0.5))
+    let way = p2.sub(p0).mix(p3.sub(p1), t).norm()
+    (p, v(0.0, 0.0, 1.0).cross(way).norm())
+}
+
+/// A swallow with its wings raised and its tail forked, a hand's breadth across when `s` is 0.05: in the
+/// XY plane, its head toward +Y and its breast toward +Z.
+struct Swallow { wing: Curve, tail: Curve }
+fn Swallow.new() -> Swallow {
+    let up = v(0.0, 0.0, 1.0)
+    Swallow {
+        wing: curve([
+            Knot { p: v(0.00, 0.06, 0.10), r: 0.170, q: 0.13, up }, Knot { p: v(0.32, 0.30, 0.16), r: 0.170, q: 0.10, up }
+            Knot { p: v(0.72, 0.34, 0.12), r: 0.135, q: 0.08, up }, Knot { p: v(1.05, 0.62, 0.05), r: 0.070, q: 0.06, up }, Knot { p: v(1.16, 0.98, 0.0), r: 0.004, q: 0.02, up }
+        ], 5)
+        tail: curve([
+            Knot { p: v(0.00, -0.02, 0.10), r: 0.150, q: 0.14, up }, Knot { p: v(0.10, -0.38, 0.08), r: 0.115, q: 0.09, up }
+            Knot { p: v(0.24, -0.66, 0.04), r: 0.075, q: 0.06, up }, Knot { p: v(0.50, -0.98, 0.0), r: 0.004, q: 0.02, up }
+        ], 5)
+    }
+}
+fn Swallow.at(b: Swallow, p: scene.V3, s: f32) -> f32 {
+    let q = v(ab(p.x), p.y, p.z).mul(1.0 / s)
+    let d = blend(b.wing.oval(q), b.tail.oval(q), 0.10)
+    d = blend(d, egg(q.sub(v(0.0, 0.10, 0.12)), v(0.17, 0.34, 0.20)), 0.08)
+    d = blend(d, egg(q.sub(v(0.0, 0.46, 0.14)), v(0.12, 0.14, 0.13)), 0.05)
+    d = blend(d, seg(q, v(0.0, 0.50, 0.15), v(0.0, 0.72, 0.12), 0.06, 0.008), 0.03)
+    // Feathers cut across the wings.
+    let n = b.wing.near(q)
+    d = carve(d, hi(ab(n.side + 0.02) - 0.012, 0.16 - q.x) + hi(n.r * 0.3 - 0.030, 0.0) * 0.0, 0.03)
+    d * s
+}
+
+/// The clasp at the root of the tail: a ring, and a swallow that rises before it.
+fn luo_clasp() -> Raw {
+    let bird = Swallow.new()
+    let at = scene.Mat.at(LUO_KNOT.add(v(0.034, 0.030, 0.0))).rot_z(-0.10).rot_y(sim.PI * 0.5)
+    let m = solid(Room { lo: LUO_KNOT.add(v(-0.055, -0.035, -0.090)), hi: LUO_KNOT.add(v(0.075, 0.125, 0.090)), cell: 0.0017, slack: 1.7 }, { p =>
+        let q = p.sub(LUO_KNOT.add(v(0.0, 0.010, 0.0)))
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let band = rim(ab(r - 0.0290) - 0.0055, ab(q.y) - 0.0110, 0.003)
+        for e in [-0.0110f32, 0.0110] { band = join(band, ring(q.sub(v(0.0, e, 0.0)), 0.0310, 0.0050)) }
+        // Its wings bend back round the hair.
+        let w = into(at, p)
+        w.z += 5.0 * w.x * w.x
+        join(band, bird.at(w, 0.062))
+    })
+    m.paint({ s => gold(s) })
+    m.fine = 1.4
+    move m
+}
+
+/// The ribbon's two ends, in the side's colour.
+fn luo_ribbon() -> Raw {
+    let m = cloth(steps(6, []), steps(40, []), 0.0030, { u, w => luo_ribbon_at(u, w) })
+    m.paint({ s => Paint { col: v(1.0, 1.0, 1.0).mul(if s.face == 0.0 { 1.0 } else { 0.78 + 0.22 * std.f32.sin(s.v * 9.0 + s.u * 2.0) }), mat: scene.PLAIN, gloss: 0.05, dye: 1.0 } })
+    let first = scene.LUO_RIBBON.to_u8()
+    m.weigh({ s =>
+        let (k, next) = luo_link(s.v * 3.0)
+        Skin { bone: [first + k, first + lo(k.to_f32() + 1.0, 2.0).to_u8(), 0, 0], pull: [1.0 - next, next, 0.0, 0.0] }
+    })
+    m.pair()
+    m.swap = 3
+    m.care = 1.4
+    move m
+}
+priv fn luo_ribbon_at(u: f32, w: f32) -> scene.V3 {
+    let at = scene.luo_ribbon(w, 1.0)
+    let wide = 0.012 + 0.020 * bump(0.55, 0.50, w) - 0.0115 * step(0.86, 1.0, w)
+    let (s, c) = std.f32.sin_cos(0.5 + w * 2.6)
+    let way = scene.luo_ribbon(lo(w + 0.02, 1.0), 1.0).sub(scene.luo_ribbon(lo(w, 0.98), 1.0)).norm()
+    let side = v(0.0, 0.0, 1.0)
+    let up = side.cross(way).norm()
+    at.add(side.mul(c).add(up.mul(s)).mul((0.5 - u) * 2.0 * wide))
+}

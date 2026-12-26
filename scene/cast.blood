@@ -3,10 +3,10 @@
 namespace scene
 
 /// Whether champion `id` has a sculpted model yet. Its model and texture set have the same number.
-pub fn sculpted(id: u64) -> bool { id == 0 }
+pub fn sculpted(id: u64) -> bool { id != 3 }
 
 /// The file of its model.
-pub fn model_file(id: u64) -> str { match id { _ => "assets/wei.abm" } }
+pub fn model_file(id: u64) -> str { match id { 1 => "assets/luo.abm", 2 => "assets/bao.abm", 4 => "assets/han.abm", 5 => "assets/gu.abm", _ => "assets/wei.abm" } }
 
 /// The smallest share of the picture's half height that each level of a champion serves.
 pub const HERO_UNTIL: [f32; 4] = [0.30, 0.10, 0.0, 0.0]
@@ -14,15 +14,17 @@ pub const HERO_UNTIL: [f32; 4] = [0.30, 0.10, 0.0, 0.0]
 // What a new champion adds: a line in each of these, and in `sculpted` and `model_file` above.
 
 /// How many bones a champion's model uses.
-priv fn hero_bones(id: u64) -> u64 { match id { _ => 50 } }
+priv fn hero_bones(id: u64) -> u64 { match id { 1 => LUO_BONES, 2 => BAO_BONES, 4 => HAN_BONES, 5 => 54, _ => 50 } }
+/// Their proportions.
+pub fn hero_build(id: u64) -> Build { match id { 1 => luo_build(), 2 => BAO, 4 => han_build(), _ => Build {} } }
 /// What hangs from them.
-priv fn hero_strands(id: u64) -> Vec<Strand> { match id { 0 => wei_strands(), _ => [] } }
+priv fn hero_strands(id: u64) -> Vec<Strand> { match id { 0 => wei_strands(), 1 => luo_strands(), 2 => bao_strands(), 4 => han_strands(), 5 => gu_strands(), _ => [] } }
 /// How they stand at this moment of what they are doing. `from` is how they stood when it began.
-pub fn hero_stance(id: u64, u: sim.Unit, m: sim.Move, from: Stance, time: f32) -> Stance { match id { _ => wei_stance(u, m, from, time) } }
+pub fn hero_stance(id: u64, u: sim.Unit, m: sim.Move, from: Stance, time: f32) -> Stance { match id { 1 => luo_stance(u, m, from, time), 2 => bao_stance(u, m, from, time), 4 => han_stance(u, m, from, time), 5 => gu_stance(u, m, from, time), _ => wei_stance(u, m, from, time) } }
 
 /// One champion's body: how it stands now and stood a step ago, how it stood when the present act began,
 /// and what that act is.
-pub struct Actor { id: u64, now: Stance, was: Stance, from: Stance, act: sim.Act, ix: u8, t: f32, moving: bool, swing: Swing, set: bool }
+pub struct Actor { id: u64, now: Stance, was: Stance, from: Stance, act: sim.Act, ix: u8, t: f32, since: f32, moving: bool, m: sim.Move, swing: Swing, set: bool }
 
 pub struct Cast { strands: Vec<Vec<Strand>>, actors: Vec<Actor> }
 
@@ -34,9 +36,16 @@ pub fn Cast.new() -> Cast {
     Cast { strands: move strands, actors: move actors }
 }
 
+/// What a champion is in the middle of: the act, how long it has gone on, and the move if it is one.
+@derive(Copy)
+pub struct Doing { act: sim.Act = sim.Act.Idle, ix: u8 = 0, t: f32 = 0.0, m: sim.Move = sim.Move {} }
+
+/// Sets bones that neither the skeleton nor springs move, such as a bow's, once the body stands.
+priv fn hero_extras(id: u64, now: Doing, mut bones: [Mat; 60]) { match id { 4 => han_bow(now, mut bones), _ => {} } }
+
 /// Every bone's way from its first place to its place in the world, but for the ones on springs.
-fn stand(s: Stance, base: Mat) -> [Mat; 60] {
-    let bones = s.solve()
+fn stand(s: Stance, build: Build, base: Mat) -> [Mat; 60] {
+    let bones = s.solve_as(build)
     for k in 0..60u64 { bones[k] = base.after(bones[k]) }
     bones
 }
@@ -56,24 +65,32 @@ pub fn Cast.step(mut c: Cast, seat: u64, id: u64, u: sim.Unit, m: sim.Move, base
         a.act = u.act
         a.ix = u.act_ix
         a.moving = moving
-    }
+        a.since = 0.0
+    } else { a.since += dt }
     a.id = id
     a.t = u.act_t
-    let next = hero_stance(id, u, m, a.from, time)
+    a.m = m
+    // The sim's clock runs on when they go between standing, running and guarding; ours starts again.
+    let mine = u
+    if u.act is .Idle | .Run | .Guard { mine.act_t = a.since }
+    let next = hero_stance(id, mine, m, a.from, time)
     a.was = if a.set { a.now.unwound(next) } else { next }
     a.now = next
     a.set = true
-    let bones = stand(next, base)
+    let bones = stand(next, hero_build(id), base)
+    hero_extras(id, Doing { act: u.act, ix: u.act_ix, t: u.act_t, m }, mut bones)
     let gust = 1.0 + 0.6 * std.f32.sin(time * 1.3 + u.home.x)
-    a.swing.step(c.strands[id], mut bones, v3(0.0 - 0.9 * gust, 0.0, 0.7 * gust), base.t.y - u.z, dt)
+    a.swing.step(c.strands[id], mut bones, hero_build(id), v3(0.0 - 0.9 * gust, 0.0, 0.7 * gust), base.t.y - u.z, dt)
     c.actors[seat] = move a
 }
-priv fn blank_actor() -> Actor { Actor { id: 0, now: Stance {}, was: Stance {}, from: Stance {}, act: .Idle, ix: 0, t: 0.0, moving: false, swing: Swing.new(), set: false } }
+priv fn blank_actor() -> Actor { Actor { id: 0, now: Stance {}, was: Stance {}, from: Stance {}, act: .Idle, ix: 0, t: 0.0, since: 0.0, moving: false, m: sim.Move {}, swing: Swing.new(), set: false } }
 
 /// The bones of the champion in `seat`, `alpha` of the way from the step before to the last one.
 pub fn Cast.bones(c: Cast, seat: u64, base: Mat, alpha: f32) -> [Mat; 60] {
-    let bones = stand(c.actors[seat].was.mix(c.actors[seat].now, alpha), base)
-    c.actors[seat].swing.bend(c.strands[c.actors[seat].id], mut bones, alpha)
+    let a = c.actors[seat]
+    let bones = stand(a.was.mix(a.now, alpha), hero_build(a.id), base)
+    hero_extras(a.id, Doing { act: a.act, ix: a.ix, t: sim.fmax(a.t - (1.0 - alpha) * sim.DT, 0.0), m: a.m }, mut bones)
+    a.swing.bend(c.strands[a.id], mut bones, alpha)
     bones
 }
 

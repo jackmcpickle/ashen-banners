@@ -1,0 +1,248 @@
+/// Bao Tie, the Iron Ox: his head, beard and bare body.
+namespace tools.sculpt
+
+const BAO_HEAD: scene.V3 = scene.V3 { x: 0.085, y: 1.822, z: 0.0 }
+const BAO_SIZE: f32 = 1.13
+
+fn bao_face() -> Face { Face { skin: v(0.365, 0.178, 0.108), lips: v(0.270, 0.105, 0.075), iris: v(0.090, 0.036, 0.010), hair: v(0.0130, 0.0120, 0.0145), scowl: 0.013, open: 0.95 } }
+
+/// `p` as one of his bones sees it, before anything moves.
+fn bao_on(b: u64, p: scene.V3) -> scene.V3 { into(scene.BAO.place(b), p) }
+
+/// Heavy brows like two strokes of a brush, low in the middle and swept up.
+fn bao_brows() -> Raw {
+    let k = bao_face()
+    let c = curve([
+        Knot { p: v(0.1035, 0.0110, 0.0060), r: 0.0062, q: 0.0040, up: v(1.0, 0.1, 0.0) }
+        Knot { p: v(0.1025, 0.0210, 0.0220), r: 0.0078, q: 0.0048, up: v(1.0, 0.1, 0.3) }
+        Knot { p: v(0.0930, 0.0370, 0.0420), r: 0.0066, q: 0.0042, up: v(0.8, 0.1, 0.6) }
+        Knot { p: v(0.0720, 0.0430, 0.0610), r: 0.0008, q: 0.0010, up: v(0.6, 0.1, 0.8) }
+    ], 7)
+    let m = solid(Room { lo: v(0.055, -0.010, -0.075), hi: v(0.120, 0.065, 0.075), cell: 0.0014 }, { p =>
+        let n = c.near(half(p))
+        c.oval(half(p)) + std.f32.sin(n.t * 22.0 + n.side * 1100.0) * 0.00045
+    })
+    m.paint({ s => Paint { col: k.hair.mul(1.0 + s.edge - 0.5 * s.dent), mat: scene.PLAIN, gloss: 0.2 } })
+    m.fine = 2.0
+    m.care = 2.0
+    m.afar = 2.0
+    move m
+}
+
+/// The beard: full from ear to ear, gathered under the chin toward the braid.
+fn bao_beard() -> Raw {
+    let k = bao_face()
+    let locks: Vec<Curve> = []
+    for side in [1.0f32, -1.0] {
+        // The moustache sweeps down past the corners of the mouth.
+        locks.push(curve([
+            Knot { p: v(0.1010, -0.0440, 0.0010 * side), r: 0.0060, q: 0.0050, up: v(1.0, 0.0, 0.0) }
+            Knot { p: v(0.1000, -0.0500, 0.0190 * side), r: 0.0105, q: 0.0070, up: v(1.0, 0.1, 0.4 * side) }
+            Knot { p: v(0.0890, -0.0700, 0.0400 * side), r: 0.0115, q: 0.0075, up: v(0.8, 0.0, 0.6 * side) }
+            Knot { p: v(0.0880, -0.1050, 0.0470 * side), r: 0.0060, q: 0.0050, up: v(0.8, 0.0, 0.6 * side) }
+        ], 8))
+        // Broad locks from the jaw, curling in to where the braid starts.
+        for w in [[0.004f32, -0.050, 0.074, 0.030, -0.120, 0.078, 0.110, -0.176, 0.028], [0.034, -0.060, 0.066, 0.070, -0.132, 0.064, 0.128, -0.186, 0.016], [0.062, -0.082, 0.052, 0.104, -0.134, 0.044, 0.142, -0.186, 0.010], [0.086, -0.088, 0.018, 0.122, -0.128, 0.018, 0.150, -0.184, 0.005]] {
+            locks.push(curve([
+                Knot { p: v(w[0], w[1], w[2] * side), r: 0.0120, q: 0.0080, up: v(0.6, 0.0, side) }
+                Knot { p: v(w[3], w[4], w[5] * side), r: 0.0300, q: 0.0230, up: v(0.8, -0.2, side * 0.7) }
+                Knot { p: v(w[6], w[7], w[8] * side), r: 0.0170, q: 0.0150, up: v(1.0, -0.4, side * 0.3) }
+            ], 8))
+        }
+    }
+    let m = solid(Room { lo: v(-0.045, -0.225, -0.120), hi: v(0.190, 0.012, 0.120), cell: 0.0022, slack: 1.9 }, { p =>
+        let q = half(p)
+        let line = mix(-0.020, -0.066, step(-0.01, 0.075, q.x)) + 0.0022 * std.f32.sin(q.x * 520.0 + q.y * 260.0)
+        let lips_ = 0.0 - egg(q.sub(v(0.100, -0.0690, 0.0)), v(0.034, 0.0130, 0.0290))
+        let grow = hi(hi(hi(q.y - line, (-0.008 - q.x) * 0.9), -0.128 - q.y), lips_)
+        let d = hi(skull(p, k) - 0.0110 * step(0.001, -0.020, grow), grow)
+        d = blend(d, hi(skull(p, k) - 0.0200 * step(0.0, -0.045, grow), grow), 0.006)
+        // The mass that the locks lie on.
+        d = blend(d, seg(q, v(0.052, -0.100, 0.030), v(0.128, -0.176, 0.0), 0.044, 0.024), 0.020)
+        for c in locks {
+            let at = c.near(p)
+            d = crease(d, c.oval(p) + 0.0008 * std.f32.sin(at.side * 620.0), 0.0014)
+        }
+        hi(d + 0.0008 * std.f32.sin((q.x + q.z * 0.6) * 480.0 + q.y * 240.0 + 2.0 * noise(q.mul(40.0))), lips_)
+    })
+    m.paint({ s => hair(k, s, noise(v(s.p.x * 300.0 + s.p.y * 130.0, s.p.y * 40.0, ab(s.p.z) * 300.0)), 0.30) })
+    m.care = 1.3
+    m.afar = 1.5
+    m.fine = 1.4
+    move m
+}
+
+/// Where the gold rings pinch the braid, as places along it.
+const BAO_PINCH: [f32; 3] = [0.07, 0.35, 0.63]
+
+/// Three knots of hair between gold rings, and a loose tip.
+fn bao_braid_part() -> Raw {
+    let line: Vec<Knot> = [Knot { p: scene.bao_braid(k.to_f32() / 24.0), r: 0.044, q: 0.044, up: v(1.0, 0.0, 0.0) } for k in 0..25u64]
+    let c = polyline(move line)
+    let k = bao_face()
+    let m = solid(Room { lo: v(0.200, 1.245, -0.070), hi: v(0.390, 1.680, 0.070), cell: 0.0023, slack: 1.9 }, { p =>
+        let n = c.near(p)
+        let r = std.f32.sqrt(n.side * n.side + n.rise * n.rise)
+        let a = std.f32.atan2(n.side, n.rise)
+        // Each knot swells between two rings and the locks twist round it.
+        let (from, to): (f32, f32) = if n.t < 0.35 { (0.07, 0.35) } else if n.t < 0.63 { (0.35, 0.63) } else { (0.63, 1.05) }
+        let q = sat((n.t - from) / (to - from))
+        let wide = if n.t < 0.63 { 0.020 + (0.030 - 0.010 * n.t) * std.f32.sqrt(hi(4.0 * q * (1.0 - q), 0.0)) } else { 0.017 + 0.016 * bump(0.38, 0.38, q) - 0.013 * step(0.45, 1.0, q) }
+        let lock = 0.0042 * std.f32.pow(ab(std.f32.sin(a * 2.5 + n.t * 9.0)), 0.6) + 0.0007 * std.f32.sin(a * 21.0 + n.t * 30.0)
+        let d = hi(r - wide - lock + 0.0025, ab(n.past) - 0.001)
+        for e in BAO_PINCH { for o in [-0.014f32, 0.014] { d = join(d, bao_len(r - 0.0245, (n.t - e - o) * 0.340) - 0.0088) } }
+        d
+    })
+    m.paint({ s =>
+        let n = c.near(s.p)
+        let r = std.f32.sqrt(n.side * n.side + n.rise * n.rise)
+        for e in BAO_PINCH { if r > 0.0205 && bao_len(r - 0.0245, hi(ab(n.t - e) - 0.014, 0.0) * 0.340) < 0.0100 { return bao_gold(s) } }
+        hair(k, s, noise(v(n.side * 420.0, n.t * 14.0, n.rise * 420.0)), 0.30)
+    })
+    let b = scene.BAO_BRAID.to_u8()
+    m.weigh({ s =>
+        let t = c.near(s.p).t
+        let (x, y, z) = (step(0.10, 0.0, t) * 0.7, step(0.25, 0.42, t), step(0.55, 0.74, t))
+        Skin { bone: [b, b + 1, b + 2, scene.B_JAW.to_u8()], pull: [(1.0 - y) * (1.0 - x), y * (1.0 - z), y * z, (1.0 - y) * x] }
+    })
+    m.care = 1.3
+    m.afar = 1.4
+    move m
+}
+fn bao_len(x: f32, y: f32) -> f32 { std.f32.sqrt(x * x + y * y) }
+
+/// A barrel of a chest over a great belly, and a neck lost between the shoulders.
+pub fn bao_trunk(p: scene.V3) -> f32 {
+    let q = half(p)
+    let d = egg(q.sub(v(-0.010, 1.440, 0.0)), v(0.235, 0.238, 0.350))
+    d = blend(d, egg(q.sub(v(0.040, 1.180, 0.0)), v(0.240, 0.205, 0.300)), 0.10)
+    d = blend(d, egg(q.sub(v(0.0, 1.010, 0.0)), v(0.195, 0.130, 0.250)), 0.07)
+    d = blend(d, egg(q.sub(v(0.130, 1.485, 0.145)), v(0.118, 0.108, 0.168)), 0.030)
+    d = blend(d, seg(q, v(-0.045, 1.730, 0.040), v(-0.026, 1.615, 0.330), 0.088, 0.096), 0.07)
+    d = blend(d, seg(q, v(-0.020, 1.600, 0.0), v(0.022, 1.760, 0.0), 0.125, 0.104), 0.06)
+    blend(d, egg(q.sub(v(-0.110, 1.420, 0.190)), v(0.115, 0.185, 0.155)), 0.06)
+}
+
+fn bao_trunk_skin(p: scene.V3) -> Skin {
+    let a = step(1.05, 1.19, p.y)
+    let b = step(1.21, 1.37, p.y)
+    let side = step(0.20, 0.35, ab(p.z)) * step(1.44, 1.56, p.y) * 0.75
+    let collar = if p.z > 0.0 { scene.B_ARM_R } else { scene.B_ARM_L }
+    Skin { bone: [scene.B_HIPS.to_u8(), scene.B_SPINE.to_u8(), scene.B_CHEST.to_u8(), collar.to_u8()], pull: [1.0 - a, a * (1.0 - b), a * b * (1.0 - side), a * b * side] }
+}
+
+/// Muscles were laid out on a slimmer arm, and are thickened here.
+fn bao_slim(q: scene.V3) -> scene.V3 { v(q.x / 1.34, q.y, q.z / 1.34) }
+/// His arm seen from the shoulder, hanging along -Y.
+fn bao_arm(at: scene.V3) -> f32 {
+    let q = bao_slim(at)
+    let e = 0.0 - scene.BAO.upper_arm
+    let d = egg(q.sub(v(0.000, -0.060, 0.020)), v(0.140, 0.165, 0.138))
+    let biceps = egg(q.sub(v(0.052, -0.215, 0.004)), v(0.086, 0.118, 0.092))
+    let triceps = egg(q.sub(v(-0.052, -0.205, 0.008)), v(0.088, 0.135, 0.100))
+    d = blend(d, blend(biceps, triceps, 0.012), 0.016)
+    d = blend(d, egg(q.sub(v(-0.002, e + 0.004, 0.0)), v(0.082, 0.080, 0.078)), 0.035)
+    d = blend(d, egg(q.sub(v(0.020, e - 0.075, 0.008)), v(0.088, 0.130, 0.084)), 0.025)
+    d = blend(d, seg(q, v(0.0, e - 0.130, 0.0), v(0.0, e - 0.285, 0.0), 0.078, 0.052), 0.035)
+    // Veins over the biceps.
+    d = blend(d, seg(q, v(0.128, -0.300, 0.020), v(0.142, -0.180, 0.012), 0.0028, 0.0024), 0.008)
+    blend(d, seg(q, v(0.142, -0.180, 0.012), v(0.118, -0.110, 0.050), 0.0024, 0.0020), 0.008)
+}
+
+/// Old scars on his arm: forked pale lines, across the shoulder and the biceps.
+fn bao_scars() -> Vec<Curve> {
+    let out: Vec<Curve> = []
+    for w in [[0.070f32, -0.010, 0.126, 0.098, -0.075, 0.106, 0.110, -0.150, 0.082], [0.098, -0.075, 0.106, 0.050, -0.110, 0.150, 0.010, -0.120, 0.160], [0.150, -0.210, 0.012, 0.112, -0.235, 0.078, 0.050, -0.215, 0.112], [0.112, -0.235, 0.078, 0.090, -0.275, 0.084, 0.080, -0.310, 0.070], [-0.050, -0.040, 0.146, -0.088, -0.100, 0.120, -0.100, -0.175, 0.090]] {
+        out.push(curve([
+            Knot { p: v(w[0], w[1], w[2]), r: 0.0016, q: 0.0016 }
+            Knot { p: v(w[3], w[4], w[5]), r: 0.0036, q: 0.0036 }
+            Knot { p: v(w[6], w[7], w[8]), r: 0.0010, q: 0.0010 }
+        ], 6))
+    }
+    move out
+}
+/// How near a place on the arm is to a scar: 1 on it, 0 away from it.
+fn bao_scarred(scars: [Curve], q: scene.V3) -> f32 {
+    let best: f32 = 0.0
+    for c in scars {
+        // The lines lie near the skin, not on it, so only the way across counts for much.
+        let n = c.near(q)
+        best = hi(best, step(n.r * 1.9 + 0.0030, n.r * 0.9, ab(n.side) + 0.10 * hi(n.far - 0.030, 0.0) + ab(n.past)) * step(0.055, 0.035, n.far))
+    }
+    best
+}
+
+fn bao_flesh(p: scene.V3) -> f32 { blend(hi(bao_trunk(p), 1.335 - p.y), bao_arm(bao_on(scene.B_ARM_R + 1, half(p))), 0.040) }
+
+fn bao_body_skin(p: scene.V3) -> Skin {
+    let q = bao_on(scene.B_ARM_R + 1, p)
+    let t = 0.0 - q.y
+    let a = step(-0.030, 0.130, t) * step(0.200, 0.340, p.z) * step(-0.200, -0.125, q.z) * step(0.320, 0.230, bao_len(q.x, q.z))
+    let k = bao_trunk_skin(p)
+    let first = scene.B_ARM_R.to_u8()
+    if a <= 0.001 { return k }
+    let e = step(scene.BAO.upper_arm - 0.060, scene.BAO.upper_arm + 0.060, t)
+    Skin { bone: [scene.B_CHEST.to_u8(), first, first + 1, first + 2], pull: [(1.0 - a) * (1.0 - k.pull[3]), (1.0 - a) * k.pull[3], a * (1.0 - e), a * e] }
+}
+
+/// Chest, shoulders and upper arms in one skin. What the armour covers is left out.
+fn bao_body() -> Raw {
+    let scars = bao_scars()
+    let m = solid(Room { lo: v(-0.36, 1.02, -0.90), hi: v(0.38, 1.90, 0.90), cell: 0.0046, slack: 1.6 }, { p =>
+        let q = half(p)
+        let d = bao_flesh(p)
+        // Collarbones, and the furrow between the breasts.
+        d = blend(d, seg(q, v(0.150, 1.625, 0.030), v(0.060, 1.655, 0.220), 0.013, 0.011), 0.020)
+        d = carve(d, seg(q, v(0.232, 1.560, 0.0), v(0.250, 1.400, 0.0), 0.006, 0.008), 0.030)
+        let arm_ = bao_on(scene.B_ARM_R + 1, q)
+        // Down the arm to just inside the bracer.
+        hi(d, 0.0 - arm_.y - 0.420)
+    })
+    m.paint({ s =>
+        let q = bao_on(scene.B_ARM_R + 1, half(s.p))
+        let k = bao_scarred(scars, bao_slim(q))
+        let c = bao_face().skin.mul(1.0 - 0.50 * s.dent + 0.08 * s.edge)
+        Paint { col: c.mix(v(0.66, 0.50, 0.43), 0.80 * k), mat: scene.SKIN, gloss: 0.5 }
+    })
+    m.weigh({ s =>
+        if s.p.z >= 0.0 { bao_body_skin(s.p) } else {
+            let k = bao_body_skin(half(s.p))
+            for i in 0..4u64 { k.bone[i] = scene.other_side(k.bone[i].to_u64()).to_u8() }
+            k
+        }
+    })
+    m.fine = 1.2
+    move m
+}
+
+/// How much bigger than Wei Shan's his hands are.
+const BAO_HAND: f32 = 1.70
+
+fn bao_fist() -> Raw {
+    let f = Fist.new()
+    let wrist = scene.BAO.upper_arm + scene.BAO.forearm
+    let m = solid(Room { lo: v(-0.120, -0.880, -0.120), hi: v(0.140, -0.490, 0.130), cell: 0.0024 }, { q =>
+        // Only what shows below the bracer.
+        let d = hi(bao_arm(q), q.y + 0.565)
+        let h = q.add(v(0.0, wrist, 0.0)).mul(1.0 / BAO_HAND)
+        // The hollow of the hand is filled, a little slimmer than the haft that hides it when he holds one: a
+        // hand without a haft is then a closed fist.
+        let core = h.sub(GRIP)
+        let plug = hi(bao_len(core.y, core.z) - SHAFT * 0.95, ab(core.x + 0.001) - 0.040)
+        blend(blend(d, f.at(h) * BAO_HAND, 0.012), plug * BAO_HAND, 0.006)
+    })
+    m.paint({ s =>
+        let q = s.p.add(v(0.0, wrist, 0.0)).mul(1.0 / BAO_HAND)
+        let c = bao_face().skin.mul(1.0 - 0.55 * s.dent + 0.10 * s.edge)
+        let warm = step(-0.055, -0.085, q.y) * step(0.008, 0.022, ab(q.z + 0.012)) * 0.7
+        Paint { col: v(c.x * (1.0 + 0.10 * warm), c.y * (1.0 - 0.12 * warm), c.z * (1.0 - 0.12 * warm)), mat: scene.SKIN }
+    })
+    m.place(scene.BAO.place(scene.B_ARM_R + 1))
+    m.weigh({ s =>
+        let w = step(wrist - 0.040, wrist + 0.012, 0.0 - bao_on(scene.B_ARM_R + 1, s.p).y)
+        let first = scene.B_ARM_R.to_u8()
+        Skin { bone: [first + 2, first + 3, 0, 0], pull: [1.0 - w, w, 0.0, 0.0] }
+    })
+    m.care = 1.6
+    move m
+}

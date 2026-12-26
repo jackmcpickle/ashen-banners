@@ -101,9 +101,11 @@ fn wei_raw(k: u64) -> Raw {
 /// Stances that between them bend him every way he bends, with his cloth at rest and blown about.
 fn wei_poses() -> Vec<Vec<scene.Mat>> {
     let out: Vec<Vec<scene.Mat>> = []
-    for s in scene.wei_stances() {
-        out.push(settled(s, v(0.0, 0.0, 0.0)))
-        out.push(settled(s, v(-5.0, 1.0, 3.0)))
+    let all = scene.wei_stances()
+    for k in 0..all.len() {
+        // The drawn ones both ways, the rest by turns.
+        if k < 4 || k % 2 == 0 { out.push(settled(all[k], v(0.0, 0.0, 0.0))) }
+        if k < 4 || k % 2 == 1 { out.push(settled(all[k], v(-5.0, 1.0, 3.0))) }
     }
     move out
 }
@@ -130,7 +132,7 @@ fn wei_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Std
     let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(wei_raw(k), 1.0) })
     let poses: Vec<Vec<scene.Mat>> = []
     if !quick { poses = wei_poses() }
-    let a = dress("wei", pieces, poses, Plan { counts: [45000, 12000, 3600, 0] }, texels)?
+    let a = dress("wei", pieces, poses, Plan { counts: [45000, 12000, 4200, 0] }, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
     std.sys.Fs.write(path, bytes)?
@@ -163,7 +165,7 @@ fn settled(s: scene.Stance, wind: scene.V3) -> Vec<scene.Mat> {
     let now = s.solve()
     for _ in 0..240u64 {
         now = s.solve()
-        swing.step(strands, mut now, wind, 0.0, 1.0 / 60.0)
+        swing.step(strands, mut now, scene.Build {}, wind, 0.0, 1.0 / 60.0)
     }
     let out: Vec<scene.Mat> = []
     for m in now { out.push(m) }
@@ -227,7 +229,7 @@ pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow 
         let args = std.os.args()
         if args[0] == "bake" { tools.sculpt.wei_bake(args[1], std.num.parse_u64(args[2])?, args.len() > 3)? }
         if args[0] == "check" { tools.sculpt.wei_check(args[1])? }
-        if args[0] == "strip" { for k in 3..args.len() { tools.sculpt.wei_strip(args[1], "${args[2]}/${args[k]}.png", args[k], false)? } }
+        if args[0] == "strip" { for k in 3..args.len() { tools.sculpt.hero_strip(0, args[1], "${args[2]}/${args[k]}.png", args[k], 1.0)? } }
         if args[0] == "cost" { tools.sculpt.cast_cost()? }
         if args[0] == "draft" { tools.sculpt.wei_draft(args[1])? }
         if args[0] == "show" { tools.sculpt.wei_show(args[1], args[2], args[3], std.num.parse_u64(args[4])?, args[5])? }

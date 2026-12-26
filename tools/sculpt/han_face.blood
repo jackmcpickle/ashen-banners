@@ -1,0 +1,144 @@
+/// Han Lian's face: a long oval, calm, with narrow eyes and full closed lips. Sculpted round the head's own
+/// centre, as Luo Qing's is.
+namespace tools.sculpt
+
+const HAN_SKIN: scene.V3 = scene.V3 { x: 0.490, y: 0.280, z: 0.190 }
+const HAN_EYE: scene.V3 = scene.V3 { x: 0.0580, y: 0.0020, z: 0.0312 }
+const HAN_EYE_R: f32 = 0.0195
+const HAN_MOUTH: f32 = -0.0615
+
+/// The middle of the slit between the lids, which rises to the outer corner; `t` runs from the inner one.
+priv fn han_lid_axis(t: f32) -> f32 { HAN_EYE.y - 0.0034 + 0.0070 * t }
+priv fn han_lids(q: scene.V3) -> f32 {
+    let t = (q.z - 0.0130) / 0.0395
+    let s = hi(4.0 * t * (1.0 - t), 0.0)
+    // Fullest past the middle, so that the outer corner is drawn long.
+    hi(hi(q.y - han_lid_axis(t) - 0.0060 * std.f32.pow(s, 0.65), han_lid_axis(t) - 0.0036 * std.f32.pow(s, 0.9) - q.y), hi(0.0130 - q.z, q.z - 0.0525))
+}
+
+fn han_skull(p: scene.V3) -> f32 {
+    let q = half(p)
+    let d = egg(q.sub(v(-0.014, 0.036, 0.0)), v(0.098, 0.094, 0.075))
+    d = blend(d, egg(q.sub(v(0.032, 0.040, 0.0)), v(0.055, 0.056, 0.057)), 0.03)
+    // A long oval: the cheeks fall in one line from a high bone to a small round chin.
+    d = blend(d, egg(q.sub(v(0.030, -0.030, 0.0)), v(0.0600, 0.075, 0.0490)), 0.030)
+    let corner = v(0.002, -0.046, 0.0360)
+    d = blend(d, blend(seg(q, corner, v(0.068, -0.0980, 0.0060), 0.0130, 0.0115), seg(q, corner, v(-0.012, -0.010, 0.060), 0.0110, 0.010), 0.02), 0.034)
+    d = blend(d, egg(q.sub(v(0.0735, -0.1000, 0.0)), v(0.0130, 0.0120, 0.0115)), 0.018)
+    d = blend(d, egg(q.sub(v(0.038, -0.040, 0.024)), v(0.0460, 0.046, 0.0275)), 0.026)
+    d = blend(d, seg(q, v(0.0640, -0.0110, 0.036), v(0.010, 0.000, 0.0600), 0.0135, 0.0080), 0.024)
+    // A smooth brow.
+    d = blend(d, seg(q, v(0.0830, 0.0250, 0.010), v(0.0650, 0.0275, 0.050), 0.0086, 0.0080), 0.018)
+    d = carve(d, egg(q.sub(v(0.094, 0.0020, 0.032)), v(0.0185, 0.0125, 0.0220)), 0.014)
+    let ball_ = q.sub(HAN_EYE).length() - HAN_EYE_R
+    d = blend(d, ball_ - 0.0018, 0.006)
+    // A heavy upper lid, with a crease above it.
+    let t = sat((q.z - 0.0130) / 0.0395)
+    let rim_y = han_lid_axis(t) + 0.0060 * std.f32.pow(4.0 * t * (1.0 - t), 0.65) + 0.0022
+    let fold = std.f32.sqrt((ball_ - 0.0018) * (ball_ - 0.0018) + (q.y - rim_y) * (q.y - rim_y)) - 0.0031
+    d = blend(d, hi(fold, hi(0.0140 - q.z, q.z - 0.0540)), 0.0026)
+    // Cut only as deep as the eye: a hollow behind it would bake its dark walls on to the temple.
+    d = cut(d, hi(hi(han_lids(q), 0.040 - q.x), hi(ball_ - 0.0070, -0.0030 - ball_)))
+    // A slim nose with a straight bridge.
+    d = blend(d, seg(q, v(0.0815, 0.017, 0.0), v(0.0985, -0.0245, 0.0), 0.0046, 0.0050), 0.012)
+    d = blend(d, egg(q.sub(v(0.0990, -0.0280, 0.0)), v(0.0078, 0.0056, 0.0048)), 0.007)
+    d = blend(d, egg(q.sub(v(0.0885, -0.0308, 0.0068)), v(0.0076, 0.0040, 0.0034)), 0.005)
+    d = carve(d, egg(q.sub(v(0.0930, -0.0362, 0.0044)), v(0.0042, 0.0020, 0.0020)), 0.0025)
+    // Full lips, closed: a groove between them and none behind.
+    d = blend(d, egg(q.sub(v(0.066, -0.060, 0.0)), v(0.027, 0.021, 0.027)), 0.016)
+    d = blend(d, seg(q, v(0.0930, HAN_MOUTH + 0.0046, 0.0032), v(0.0810, HAN_MOUTH + 0.0006, 0.0200), 0.0056, 0.0014), 0.0040)
+    d = blend(d, seg(q, v(0.0912, HAN_MOUTH - 0.0062, 0.0), v(0.0812, HAN_MOUTH - 0.0014, 0.0160), 0.0074, 0.0016), 0.0040)
+    d = carve(d, seg(q, v(0.0990, HAN_MOUTH, 0.0), v(0.0835, HAN_MOUTH + 0.0004, 0.0195), 0.0009, 0.0005), 0.0035)
+    let e = into(scene.Mat.at(v(-0.008, -0.006, 0.0700)).rot_y(0.30).rot_z(0.18), q)
+    let ear = blend(egg(e, v(0.0130, 0.0235, 0.0050)), egg(e.sub(v(0.003, -0.019, 0.0)), v(0.008, 0.011, 0.005)), 0.006)
+    d = blend(d, carve(ear, egg(e.sub(v(0.002, 0.003, 0.007)), v(0.0090, 0.0175, 0.0052)), 0.004), 0.006)
+    let neck = seg(q, v(-0.026, -0.040, 0.0), v(-0.034, -0.230, 0.0), 0.0420, 0.0480)
+    neck = blend(neck, seg(q, v(-0.018, -0.055, 0.044), v(0.016, -0.178, 0.014), 0.0070, 0.0050), 0.022)
+    blend(d, neck, 0.020)
+}
+
+fn han_face() -> Raw {
+    let m = solid(Room { lo: v(-0.13, -0.24, -0.10), hi: v(0.125, 0.145, 0.10), cell: 0.0016 }, { p => hi(han_skull(p), -0.215 - p.y) })
+    m.paint({ s =>
+        let q = half(s.p)
+        let c = HAN_SKIN.mul(1.0 - 0.36 * s.dent)
+        let warm = 0.6 * step(0.028, 0.0, q.sub(v(0.066, -0.024, 0.042)).length())
+        c = v(c.x * (1.0 + 0.05 * warm), c.y * (1.0 - 0.13 * warm), c.z * (1.0 - 0.10 * warm))
+        // Red shadow at the outer corners, up toward the brow.
+        let shade = step(0.0170, 0.0020, seg(v(0.0, q.y, q.z), v(0.0, 0.0080, 0.0420), v(0.0, 0.0130, 0.0570), 0.0, 0.0)) * step(0.030, 0.040, q.x)
+        c = c.mix(v(0.400, 0.075, 0.060), shade * 0.62)
+        let h = q.y - HAN_MOUTH
+        let ends = sat(1.0 - (q.z / 0.0222) * (q.z / 0.0222))
+        // The upper lip dips in the middle.
+        let tall = if h > 0.0 { (0.0082 - 0.0016 * step(0.0045, 0.0, q.z)) * std.f32.pow(ends, 0.75) } else { 0.0118 * std.f32.pow(ends, 0.60) }
+        let red = step(0.0008, -0.0008, ab(h) - tall) * step(0.074, 0.079, q.x) * step(0.0222, 0.0208, q.z)
+        c = c.mix(v(0.285, 0.036, 0.042), red * 0.85)
+        c = c.mix(v(0.070, 0.008, 0.010), 0.85 * step(0.0011, 0.0003, ab(h - 1.0 * q.z * q.z)) * step(0.0222, 0.0175, q.z) * step(0.074, 0.079, q.x))
+        let l = han_lids(q)
+        let above = q.y > han_lid_axis(sat((q.z - 0.0130) / 0.0395)) + 0.0004
+        let near = q.sub(HAN_EYE).length() - HAN_EYE_R
+        let lash = step(-0.0008, 0.0004, near) * step((if above { 0.0032 } else { 0.0008 }), 0.0004, l) * step(0.046, 0.052, q.x) * step(0.0120, 0.0160, q.z)
+        c = c.mix(HAN_INK, lash * (if above { 0.96 } else { 0.40 }))
+        let wing = seg(v(0.0, q.y, q.z), v(0.0, 0.0050, 0.0500), v(0.0, 0.0098, 0.0590), 0.0016, 0.0002)
+        c = c.mix(HAN_INK, 0.9 * step(0.0008, 0.0, wing) * step(0.030, 0.038, q.x))
+        Paint { col: c, mat: scene.SKIN, gloss: 0.48 + 0.25 * red }
+    })
+    m.place(han_head())
+    m.weigh({ s =>
+        let q = han_in_head(s.p)
+        // The lips stay shut, so the jaw takes only what lies well below them.
+        let j = step(HAN_MOUTH - 0.012, HAN_MOUTH - 0.026, q.y) * step(-0.020, 0.045, q.x) * step(-0.160, -0.130, q.y + 0.35 * hi(q.x, 0.0) - 0.02) * step(0.074, 0.060, ab(q.z)) * 0.6
+        let n = step(-0.100, -0.175, q.y + 0.35 * hi(q.x - 0.02, 0.0)) * step(-0.115, -0.080, q.x)
+        let c = step(-0.165, -0.215, q.y)
+        Skin { bone: [scene.B_HEAD.to_u8(), scene.B_JAW.to_u8(), scene.B_NECK.to_u8(), scene.B_CHEST.to_u8()], pull: [(1.0 - j) * (1.0 - n), j * (1.0 - n), n * (1.0 - c), n * c] }
+    })
+    m.care = 3.0
+    m.afar = 1.5
+    m.fine = 3.0
+    move m
+}
+
+fn han_eyes() -> Raw {
+    let m = solid(Room { lo: v(0.036, -0.022, -0.054), hi: v(0.082, 0.026, 0.054), cell: 0.0011 }, { p => half(p).sub(HAN_EYE).length() - HAN_EYE_R })
+    m.paint({ s =>
+        let q = half(s.p)
+        // Looking straight ahead, the lid just over the top of the iris.
+        let (y, z) = (q.y - HAN_EYE.y - 0.0010, q.z - HAN_EYE.z - 0.0008)
+        let d = std.f32.sqrt(y * y + z * z)
+        let white = v(0.36, 0.33, 0.32).mul(step(0.0050, -0.0020, y) * 0.6 + 0.4)
+        let c = white.mix(v(0.075, 0.034, 0.020).mul(0.50 + 100.0 * hi(0.0 - y, 0.0)), step(0.0086, 0.0078, d))
+        c = c.mix(v(0.002, 0.002, 0.002), hi(step(0.0038, 0.0030, d), bump(0.0082, 0.0011, d)))
+        let side = s.p.z - (if s.p.z > 0.0 { HAN_EYE.z } else { 0.0 - HAN_EYE.z }) - 0.0026
+        let lit = step(0.0016, 0.0009, std.f32.sqrt(side * side + (y - 0.0014) * (y - 0.0014)))
+        Paint { col: c.mix(v(0.9, 0.9, 0.9), lit), mat: scene.SKIN, gloss: 0.95, glow: 0.10 * lit }
+    })
+    m.place(han_head())
+    m.bind(scene.B_HEAD)
+    m.care = 3.0
+    m.fine = 5.0
+    m.last = 1
+    move m
+}
+
+/// `p` moved ahead or back until it lies on the skin.
+priv fn han_on_skin(p: scene.V3) -> scene.V3 {
+    let x: f32 = 0.130
+    for _ in 0..30u64 { x -= han_skull(v(x, p.y, p.z)) * 0.8 }
+    v(x, p.y, p.z)
+}
+
+/// Nearly level, soft at both ends.
+fn han_brows() -> Raw {
+    let c = curve([
+        Knot { p: han_on_skin(v(0.0, 0.0232, 0.0115)), r: 0.0007, q: 0.0007, up: v(1.0, 0.1, 0.0) }
+        Knot { p: han_on_skin(v(0.0, 0.0256, 0.0240)), r: 0.0024, q: 0.0013, up: v(1.0, 0.1, 0.3) }
+        Knot { p: han_on_skin(v(0.0, 0.0288, 0.0410)), r: 0.0020, q: 0.0012, up: v(0.8, 0.1, 0.6) }
+        Knot { p: han_on_skin(v(0.0, 0.0272, 0.0555)), r: 0.0004, q: 0.0005, up: v(0.6, 0.1, 0.8) }
+    ], 6)
+    let m = solid(Room { lo: v(0.036, 0.0, -0.066), hi: v(0.112, 0.050, 0.066), cell: 0.0011 }, { p => c.oval(half(p)) })
+    m.paint({ _ => Paint { col: v(0.022, 0.017, 0.018), mat: scene.PLAIN, gloss: 0.10 } })
+    m.fine = 2.0
+    m.care = 2.0
+    m.afar = 1.6
+    move m
+}

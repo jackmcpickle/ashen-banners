@@ -36,7 +36,7 @@ typedef struct {
     float fog[4];                       // w: density
     float right[4], up[4], fwd[4];      // camera axes; w: half the view's width and height at distance 1
     float screen[4];                    // width, height in points; near and far planes
-    float weather[4];                   // where the hero is: how much night, sunset; the rest is spare
+    float weather[4];                   // where the hero is: how much night, sunset, wet paving in view; spare
     float lamps[256];                   // 32 lights, brightest first: place and reach, then colour
 } AbGlobals;
 typedef struct {
@@ -76,6 +76,9 @@ void ab_dress(uint32_t model, uint32_t set, float span);
 // and weights[1] is how mossy the place is. bones[0] stays 0 and weights[0] 255, which is what keeps
 // every pass from reading the rest as bones.
 void ab_painted(uint32_t model);
+// Says that a dressed model is cut out by its colour picture: texels under half opaque are holes, in the
+// shadow maps too. Both sides show, lit by the normals as they are, and it has no bumps. For cards of leaves.
+void ab_cutout(uint32_t model);
 // Slots: 0 the font, 1 the battlefield map, 2 the height of the ground (see bed_depth in shade.inc).
 void ab_texture(uint32_t slot, uint32_t w, uint32_t h, uint32_t channels, const uint8_t *data, size_t n);
 void ab_poll(AbInput *in);

@@ -3,9 +3,13 @@
 /// points as each blow lands.
 namespace tools.sculpt
 
-fn wei_strip(model: str, path: str, what: str, clay: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+/// Plays one move of champion `id`. `q`, `e` and `r` are the skills, and `wide` is how much room to leave round him.
+fn hero_strip(id: u64, model: str, path: str, what: str, wide: f32) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
     let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
-    let w = sim.World.new(5, [1, 0, 2, 3, 4, 5], 6)
+    let picks: [u8; 6] = [1, 0, 2, 3, 4, 5]
+    for k in 0..6u64 { if picks[k].to_u64() == id { picks[k] = 0 } }
+    picks[1] = id.to_u8()
+    let w = sim.World.new(5, picks, 6)
     let cast = scene.Cast.new()
     let seat: u64 = 1
     for h in mut w.heroes { h.bot = false }
@@ -16,7 +20,7 @@ fn wei_strip(model: str, path: str, what: str, clay: bool) needs { std.sys.Fs, s
     w.units[i].prev = w.units[i].pos
     w.units[i].facing = 0.785
     let aim: f32 = 0.785
-    let (long, frames): (f32, u64) = match what { "run" => (0.80, 8), "chain" => (1.75, 15), "guard" => (0.8, 8), "launched" => (1.5, 10), "nine" => (2.9, 15), "death" => (1.0, 10), "dash" => (0.6, 8), _ => (1.0, 10) }
+    let (long, frames): (f32, u64) = match what { "run" => (0.80, 8), "chain" => (1.75, 15), "guard" => (0.8, 8), "launched" => (1.5, 10), "nine" => (2.9, 15), "r" => (3.2, 15), "death" => (1.0, 10), "dash" => (0.6, 8), _ => (1.0, 10) }
     // Let him settle first.
     let warm: u64 = 40
     let total = warm + (long / sim.DT).to_u64()
@@ -39,9 +43,9 @@ fn wei_strip(model: str, path: str, what: str, clay: bool) needs { std.sys.Fs, s
             }
             "chain" => { o.light = live }
             "h0" => { o.heavy = first }
-            "undertow" => { if first { o.skill = 1 } }
-            "flood" => { if first { o.skill = 2 } }
-            "nine" => { if first {
+            "undertow" | "q" => { if first { o.skill = 1 } }
+            "flood" | "e" => { if first { o.skill = 2 } }
+            "nine" | "r" => { if first {
                 w.heroes[seat].fury = 100.0
                 o.skill = 3
             } }
@@ -64,7 +68,7 @@ fn wei_strip(model: str, path: str, what: str, clay: bool) needs { std.sys.Fs, s
         w.step()
         let u = w.units[i]
         let base = scene.Mat.at(scene.lift(u.pos, u.z)).rot_y(u.facing)
-        cast.step(seat, 0, u, w.move_of(u), base, w.time, sim.DT)
+        cast.step(seat, id, u, w.move_of(u), base, w.time, sim.DT)
         if !live { continue }
         let bones = cast.bones(seat, base, 1.0)
         for side in 0..2u64 {
@@ -76,6 +80,7 @@ fn wei_strip(model: str, path: str, what: str, clay: bool) needs { std.sys.Fs, s
                 let far = std.f32.sqrt(d.x * d.x + d.z * d.z) / sim.DT
                 slide += far
                 worst = hi(worst, far)
+                if far > 4.0 { std.sys.Stdio.write_out("\n  foot $side at ${tools.hundredths(far.to_f64())} m/s, ${tools.hundredths(u.act_t.to_f64())} s into blow ${u.act_ix}, turned ${tools.hundredths(cast.actors[seat].now.whole.x.to_f64())}")? }
                 down += 1
             }
             old[side] = p
@@ -103,7 +108,7 @@ fn wei_strip(model: str, path: str, what: str, clay: bool) needs { std.sys.Fs, s
             let pose: Vec<scene.Mat> = []
             for m in bones { pose.push(m) }
             let eye = mid.add(side.mul(4.6)).add(to.mul(2.6)).add(v(0.0, 0.9, 0.0))
-            pics.push(picture(a.levels[1], a.maps, pose, View { eye, at: mid.add(v(0.0, 0.10, 0.0)), fov: 0.62, w: 400, h: 400, clay }))
+            pics.push(picture(a.levels[1], a.maps, pose, View { eye, at: mid.add(v(0.0, 0.10, 0.0)), fov: 0.62 * wide, w: 400, h: 400 }))
         }
     }
     std.sys.Stdio.write_out(" feet slide ${tools.hundredths((slide / hi(down.to_f32(), 1.0)).to_f64())} m/s, worst ${tools.hundredths(worst.to_f64())}; hands miss by ${(gap * 1000.0).to_u64()} mm\n")?
@@ -130,7 +135,7 @@ fn cast_cost() needs { std.sys.Stdio } fails { std.sys.IoError } {
         let c = std.perf.now_ns()
         for k in 0..120u64 {
             let s = scene.run_body(u.stride + k.to_f32() * 0.31).armed(scene.wei_manner(t).run)
-            let bones = scene.stand(s, base)
+            let bones = scene.stand(s, scene.Build {}, base)
             kept += bones[7].t.x
         }
         times.push((b - a, c - b, std.perf.now_ns() - c))

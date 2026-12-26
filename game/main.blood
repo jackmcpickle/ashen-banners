@@ -6,6 +6,8 @@
 ///   ASHEN_CROWD=n     adds n stand-ins for champions and soldiers, to weigh what a crowd costs to draw
 ///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then
 ///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..3 casts that skill just before
+///   ASHEN_ALL=1       all six champions stand together and cast that skill at the same moment
+///   ASHEN_SINCE=secs  how long before (0.75), to look at any moment of it
 ///   ASHEN_YAW, ASHEN_PITCH and ASHEN_DIST place the camera; ASHEN_X and ASHEN_Y (metres) move your champion first
 ///   ASHEN_LEVEL=0..2  draw champions at this level of detail whatever their distance
 ///   ASHEN_PIXELS=2560x1600 the size to draw a capture at   ASHEN_TIME=n  draw it n times and print the time each stage takes
@@ -56,19 +58,22 @@ priv fn load_fonts() -> scene.Fonts needs { std.sys.Fs, Host } fails { std.sys.I
     move fonts
 }
 
-/// Gives the host the sculpted champions and their textures.
-priv fn load_cast() needs { std.sys.Fs, std.sys.Env, Host } fails { std.sys.IoError, std.Malformed } {
-    for id in 0..sim.HEROES {
-        if !scene.sculpted(id) { continue }
-        let a = scene.Asset.parse(std.sys.Fs.read(scene.model_file(id))?)?
-        let only = env_num("ASHEN_LEVEL", 9.0).to_u64()
-        for l in 0..a.levels.len() {
-            let m = if only < a.levels.len() { only } else { l }
-            Host.model(id.to_u32(), l.to_u32(), scene.HERO_UNTIL[l], a.levels[m].verts, a.levels[m].idx)
-        }
-        for m in a.maps { if Host.paint(id.to_u32(), m.kind, m.w, m.h, m.levels, m.blocks) != 0 { fail std.Malformed { at: 0 } } }
-        Host.dress(id.to_u32(), id.to_u32(), 1.0)
+/// Gives the host a sculpted model from its file, with textures of the same number.
+priv fn load_model(id: u64, file: str, until: [f32; 4]) needs { std.sys.Fs, std.sys.Env, Host } fails { std.sys.IoError, std.Malformed } {
+    let a = scene.Asset.parse(std.sys.Fs.read(file)?)?
+    let only = env_num("ASHEN_LEVEL", 9.0).to_u64()
+    for l in 0..a.levels.len() {
+        let m = if only < a.levels.len() { only } else { l }
+        Host.model(id.to_u32(), l.to_u32(), until[l], a.levels[m].verts, a.levels[m].idx)
     }
+    for m in a.maps { if Host.paint(id.to_u32(), m.kind, m.w, m.h, m.levels, m.blocks) != 0 { fail std.Malformed { at: 0 } } }
+    Host.dress(id.to_u32(), id.to_u32(), 1.0)
+}
+
+/// Gives the host the sculpted champions and the marching troops.
+priv fn load_cast() needs { std.sys.Fs, std.sys.Env, Host } fails { std.sys.IoError, std.Malformed } {
+    for id in 0..sim.HEROES { if scene.sculpted(id) { load_model(id, scene.model_file(id), scene.HERO_UNTIL)? } }
+    for kind in 0..scene.TROOP_KINDS { load_model(scene.TROOP_MODEL + kind, scene.troop_file(kind), scene.TROOP_UNTIL)? }
 }
 
 priv fn upload_map(w: sim.World, team: sim.Team) needs { Host } {
@@ -344,11 +349,39 @@ priv fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } 
     Host.present(g, stage.frame.insts, stage.frame.ranges, stage.frame.quads, stage.frame.bodies, stage.frame.bones)
 }
 
+/// Moves unit `i` to ASHEN_X and ASHEN_Y, to look at any place and not just where the match has led.
+priv fn stand(mut w: sim.World, i: u64) needs { std.sys.Env } {
+    let at = w.units[i].pos
+    let spot = sim.v2(env_num("ASHEN_X", at.x.to_f64()).to_f32(), env_num("ASHEN_Y", at.y.to_f64()).to_f32())
+    w.units[i].pos = spot
+    w.units[i].prev = spot
+}
+
+/// Brings the other five champions round the player's and has each cast skill `n` with him.
+priv fn together(mut w: sim.World, seat: u64, n: u8) {
+    let mid = w.units[w.heroes[seat].unit.ix.to_u64()].pos
+    for h in 0..sim.HEROES {
+        if h == seat { continue }
+        let i = w.heroes[h].unit.ix.to_u64()
+        let a = h.to_f32() * sim.TAU / 5.0
+        w.units[i].alive = true
+        w.units[i].hp = w.units[i].max_hp
+        w.units[i].pos = mid.add(sim.from_angle(a).mul(3.6))
+        w.units[i].prev = w.units[i].pos
+        w.heroes[h].bot = false
+        w.heroes[h].fury = 100.0
+        w.heroes[h].cool = [0.0, 0.0, 0.0]
+        w.act(i, .Idle, 0, 0.0)
+        w.heroes[h].orders = sim.Orders { aim: a + sim.PI, skill: n }
+    }
+}
+
 /// Plays quickly to the wanted moment and draws it.
 priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, side: sim.Team, seat: u64) needs { Host, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     let what = std.sys.Env.var("ASHEN_SCREEN") ?? "play"
     let at = env_num("ASHEN_AT", 60.0).to_f32()
     let cast = env_num("ASHEN_FURY", 0.0).to_u64().to_u8()
+    let since = env_num("ASHEN_SINCE", 0.75).to_f32()
     let sw: f32 = 1280.0
     let sh: f32 = 720.0
     let crowd = env_num("ASHEN_CROWD", if what == "crowd" { 60.0 } else { 0.0 }).to_u64()
@@ -376,23 +409,22 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
     } else {
         while (w.time < at || what == "end") && w.winner is .None {
             let i = w.heroes[seat].unit.ix.to_u64()
-            if cast > 0 && w.time > at - 0.75 && w.heroes[seat].bot {
+            if cast > 0 && w.time > at - since && w.heroes[seat].bot {
                 w.heroes[seat].bot = false
                 w.heroes[seat].fury = 100.0
                 w.heroes[seat].cool = [0.0, 0.0, 0.0]
                 w.act(i, .Idle, 0, 0.0)
+                stand(mut w, i)
+                if env_num("ASHEN_ALL", 0.0) > 0.0 { together(mut w, seat, cast) }
                 w.heroes[seat].orders = sim.Orders { aim: w.units[i].facing, skill: cast }
             }
             w.step()
             stage.after_step(w, seat.to_u8())
             stage.time = w.time
         }
+        // A skill carries him on from where it was cast.
+        if cast == 0 { stand(mut w, w.heroes[seat].unit.ix.to_u64()) }
         let u = w.units[w.heroes[seat].unit.ix.to_u64()]
-        // Look at any place on the map, not just where the match has led.
-        let i = w.heroes[seat].unit.ix.to_u64()
-        let spot = sim.v2(env_num("ASHEN_X", u.pos.x.to_f64()).to_f32(), env_num("ASHEN_Y", u.pos.y.to_f64()).to_f32())
-        w.units[i].pos = spot
-        w.units[i].prev = spot
         let yaw = env_num("ASHEN_YAW", u.facing.to_f64()).to_f32()
         upload_map(w, side)
         stage.follow(w, seat, yaw, env_num("ASHEN_PITCH", 0.42).to_f32(), env_num("ASHEN_DIST", 10.5).to_f32(), 1.0, true)

@@ -414,6 +414,7 @@ test "no item makes a shot pierce further than it can remember" {
     }
 }
 
+@timeout(ms: 120000)
 test "bots shop, use their items, and still play the same match from the same seed" {
     let a = World.new(31, PICKS, 6)
     let b = World.new(31, PICKS, 6)

@@ -1,0 +1,28 @@
+/// Han Lian's shots, against what the sim says of them.
+namespace scene
+
+test "Han Lian's bow points ahead at full draw as each shot leaves, and the arrow is gone after" {
+    let idle = han_idle(0.0)
+    for k in 0..8u64 {
+        let (act, ix, m): (sim.Act, u64, sim.Move) = if k < 4 { (.Light, k, sim.light_move(4, k.to_u8())) } else if k < 7 { (.Heavy, k - 4, sim.heavy_move(4, (k - 4).to_u8())) } else { (.Skill, 1, sim.skill_move(4, 1)) }
+        let s = han_stance(sim.Unit { act, act_ix: ix.to_u8(), act_t: m.at, act_dur: m.dur }, m, idle, 0.0)
+        let bones = s.solve_as(han_build())
+        let tool = bones[B_WEAPON].after(han_build().place(B_WEAPON))
+        // It shoots along its own -Y.
+        assert tool.y.x < -0.95
+        let (draw, arrow) = han_draw(Doing { act, ix: ix.to_u8(), t: m.at * 0.98, m })
+        assert draw > 0.99 && arrow
+        assert !han_draw(Doing { act, ix: ix.to_u8(), t: m.at + 0.001, m }).1
+    }
+}
+
+test "Han Lian's bones all fit in the frame, and none is used twice" {
+    let used: [bool; 60] = [false; 60]
+    for k in HAN_LIMBS..HAN_ARROW + 1 { used[k] = true }
+    for s in han_strands() {
+        for k in s.bone..s.bone + s.n {
+            assert k >= B_LOOSE && k < HAN_BONES && !used[k]
+            used[k] = true
+        }
+    }
+}

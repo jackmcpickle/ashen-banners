@@ -21,13 +21,20 @@ pub struct Stance {
     /// The weapon's middle, its yaw and pitch, and how far it rolls about its own length.
     arms: V3 = V3 { x: 0.35, y: 1.10, z: 0.10 }
     aim: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
-    /// Where along it each hand holds. The left hand lets go as `free` goes to 1, and goes to `palm`.
+    /// Where along it each hand holds. The left hand lets go as `free` goes to 1, and goes to `palm`,
+    /// a place in the first pose, from the ground, that the chest carries along.
     hold: sim.V2 = sim.V2 { x: -0.45, y: 0.15 }
     free: f32 = 0.0
     palm: V3 = V3 { x: 0.20, y: 1.00, z: -0.40 }
+    /// As `twin` goes to 1, the hand that let go holds a weapon of its own, with `palm` in the same frame as
+    /// `arms`, and this is its yaw and pitch.
+    aim_l: sim.V2 = sim.V2 { x: 0.0, y: 0.0 }
+    twin: f32 = 0.0
+    /// How far the free left hand turns about its wrist, in radians: its palm faces in and down at 0.
+    roll_l: f32 = 0.0
     /// The same for the right hand, which lets go only when he falls.
     drop: f32 = 0.0
-    palm_r: V3 = V3 { x: 0.10, y: -0.30, z: 0.45 }
+    palm_r: V3 = V3 { x: 0.10, y: 1.02, z: 0.45 }
     /// How far each elbow is lifted out from hanging down.
     elbows: sim.V2 = sim.V2 { x: 0.6, y: 0.6 }
     jaw: f32 = 0.0
@@ -37,22 +44,22 @@ pub struct Stance {
 }
 
 /// How many numbers make a stance.
-const STANCE: u64 = 47
+const STANCE: u64 = 51
 
-priv fn Stance.flat(s: Stance) -> [f32; 47] {
+priv fn Stance.flat(s: Stance) -> [f32; 51] {
     [
         s.hips.x, s.hips.y, s.hips.z, s.turn.x, s.turn.y, s.turn.z, s.chest.x, s.chest.y, s.chest.z, s.look.x, s.look.y, s.look.z
         s.foot_r.x, s.foot_r.y, s.foot_r.z, s.foot_l.x, s.foot_l.y, s.foot_l.z, s.step_r.x, s.step_r.y, s.step_l.x, s.step_l.y, s.knees.x, s.knees.y
         s.arms.x, s.arms.y, s.arms.z, s.aim.x, s.aim.y, s.aim.z, s.hold.x, s.hold.y, s.free, s.palm.x, s.palm.y, s.palm.z, s.elbows.x, s.elbows.y, s.jaw
-        s.whole.x, s.whole.y, s.whole.z, s.lift, s.drop, s.palm_r.x, s.palm_r.y, s.palm_r.z
+        s.whole.x, s.whole.y, s.whole.z, s.lift, s.drop, s.palm_r.x, s.palm_r.y, s.palm_r.z, s.aim_l.x, s.aim_l.y, s.twin, s.roll_l
     ]
 }
-priv fn stance_of(f: [f32; 47]) -> Stance {
+priv fn stance_of(f: [f32; 51]) -> Stance {
     Stance {
         hips: v3(f[0], f[1], f[2]), turn: v3(f[3], f[4], f[5]), chest: v3(f[6], f[7], f[8]), look: v3(f[9], f[10], f[11])
         foot_r: v3(f[12], f[13], f[14]), foot_l: v3(f[15], f[16], f[17]), step_r: sim.v2(f[18], f[19]), step_l: sim.v2(f[20], f[21]), knees: sim.v2(f[22], f[23])
         arms: v3(f[24], f[25], f[26]), aim: v3(f[27], f[28], f[29]), hold: sim.v2(f[30], f[31]), free: f[32], palm: v3(f[33], f[34], f[35]), elbows: sim.v2(f[36], f[37]), jaw: f[38]
-        whole: v3(f[39], f[40], f[41]), lift: f[42], drop: f[43], palm_r: v3(f[44], f[45], f[46])
+        whole: v3(f[39], f[40], f[41]), lift: f[42], drop: f[43], palm_r: v3(f[44], f[45], f[46]), aim_l: sim.v2(f[47], f[48]), twin: f[49], roll_l: f[50]
     }
 }
 
@@ -69,6 +76,7 @@ pub fn Stance.unwound(s: Stance, to: Stance) -> Stance {
     let o = s
     o.aim.x = nearest_turn(s.aim.x, to.aim.x)
     o.aim.z = nearest_turn(s.aim.z, to.aim.z)
+    o.aim_l.x = nearest_turn(s.aim_l.x, to.aim_l.x)
     o.whole = v3(nearest_turn(s.whole.x, to.whole.x), nearest_turn(s.whole.y, to.whole.y), nearest_turn(s.whole.z, to.whole.z))
     o
 }
@@ -135,11 +143,14 @@ priv fn reach(a: V3, b: V3, up: f32, low: f32, pole: V3) -> (V3, V3) {
 
 /// Works out the skeleton: for each bone, the way from its first place to where it is now. Bones that
 /// hang by springs are left on what they hang from; `Strands.step` moves them.
-pub fn Stance.solve(s: Stance) -> [Mat; 60] {
+pub fn Stance.solve(s: Stance) -> [Mat; 60] { s.solve_as(Build {}) }
+
+/// The same for a body of another build.
+pub fn Stance.solve_as(s: Stance, b: Build) -> [Mat; 60] {
     let out: [Mat; 60] = [Mat.id(); 60]
     let at: [Mat; 25] = [Mat.id(); 25]
     let first: [Mat; 25] = [Mat.id(); 25]
-    for k in 0..25u64 { first[k] = first_place(k) }
+    for k in 0..25u64 { first[k] = b.place(k) }
     // A bone in the place its parent carries it to.
     let hips = Mat.at(s.hips).turned(s.turn)
     at[B_HIPS] = hips
@@ -166,7 +177,11 @@ pub fn Stance.solve(s: Stance) -> [Mat; 60] {
         let hold = if right { s.hold.x } else { s.hold.y }
         let grip = tool.point(v3(hold, 0.0, 0.0))
         let loose = if right { s.drop } else { s.free }
-        if loose > 0.0 { grip = grip.mix(chest.point(first[B_CHEST].back().point(if right { s.palm_r } else { s.palm })), loose) }
+        let twin = if right { 0.0 } else { s.twin }
+        if loose > 0.0 {
+            let palm = chest.point(first[B_CHEST].back().point(if right { s.palm_r } else { s.palm }))
+            grip = grip.mix(if twin > 0.0 { palm.mix(s.palm, twin) } else { palm }, loose)
+        }
         // The shoulder lifts and comes forward as the arm reaches up and across.
         let collar = carried(at, first, B_CHEST, arm)
         let joint = carried_from(collar, first, arm, arm + 1)
@@ -179,14 +194,19 @@ pub fn Stance.solve(s: Stance) -> [Mat; 60] {
         // The wrist follows from the grip: thumb along the shaft, back of the hand toward the elbow.
         let bend = if right { s.elbows.x } else { s.elbows.y }
         let pole = chest.y.mul(0.0 - std.f32.cos(bend)).add(chest.z.mul(z * std.f32.sin(bend))).sub(chest.x.mul(0.45))
-        let guess = reach(joint.t, grip, UPPER_ARM, FOREARM + 0.10, pole).0
+        let guess = reach(joint.t, grip, b.upper_arm, b.forearm + 0.10 * b.hand, pole).0
         let hand = squared(guess.sub(grip).sub(tool.x.mul(guess.sub(grip).dot(tool.x))), tool.x, grip)
         if loose > 0.0 {
             let rest = squared(guess.sub(grip), chest.x.add(chest.y.mul(0.4)), grip)
+            if !right { rest = rest.rot_y(s.roll_l) }
+            if twin > 0.0 {
+                let way = Mat.id().turned(v3(s.aim_l.x, 0.0 - s.aim_l.y, 0.0)).x
+                rest = half_way(rest, squared(guess.sub(grip).sub(way.mul(guess.sub(grip).dot(way))), way, grip), twin)
+            }
             hand = Mat { t: grip, ..half_way(hand, rest, loose) }
         }
-        let wrist = hand.point(v3(0.0, 0.133, z * 0.020))
-        let (elbow, end) = reach(joint.t, wrist, UPPER_ARM, FOREARM, pole)
+        let wrist = hand.point(v3(0.0, 0.133, z * 0.020).mul(b.hand))
+        let (elbow, end) = reach(joint.t, wrist, b.upper_arm, b.forearm, pole)
         miss = miss.add(end.sub(wrist).mul(if loose > 0.05 { 0.0 } else { 1.0 }))
         let (u, f) = (elbow.sub(joint.t).norm(), end.sub(elbow).norm())
         let hinge = u.cross(f).norm()
@@ -199,7 +219,7 @@ pub fn Stance.solve(s: Stance) -> [Mat; 60] {
         let pad = if right { B_PAD_R } else { B_PAD_L }
         let with_chest = carried_from(collar, first, arm, pad)
         let with_arm = carried_from(at[arm + 1], first, arm + 1, pad)
-        at[pad] = Mat { t: joint.t, ..half_way(with_chest, with_arm, 0.38) }
+        at[pad] = Mat { t: joint.t, ..half_way(with_chest, with_arm, b.pad) }
 
         let leg = if right { B_LEG_R } else { B_LEG_L }
         let hip = carried_from(hips, first, B_HIPS, leg)
@@ -207,7 +227,7 @@ pub fn Stance.solve(s: Stance) -> [Mat; 60] {
         let gait = if right { s.step_r } else { s.step_l }
         let out_ = (if right { s.knees.x } else { s.knees.y }) * z
         let knee_way = Mat.id().rot_y(0.0 - out_ + s.turn.x * 0.5).x
-        let (knee, ankle) = reach(hip.t, foot, THIGH, SHIN, knee_way.add(v3(0.0, 0.25, 0.0)))
+        let (knee, ankle) = reach(hip.t, foot, b.thigh, b.shin, knee_way.add(v3(0.0, 0.25, 0.0)))
         let (tu, tf) = (knee.sub(hip.t).norm(), ankle.sub(knee).norm())
         let axis = tf.cross(tu)
         axis = if axis.length() < 0.001 { knee_way.cross(v3(0.0, 1.0, 0.0)).norm() } else { axis.norm() }
