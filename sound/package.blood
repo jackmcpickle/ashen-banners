@@ -1,0 +1,7 @@
+/// `sound`: makes every sound and all the music as samples, and decides what to play from a match.
+/// Pure Blood, no files and no devices: `game` plays what it mixes and `tools` writes it to WAV.
+Package {
+    name: "sound"
+    caps: []
+    deps: [Dep { name: "sim" }]
+}

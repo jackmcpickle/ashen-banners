@@ -6,7 +6,7 @@ A game written in Blood, drawn with Metal. `blood guide` prints the language's c
 
 ```sh
 mise trust && mise install
-mise x -- blood pkg fetch   # the one locked dependency
+mise x -- blood pkg fetch   # the locked dependencies
 mise x -- prek install   # git hooks, once per clone
 ```
 
@@ -25,11 +25,12 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 |---|---|
 | `sim/` | game rules: map, pathing, damage, AI |
 | `scene/` | a match turned into meshes, animation, effects and HUD |
+| `sound/` | effects, instruments, score and mixer, and which events play what |
 | `game/` | the program; native hosts in `game/native` |
 | `headless/` | bot matches without graphics |
-| `tools/` | picture gate, contact sheets and font baker |
+| `tools/` | picture gate, contact sheets, font baker and sound check |
 
-`sim/` is pure and deterministic (same seed, same match) and its package keeps `caps: []`, as `scene/` does. Clocks, files, environment and FFI belong in `game/`.
+`sim/` is pure and deterministic (same seed, same match) and its package keeps `caps: []`, as `scene/` and `sound/` do. Clocks, files, environment and FFI belong in `game/`.
 
 ## Running the game
 
@@ -37,6 +38,10 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 - `ASHEN_SMOKE=secs` opens a real window on the user's screen and plays itself.
 
 `game/main.blood` documents the other capture settings.
+
+## Sound
+
+`blood run --release tools.listen.main -- OUTDIR` renders every effect, each piece of music and a whole bot match to WAV and prints their levels. Don't play them aloud unasked. A new event gets its cue in `sound/director.blood`, a new cue its row and recipe in `sound/cues.blood`. `ASHEN_MUTE=1` starts the game silent; captures always are.
 
 ## Languages
 

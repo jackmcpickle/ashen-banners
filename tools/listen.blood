@@ -1,0 +1,203 @@
+/// Renders the sound of the game to WAV files and measures it, since a test can't hear.
+/// `blood run --release tools.listen.main -- OUTDIR [SEED]`, from the project folder.
+namespace tools.listen
+
+const LEFT: f32 = 0.0 - 1.0
+
+priv fn decibels(x: f32) -> str { audio.fmt_fixed(audio.lin_to_db(sim.fmax(x, 0.000001).to_f64()), 1) }
+
+priv fn save(path: str, s: [f32], channels: u16) needs { std.sys.Fs } fails { audio.Error, std.sys.IoError } {
+    let pcm: Vec<i16> = Vec.with_capacity<i16>(s.len())
+    for x in s { pcm.push((sim.clampf(x, LEFT, 1.0) * 32767.0).to_i16()) }
+    std.sys.Fs.write(path, audio.encode_wav_pcm16(pcm, audio.SR, channels)?)?
+}
+
+/// Where the sound sits: the balance point of its spectrum, and the shares below 200 Hz and above 4 kHz.
+priv fn spectrum(s: [f32], channels: u64) -> (f32, f32, f32) {
+    let n: u64 = 4096
+    let win = audio.hann_window(n)
+    let (sum, low, high, weight): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+    let at: u64 = 0
+    let frames = s.len() / channels
+    let hop = std.num.max(n, frames / 400)
+    while at < frames {
+        let re = Vec.filled<f32>(n, 0.0)
+        let im = Vec.filled<f32>(n, 0.0)
+        for i in 0..n { if at + i < frames { re[i] = s[(at + i) * channels] * win[i] } }
+        audio.fft_radix2_inplace(mut re, mut im, n)
+        for k in 1..n / 2 {
+            let f = k.to_f32() * audio.SR_F32 / n.to_f32()
+            let p = re[k] * re[k] + im[k] * im[k]
+            sum += p
+            weight += p * f
+            if f < 200.0 { low += p }
+            if f > 4000.0 { high += p }
+        }
+        at += hop
+    }
+    let all = sim.fmax(sum, 0.000000001)
+    (weight / all, low / all, high / all)
+}
+
+/// One line of the report. The biggest step between neighbouring samples shows up clicks.
+priv fn measure(name: str, s: [f32], channels: u64) -> str {
+    let (peak, sum, jump, bad): (f32, f64, f32, u64) = (0.0, 0.0, 0.0, 0)
+    for i in 0..s.len() {
+        if !(s[i].abs() < 10.0) { bad += 1 }
+        peak = sim.fmax(peak, s[i].abs())
+        sum += s[i].to_f64()
+        if i >= channels { jump = sim.fmax(jump, (s[i] - s[i - channels]).abs()) }
+    }
+    let (mid, low, high) = spectrum(s, channels)
+    let both: Vec<f32> = []
+    if channels == 1 { for x in s { both.push(x)
+        both.push(x) } }
+    let l = audio.measure_lufs(if channels == 1 { both.view_of() } else { s }, audio.SR)
+    let secs = audio.fmt_fixed((s.len() / channels).to_f32() / audio.SR_F32, 2)
+    "$name\t$secs\t${decibels(peak)}\t${audio.fmt_fixed(l.integrated_lufs, 1)}\t${audio.fmt_fixed(l.max_momentary_lufs, 1)}\t${audio.fmt_fixed((sum / sim.fmax(s.len().to_f32(), 1.0).to_f64()).to_f32() * 100000.0, 1)}\t${decibels(jump)}\t${mid.to_u64()}\t${(low * 100.0).to_u64()}\t${(high * 100.0).to_u64()}\t$bad\n"
+}
+
+const HEAD: str = "name\tsecs\tpeak dB\tLUFS\tloudest 0.4 s\tDC x1e5\tstep dB\tcentre Hz\t%<200\t%>4k\tbad\n"
+
+priv fn run_for(mut d: sound.Desk, secs: f32, mut out: Vec<f32>) {
+    let block = Vec.filled<f32>(sound.BLOCK * 2, 0.0)
+    for _ in 0..(secs * sound.RATE).to_u64() / sound.BLOCK {
+        d.render(mut block)
+        for x in block { out.push(x) }
+    }
+}
+
+/// Loudness of each ten seconds in turn: a hole or a jump in the music shows here.
+priv fn shape(s: [f32]) -> str {
+    let line = "  every 10 s:"
+    let at: u64 = 0
+    while at + 960000 <= s.len() {
+        line.push(" ${level(s[at..at + 960000])}")
+        at += 960000
+    }
+    line.push("\n")
+    line
+}
+
+priv fn level(s: [f32]) -> str { audio.fmt_fixed(audio.measure_lufs(s, audio.SR).integrated_lufs, 1) }
+
+pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, audio.Error } {
+    let args = std.os.args()
+    if args.len() == 0 {
+        std.sys.Stdio.eprintln("usage: listen OUTDIR [SEED]")
+        return
+    }
+    let dir = args[0].clone()
+    let seed: u64 = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 7 } else { 7 }
+    std.sys.Fs.make_dir_all("$dir/cues")?
+    std.sys.Fs.make_dir_all("$dir/band")?
+    let t0 = std.perf.now_ns()
+    let bank = sound.Bank.new()
+    let ms = (std.perf.now_ns() - t0) / 1000000
+    std.sys.Stdio.write_out("made ${bank.clips.len()} recordings in $ms ms, ${bank.bytes() / 1000} kB\n$HEAD")?
+
+    for p in 0..sound.PLAYERS {
+        let who = sound.player(p)
+        let all: Vec<f32> = []
+        for k in 0..who.count {
+            for x in bank.clips[bank.players[p] + k].s { all.push(x.to_f32() / 32768.0) }
+            for _ in 0..9600u64 { all.push(0.0) }
+        }
+        save("$dir/band/${who.name}.wav", all, 1)?
+        std.sys.Stdio.write_out(measure(who.name, all, 1))?
+    }
+    let desk = sound.Desk.new(move bank, seed)
+    desk.hear(.Levels { music: 1.0, effects: 1.0 })
+    // Every cue at the level it has in the game, takes in a row.
+    let tour: Vec<f32> = []
+    for c in 0..sound.CUES {
+        let spec = sound.cue_spec(c)
+        let all: Vec<f32> = []
+        for k in 0..spec.takes {
+            desk.hear(.Cue { play: sound.Play { cue: c.to_u32(), take: k.to_u32(), class: spec.class, rank: 9 } })
+            run_for(mut desk, (desk.bank.clips[desk.bank.cues[c] + k].s.len().to_f32() / sound.RATE) + 0.5, mut all)
+        }
+        std.sys.Stdio.write_out(measure(spec.name, all, 2))?
+        save("$dir/cues/${spec.name}.wav", all, 2)?
+        for x in all { tour.push(x) }
+    }
+    save("$dir/all-effects.wav", tour, 2)?
+
+    for m in [sound.Mood.Title, .Calm, .Fight, .Peril] {
+        let name: str = match m { .Title => "music-title", .Calm => "music-calm", .Fight => "music-fight", _ => "music-peril" }
+        desk.hear(.Music { mood: .Silent })
+        let quiet: Vec<f32> = []
+        run_for(mut desk, 9.0, mut quiet)
+        desk.hear(.Music { mood: m })
+        let all: Vec<f32> = []
+        run_for(mut desk, if m is .Title { 170.0 } else { 185.0 }, mut all)
+        std.sys.Stdio.write_out(measure(name, all, 2))?
+        std.sys.Stdio.write_out(shape(all))?
+        save("$dir/$name.wav", all, 2)?
+    }
+    let turns: Vec<f32> = []
+    for (m, secs) in [(sound.Mood.Calm, 24.0f32), (.Fight, 24.0), (.Peril, 24.0), (.Calm, 24.0), (.Fight, 12.0), (.Victory, 30.0), (.Calm, 8.0), (.Defeat, 36.0)] {
+        desk.hear(.Music { mood: m })
+        run_for(mut desk, secs, mut turns)
+    }
+    std.sys.Stdio.write_out(measure("music-changes", turns, 2))?
+    std.sys.Stdio.write_out(shape(turns))?
+    save("$dir/music-changes.wav", turns, 2)?
+    game(mut desk, dir, seed)?
+}
+
+/// Plays a match of bots from start to finish and mixes what the champion in seat 1 would hear.
+priv fn game(mut desk: sound.Desk, dir: str, seed: u64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, audio.Error } {
+    let w = sim.World.new(seed, [1, 0, 3, 2, 4, 5], sim.HEROES)
+    let seat: u64 = 1
+    let d = sound.Director.new(seed)
+    desk.hear(.Levels { music: 0.7, effects: 0.8 })
+    desk.stats = sound.Stats {}
+    d.begin()
+    let mix: Vec<f32> = []
+    let yaw: f32 = 0.785
+    let owed: f32 = 0.0
+    let spent: u64 = 0
+    let block = Vec.filled<f32>(sound.BLOCK * 2, 0.0)
+    let heard: Vec<u64> = Vec.filled<u64>(sound.CUES, 0)
+    let moods: [u64; 7] = [0; 7]
+    let after: f32 = 0.0
+    let fight_from: u64 = 0
+    while after < 32.0 && w.time < 2700.0 {
+        w.step()
+        let u = w.units[w.heroes[seat].unit.ix.to_u64()]
+        yaw = sim.wrap_angle(yaw + sim.wrap_angle(u.facing - yaw) * 0.04)
+        let ahead = sim.from_angle(yaw)
+        d.listen(w, seat, sound.Ears { pos: u.pos.sub(ahead.mul(9.7)), right: sim.v2(ahead.y, 0.0 - ahead.x) })
+        for say in d.out {
+            if say is .Cue { play } { heard[play.cue.to_u64()] = heard[play.cue.to_u64()] + 1 }
+            desk.hear(say)
+        }
+        d.out.clear()
+        let m: u64 = match d.mood { .Silent => 0, .Title => 1, .Calm => 2, .Fight => 3, .Peril => 4, .Victory => 5, .Defeat => 6 }
+        moods[m] = moods[m] + 1
+        if m == 3 && fight_from == 0 && w.time > 150.0 { fight_from = mix.len() }
+        owed += sim.DT * sound.RATE
+        while owed >= sound.BLOCK.to_f32() {
+            owed -= sound.BLOCK.to_f32()
+            let a = std.perf.now_ns()
+            desk.render(mut block)
+            spent += std.perf.now_ns() - a
+            for x in block { mix.push(x) }
+        }
+        if w.winner is .Some(_) { after += sim.DT }
+    }
+    std.sys.Stdio.write_out(measure("match", mix, 2))?
+    save("$dir/match-full.wav", mix, 2)?
+    let to = std.num.min(fight_from + 90 * 96000, mix.len())
+    save("$dir/match-fight-90s.wav", mix[fight_from..to], 2)?
+    let end = mix.len() - std.num.min(mix.len(), 75 * 96000)
+    save("$dir/match-ending.wav", mix[end..], 2)?
+    let secs = mix.len().to_f32() / 96000.0
+    let s = desk.stats
+    std.sys.Stdio.write_out("match of ${secs.to_u64()} s mixed at ${audio.fmt_fixed(spent.to_f32() / 10000000.0 / secs, 2)}% of one core\n")?
+    std.sys.Stdio.write_out("played ${s.played}, refused ${s.refused}, cut short ${s.stolen}, most at once ${s.most_effects} effects and ${s.most_music} notes, limiter in ${s.squeezed} of ${mix.len() / 128} blocks\n")?
+    std.sys.Stdio.write_out("seconds of calm ${moods[2] / 60}, fight ${moods[3] / 60}, peril ${moods[4] / 60}; last minute at ${level(mix[end..])} LUFS\n")?
+    for c in 0..sound.CUES { if heard[c] > 0 { std.sys.Stdio.write_out("${sound.cue_spec(c).name} ${heard[c]}  ")? } }
+    std.sys.Stdio.write_out("\n")?
+}
