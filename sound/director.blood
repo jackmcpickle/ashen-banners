@@ -1,0 +1,250 @@
+/// Listens to a match and decides what should be heard: which cue, how loud, from where, and what
+/// the band should play. The match itself is never touched.
+namespace sound
+
+/// Where the ears are: the camera, and which way is right on screen.
+@derive(Copy)
+pub struct Ears { pos: sim.V2, right: sim.V2 }
+
+/// Within this many metres everything is at its full level. The camera stands about this far back.
+const CLOSE: f32 = 12.0
+const REACH: f32 = 62.0
+
+pub struct Director {
+    /// What to tell the desk. The game takes these away after each frame.
+    pub out: Vec<Say>
+    dice: Dice
+    /// When each cue was last played, by class, and which take it was.
+    last: Vec<f32>
+    take: Vec<u32>
+    now: f32
+    acts: [sim.Act; 6]
+    stride: f32
+    /// How much fighting there has been round the player, and how long danger lingers.
+    heat: f32
+    peril: f32
+    pub mood: Mood
+}
+
+pub fn Director.new(seed: u64) -> Director {
+    Director {
+        out: [], dice: Dice.new(seed), last: Vec.filled<f32>(CUES * 5, 0.0 - 10.0), take: Vec.filled<u32>(CUES, 0), now: 0.0,
+        acts: [.Idle, .Idle, .Idle, .Idle, .Idle, .Idle], stride: 0.0, heat: 0.0, peril: 0.0, mood: .Silent,
+    }
+}
+
+/// Forgets the last match.
+pub fn Director.begin(mut d: Director) {
+    d.out.push(.Clear)
+    d.heat = 0.0
+    d.peril = 0.0
+    d.stride = 0.0
+    d.acts = [.Idle, .Idle, .Idle, .Idle, .Idle, .Idle]
+    d.music(.Calm)
+}
+
+pub fn Director.music(mut d: Director, m: Mood) {
+    if m == d.mood { return }
+    d.mood = m
+    d.out.push(.Music { mood: m })
+}
+
+/// Holds the match still, and lets go again.
+pub fn Director.pause(mut d: Director, on: bool) {
+    d.out.push(.Pause { on })
+    d.ui(if on { UI_BACK } else { UI_OK })
+}
+
+/// Back to the title.
+pub fn Director.leave(mut d: Director) {
+    d.out.push(.Pause { on: false })
+    d.out.push(.Clear)
+    d.music(.Title)
+    d.ui(UI_BACK)
+}
+
+/// A sound with no place: menus, and news for the player alone.
+pub fn Director.ui(mut d: Director, cue: u64) { d.put(cue, .Screen, 0.0, 1.0, 0.0, 0.0) }
+
+priv fn class_ix(c: Class) -> u64 { match c { .Own => 0, .Near => 1, .Crowd => 2, .World => 3, .Screen => 4 } }
+
+priv fn Director.put(mut d: Director, cue: u64, class: Class, over: f32, gain: f32, pan: f32, dull: f32) {
+    let spec = cue_spec(cue)
+    let slot = cue * 5 + class_ix(class)
+    // Interface sounds have no clock of their own: the match may be standing still.
+    if !(class is .Screen) {
+        if d.now - d.last[slot] < spec.gap && d.now >= d.last[slot] { return }
+        d.last[slot] = d.now
+    }
+    // Never the same take twice running.
+    if spec.takes > 1 { d.take[cue] = (d.take[cue] + 1 + d.dice.bits() % (spec.takes - 1).to_u32()) % spec.takes.to_u32() }
+    let rank: u8 = match class { .Own => spec.rank + 2, .Crowd => 1, _ => spec.rank }
+    let wander = if spec.vary > 0.0 { db(d.dice.span(0.0 - 1.4, 0.8)) } else { 1.0 }
+    d.out.push(.Cue { play: Play {
+        cue: cue.to_u32(), take: d.take[cue], gain: gain * wander * db(over), pan, dull, class, rank,
+        rate: 1.0 + d.dice.noise() * spec.vary,
+    } })
+}
+
+/// Plays a cue at a place on the field, if it can be heard from here. `over` is in decibels.
+priv fn Director.at(mut d: Director, cue: u64, class: Class, ears: Ears, pos: sim.V2, over: f32) {
+    let to = pos.sub(ears.pos)
+    let away = to.length()
+    let spec = cue_spec(cue)
+    if away > REACH && !spec.far { return }
+    let past = sim.fmax(away - CLOSE, 0.0)
+    let gain = CLOSE / (CLOSE + past * 1.5)
+    // Fades to nothing at the edge instead of cutting off.
+    if spec.far { gain = sim.fmax(gain, 0.35) } else { gain *= sim.fmin((REACH - away) / 15.0, 1.0) }
+    let side = (to.x * ears.right.x + to.y * ears.right.y) / sim.fmax(away, 5.0)
+    d.put(cue, class, over, gain, side * 0.8, sim.clampf(past / 55.0, 0.0, 1.0))
+}
+
+/// The unit an event happened to. Blows land before anyone moves, so it was standing exactly there.
+priv fn unit_at(w: sim.World, p: sim.V2) -> Option<u64> {
+    for i in 0..w.units.len() {
+        let u = w.units[i]
+        if u.alive && u.prev.x == p.x && u.prev.y == p.y { return .Some(i) }
+    }
+    .None
+}
+
+priv fn hit_cue(h: sim.Hide) -> u64 { match h { .Flesh | .Hero => HIT_FLESH, .Plate => HIT_PLATE, .Beast => HIT_BEAST, .Stone => HIT_STONE } }
+priv fn edge_cue(id: u64) -> u64 { match id { 2 => EDGE_BLUNT, 3 => EDGE_SPIRIT, 4 => EDGE_POINT, _ => EDGE_BLADE } }
+
+/// Call once after every step of the match, while its events are still there.
+pub fn Director.listen(mut d: Director, w: sim.World, seat: u64, ears: Ears) {
+    d.now += sim.DT
+    let me = w.heroes[seat]
+    let mine = w.units[me.unit.ix.to_u64()]
+    d.heat = sim.fmax(d.heat - 0.11 * sim.DT, 0.0)
+    d.peril = sim.fmax(d.peril - sim.DT, 0.0)
+    // One swing can strike twenty: count them, and let one fuller sound stand for all.
+    let struck: [u32; 4] = [0, 0, 0, 0]
+    let crit = false
+    for e in w.events {
+        let own = e.hero.to_u64() == seat
+        let who: Class = if own { .Own } else { .Near }
+        // Other champions are a little further back than you.
+        let back: f32 = if own { 0.0 } else { 0.0 - 5.0 }
+        let id: u64 = if e.hero.to_u64() < w.heroes.len() { w.heroes[e.hero.to_u64()].id.to_u64() } else { 6 }
+        let ours = e.team == me.team
+        match e.what {
+            .Hit | .Crit | .Block => {
+                if e.pos.dist(ears.pos) > REACH { continue }
+                let t = if unit_at(w, e.pos) is .Some(i) { w.units[i] } else { sim.Unit {} }
+                let at_me = t.hero.to_u64() == seat
+                if own || at_me { d.heat = sim.fmin(d.heat + (if at_me { 0.07 } else { 0.035 }), 1.3) }
+                if e.what is .Block { d.at(GUARD, if at_me || own { .Own } else { .Near }, ears, e.pos, back) }
+                else if own {
+                    let k: u64 = match t.hide { .Plate => 1, .Beast => 2, .Stone => 3, _ => 0 }
+                    struck[k] = struck[k] + 1
+                    if e.what is .Crit { crit = true }
+                } else if at_me { d.at(HIT_FLESH, .Own, ears, e.pos, 1.5) }
+                else if id < 6 { d.at(hit_cue(t.hide), .Near, ears, e.pos, 0.0 - 5.0) }
+                else { d.at(CLASH, .Crowd, ears, e.pos, 0.0) }
+            }
+            .Swing => {
+                let heavy = e.ix >= 10
+                d.at((if heavy { SWING_HEAVY } else { SWING }) + id % 6, who, ears, e.pos, back)
+            }
+            .Cast => d.at(SKILL + (id % 6) * 3 + (std.num.clamp(e.ix, 1, 3) - 1).to_u64(), who, ears, e.pos, if own { 0.0 } else { 0.0 - 3.0 })
+            .Shot => {
+                if e.ix == 1 { d.at(SHOT_TOWER, .World, ears, e.pos, 0.0) }
+                else { d.at(if id == 4 { SHOT_ARROW } else { SHOT_BOLT }, who, ears, e.pos, back) }
+            }
+            .Land => {
+                if id == 6 { d.at(BOSS_SLAM, .World, ears, e.pos, 0.0) }
+                // Rings and the maul's heavy blows shake the ground. Skills have voices of their own.
+                else if w.units[w.heroes[e.hero.to_u64()].unit.ix.to_u64()].act is .Heavy && (e.ix >= 3 || id == 2) { d.at(SLAM, who, ears, e.pos, back) }
+            }
+            // Something of stone: towers and walls. Champions have a cue of their own below.
+            .Death => { if e.ix == 1 { d.at(COLLAPSE, .World, ears, e.pos, if e.size > 3.0 { 0.0 } else { 0.0 - 7.0 }) } else { d.at(FALL, .Crowd, ears, e.pos, if own { 4.0 } else { 0.0 }) } }
+            .HeroDown => {
+                if own { d.ui(SLAIN) } else {
+                    d.at(FALL_HERO, .Near, ears, e.pos, 0.0)
+                    if e.ix.to_u64() == seat { d.ui(KILL) }
+                }
+            }
+            .LevelUp => { if own { d.ui(LEVEL) } }
+            .Fury => { if own { d.ui(FURY) } }
+            .Bought => { if own { d.ui(BUY) } }
+            // `team` is whose tower it was.
+            .TowerDown => d.ui(if ours { TOWER_LOST } else { TOWER_WON })
+            .Secret => { if ours { d.ui(SECRET) } }
+            .SealBroken => d.at(SEAL, .World, ears, e.pos, 0.0)
+            .TombOpen => d.at(TOMB, .World, ears, e.pos, 0.0)
+            .BossDown => d.ui(BOSS_DOWN)
+            .Shrine => d.at(SHRINE, who, ears, e.pos, 0.0)
+            // Both mouths of the passage speak; the gap lets one through.
+            .Warp => d.at(WARP, who, ears, e.pos, 0.0)
+            .Wave => d.put(HORN, .World, 0.0, 1.0, 0.0, 0.35)
+            // `follow` hears a win from the match itself.
+            // New kinds of event land here and stay silent until they have a cue. To come with the
+            // shop, `ix` being the item: `.Sold => { if own { d.ui(SELL) } }`, `.ItemUsed => d.at(USE, who, ears, e.pos, back)`.
+            _ => {}
+        }
+    }
+    let kinds: [u64; 4] = [HIT_FLESH, HIT_PLATE, HIT_BEAST, HIT_STONE]
+    let any: u32 = 0
+    for k in 0..4u64 {
+        if struck[k] == 0 { continue }
+        any += struck[k]
+        d.at(kinds[k], .Own, ears, mine.pos, sim.fmin((struck[k] - 1).to_f32() * 0.5, 3.0))
+    }
+    if any > 0 { d.at(edge_cue(me.id.to_u64()), .Own, ears, mine.pos, 0.0) }
+    if crit { d.at(CRIT, .Own, ears, mine.pos, 0.0) }
+
+    // What the match says nothing about, seen from what bodies are doing.
+    for h in 0..w.heroes.len() {
+        let u = w.units[w.heroes[h].unit.ix.to_u64()]
+        let (act, was) = (u.act, d.acts[h])
+        d.acts[h] = act
+        let who: Class = if h == seat { .Own } else { .Near }
+        if act is .Dash && !(was is .Dash) { d.at(DASH, who, ears, u.pos, if h == seat { 0.0 } else { 0.0 - 6.0 }) }
+        if h == seat {
+            if act is .Guard && !(was is .Guard) { d.at(GUARD_UP, .Own, ears, u.pos, 0.0) }
+            if was is .Dead && !(act is .Dead) { d.ui(RETURN) }
+        } else if !(act is .Dead) && !(u.team == me.team) && u.pos.dist(mine.pos) < 13.0 { d.heat = sim.fmin(d.heat + 0.30 * sim.DT, 1.3) }
+    }
+    // A footfall every stride and a bit. Only yours: a field of boots would be mush.
+    if mine.act is .Run {
+        if mine.stride < d.stride || mine.stride - d.stride > 6.0 { d.stride = mine.stride }
+        if mine.stride - d.stride > 2.3 {
+            d.stride = mine.stride
+            d.at(if w.map.tile_at(mine.pos) is .Water { STEP_WET } else { STEP }, .Own, ears, mine.pos, 0.0)
+        }
+    }
+    // Troops' arrows, in the step they leave the bow.
+    for s in w.shots { if s.hero == sim.NO_HERO && s.kind is .Arrow && s.life > 1.475 { d.at(VOLLEY, .Crowd, ears, s.pos, 0.0) } }
+    // Ground that goes on hurting, each time it bites.
+    for z in w.zones {
+        if z.tick < z.every - sim.DT * 0.5 { continue }
+        let own = z.hero.to_u64() == seat
+        let cue = match z.kind { 3 => LIGHTNING, 4 => RAIN, _ => SOULS }
+        // A small storm crackles softly; the fury art brings the real one.
+        let over: f32 = if z.kind == 3 && z.radius < 8.0 { 0.0 - 5.0 } else { 0.0 }
+        d.at(cue, if own { .Own } else { .Near }, ears, z.pos, if own { over } else { over - 4.0 })
+    }
+    d.follow(w, seat)
+}
+
+/// Chooses the music from the state of the match.
+priv fn Director.follow(mut d: Director, w: sim.World, seat: u64) {
+    if !d.mood.on_field() { return }
+    let team = w.heroes[seat].team
+    if w.winner is .Some(t) {
+        d.music(if t == team { .Victory } else { .Defeat })
+        return
+    }
+    let here = w.units[w.heroes[seat].unit.ix.to_u64()].pos
+    for u in w.units {
+        if !u.alive || u.act is .Dead || u.since_hit > 5.0 { continue }
+        // A boss at close quarters, your own citadel or its last guards under attack, or theirs.
+        let boss = u.kind.boss() && u.pos.dist(here) < 24.0
+        let gate = u.kind is .Citadel || (u.kind is .Tower && u.slot >= 6 && u.team == team)
+        if boss || gate { d.peril = 9.0 }
+    }
+    let hot = if d.mood is .Calm { d.heat > 0.42 } else { d.heat > 0.12 }
+    d.music(if d.peril > 0.0 { .Peril } else if hot { .Fight } else { .Calm })
+}

@@ -1,0 +1,394 @@
+/// The mixing desk: holds the recordings, plays voices from them, runs the band, and turns it all
+/// into stereo a block at a time. `game` runs it on its own thread; `tools` runs it into WAV files.
+namespace sound
+
+/// Frames made at a time.
+pub const BLOCK: u64 = 64
+const BLOCK_F: f32 = 64.0
+/// The highest level that ever leaves the desk.
+pub const CEILING: f32 = 0.92
+
+/// One effect to play, as the director wants it heard.
+@derive(Copy)
+pub struct Play {
+    cue: u32
+    take: u32 = 0
+    /// Over what the cue's own level says.
+    gain: f32 = 1.0
+    /// -1 left to 1 right.
+    pan: f32 = 0.0
+    rate: f32 = 1.0
+    /// How far distance has dulled it, 0 to 1.
+    dull: f32 = 0.0
+    class: Class = Class.Near
+    rank: u8 = 3
+}
+
+/// Everything the game can tell the desk.
+@derive(Copy)
+pub enum Say {
+    Cue { play: Play }
+    Music { mood: Mood }
+    /// Volumes from 0 to 1.
+    Levels { music: f32, effects: f32 }
+    /// Holds the sounds of the field where they are and lowers the music.
+    Pause { on: bool }
+    /// Drops the sounds of the field, when a match is left or begun.
+    Clear
+    Quit
+}
+
+/// Every recording, made once.
+pub struct Bank {
+    clips: Vec<Clip>
+    /// Where each cue's takes start.
+    cues: Vec<u64>
+    /// Where each instrument's notes start.
+    players: Vec<u64>
+}
+
+pub fn Bank.new() -> Bank {
+    let b = Bank { clips: [], cues: [], players: [] }
+    for p in 0..PLAYERS {
+        b.players.push(b.clips.len())
+        for k in 0..player(p).count { b.clips.push(record(p, k)) }
+    }
+    for c in 0..CUES {
+        b.cues.push(b.clips.len())
+        for k in 0..cue_spec(c).takes { b.clips.push(make_cue(c, k)) }
+    }
+    move b
+}
+
+pub fn Bank.bytes(b: Bank) -> u64 {
+    let n: u64 = 0
+    for c in b.clips { n += c.s.len() * 2 }
+    n
+}
+
+@derive(Copy)
+pub struct Voice {
+    on: bool = false
+    clip: u64 = 0
+    at: u64 = 0
+    frac: f32 = 0.0
+    rate: f32 = 1.0
+    left: f32 = 0.0
+    right: f32 = 0.0
+    wet: f32 = 0.0
+    /// One-pole low pass: 1 lets everything through.
+    open: f32 = 1.0
+    low: f32 = 0.0
+    /// Frames before it starts, and frames until it lets go.
+    wait: u64 = 0
+    hold: u64 = 0xffffffff
+    env: f32 = 1.0
+    rise: f32 = 0.0
+    release: f32 = 0.0
+    /// Letting go: `release` is taken off `env` every frame.
+    going: bool = false
+    music: bool = false
+    class: Class = Class.Near
+    rank: u8 = 0
+    gain: f32 = 0.0
+    born: u64 = 0
+}
+
+pub const EFFECT_VOICES: u64 = 36
+pub const MUSIC_VOICES: u64 = 56
+/// Room for voices on their way out.
+const SLOTS: u64 = 120
+
+/// How many of a class may sound at once.
+pub fn Class.limit(c: Class) -> u64 { match c { .Own => 14, .Near => 8, .Crowd => 7, .World => 7, .Screen => 6 } }
+
+/// The echo of the valley: eight delays that feed each other.
+priv struct Valley { lines: Vec<Vec<f32>>, head: [u64; 8], low: [f32; 8], back: [f32; 8], cut: Svf }
+
+priv fn Valley.new(secs: f32) -> Valley {
+    let sizes: [u64; 8] = [1499, 1777, 2083, 2399, 2741, 3089, 3457, 3851]
+    let lines: Vec<Vec<f32>> = []
+    let back: [f32; 8] = [0.0; 8]
+    for k in 0..8u64 {
+        lines.push(Vec.filled<f32>(sizes[k], 0.0))
+        back[k] = db(0.0 - 60.0 * sizes[k].to_f32() / (secs * RATE))
+    }
+    Valley { lines: move lines, head: [0; 8], low: [0.0; 8], back, cut: Svf.new(170.0, 0.7) }
+}
+
+priv fn Valley.feed(mut v: Valley, x: f32) -> (f32, f32) {
+    let y = v.cut.high(x) + 0.000000000001
+    let d: [f32; 8] = [0.0; 8]
+    let sum: f32 = 0.0
+    for k in 0..8u64 {
+        // Air takes the top off a little more each time round.
+        let l = v.low[k] + (v.lines[k][v.head[k]] - v.low[k]) * 0.42
+        v.low[k] = l
+        d[k] = l * v.back[k]
+        sum += d[k]
+    }
+    sum *= 0.25
+    for k in 0..8u64 {
+        v.lines[k][v.head[k]] = y + d[k] - sum
+        v.head[k] = if v.head[k] + 1 == v.lines[k].len() { 0 } else { v.head[k] + 1 }
+    }
+    ((d[0] - d[2] + d[4] - d[6] + d[1]) * 0.42, (d[1] - d[3] + d[5] - d[7] + d[0]) * 0.42)
+}
+
+pub struct Desk {
+    bank: Bank
+    voices: Vec<Voice>
+    score: Score
+    /// Frames until the next sixteenth.
+    due: u64
+    notes: Vec<Note>
+    valley: Valley
+    clock: u64
+    music: f32
+    effects: f32
+    paused: bool
+    /// Gains now, eased towards where they should be: music, field, crowd, screen.
+    bus: [f32; 4]
+    duck: f32
+    duck_left: u64
+    own_left: u64
+    // The limiter looks one block ahead.
+    held: Vec<f32>
+    need: f32
+    edge: f32
+    mix: Vec<f32>
+    send: Vec<f32>
+    pub stats: Stats
+}
+
+/// What the desk has been through, for tests and reports.
+@derive(Copy)
+pub struct Stats { most_effects: u64 = 0, most_music: u64 = 0, refused: u64 = 0, stolen: u64 = 0, played: u64 = 0, squeezed: u64 = 0 }
+
+pub fn Desk.new(move bank: Bank, seed: u64) -> Desk {
+    Desk {
+        bank: move bank, voices: Vec.filled<Voice>(SLOTS, Voice {}), score: Score.new(seed), due: 0, notes: [],
+        valley: Valley.new(2.1), clock: 0, music: 0.8, effects: 0.9, paused: false, bus: [0.0, 0.0, 0.0, 0.0],
+        duck: 1.0, duck_left: 0, own_left: 0, held: Vec.filled<f32>(BLOCK * 2, 0.0), need: 1.0, edge: 1.0,
+        mix: Vec.filled<f32>(BLOCK * 2, 0.0), send: Vec.filled<f32>(BLOCK, 0.0), stats: Stats {},
+    }
+}
+
+pub fn Desk.hear(mut d: Desk, say: Say) {
+    match say {
+        .Cue { play } => d.play(play)
+        .Music { mood } => d.score.ask(mood)
+        .Levels { music, effects } => {
+            d.music = sim.clampf(music, 0.0, 1.0)
+            d.effects = sim.clampf(effects, 0.0, 1.0)
+        }
+        .Pause { on } => { d.paused = on }
+        .Clear => for v in mut d.voices {
+            if v.on && !v.music && !(v.class is .Screen) { v.let_go(0.06) }
+        }
+        .Quit => {}
+    }
+}
+
+priv fn Voice.let_go(mut v: Voice, secs: f32) {
+    v.going = true
+    v.release = sim.fmax(v.release, 1.0 / (secs * RATE))
+}
+
+/// How many voices are playing and not already leaving. `class` narrows it to one kind.
+pub fn Desk.count(d: Desk, music: bool, class: Option<Class>) -> u64 {
+    let n: u64 = 0
+    for v in d.voices {
+        if !v.on || v.going || v.music != music { continue }
+        if class is .Some(c) && !(v.class == c) { continue }
+        n += 1
+    }
+    n
+}
+
+priv fn Desk.slot(d: Desk) -> Option<u64> { d.voices.find_index(|v| !v.on) }
+
+/// Makes room among the effects by letting the least important one go. False when the newcomer
+/// matters less than everything already sounding.
+priv fn Desk.make_room(mut d: Desk, rank: u8, gain: f32, class: Option<Class>) -> bool {
+    let worst: Option<u64> = .None
+    let low: f32 = 1000000.0
+    for i in 0..SLOTS {
+        let v = d.voices[i]
+        if !v.on || v.going || v.music { continue }
+        if class is .Some(c) && !(v.class == c) { continue }
+        // Old and quiet voices are missed least.
+        let age = (d.clock - v.born).to_f32() / RATE
+        let worth = v.rank.to_f32() * 10.0 + v.gain / (0.3 + age)
+        if worth < low {
+            low = worth
+            worst = .Some(i)
+        }
+    }
+    let .Some(i) = worst else { return false }
+    if low > rank.to_f32() * 10.0 + gain / 0.3 { return false }
+    d.voices[i].let_go(0.006)
+    d.stats.stolen += 1
+    true
+}
+
+priv fn Desk.play(mut d: Desk, p: Play) {
+    let cue = p.cue.to_u64()
+    if cue >= CUES || (d.paused && !(p.class is .Screen)) { return }
+    let spec = cue_spec(cue)
+    let clip = d.bank.cues[cue] + p.take.to_u64() % spec.takes
+    let gain = sim.fmin(db(spec.db) / d.bank.clips[clip].loud, 0.95) * p.gain
+    let full = d.count(false, .Some(p.class)) >= p.class.limit()
+    if full || d.count(false, .None) >= EFFECT_VOICES {
+        if !d.make_room(p.rank, gain, if full { .Some(p.class) } else { .None }) {
+            d.stats.refused += 1
+            return
+        }
+    }
+    let .Some(i) = d.slot() else {
+        d.stats.refused += 1
+        return
+    }
+    let a = (sim.clampf(p.pan, 0.0 - 1.0, 1.0) + 1.0) * 0.125
+    d.voices[i] = Voice {
+        on: true, clip, rate: sim.clampf(p.rate, 0.4, 2.5), left: gain * sin01(0.25 - a) * 1.4142, right: gain * sin01(a) * 1.4142,
+        wet: gain * (spec.wet + p.dull * 0.25), open: 1.0 - sim.clampf(p.dull, 0.0, 1.0) * 0.86, class: p.class, rank: p.rank, gain, born: d.clock,
+    }
+    d.stats.played += 1
+    if spec.duck > 0.0 && p.gain > 0.3 {
+        d.duck = sim.fmin(d.duck, db(0.0 - spec.duck))
+        d.duck_left = std.num.max(d.duck_left, (spec.hold * RATE).to_u64())
+    }
+    if p.class is .Own { d.own_left = 14400 }
+}
+
+/// Gives a note of the score to a voice.
+priv fn Desk.sound(mut d: Desk, n: Note) {
+    let who = player(n.who)
+    let drum = who.every == 0.0
+    let k: u64 = if drum { n.midi.to_u64() % who.count } else { sim.clampf((n.midi - who.low) / who.every + 0.5, 0.0, (who.count - 1).to_f32()).to_u64() }
+    let clip = d.bank.players[n.who] + k
+    let off = if drum { 0.0 } else { n.midi - who.low - who.every * k.to_f32() }
+    if d.count(true, .None) >= MUSIC_VOICES {
+        // The oldest note has had its say.
+        let (oldest, born): (Option<u64>, u64) = (.None, d.clock + 1)
+        for i in 0..SLOTS {
+            let v = d.voices[i]
+            if v.on && v.music && !v.going && v.born < born {
+                oldest = .Some(i)
+                born = v.born
+            }
+        }
+        if oldest is .Some(i) { d.voices[i].let_go(0.05) }
+    }
+    let .Some(i) = d.slot() else { return }
+    let gain = sim.fmin(db(who.db) / d.bank.clips[clip].loud, 0.95) * n.vel
+    let a = (sim.clampf(n.pan, 0.0 - 1.0, 1.0) + 1.0) * 0.125
+    let rise: f32 = if who.rise > 0.0 { 1.0 / (who.rise * RATE) } else { 0.0 }
+    d.voices[i] = Voice {
+        on: true, clip, rate: std.f32.exp(off * 0.057762265), left: gain * sin01(0.25 - a) * 1.4142, right: gain * sin01(a) * 1.4142,
+        wet: gain * who.wet, wait: (n.late * RATE).to_u64(), hold: if n.len > 0.0 { (n.len * RATE).to_u64() } else { 0xffffffff },
+        env: if rise > 0.0 { 0.0 } else { 1.0 }, rise, release: 1.0 / (who.release * RATE), music: true, gain, born: d.clock,
+    }
+}
+
+/// Adds one block of a voice to the mix.
+priv fn Voice.run(mut v: Voice, s: [i16], g0: f32, g1: f32, mut mix: [f32], mut send: [f32]) {
+    let from = std.num.min(v.wait, BLOCK)
+    v.wait -= from
+    let n = s.len()
+    let slide = (g1 - g0) / BLOCK_F
+    for i in from..BLOCK {
+        if v.at + 1 >= n {
+            v.on = false
+            return
+        }
+        if v.hold == 0 { v.going = true } else { v.hold -= 1 }
+        if v.going {
+            v.env -= v.release
+            if v.env <= 0.0 {
+                v.on = false
+                return
+            }
+        } else if v.env < 1.0 { v.env = sim.fmin(v.env + v.rise, 1.0) }
+        let a = s[v.at].to_f32()
+        let x = (a + (s[v.at + 1].to_f32() - a) * v.frac) * 0.000030517578
+        v.low += (x - v.low) * v.open
+        let y = v.low * v.env * (g0 + slide * i.to_f32())
+        mix[i * 2] = mix[i * 2] + y * v.left
+        mix[i * 2 + 1] = mix[i * 2 + 1] + y * v.right
+        send[i] = send[i] + y * v.wet
+        v.frac += v.rate
+        let whole = v.frac.to_u64()
+        v.at += whole
+        v.frac -= whole.to_f32()
+    }
+}
+
+priv fn ease(now: f32, to: f32, secs: f32) -> f32 { to + (now - to) * std.f32.exp(0.0 - BLOCK_F / (secs * RATE)) }
+
+/// Makes the next `BLOCK` frames, left and right by turns.
+pub fn Desk.render(mut d: Desk, mut out: [f32]) {
+    // The band plays on through a pause, only quieter.
+    while d.due < BLOCK {
+        d.notes.clear()
+        d.score.step(mut d.notes)
+        if d.score.cut {
+            for v in mut d.voices { if v.on && v.music { v.let_go(0.7) } }
+        }
+        for k in 0..d.notes.len() {
+            let n = d.notes[k]
+            d.sound(Note { late: n.late + d.due.to_f32() / RATE, ..n })
+        }
+        d.due += d.score.mood.step()
+    }
+    d.due -= BLOCK
+    for i in 0..BLOCK * 2 { d.mix[i] = 0.0 }
+    for i in 0..BLOCK { d.send[i] = 0.0 }
+
+    d.duck_left = d.duck_left - std.num.min(d.duck_left, BLOCK)
+    if d.duck_left == 0 { d.duck = 1.0 }
+    d.own_left = d.own_left - std.num.min(d.own_left, BLOCK)
+    let was = d.bus
+    let pause: f32 = if d.paused { 0.35 } else { 1.0 }
+    let duck = d.duck * pause
+    d.bus[0] = ease(was[0], d.music * d.music * duck, if d.music * d.music * duck < was[0] { 0.06 } else { 0.7 })
+    d.bus[1] = ease(was[1], if d.paused { 0.0 } else { d.effects * d.effects }, 0.03)
+    // The crowd steps back while you're fighting.
+    d.bus[2] = ease(was[2], if d.paused { 0.0 } else { d.effects * d.effects * (if d.own_left > 0 { 0.5 } else { 1.0 }) }, 0.10)
+    d.bus[3] = ease(was[3], d.effects * d.effects, 0.03)
+
+    let (effects, music): (u64, u64) = (0, 0)
+    for v in mut d.voices {
+        if !v.on { continue }
+        if v.music { music += 1 } else { effects += 1 }
+        let b: u64 = if v.music { 0 } else { match v.class { .Crowd => 2, .Screen => 3, _ => 1 } }
+        // Paused sounds stay where they are once they've faded.
+        if d.paused && (b == 1 || b == 2) && d.bus[b] < 0.0005 { continue }
+        v.run(d.bank.clips[v.clip].s, was[b], d.bus[b], mut d.mix, mut d.send)
+    }
+    d.stats.most_effects = std.num.max(d.stats.most_effects, effects)
+    d.stats.most_music = std.num.max(d.stats.most_music, music)
+    let top: f32 = 0.0
+    for i in 0..BLOCK {
+        let (l, r) = d.valley.feed(d.send[i])
+        d.mix[i * 2] = d.mix[i * 2] + l
+        d.mix[i * 2 + 1] = d.mix[i * 2 + 1] + r
+        top = sim.fmax(top, sim.fmax(d.mix[i * 2].abs(), d.mix[i * 2 + 1].abs()))
+    }
+    // Peaks are met by a gain that is already down when they come: each block leaves one late, and
+    // its gain runs between two levels that both suit it.
+    let need = if top > CEILING { CEILING / top } else { 1.0 }
+    if need < 1.0 { d.stats.squeezed += 1 }
+    let next = sim.fmin(sim.fmin(d.need, need), d.edge + (1.0 - d.edge) * 0.010)
+    for i in 0..BLOCK {
+        let g = d.edge + (next - d.edge) * i.to_f32() / BLOCK_F
+        out[i * 2] = d.held[i * 2] * g
+        out[i * 2 + 1] = d.held[i * 2 + 1] * g
+        d.held[i * 2] = d.mix[i * 2]
+        d.held[i * 2 + 1] = d.mix[i * 2 + 1]
+    }
+    d.need = need
+    d.edge = next
+    d.clock += BLOCK
+}
