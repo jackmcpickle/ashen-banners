@@ -1,0 +1,4 @@
+# Commit messages follow https://www.conventionalcommits.org; `cog verify` checks each new one.
+# History before the hooks is not conventional, so nothing runs `cog check` over it.
+ignore_merge_commits = true
+ignore_fixup_commits = true
