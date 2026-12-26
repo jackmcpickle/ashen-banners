@@ -231,11 +231,14 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
     stage.time = 3.0
     if crowd > 0 {
         for level in 0..3u64 {
-            let (verts, idx) = scene.dummy(scene.HERO_CUTS[level])
+            let (verts, idx) = scene.dummy(scene.HERO_CUTS[level], false)
             Host.model(scene.STAND_IN_HERO.to_u32(), level.to_u32(), scene.CUT_UNTIL[level], verts, idx)
-            let (small, small_idx) = scene.dummy(scene.TROOP_CUTS[level])
+            let (small, small_idx) = scene.dummy(scene.TROOP_CUTS[level], true)
             Host.model(scene.STAND_IN_TROOP.to_u32(), level.to_u32(), scene.CUT_UNTIL[level], small, small_idx)
         }
+        let pictures = scene.plate_pictures()
+        for kind in 0..3u64 { let _ = Host.paint(scene.STAND_IN_SET, kind.to_u32(), scene.STAND_IN_TEXELS, scene.STAND_IN_TEXELS, scene.STAND_IN_LEVELS, pictures[kind]) }
+        Host.dress(scene.STAND_IN_TROOP.to_u32(), scene.STAND_IN_SET, 1.0)
     }
     if what == "crowd" {
         stage.parade(env_num("ASHEN_DIST", 9.0).to_f32())

@@ -17,8 +17,9 @@ typedef struct { uint32_t mesh, first, count, pass; } AbRange;
 // Models: smooth meshes with levels of detail, bent by bones. A rigid one has a single bone.
 typedef struct {
     float pos[3];
-    int8_t normal[4];     // -127 to 127; the last is spare
-    uint8_t color[4];     // the square roots of linear red, green and blue; then baked occlusion, 255 open
+    int8_t normal[4];     // -127 to 127; on a textured model the last is baked occlusion, 127 open
+    uint8_t color[4];     // the square roots of linear red, green and blue; then baked occlusion, 255 open.
+                          // On a textured model: u then v, two uint16 where 65535 is the model's span
     uint8_t surface[4];   // what it's made of, how far it takes the body's colour, gloss (128 usual), glow
     uint8_t bones[4], weights[4];  // counted from the body's first bone; weights add up to 255, and past the
                                    // first, one of 0 ends the list
@@ -62,6 +63,13 @@ void ab_mesh(uint32_t id, const AbVert *v, size_t nv, const uint32_t *ix, size_t
 // One level of detail of a model, finest first. It serves while the model's radius is at least `until`
 // of half the picture's height; the last level given serves from there on, so its `until` is ignored.
 void ab_model(uint32_t id, uint32_t level, float until, const AbPoint *v, size_t nv, const uint32_t *ix, size_t ni);
+// One picture of a texture set, which any number of models can wear. `blocks` holds `levels` mipmaps,
+// largest first, back to back. Sizes must be multiples of 4. A set needs a colour picture; without the
+// others it's smooth and open.
+enum { AB_COLOR, AB_NORMAL, AB_OPEN };  // BC1, sRGB; BC5, x along u and y along v, 0.5 is flat; BC4, 1 is open
+int32_t ab_paint(uint32_t set, uint32_t kind, uint32_t w, uint32_t h, uint32_t levels, const uint8_t *blocks, size_t n);
+// Dresses a model in a set. Texture coordinates run from 0 to `span` and repeat at each whole number.
+void ab_dress(uint32_t model, uint32_t set, float span);
 // Slots: 0 the font, 1 the battlefield map, 2 the height of the ground (see bed_depth in shade.inc).
 void ab_texture(uint32_t slot, uint32_t w, uint32_t h, uint32_t channels, const uint8_t *data, size_t n);
 void ab_poll(AbInput *in);

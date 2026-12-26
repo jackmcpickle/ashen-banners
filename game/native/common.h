@@ -14,7 +14,18 @@ typedef struct { AbBall ball; uint32_t first, count; } AbPiece; // a run of a me
 // texels are too coarse to show them.
 #define AB_SMALL_CASTER 0.75f
 
-enum { MESHES = 512, MODELS = 512, LEVELS = 4 };
+enum { MESHES = 512, MODELS = 512, LEVELS = 4, SETS = 256, MIPS = 14 };
+
+// Bytes in a set's picture of this kind, or 0 if the numbers make no sense.
+static inline size_t ab_blocks(uint32_t kind, uint32_t w, uint32_t h, uint32_t levels) {
+    if (kind > AB_OPEN || !w || !h || w % 4 || h % 4 || w > 8192 || h > 8192 || !levels || levels > MIPS || (levels > 1 && !((w > h ? w : h) >> (levels - 1)))) return 0;
+    size_t n = 0;
+    for (uint32_t k = 0; k < levels; k++) {
+        size_t bw = (w >> k) + 3, bh = (h >> k) + 3;
+        n += (bw < 4 ? 1 : bw / 4) * (bh < 4 ? 1 : bh / 4) * (kind == AB_NORMAL ? 16 : 8);
+    }
+    return n;
+}
 
 // Vertices of either kind start with their position, so these two take any, with the size of one.
 static inline const float *ab_at(const void *v, size_t size, uint32_t i) { return (const float *)((const char *)v + size * i); }

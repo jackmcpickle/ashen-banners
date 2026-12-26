@@ -17,6 +17,7 @@ struct Solid {
     float opacity [[flat]];
     float3 misc [[flat]];  // glow, flash, champion rim
     float3 finish;         // baked occlusion, gloss, glow
+    float2 uv;
 };
 struct Fx {
     float4 clip [[position]];
@@ -90,10 +91,7 @@ vertex float4 shadow_body_v(uint id [[vertex_id]], uint n [[instance_id]], const
     return wide ? seen(G.light_far, p) : seen(G.light_vp, p);
 }
 
-vertex Solid body_v(uint id [[vertex_id]], uint n [[instance_id]], const device Point *vs [[buffer(0)]], const device Body *is [[buffer(1)]],
-                    constant Globals &G [[buffer(2)]], const device Bone *bones [[buffer(4)]]) {
-    Point v = vs[id];
-    Body i = is[n];
+static inline Solid body(Point v, Body i, const device Bone *bones, constant Globals &G) {
     Bone b = bend(v, i, bones);
     Solid o;
     o.world = stand(v, b, G, o.local);
@@ -108,6 +106,23 @@ vertex Solid body_v(uint id [[vertex_id]], uint n [[instance_id]], const device 
     o.opacity = i.color.w;
     o.misc = i.misc.xyw;
     o.finish = float3(float(v.color.w) / 255.0f, float(v.surface.z) / 256.0f, float(v.surface.w) / 255.0f);
+    o.uv = float2(0.0f);
+    return o;
+}
+
+vertex Solid body_v(uint id [[vertex_id]], uint n [[instance_id]], const device Point *vs [[buffer(0)]], const device Body *is [[buffer(1)]],
+                    constant Globals &G [[buffer(2)]], const device Bone *bones [[buffer(4)]]) {
+    return body(vs[id], is[n], bones, G);
+}
+
+// A textured model: `span` stretches the texture coordinate, and the colour is only the dye.
+vertex Solid dressed_v(uint id [[vertex_id]], uint n [[instance_id]], const device Point *vs [[buffer(0)]], const device Body *is [[buffer(1)]],
+                       constant Globals &G [[buffer(2)]], const device Bone *bones [[buffer(4)]], constant float &span [[buffer(5)]]) {
+    Point v = vs[id];
+    Solid o = body(v, is[n], bones, G);
+    o.uv = float2(as_type<ushort2>(v.color)) / 65535.0f * span;
+    o.color = mix(float3(1.0f), is[n].color.xyz, float(v.surface.y) / 255.0f);
+    o.finish.x = float(max(v.normal.w, char(0))) / 127.0f;
     return o;
 }
 
@@ -129,12 +144,13 @@ vertex Solid solid_v(uint id [[vertex_id]], uint n [[instance_id]], const device
     o.opacity = i.color.w;
     o.misc = i.misc.xyw;
     o.finish = float3(1.0f, 0.5f, 0.0f);
+    o.uv = float2(0.0f);
     return o;
 }
 
 static inline float4 lit(Solid v, SHADOWS near_map, SHADOWS far_map, WORLD) {
     float3 n = normalize(v.normal);
-    return shade_surface(v.kind, v.color, n, v.local, v.world, v.misc, v.finish, sun_at(near_map, far_map, v.world, n, AIR), AIR);
+    return shade_surface(v.kind, v.color, n, v.local, v.world, v.misc, v.finish, 1.0f, sun_at(near_map, far_map, v.world, n, AIR), AIR);
 }
 
 fragment float4 solid_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) { return lit(v, a, b, AIR); }
@@ -143,6 +159,24 @@ fragment float4 solid_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]],
 fragment float4 fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) {
     if (v.opacity < screen_door(v.clip.xy)) { discard_fragment(); }
     return lit(v, a, b, AIR);
+}
+
+static inline float4 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, TEX paint, TEX bumps, TEX open, WORLD) {
+    constexpr sampler s(coord::normalized, filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
+    float3 n = normalize(v.normal);
+    float2 tilt = bumps.sample(s, v.uv).xy * 2.0f - 1.0f;
+    float3 bent = tilted(n, tilt, dfdx(v.world), dfdy(v.world), dfdx(v.uv), dfdy(v.uv));
+    v.finish.x *= open.sample(s, v.uv).x;
+    return shade_surface(v.kind, v.color * paint.sample(s, v.uv).xyz, bent, v.local, v.world, v.misc, v.finish, 0.0f, sun_at(near_map, far_map, v.world, n, AIR), AIR);
+}
+
+fragment float4 dressed_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
+                          TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) { return dressed(v, a, b, paint, bumps, open, AIR); }
+
+fragment float4 dressed_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
+                               TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) {
+    if (v.opacity < screen_door(v.clip.xy)) { discard_fragment(); }
+    return dressed(v, a, b, paint, bumps, open, AIR);
 }
 
 // Water and effects go over the finished solids, so they can see how far behind them those lie, and
