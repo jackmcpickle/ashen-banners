@@ -92,12 +92,13 @@ test "the GPU matrix and the label projection agree" {
     assert z / w > 0.0 && z / w < 1.0
 }
 
-test "both shadow maps hold the hero, and the wide one reaches further" {
+test "the sharp shadow map holds the hero, and the wide one every corner of the field" {
     let at = v3(80.0, 1.0, 0.0 - 70.0)
     let g = globals(Camera.look(v3(72.0, 6.0, 0.0 - 70.0), at, 0.98), 0.0, SW, SH, at, 1.0)
-    let far = v3(150.0, 0.0, 0.0 - 70.0)
-    assert in_map(g.light_vp, at) && in_map(g.light_far, at)
-    assert !in_map(g.light_vp, far) && in_map(g.light_far, far)
+    assert in_map(g.light_vp, at)
+    let far = sim.SIZE.to_f32()
+    assert !in_map(g.light_vp, v3(far, 0.0, 0.0))
+    for x in [0.0f32, far] { for z in [0.0f32, 0.0 - far] { for y in [0.0f32, 20.0] { assert in_map(g.light_far, v3(x, y, z)) } } }
 }
 
 priv fn in_map(m: [f32; 16], p: V3) -> bool {

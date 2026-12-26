@@ -98,6 +98,7 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         return
     }
     let screen: Screen = .Select
+    let stood: u64 = 0
     let yaw: f32 = 0.785
     let pitch: f32 = 0.40
     let dist: f32 = 10.5
@@ -209,8 +210,18 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                 if input.hit(KEY_BACK) { screen = .Select }
             }
         }
+        if scene.standing(w) != stood {
+            stood = scene.standing(w)
+            upload_still(stage, w)
+        }
         if present(mut stage, sw, sh) == 0 { frames += 1 }
     }
+}
+
+/// Gives the host the scenery that stands still. See `ab_scenery`.
+priv fn upload_still(stage: scene.Stage, w: sim.World) needs { Host } {
+    let f = stage.still(w)
+    Host.scenery(scene.globals(stage.cam, 0.0, 1280.0, 720.0, stage.focus, 1.0), f.insts, f.ranges, f.bodies, f.bones)
 }
 
 priv fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } {
@@ -287,6 +298,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         }
     }
     stage.stand_ins(crowd)
+    upload_still(stage, w)
     let _ = Host.capture(path)
     let r = present(mut stage, sw, sh)
     std.sys.Stdio.write_out(if r == 1 { "wrote $path\n" } else { "could not write $path\n" })?

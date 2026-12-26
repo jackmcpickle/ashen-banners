@@ -29,7 +29,7 @@ typedef struct { float color[4], misc[4]; uint32_t bone, bones, spare[2]; } AbBo
 typedef struct { float rect[4], uv[4], color[4], misc[4]; } AbQuad;          // 64 bytes
 typedef struct {
     float view_proj[16];                // column-major, clip z in 0..1
-    float light_vp[16], light_far[16];  // shadow maps: sharp round the hero, and wide
+    float light_vp[16], light_far[16];  // shadow maps: sharp round the hero, and the whole battlefield
     float eye[4];                       // w: time in seconds
     float sun[4];                       // direction to the sun; w: shadow strength
     float sun_color[4], sky[4], ground[4];
@@ -74,6 +74,9 @@ void ab_dress(uint32_t model, uint32_t set, float span);
 void ab_texture(uint32_t slot, uint32_t w, uint32_t h, uint32_t channels, const uint8_t *data, size_t n);
 void ab_poll(AbInput *in);
 void ab_grab(uint32_t on);
+// The still scenery, for the shadow map of the whole battlefield. Give all of it, seen or not, at the
+// start and again when some of it falls. The new map is drawn over several frames, then takes over.
+void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt);
 // 0 drawn, 1 drawn and the capture saved, 2 nothing to draw on just now, -1 failed
 int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq,
                    const AbBody *b, size_t nb, const AbBone *t, size_t nt);

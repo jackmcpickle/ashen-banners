@@ -225,6 +225,10 @@ pub const NEAR: f32 = 0.15
 pub const FAR: f32 = 260.0
 const SHADOW_TEXELS: f32 = 2048.0
 
+/// The whole battlefield seen from the sun, which never moves, so its shadow map only changes when
+/// some scenery falls.
+priv fn whole_field(sun: V3) -> [f32; 16] { sun_box(v3(80.0, 0.0, 0.0 - 80.0), sun, 118.0, 420.0) }
+
 /// A square of ground seen from the sun, `half` metres to each side of `at`. It moves in whole
 /// texels, so that shadow edges don't crawl.
 priv fn sun_box(at: V3, sun: V3, half: f32, depth: f32) -> [f32; 16] {
@@ -246,7 +250,7 @@ pub fn globals(c: Camera, time: f32, w: f32, h: f32, focus: V3, day: f32) -> Glo
     Globals {
         view_proj: view_proj(c.eye, c.right, c.up, c.fwd, 1.0 / wide, 1.0 / tall, NEAR, FAR),
         light_vp: sun_box(focus.add(ahead.mul(6.0)), sun, 27.0, 130.0),
-        light_far: sun_box(focus.add(ahead.mul(50.0)), sun, 90.0, 360.0),
+        light_far: whole_field(sun),
         eye: [c.eye.x, c.eye.y, c.eye.z, time],
         sun: [sun.x, sun.y, sun.z, 1.0],
         sun_color: [3.15 * day, 2.10 * day, 1.12 * day, 1.0],

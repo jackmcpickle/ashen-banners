@@ -10,7 +10,7 @@
 #include <unistd.h>
 #include "common.h"
 
-enum { TEXTURES = 4, FLIGHT = 3, SHADOW = 2048, SAMPLES = 4, GLOWS = 8, PIECES = 256 };
+enum { TEXTURES = 4, FLIGHT = 3, SAMPLES = 4, GLOWS = 8, PIECES = 256 };
 // The scene is drawn with at most this many pixels, a little under a 2560 by 1600 window, and scaled
 // up to anything larger. The HUD is always drawn at full size.
 static const double MOST_PIXELS = 3.2e6;
@@ -62,10 +62,10 @@ typedef struct { Run *runs; size_t count, room; } View;
 
 static id<MTLDevice> device;
 static id<MTLCommandQueue> queue;
-static id<MTLRenderPipelineState> p_shadow, p_shadow_body, p_solid, p_fade, p_body, p_body_fade, p_dressed, p_dressed_fade, p_water, p_fx, p_quad, p_sky;
+static id<MTLRenderPipelineState> p_shadow, p_shadow_body, p_wide, p_wide_body, p_solid, p_fade, p_body, p_body_fade, p_dressed, p_dressed_fade, p_water, p_fx, p_quad, p_sky;
 static id<MTLRenderPipelineState> p_air, p_smooth_x, p_smooth_y, p_pick, p_shrink, p_spread, p_final;
 static id<MTLDepthStencilState> d_write, d_read, d_off;
-static id<MTLTexture> t_grain, t_near, t_far, t_color, t_depth, t_out, slots[TEXTURES];
+static id<MTLTexture> t_grain, t_near, t_far, t_far_next, t_color, t_depth, t_out, slots[TEXTURES];
 static id<MTLTexture> t_scene, t_flat, t_air, t_half, glow_down[GLOWS], glow_up[GLOWS];  // t_flat: the depth of t_scene
 static NSUInteger glows;
 static int coarse;           // how many times the scene has dropped to fewer pixels
@@ -78,6 +78,10 @@ static Model models[MODELS];
 static Set sets[SETS];
 static id<MTLTexture> smooth, open_all;  // stand in for pictures a set doesn't have
 static View views[VIEWS];
+
+// The still scenery, and how much of it the next wide shadow map holds so far.
+static struct { AbGlobals globals; id<MTLBuffer> insts, bodies, bones; size_t next; uint32_t skip; BOOL drawing; } still;  // `skip` instances of run `next` are done
+enum { STILL_TRIANGLES = 200000 };  // the most a frame adds to that map
 static dispatch_semaphore_t flight;
 static NSUInteger frame_no;
 static NSWindow *window;
@@ -121,7 +125,7 @@ static void set_grab(uint32_t on) {
 
 static AshenDelegate *delegate;
 
-enum { DEPTH_ONLY, SCENE, SCENE_BLEND, SCENE_OVER, SCREEN, SCREEN_BLEND, AIR_PASS, GLOW_PASS };
+enum { DEPTH_ONLY, WIDE_DEPTH_ONLY, SCENE, SCENE_BLEND, SCENE_OVER, SCREEN, SCREEN_BLEND, AIR_PASS, GLOW_PASS };
 
 static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSString *f, int kind) {
     MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
@@ -132,13 +136,13 @@ static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSSt
         return nil;
     }
     MTLRenderPipelineColorAttachmentDescriptor *c = d.colorAttachments[0];
-    if (kind <= SCENE) d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+    if (kind <= SCENE) d.depthAttachmentPixelFormat = kind == WIDE_DEPTH_ONLY ? MTLPixelFormatDepth16Unorm : MTLPixelFormatDepth32Float;
     if (kind == SCENE) {
         d.rasterSampleCount = SAMPLES;
         c.pixelFormat = MTLPixelFormatRGBA16Float;
     } else if (kind == AIR_PASS || kind == SCENE_BLEND || kind == SCENE_OVER) c.pixelFormat = MTLPixelFormatRGBA16Float;
     else if (kind == GLOW_PASS) c.pixelFormat = MTLPixelFormatRG11B10Float;
-    else if (kind != DEPTH_ONLY) c.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
+    else if (kind > WIDE_DEPTH_ONLY) c.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
     if (kind == SCENE_BLEND || kind == SCREEN_BLEND) {
         // Colours arrive premultiplied, so effects can add light with little cover. The scene's alpha
         // isn't cover but the share of ambient light, which a covering layer hides.
@@ -226,6 +230,8 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
             return 2;
         }
         p_shadow = pipeline(lib, @"shadow_v", nil, DEPTH_ONLY);
+        p_wide = pipeline(lib, @"shadow_v", nil, WIDE_DEPTH_ONLY);
+        p_wide_body = pipeline(lib, @"shadow_body_v", nil, WIDE_DEPTH_ONLY);
         p_shadow_body = pipeline(lib, @"shadow_body_v", nil, DEPTH_ONLY);
         p_body = pipeline(lib, @"body_v", @"solid_f", SCENE);
         p_body_fade = pipeline(lib, @"body_v", @"fade_f", SCENE);
@@ -244,7 +250,7 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         p_spread = pipeline(lib, @"full_v", @"spread_f", GLOW_PASS);
         p_final = pipeline(lib, @"full_v", @"final_f", SCREEN);
         p_quad = pipeline(lib, @"quad_v", @"quad_f", SCREEN_BLEND);
-        if (!p_shadow || !p_shadow_body || !p_body || !p_body_fade || !p_dressed || !p_dressed_fade || !p_solid || !p_fade || !p_sky || !p_water || !p_fx || !p_air || !p_smooth_x || !p_smooth_y || !p_pick || !p_shrink || !p_spread || !p_final || !p_quad) return 3;
+        if (!p_shadow || !p_shadow_body || !p_wide || !p_wide_body || !p_body || !p_body_fade || !p_dressed || !p_dressed_fade || !p_solid || !p_fade || !p_sky || !p_water || !p_fx || !p_air || !p_smooth_x || !p_smooth_y || !p_pick || !p_shrink || !p_spread || !p_final || !p_quad) return 3;
         d_write = depth_state(MTLCompareFunctionLessEqual, YES);
         d_read = depth_state(MTLCompareFunctionLessEqual, NO);
         d_off = depth_state(MTLCompareFunctionAlways, NO);
@@ -254,7 +260,8 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         open_all = picture(1, 1, 1, (const uint8_t[]){255});
         t_grain = picture(GRAIN, GRAIN, 1, grain);
         t_near = target(MTLPixelFormatDepth32Float, SHADOW, SHADOW, 1, READ);
-        t_far = target(MTLPixelFormatDepth32Float, SHADOW, SHADOW, 1, READ);
+        t_far = target(MTLPixelFormatDepth16Unorm, WIDE_SHADOW, WIDE_SHADOW, 1, READ);
+        t_far_next = target(MTLPixelFormatDepth16Unorm, WIDE_SHADOW, WIDE_SHADOW, 1, READ);
         last_time = CACurrentMediaTime();
         if (shot) return 0;
 
@@ -509,11 +516,17 @@ static void look_at_bodies(int view, const AbEyes *eyes, Room *to, const AbBody 
 
 static BOOL is_dressed(const Model *m) { return m && m->set && sets[m->set - 1].pictures[AB_COLOR]; }
 
+static void draw_run(id<MTLRenderCommandEncoder> e, Run r) {
+    const AbPiece *p = &r.mesh->pieces[r.piece];
+    [e setVertexBuffer:r.mesh->verts offset:0 atIndex:0];
+    [e setVertexBufferOffset:r.first * (r.pass >= 4 ? sizeof(AbBody) : sizeof(AbInst)) atIndex:1];
+    [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:p->count indexType:MTLIndexTypeUInt32 indexBuffer:r.mesh->index indexBufferOffset:p->first * sizeof(uint32_t) instanceCount:r.count];
+}
+
 enum { ANY, BARE, DRESSED };
 
 // Draws the runs of one pass: all of them, or only the models without textures, or only those with.
 static void draw_pass(id<MTLRenderCommandEncoder> e, const View *v, uint32_t pass, int which) {
-    size_t size = pass >= 4 ? sizeof(AbBody) : sizeof(AbInst);
     for (size_t k = 0; k < v->count; k++) {
         Run r = v->runs[k];
         if (r.pass != pass || (which != ANY && is_dressed(r.model) != (which == DRESSED))) continue;
@@ -524,10 +537,7 @@ static void draw_pass(id<MTLRenderCommandEncoder> e, const View *v, uint32_t pas
             [e setFragmentTexture:set->pictures[AB_NORMAL] ?: smooth atIndex:7];
             [e setFragmentTexture:set->pictures[AB_OPEN] ?: open_all atIndex:8];
         }
-        const AbPiece *p = &r.mesh->pieces[r.piece];
-        [e setVertexBuffer:r.mesh->verts offset:0 atIndex:0];
-        [e setVertexBufferOffset:r.first * size atIndex:1];
-        [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:p->count indexType:MTLIndexTypeUInt32 indexBuffer:r.mesh->index indexBufferOffset:p->first * sizeof(uint32_t) instanceCount:r.count];
+        draw_run(e, r);
     }
 }
 
@@ -578,9 +588,78 @@ static void size_targets(NSUInteger w, NSUInteger h) {
     }
 }
 
-static void draw_shadow(id<MTLCommandBuffer> cb, id<MTLTexture> map, uint32_t wide, const AbGlobals *g, NSUInteger f) {
+// Culls everything for one view, adding its runs to `views` and its instances to `to`.
+static void look(int view, const AbEyes *eyes, Room *to, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
+    views[view].count = 0;
+    for (size_t k = 0; k < nr; k++) {
+        AbRange a = r[k];
+        a.pass &= ~(uint32_t)AB_NO_SHADOW;
+        if (view != CAMERA && (a.pass != r[k].pass || a.pass == 1 || a.pass == 2)) continue;
+        size_t end = (size_t)a.first + a.count;
+        if (a.pass < 4 && a.mesh < MESHES && end <= ni) look_at_range(view, eyes, to, inst, a);
+        if (a.pass >= 4 && a.mesh < MODELS && end <= nb) look_at_bodies(view, eyes, to, b, t, nt, a);
+    }
+}
+
+void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
+    // New buffers each time: a frame in flight may still be reading the old ones.
+    still.insts = still.bodies = still.bones = nil;
+    still.globals = *g;
+    Room to = {room(&still.insts, ni * sizeof *inst).contents, room(&still.bodies, nb * sizeof *b).contents, 0, 0};
+    if (nt) memcpy(room(&still.bones, nt * sizeof *t).contents, t, nt * sizeof *t);
+    AbEyes eyes = ab_eyes(g);
+    look(FAR_SHADOW, &eyes, &to, inst, ni, r, nr, b, nb, t, nt);
+    still.next = still.skip = 0;
+    still.drawing = YES;
+}
+
+// Adds some of the still scenery to the next wide shadow map, or all that's left of it. Once the map
+// is whole it takes over. Nothing in it moves, so the only change to see is what fell.
+static void draw_wide(id<MTLCommandBuffer> cb, BOOL all) {
+    if (!still.drawing) return;
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
-    d.depthAttachment.texture = map;
+    d.depthAttachment.texture = t_far_next;
+    d.depthAttachment.loadAction = still.next || still.skip ? MTLLoadActionLoad : MTLLoadActionClear;
+    d.depthAttachment.storeAction = MTLStoreActionStore;
+    d.depthAttachment.clearDepth = 1.0;
+    id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d];
+    uint32_t wide = 1;
+    [e setDepthStencilState:d_write];
+    [e setDepthClipMode:MTLDepthClipModeClamp];
+    [e setVertexBytes:&still.globals length:sizeof still.globals atIndex:2];
+    [e setVertexBytes:&wide length:sizeof wide atIndex:3];
+    [e setVertexBuffer:still.bones offset:0 atIndex:4];
+    const View *v = &views[FAR_SHADOW];
+    for (size_t left = all ? SIZE_MAX : STILL_TRIANGLES; still.next < v->count && left;) {
+        Run r = v->runs[still.next];
+        BOOL body = r.pass >= 4;
+        size_t each = MAX(r.mesh->pieces[r.piece].count / 3, 1u);
+        r.first += still.skip;
+        r.count -= still.skip;
+        if (left / each < r.count) {
+            r.count = MAX((uint32_t)(left / each), 1u);
+            still.skip += r.count;
+        } else still.skip = 0;
+        if (!still.skip || still.skip == v->runs[still.next].count) {
+            still.next++;
+            still.skip = 0;
+        }
+        [e setRenderPipelineState:body ? p_wide_body : p_wide];
+        [e setVertexBuffer:body ? still.bodies : still.insts offset:0 atIndex:1];
+        draw_run(e, r);
+        left -= MIN(left, each * r.count);
+    }
+    [e endEncoding];
+    if (still.next < v->count) return;
+    still.drawing = NO;
+    id<MTLTexture> done = t_far_next;
+    t_far_next = t_far;
+    t_far = done;
+}
+
+static void draw_shadow(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f) {
+    MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
+    d.depthAttachment.texture = t_near;
     d.depthAttachment.loadAction = MTLLoadActionClear;
     d.depthAttachment.storeAction = MTLStoreActionStore;
     d.depthAttachment.clearDepth = 1.0;
@@ -590,14 +669,15 @@ static void draw_shadow(id<MTLCommandBuffer> cb, id<MTLTexture> map, uint32_t wi
     [e setDepthClipMode:MTLDepthClipModeClamp];
     [e setVertexBuffer:insts[f] offset:0 atIndex:1];
     [e setVertexBytes:g length:sizeof *g atIndex:2];
+    uint32_t wide = 0;
     [e setVertexBytes:&wide length:sizeof wide atIndex:3];
-    draw_pass(e, &views[wide], 0, ANY);
-    draw_pass(e, &views[wide], 3, ANY);
+    draw_pass(e, &views[NEAR_SHADOW], 0, ANY);
+    draw_pass(e, &views[NEAR_SHADOW], 3, ANY);
     [e setRenderPipelineState:p_shadow_body];
     [e setVertexBuffer:bodies[f] offset:0 atIndex:1];
     [e setVertexBuffer:bones[f] offset:0 atIndex:4];
-    draw_pass(e, &views[wide], 4, ANY);
-    draw_pass(e, &views[wide], 5, ANY);
+    draw_pass(e, &views[NEAR_SHADOW], 4, ANY);
+    draw_pass(e, &views[NEAR_SHADOW], 5, ANY);
     [e endEncoding];
 }
 
@@ -734,8 +814,9 @@ static int by_size(const void *a, const void *b) {
 static const char *const STAGES[] = {"sharp shadows", "wide shadows", "solids", "water and effects", "occlusion and air", "glow", "grade and HUD"};
 enum { STAGE_COUNT = 7 };
 
-// The middle of n timings of one stage, or of the whole frame when `stage` is STAGE_COUNT.
-static double time_stage(int n, int stage, void (^draw)(id<MTLCommandBuffer>, int)) {
+// The middle of n timings of one stage, or of the whole frame when `stage` is STAGE_COUNT. `slow` receives
+// what 19 of 20 stay within, and `worst` the longest.
+static double time_stage(int n, int stage, double *slow, double *worst, void (^draw)(id<MTLCommandBuffer>, int)) {
     double ms[1000];
     for (int k = 0; k < n; k++)  {
         id<MTLCommandBuffer> cb = [queue commandBuffer];
@@ -745,6 +826,8 @@ static double time_stage(int n, int stage, void (^draw)(id<MTLCommandBuffer>, in
         ms[k] = (cb.GPUEndTime - cb.GPUStartTime) * 1000;
     }
     qsort(ms, n, sizeof *ms, by_size);
+    *slow = ms[n * 19 / 20];
+    *worst = ms[n - 1];
     return ms[n / 2];
 }
 
@@ -753,8 +836,21 @@ static double time_stage(int n, int stage, void (^draw)(id<MTLCommandBuffer>, in
 static void time_frames(int n, double looking, void (^draw)(id<MTLCommandBuffer>, int)) {
     n = MIN(n, 1000);
     if (n < 1) return;
-    fprintf(stderr, "gpu ms: median %.2f at %ux%u on %s\n", time_stage(n, STAGE_COUNT, draw), shot_w, shot_h, device.name.UTF8String);
-    for (int s = 0; s < STAGE_COUNT; s++) fprintf(stderr, "  %-18s %.2f\n", STAGES[s], time_stage(n, s, draw));
+    double slow, worst, middle = time_stage(n, STAGE_COUNT, &slow, &worst, draw);
+    fprintf(stderr, "gpu ms: median %.2f, 95%% within %.2f, worst %.2f of %d frames at %ux%u on %s\n", middle, slow, worst, n, shot_w, shot_h, device.name.UTF8String);
+    for (int s = 0; s < STAGE_COUNT; s++) if (s != 1) fprintf(stderr, "  %-18s %.2f\n", STAGES[s], time_stage(n, s, &slow, &worst, draw));
+    // The wide shadow map is redrawn only when some scenery falls, a part in each of the next frames.
+    int parts = 0;
+    double most = 0;
+    for (int again = 0; again < 5; again++) {
+        still.next = still.skip = 0;
+        still.drawing = YES;
+        for (parts = 0; still.drawing; parts++) {
+            time_stage(1, 1, &slow, &worst, draw);
+            most = MAX(most, worst);
+        }
+    }
+    fprintf(stderr, "  %-18s none, or at most %.2f in each of %d frames after some fall\n", STAGES[1], most, parts);
     for (int v = 0; v < VIEWS; v++) {
         size_t tris = 0, things = 0;
         for (size_t k = 0; k < views[v].count; k++) {
@@ -795,25 +891,16 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         if (nq) memcpy(qb.contents, q, nq * sizeof *q);
         room(&bones[f], nt * sizeof *t);
         if (nt) memcpy(bones[f].contents, t, nt * sizeof *t);
-        Room to = {room(&insts[f], ni * VIEWS * sizeof *inst).contents, room(&bodies[f], nb * VIEWS * sizeof *b).contents, 0, 0};
+        Room to = {room(&insts[f], ni * 2 * sizeof *inst).contents, room(&bodies[f], nb * 2 * sizeof *b).contents, 0, 0};
         AbEyes eyes = ab_eyes(g);
-        for (int view = 0; view < VIEWS; view++) {
-            views[view].count = 0;
-            for (size_t k = 0; k < nr; k++) {
-                AbRange a = r[k];
-                a.pass &= ~(uint32_t)AB_NO_SHADOW;
-                if (view != CAMERA && (a.pass != r[k].pass || a.pass == 1 || a.pass == 2)) continue;
-                size_t end = (size_t)a.first + a.count;
-                if (a.pass < 4 && a.mesh < MESHES && end <= ni) look_at_range(view, &eyes, &to, inst, a);
-                if (a.pass >= 4 && a.mesh < MODELS && end <= nb) look_at_bodies(view, &eyes, &to, b, t, nt, a);
-            }
-        }
+        look(NEAR_SHADOW, &eyes, &to, inst, ni, r, nr, b, nb, t, nt);
+        look(CAMERA, &eyes, &to, inst, ni, r, nr, b, nb, t, nt);
         id<MTLTexture> out = shot_mode ? t_out : drawable.texture;
         double looking = (CACurrentMediaTime() - began) * 1000;
         void (^draw)(id<MTLCommandBuffer>, int) = ^(id<MTLCommandBuffer> cb, int stage) {
             switch (stage) {
-                case 0: draw_shadow(cb, t_near, 0, g, f); break;
-                case 1: draw_shadow(cb, t_far, 1, g, f); break;
+                case 0: draw_shadow(cb, g, f); break;
+                case 1: draw_wide(cb, NO); break;
                 case 2: draw_scene(cb, g, f); break;
                 case 3: draw_clear(cb, g, f); break;
                 case 4: draw_air(cb, g); break;
@@ -821,6 +908,11 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
                 default: draw_final(cb, g, out, qb, nq);
             }
         };
+        if (shot_mode && still.drawing) {
+            id<MTLCommandBuffer> first = [queue commandBuffer];
+            draw_wide(first, YES);
+            [first commit];
+        }
         const char *again = shot_mode ? getenv("ASHEN_TIME") : NULL;
         if (again) time_frames(atoi(again), looking, draw);
 

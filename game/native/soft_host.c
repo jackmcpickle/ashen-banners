@@ -82,7 +82,7 @@ static float grain_read(float2 p) {
 #define SHADE_SRC(...) __VA_ARGS__
 #include "shade.inc"
 
-enum { SS = 2, SHADOW = 2048, GLOWS = 8 };
+enum { SS = 2, GLOWS = 8 };
 // A mesh holds vertices of one kind or the other.
 typedef struct { AbVert *v; AbPoint *p; uint32_t *ix; size_t nv, ni; AbBall ball; } Mesh;
 typedef struct { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span; } Model;  // set: one more than its number, or 0
@@ -422,6 +422,42 @@ static float3 *finish(WORLD) {
     return out;
 }
 
+// Draws every range of one pass, leaving out what its view can't see.
+static void draw_ranges(WORLD, const AbEyes *eyes, uint32_t pass, int mode, const AbInst *inst, size_t ni, const AbRange *r, size_t nr,
+                        const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
+    int view = mode == 3 ? NEAR_SHADOW : mode == 5 ? FAR_SHADOW : CAMERA;
+    for (size_t k = 0; k < nr; k++) {
+        if ((r[k].pass & ~(uint32_t)AB_NO_SHADOW) != pass || (view != CAMERA && r[k].pass & AB_NO_SHADOW)) continue;
+        size_t end = (size_t)r[k].first + r[k].count;
+        if (pass >= 4) {
+            if (r[k].mesh >= MODELS || end > nb) continue;
+            const Model *m = &models[r[k].mesh];
+            for (size_t i = r[k].first; i < end; i++) {
+                if (!b[i].bones || (size_t)b[i].bone + b[i].bones > nt) continue;
+                int level = ab_level(eyes, view, m->levels[0].ball, m->until, m->count, &b[i], &t[b[i].bone]);
+                if (level >= 0) draw(AIR, NULL, &b[i], t, m, &m->levels[level], mode);
+            }
+            continue;
+        }
+        if (r[k].mesh >= MESHES || end > ni) continue;
+        const Mesh *m = &meshes[r[k].mesh];
+        for (size_t i = r[k].first; i < end; i++) {
+            if (ab_seen(eyes, view, ab_placed(m->ball, inst[i].row0, inst[i].row1, inst[i].row2))) draw(AIR, &inst[i], NULL, NULL, NULL, m, mode);
+        }
+    }
+}
+
+void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
+    Globals globals;
+    WORLD = &globals;
+    memcpy(&globals, g, sizeof globals);
+    const AbEyes eyes = ab_eyes(g);
+    drop(&far_map);
+    far_map = blank(WIDE_SHADOW, WIDE_SHADOW, false, true);
+    static const uint32_t passes[] = {0, 3, 4, 5};
+    for (int i = 0; i < 4; i++) draw_ranges(AIR, &eyes, passes[i], 5, inst, ni, r, nr, b, nb, t, nt);
+}
+
 int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq,
                    const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
     if (!shot[0]) return 0;
@@ -431,37 +467,18 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
     const AbEyes eyes = ab_eyes(g);
     scene = blank(W * SS, H * SS, true, true);
     near_map = blank(SHADOW, SHADOW, false, true);
-    far_map = blank(SHADOW, SHADOW, false, true);
+    if (!far_map.z) far_map = blank(WIDE_SHADOW, WIDE_SHADOW, false, true);
     bed = blank(tex_u8[2].w ? tex_u8[2].w : 1, tex_u8[2].h ? tex_u8[2].h : 1, true, false);
     for (size_t i = 0; tex_u8[2].d && i < (size_t)bed.w * bed.h; i++) bed.c[i] = V4(tex_u8[2].d[i], 0, 0, 255) / 255;
     static const struct { uint32_t pass; int mode; } order[] = {
-        {0, 3}, {3, 3}, {4, 3}, {5, 3}, {0, 5}, {3, 5}, {4, 5}, {5, 5}, {0, 4}, {3, 4}, {4, 4}, {5, 4}, {0, 0}, {3, 0}, {4, 0}, {5, 0}, {1, 1}, {2, 2}};
+        {0, 3}, {3, 3}, {4, 3}, {5, 3}, {0, 4}, {3, 4}, {4, 4}, {5, 4}, {0, 0}, {3, 0}, {4, 0}, {5, 0}, {1, 1}, {2, 2}};
     for (size_t o = 0; o < sizeof order / sizeof *order; o++) {
         // The sky fills what the solids left open, before water and effects go over it.
         if (order[o].mode == 1) for (int k = 0; k < scene.w * scene.h; k++) if (scene.z[k] >= 1) {
             float2 uv = V2(k % scene.w + 0.5f, k / scene.w + 0.5f) / V2(scene.w, scene.h);
             scene.c[k] = V4(sky_color(normalize(view_ray(uv, AIR)), 1, AIR), 0);
         }
-        for (size_t k = 0; k < nr; k++) {
-            int mode = order[o].mode, view = mode == 3 ? NEAR_SHADOW : mode == 5 ? FAR_SHADOW : CAMERA;
-            if ((r[k].pass & ~(uint32_t)AB_NO_SHADOW) != order[o].pass || (view != CAMERA && r[k].pass & AB_NO_SHADOW)) continue;
-            size_t end = (size_t)r[k].first + r[k].count;
-            if (order[o].pass >= 4) {
-                if (r[k].mesh >= MODELS || end > nb) continue;
-                const Model *m = &models[r[k].mesh];
-                for (size_t i = r[k].first; i < end; i++) {
-                    if (!b[i].bones || (size_t)b[i].bone + b[i].bones > nt) continue;
-                    int level = ab_level(&eyes, view, m->levels[0].ball, m->until, m->count, &b[i], &t[b[i].bone]);
-                    if (level >= 0) draw(AIR, NULL, &b[i], t, m, &m->levels[level], mode);
-                }
-                continue;
-            }
-            if (r[k].mesh >= MESHES || end > ni) continue;
-            const Mesh *m = &meshes[r[k].mesh];
-            for (size_t i = r[k].first; i < end; i++) {
-                if (ab_seen(&eyes, view, ab_placed(m->ball, inst[i].row0, inst[i].row1, inst[i].row2))) draw(AIR, &inst[i], NULL, NULL, NULL, m, mode);
-            }
-        }
+        draw_ranges(AIR, &eyes, order[o].pass, order[o].mode, inst, ni, r, nr, b, nb, t, nt);
     }
     float3 *out = finish(AIR);
     for (size_t i = 0; i < nq; i++) {
@@ -486,7 +503,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         }
         ok = fclose(f) == 0;
     }
-    drop(&scene); drop(&near_map); drop(&far_map); drop(&bed); free(out);
+    drop(&scene); drop(&near_map); drop(&bed); free(out);
     shot[0] = 0;
     return ok ? 1 : -1;
 }

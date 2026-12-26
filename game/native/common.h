@@ -110,6 +110,9 @@ static inline size_t ab_pieces(const void *v, size_t size, const uint32_t *ix, s
     return made;
 }
 
+// Texels across the two shadow maps. shade.inc knows them too.
+enum { SHADOW = 2048, WIDE_SHADOW = 4096 };
+
 enum { NEAR_SHADOW, FAR_SHADOW, CAMERA, VIEWS };
 typedef struct { AbSides sides[VIEWS]; float eye[3], tall; } AbEyes;
 

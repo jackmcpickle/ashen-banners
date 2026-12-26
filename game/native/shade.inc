@@ -270,33 +270,34 @@ FN float fog_at(float3 p, WORLD) {
 }
 FN float3 add_fog(float3 c, float3 p, WORLD) { return mix(c, haze_color(normalize(p - G.eye.xyz), AIR), fog_at(p, AIR)); }
 
-// 5 by 5 texels under a tent, in nine taps that the sampler blends (after Castano).
-FN float shadow_soft(SHADOWS map, float2 uv, float z) {
-    float2 at = uv * 2048.0f;
+// 5 by 5 texels under a tent, in nine taps that the sampler blends (after Castano). `size` is the map's.
+FN float shadow_soft(SHADOWS map, float size, float2 uv, float z) {
+    float2 at = uv * size;
     float2 base = floor(at + 0.5f);
     float2 st = at + 0.5f - base;
-    base = (base - 0.5f) / 2048.0f;
+    base = (base - 0.5f) / size;
     float3 wx = V3(4.0f - 3.0f * st.x, 7.0f, 1.0f + 3.0f * st.x);
     float3 wy = V3(4.0f - 3.0f * st.y, 7.0f, 1.0f + 3.0f * st.y);
-    float3 ox = V3((3.0f - 2.0f * st.x) / wx.x - 2.0f, (3.0f + st.x) / 7.0f, st.x / wx.z + 2.0f) / 2048.0f;
-    float3 oy = V3((3.0f - 2.0f * st.y) / wy.x - 2.0f, (3.0f + st.y) / 7.0f, st.y / wy.z + 2.0f) / 2048.0f;
+    float3 ox = V3((3.0f - 2.0f * st.x) / wx.x - 2.0f, (3.0f + st.x) / 7.0f, st.x / wx.z + 2.0f) / size;
+    float3 oy = V3((3.0f - 2.0f * st.y) / wy.x - 2.0f, (3.0f + st.y) / 7.0f, st.y / wy.z + 2.0f) / size;
     float a = wx.x * shadow_tap(map, base + V2(ox.x, oy.x), z) + wx.y * shadow_tap(map, base + V2(ox.y, oy.x), z) + wx.z * shadow_tap(map, base + V2(ox.z, oy.x), z);
     float b = wx.x * shadow_tap(map, base + V2(ox.x, oy.y), z) + wx.y * shadow_tap(map, base + V2(ox.y, oy.y), z) + wx.z * shadow_tap(map, base + V2(ox.z, oy.y), z);
     float c = wx.x * shadow_tap(map, base + V2(ox.x, oy.z), z) + wx.y * shadow_tap(map, base + V2(ox.y, oy.z), z) + wx.z * shadow_tap(map, base + V2(ox.z, oy.z), z);
     return (a * wy.x + b * wy.y + c * wy.z) / 144.0f;
 }
 
-// Sunlight reaching `p`: a sharp map round the hero, which hands over to a wide one for the distance.
+// Sunlight reaching `p`: a sharp map round the hero, which hands over to a wide one that holds the
+// still scenery of the whole battlefield.
 FN float sun_at(SHADOWS near_map, SHADOWS far_map, float3 p, float3 n, WORLD) {
     float slope = 1.3f - clamp(dot(n, G.sun.xyz), 0.0f, 1.0f);
     float3 a = project(G.light_vp[0], G.light_vp[1], G.light_vp[2], G.light_vp[3], p + n * (0.075f * slope)).xyz;
     float w = smoothstep(0.86f, 0.97f, max(fabs(a.x), fabs(a.y)));
     float s = 1.0f;
-    if (w < 1.0f) { s = shadow_soft(near_map, V2(a.x * 0.5f + 0.5f, 0.5f - a.y * 0.5f), a.z - 0.0003f); }
+    if (w < 1.0f) { s = shadow_soft(near_map, 2048.0f, V2(a.x * 0.5f + 0.5f, 0.5f - a.y * 0.5f), a.z - 0.0003f); }
     if (w > 0.0f) {
-        float3 b = project(G.light_far[0], G.light_far[1], G.light_far[2], G.light_far[3], p + n * (0.26f * slope)).xyz;
+        float3 b = project(G.light_far[0], G.light_far[1], G.light_far[2], G.light_far[3], p + n * (0.16f * slope)).xyz;
         float edge = smoothstep(0.90f, 0.98f, max(fabs(b.x), fabs(b.y)));
-        float f = edge < 1.0f ? shadow_soft(far_map, V2(b.x * 0.5f + 0.5f, 0.5f - b.y * 0.5f), b.z - 0.0004f) : 1.0f;
+        float f = edge < 1.0f ? shadow_soft(far_map, 4096.0f, V2(b.x * 0.5f + 0.5f, 0.5f - b.y * 0.5f), b.z - 0.0004f) : 1.0f;
         s = mix(s, mix(f, 1.0f, edge), w);
     }
     return s;
