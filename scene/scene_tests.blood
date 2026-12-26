@@ -467,6 +467,7 @@ test "each quay is the other turned half round, and dry land where the lane runs
 }
 
 test "the sides differ by brightness as well as by hue" {
-    let ratio = team_color(.Jade).bright() / team_color(.Cinder).bright()
+    let eye = v3(0.2126, 0.7152, 0.0722)
+    let ratio = team_color(.Jade).dot(eye) / team_color(.Cinder).dot(eye)
     assert ratio > 2.7 && ratio < 3.6
 }

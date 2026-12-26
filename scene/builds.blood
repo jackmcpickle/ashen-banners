@@ -106,7 +106,7 @@ priv fn beacon(mut m: Mesh, at: Mat, y: f32, k: f32) {
 }
 
 /// The stone foot of either side's watchtower, for the squared-stone tile: pale for Jade, dark for Cinder.
-pub fn tower_foot(mut m: Mesh, cinder: bool, close: bool) {
+priv fn tower_foot(mut m: Mesh, cinder: bool, close: bool) {
     let o = Mat.id()
     let tone: f32 = if cinder { 0.46 } else { 1.05 }
     let top: f32 = if cinder { 4.55 } else { 2.90 }

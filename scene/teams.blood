@@ -7,6 +7,3 @@ namespace scene
 pub fn team_color(t: sim.Team) -> V3 {
     match t { .Jade => v3(0.070, 0.400, 0.270), .Cinder => v3(0.360, 0.030, 0.022), .Wild => v3(0.35, 0.30, 0.18) }
 }
-
-/// How bright a colour looks, for comparing the two.
-pub fn V3.bright(c: V3) -> f32 { c.dot(v3(0.2126, 0.7152, 0.0722)) }
