@@ -9,9 +9,9 @@ pub const SIZEF: f32 = 160.0
 pub const LANES: u64 = 3
 
 @derive(Copy, Eq)
-pub enum Tile { Cliff, Forest, Grass, Road, Water, Court, Thicket, Cave, Cracked, Sealed }
+pub enum Tile { Cliff, Forest, Grass, Road, Water, Court, Thicket, Cave, Cracked, Sealed, Rail }
 
-pub fn Tile.solid(t: Tile) -> bool { t is .Cliff | .Forest | .Cracked | .Sealed }
+pub fn Tile.solid(t: Tile) -> bool { t is .Cliff | .Forest | .Cracked | .Sealed | .Rail }
 
 /// Secret places. A team finds one by walking into it.
 pub const SECRET_MOONWELL_J: u8 = 1
@@ -67,14 +67,27 @@ pub const TOMB: V2 = V2 { x: 15.0, y: 145.0 }
 pub const POOL: V2 = V2 { x: 145.0, y: 15.0 }
 pub const PASSAGE: V2 = V2 { x: 72.0, y: 52.0 }
 pub const SEAL: V2 = V2 { x: 60.0, y: 37.0 }
-pub const CITADEL: V2 = V2 { x: 19.0, y: 19.0 }
-pub const FOUNTAIN: V2 = V2 { x: 12.0, y: 12.0 }
+pub const CITADEL: V2 = V2 { x: 15.0, y: 15.0 }
+pub const FOUNTAIN: V2 = V2 { x: 10.5, y: 10.5 }
+/// The middle of the temple court, in front of the bell. Nothing that stands still may come within `COURT_R`.
+pub const COURT: V2 = V2 { x: 23.0, y: 23.0 }
+pub const COURT_R: f32 = 6.0
+
+/// The middle of the bridge that carries lane 1 over the river, how far its rails run to either
+/// side, and how far they stand from the middle of the road.
+pub const BRIDGE: V2 = V2 { x: 80.0, y: 80.0 }
+pub const RAIL_LONG: f32 = 10.6
+pub const RAIL_AT: f32 = 3.0
 
 pub fn polyline_dist(p: V2, pts: Vec<V2>) -> f32 {
     let best: f32 = 100000.0
     for i in 1..pts.len() { best = fmin(best, seg_dist(p, pts[i - 1], pts[i])) }
     best
 }
+
+/// Half the width of the gate where a lane enters a base, and how thick the wall is that it passes.
+pub const GATE_HALF: f32 = 4.0
+pub const GATE_DEEP: f32 = 3.0
 
 priv fn Map.disc(mut m: Map, c: V2, r: f32, t: Tile, secret: u8) {
     m.capsule(c, c, r, t, secret)
@@ -162,6 +175,16 @@ pub fn Map.new() -> Map {
             }
         }
     }
+    // Rails along the middle bridge. Shots fly over them, but nobody climbs them. The bank outside them
+    // is wide enough to walk up out of the water at every corner.
+    let along = v2(102.0, 94.0).sub(BRIDGE).norm()
+    for c in 0..n {
+        let d = cell_center(c).sub(BRIDGE)
+        let off = fabs(d.x * along.y - d.y * along.x)
+        let far = fabs(d.dot(along))
+        if far <= RAIL_LONG && off > RAIL_AT && off <= RAIL_AT + 1.2 { m.tiles[c] = .Rail }
+        else if far <= RAIL_LONG + 3.0 && off > RAIL_AT && off <= 7.0 && m.tiles[c].solid() { m.tiles[c] = .Grass }
+    }
     for side in 0..2u64 {
         let base = if side == 0 { v2(22.0, 22.0) } else { mirror(v2(22.0, 22.0)) }
         for c in 0..n {
@@ -170,6 +193,17 @@ pub fn Map.new() -> Map {
                 m.lanes[c] = 7
             }
         }
+    }
+    // Each base has three gates and solid rock between them, `GATE_DEEP` metres thick.
+    for c in 0..n {
+        let p = cell_center(c)
+        let jade = p.x + p.y < SIZEF
+        let deep = p.dist(if jade { v2(22.0, 22.0) } else { mirror(v2(22.0, 22.0)) }) - 17.5
+        if deep < 0.0 || deep >= GATE_DEEP { continue }
+        let near: f32 = 1000.0
+        // Both sides measure from Jade's roads, so the walls match cell for cell.
+        for lane in 0..LANES { near = fmin(near, polyline_dist(if jade { p } else { mirror(p) }, lane_points(lane))) }
+        if near > GATE_HALF { m.tiles[c] = .Cliff }
     }
     // Pads so that a tower beside the road never stands in trees.
     for i in 0..8u64 {

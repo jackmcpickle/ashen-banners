@@ -103,11 +103,30 @@ pub fn Field.build(m: Map, goal: V2, lane: u64) -> Field {
     move f
 }
 
-/// Which way to walk from `p`. Looks a few cells ahead so that the march is smooth.
+/// Which way to walk from `p`. Looks a few cells ahead so that the march is smooth, but never past a
+/// corner: whoever was knocked against a wall would press into it for ever.
 pub fn Field.dir(f: Field, p: V2) -> V2 {
     let c = cell_of(p)
-    for _ in 0..4u64 { c = f.next[c].to_u64() }
-    cell_center(c).sub(p).norm()
+    let to = cell_center(c)
+    for _ in 0..4u64 {
+        c = f.next[c].to_u64()
+        let q = cell_center(c)
+        // The first cell is always a fair step, and gets anyone off a corner.
+        if to.dist(p) > 0.8 && !f.sees(p, q) { break }
+        to = q
+    }
+    to.sub(p).norm()
+}
+
+/// Whether a body can walk straight from `a` to `b`, by the cells that lead anywhere.
+priv fn Field.sees(f: Field, a: V2, b: V2) -> bool {
+    let d = b.sub(a)
+    let n = (d.length() * 2.0).to_u64() + 1
+    for i in 1..n + 1 {
+        let p = a.add(d.mul(i.to_f32() / n.to_f32()))
+        if !(f.reaches(v2(p.x - 0.4, p.y)) && f.reaches(v2(p.x + 0.4, p.y)) && f.reaches(v2(p.x, p.y - 0.4)) && f.reaches(v2(p.x, p.y + 0.4))) { return false }
+    }
+    true
 }
 
 pub fn Field.reaches(f: Field, p: V2) -> bool { f.cost[cell_of(p)] < FAR }

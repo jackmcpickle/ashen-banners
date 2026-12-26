@@ -573,3 +573,37 @@ test "a planted foot stays where it is while its owner runs over it" {
         assert sim.fabs(p.foot_r.x - q.foot_r.x - 0.05) < 0.002
     }
 }
+
+test "ground that can be walked on is never drawn as deep water" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let drowned: u64 = 0
+    for c in 0..sim.SIZE * sim.SIZE {
+        let p = sim.cell_center(c)
+        let (along, across) = bridge_place(p.x, p.y)
+        // The river runs on under the bridge, where feet are on the deck.
+        let deck = sim.fabs(along) < BRIDGE_L && sim.fabs(across) < BRIDGE_W + 0.10
+        if map.tiles[c].solid() || map.tiles[c] is .Water || deck { continue }
+        if g.h[(p.y * 2.0).to_u64() * GRID + (p.x * 2.0).to_u64()] < RIVER { drowned += 1 }
+    }
+    assert drowned == 0
+}
+
+test "jetties, and the boats beside them, lie where nobody can stand" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let (seen, bad) = (0u64, 0u64)
+    for p in g.props {
+        if p.mesh < KIT_MESH { continue }
+        let k = p.mesh - KIT_MESH
+        let (long, wide): (f32, f32) = if k == K_DOCK { (1.9, 1.0) } else if k == K_JUNK { (3.6, 1.1) } else if k == K_SAMPAN { (2.2, 0.5) } else { (0.0, 0.0) }
+        if long == 0.0 { continue }
+        seen += 1
+        for i in 0..5u64 { for j in 0..3u64 {
+            let q = p.m.point(v3((i.to_f32() * 0.5 - 1.0) * long, 0.0, (j.to_f32() - 1.0) * wide))
+            if map.fits(sim.v2(q.x, -q.z), 0.45) { bad += 1 }
+        } }
+    }
+    assert seen >= 10
+    assert bad == 0
+}

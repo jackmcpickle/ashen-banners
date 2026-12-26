@@ -82,7 +82,7 @@ priv fn tile_height(t: sim.Tile, x: f32, y: f32, deep: f32) -> f32 {
         .Cave => -0.10
         .Court => 0.12
         .Thicket => 0.10 + n * 0.2
-        .Cracked | .Sealed => 0.1
+        .Cracked | .Sealed | .Rail => 0.1
         .Road => 0.01 + n * 0.05
         .Grass => 0.05 + n * 0.24
     }
@@ -99,7 +99,7 @@ priv fn tile_color(t: sim.Tile, cold: bool) -> V3 {
         .Court => if cold { v3(0.150, 0.148, 0.150) } else { v3(0.200, 0.205, 0.180) }
         .Thicket => v3(0.060, 0.105, 0.040)
         .Cave => v3(0.085, 0.092, 0.130)
-        .Cracked | .Sealed => v3(0.12, 0.12, 0.14)
+        .Cracked | .Sealed | .Rail => v3(0.12, 0.12, 0.14)
     }
 }
 
@@ -706,6 +706,8 @@ priv fn scatter(map: sim.Map, mut g: Ground, taken: Vec<bool>, solid: Vec<u8>, w
                 else if roll > 0.80 { g.plant(M_FERN, sized.scale(0.7, 0.7, 0.7), size, v3(0.045, 0.110, 0.095).mul(hue)) }
             }
             .Court => { if roll < 0.30 { g.plant(M_GRASS, sized.scale(0.8, 0.7, 0.8), size, weed) } }
+            // The bridge's own rails stand here.
+            .Rail => {}
             .Cracked | .Sealed => { if roll < 0.5 { g.plant(M_ROCK, sized, size, v3(0.20, 0.19, 0.19).mul(hue)) } }
         }
     }
@@ -741,6 +743,10 @@ pub fn bridge_place(x: f32, y: f32) -> (f32, f32) {
     (d.dot(n), d.dot(sim.v2(-n.y, n.x)))
 }
 
+/// The open bank at the bridge's corners, along the road and across it, with room for a body.
+const BANK_LONG: f32 = 14.6
+const BANK_WIDE: f32 = 7.9
+
 /// The middle of the little creek beside the western quay.
 const CREEK: sim.V2 = sim.V2 { x: 46.4, y: 128.0 }
 
@@ -752,9 +758,12 @@ priv fn in_cove(x: f32, y: f32) -> bool {
         let d = p.sub(sim.v2(80.0, 80.0))
         let along = d.dot(sim.v2(-0.832, 0.555))
         let out = d.dot(sim.v2(0.555, 0.832))
-        let a = (along - 8.5) / 7.2
-        let b = (out - 9.6) / 4.6
-        if out > 5.6 && a * a + b * b < 1.0 { return true }
+        let a = (along - 10.2) / 6.4
+        let b = (out - 9.8) / 4.6
+        // It keeps clear of the bank beside the bridge, which is walked on.
+        let (s, off) = bridge_place(x, y)
+        let bank = sim.fabs(s) < BANK_LONG && sim.fabs(off) < BANK_WIDE
+        if out > 5.6 && a * a + b * b < 1.0 && !bank { return true }
         // A smaller one where each outer lane passes the river's head. Both are the same turned about.
         let e = (if t == 0 { sim.v2(x, y) } else { sim.mirror(sim.v2(x, y)) }).sub(CREEK)
         let c = e.dot(sim.v2(0.774, -0.633)) / 3.9
@@ -790,12 +799,12 @@ priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
         let up = sim.v2(-0.832, 0.555).mul(0.0 - k)
         let side = sim.v2(0.555, 0.832).mul(0.0 - k)
         let yaw = up.angle()
-        for i in 0..3u64 {
-            let p = mid.add(up.mul(4.8 + i.to_f32() * 4.0)).add(side.mul(7.35))
+        for i in 0..2u64 {
+            let p = mid.add(up.mul(8.4 + i.to_f32() * 4.0)).add(side.mul(7.55))
             g.props.push(Prop { mesh: KIT_MESH + K_DOCK, m: Mat.at(lift(p, 0.10)).rot_y(yaw), col: plain, r: 3.0 })
             claim(mut taken, p, 1.6)
         }
-        let berth = mid.add(up.mul(9.2)).add(side.mul(10.2))
+        let berth = mid.add(up.mul(10.6)).add(side.mul(10.4))
         let afloat = Mat.at(lift(berth, RIVER + 0.02)).rot_y(yaw + sim.PI).scale(1.12, 1.12, 1.12)
         for piece in [K_JUNK, K_HULL] { g.props.push(Prop { mesh: KIT_MESH + piece, m: afloat, col: flag, r: 7.0, girth: 2.4, top: 6.5 }) }
         for (a, o, s) in [(2.2f32, 8.4f32, 1.25f32), (1.0, 7.0, 0.85), (16.2, 7.6, 1.35), (15.4, 9.4, 0.95), (17.4, 9.0, 0.8), (3.4, 12.6, 1.5), (13.6, 13.6, 1.4), (8.4, 14.6, 1.1)] {
@@ -808,7 +817,7 @@ priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
         g.props.push(Prop { mesh: KIT_MESH + K_CLOUD_PINE, m: g.mat(islet, 1.0, 0.1).scale(1.25, 1.25, 1.25), col: if t == 0 { v3(0.050, 0.135, 0.060) } else { v3(0.075, 0.115, 0.050) }, r: 5.0, girth: 2.2, top: 5.0 })
         claim(mut taken, islet, 1.6)
         for i in 0..3u64 {
-            let p = mid.add(up.mul(3.4 + i.to_f32() * 6.0)).add(side.mul(5.95))
+            let p = mid.add(up.mul(6.6 + i.to_f32() * 3.9)).add(side.mul(6.15))
             g.props.push(Prop { mesh: KIT_MESH + K_BOLLARD, m: Mat.at(lift(p, 0.0)), col: plain, r: 1.0, far: 60.0 })
         }
     }
@@ -904,7 +913,7 @@ priv fn quays(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
         let up = sim.v2(0.774, -0.633)
         let side = sim.v2(0.633, 0.774)
         g.props.push(Prop { mesh: KIT_MESH + K_SAMPAN, m: Mat.at(lift(turned(CREEK.add(side.mul(0.3)), t), RIVER + 0.02)).rot_y(up.angle() + turn + 0.12), col: plain, r: 3.0, girth: 1.0, top: 1.6 })
-        g.props.push(Prop { mesh: KIT_MESH + K_DOCK, m: Mat.at(lift(turned(CREEK.sub(side.mul(2.1)), t), 0.0)).rot_y(up.angle() + turn), col: plain, r: 3.0 })
+        g.props.push(Prop { mesh: KIT_MESH + K_DOCK, m: Mat.at(lift(turned(CREEK.add(up.mul(0.5)).sub(side.mul(1.8)), t), 0.0)).rot_y(up.angle() + turn), col: plain, r: 3.0 })
         for k in 0..9u64 {
             let a = k.to_f32() * 0.698 + r.span(-0.15, 0.15)
             let q = turned(CREEK.add(up.mul(std.f32.cos(a) * 4.6)).add(side.mul(std.f32.sin(a) * 4.3)), t)

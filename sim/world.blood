@@ -234,7 +234,8 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
 }
 
 pub fn hero_spawn(team: Team, k: u64) -> V2 {
-    let p = v2(14.0 + k.to_f32() * 2.4, 18.5 - k.to_f32() * 2.4).add(v2(0.0 - 1.5, 0.0 - 3.0))
+    // Behind the bell, round the fountain, with a clear way out on either side.
+    let p = if k == 0 { v2(8.8, 13.6) } else if k == 1 { v2(11.9, 10.7) } else { v2(13.6, 8.8) }
     if team is .Jade { p } else { mirror(p) }
 }
 

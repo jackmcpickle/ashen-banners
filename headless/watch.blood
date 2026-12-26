@@ -1,0 +1,199 @@
+/// Watches how troops get about and what happens at the gates, for judging changes to the map.
+namespace headless
+
+const GATE_R: f32 = 19.0
+/// A troop that covers less than this in a second is standing still.
+const STILL: f32 = 0.4
+
+/// Where on the map something happened.
+const AT_GATE: u64 = 0
+const AT_BRIDGE: u64 = 1
+const INSIDE: u64 = 2
+const ELSEWHERE: u64 = 3
+
+/// What is remembered of the troop in a unit slot.
+@derive(Copy)
+struct Trail { gen: u32 = 0, born: f32 = 0.0, at: sim.V2 = sim.V2 { x: 0.0, y: 0.0 }, still: u32 = 0, out: bool = false, over: bool = false }
+
+/// Seconds, summed so that a mean and a worst case can be had.
+@derive(Copy)
+struct Tally { n: u64 = 0, sum: f64 = 0.0, most: f32 = 0.0 }
+
+priv fn Tally.add(mut t: Tally, v: f32) {
+    t.n += 1
+    t.sum += v.to_f64()
+    t.most = sim.fmax(t.most, v)
+}
+priv fn tenths(v: f64) -> str {
+    let n = (v * 10.0 + 0.5).to_u64()
+    "${n / 10}.${n % 10}"
+}
+priv fn Tally.show(t: Tally) -> str { "${t.n} ${tenths(if t.n > 0 { t.sum / t.n.to_f64() } else { 0.0 })} ${tenths(t.most.to_f64())}" }
+
+pub struct Watch {
+    trails: Vec<Trail>
+    /// Birth to leaving the home gate, and birth to the middle bridge on lane 1.
+    leave: Tally
+    bridge: Tally
+    /// Troop-seconds spent standing with nobody to fight, or behind others short of a foe, by place.
+    idle: [u64; 4]
+    queued: [u64; 4]
+    /// Troops that stood idle for ten seconds together.
+    stuck: [u64; 4]
+    /// Troops at one gate, or on the bridge, at once.
+    crowd: [Tally; 2]
+    /// When each side lost its first inner tower, its first guard and its bell; negative until then.
+    inner: [f32; 2]
+    guard: [f32; 2]
+    /// From the breach to the first guard, and to the end.
+    to_guard: Tally
+    to_bell: Tally
+    breaches: u64
+    lost: u64
+    soon: [u64; 2]
+    /// Champions felled at a gate or inside a base: the owner's, then the attacker's.
+    fallen: [u64; 2]
+}
+
+pub fn Watch.new() -> Watch {
+    Watch {
+        trails: Vec.filled<Trail>(sim.MAX_UNITS, Trail {}), leave: Tally {}, bridge: Tally {},
+        idle: [0, 0, 0, 0], queued: [0, 0, 0, 0], stuck: [0, 0, 0, 0], crowd: [Tally {}, Tally {}],
+        inner: [-1.0, -1.0], guard: [-1.0, -1.0], to_guard: Tally {}, to_bell: Tally {}, breaches: 0, lost: 0, soon: [0, 0], fallen: [0, 0],
+    }
+}
+
+/// The middle of a gate: where a lane leaves the base's circle.
+priv fn gate(side: u64, lane: u64) -> sim.V2 {
+    let pts = sim.lane_points(lane)
+    let n = pts.len()
+    let a = if side == 0 { pts[0] } else { pts[n - 1] }
+    let b = if side == 0 { pts[1] } else { pts[n - 2] }
+    a.add(b.sub(a).norm().mul(GATE_R))
+}
+
+priv fn heart(side: u64) -> sim.V2 { if side == 0 { sim.v2(22.0, 22.0) } else { sim.mirror(sim.v2(22.0, 22.0)) } }
+
+priv fn place(p: sim.V2) -> u64 {
+    for side in 0..2u64 {
+        for lane in 0..sim.LANES { if p.dist(gate(side, lane)) < 5.0 { return AT_GATE } }
+        if p.dist(heart(side)) < GATE_R { return INSIDE }
+    }
+    if p.dist(sim.v2(80.0, 80.0)) < 10.0 { AT_BRIDGE } else { ELSEWHERE }
+}
+
+/// Forgets the last match but keeps the totals.
+pub fn Watch.start(mut s: Watch) {
+    for t in mut s.trails { t = Trail {} }
+    s.inner = [-1.0, -1.0]
+    s.guard = [-1.0, -1.0]
+}
+
+/// Call after every step.
+pub fn Watch.look(mut s: Watch, w: sim.World) {
+    for e in w.events {
+        let t = e.team.ix()
+        if e.what is .TowerDown && t < 2 {
+            if e.ix >= 3 && e.ix < 6 && s.inner[t] < 0.0 {
+                s.inner[t] = w.time
+                s.breaches += 1
+            }
+            if e.ix >= 6 && s.guard[t] < 0.0 {
+                s.guard[t] = w.time
+                s.to_guard.add(w.time - s.inner[t])
+            }
+        }
+        if e.what is .Win {
+            let l = 1 - t
+            s.lost += 1
+            let took = w.time - s.inner[l]
+            s.to_bell.add(took)
+            if took < 120.0 { s.soon[0] += 1 }
+            if took < 300.0 { s.soon[1] += 1 }
+        }
+        if e.what is .HeroDown {
+            for side in 0..2u64 { if e.pos.dist(heart(side)) < GATE_R + 5.0 { s.fallen[if t == side { 0 } else { 1 }] += 1 } }
+        }
+    }
+    if w.tick % 60 != 0 { return }
+    let at: [u64; 7] = [0, 0, 0, 0, 0, 0, 0]
+    for i in 0..sim.MAX_UNITS {
+        let u = w.units[i]
+        if !u.alive || !u.kind.troop() || u.act is .Dead { continue }
+        for side in 0..2u64 { for lane in 0..sim.LANES { if u.pos.dist(gate(side, lane)) < 5.0 { at[side * 3 + lane] += 1 } } }
+        if u.pos.dist(sim.v2(80.0, 80.0)) < 8.0 { at[6] += 1 }
+        let t = s.trails[i]
+        if t.gen != u.gen {
+            s.trails[i] = Trail { gen: u.gen, born: w.time, at: u.pos }
+            continue
+        }
+        if !t.out && u.pos.dist(heart(u.team.ix())) > GATE_R + 2.0 {
+            t.out = true
+            s.leave.add(w.time - t.born)
+        }
+        if !t.over && u.lane == 1 && u.pos.dist(sim.v2(80.0, 80.0)) < 9.0 {
+            t.over = true
+            s.bridge.add(w.time - t.born)
+        }
+        let here = place(u.pos)
+        if u.pos.dist(t.at) < STILL && u.act is .Idle | .Run {
+            // Someone in reach of a foe is fighting between swings, not standing about.
+            match w.live(u.target) {
+                .Some(f) => {
+                    t.still = 0
+                    if w.units[f].pos.dist(u.pos) - w.units[f].radius - u.radius > u.reach + 0.2 { s.queued[here] += 1 }
+                }
+                .None => {
+                    s.idle[here] += 1
+                    t.still += 1
+                    if t.still == 10 { s.stuck[here] += 1 }
+                }
+            }
+        } else { t.still = 0 }
+        t.at = u.pos
+        s.trails[i] = t
+    }
+    for k in 0..6u64 { if at[k] > 0 { s.crowd[0].add(at[k].to_f32()) } }
+    if at[6] > 0 { s.crowd[1].add(at[6].to_f32()) }
+}
+
+/// One line per measure: a name, then numbers. A tally shows count, mean and worst.
+pub fn Watch.report(s: Watch) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("map leave ${s.leave.show()}\nmap bridge ${s.bridge.show()}\n")?
+    std.sys.Stdio.write_out("map crowd_gate ${s.crowd[0].show()}\nmap crowd_bridge ${s.crowd[1].show()}\n")?
+    let names: [str; 4] = ["gate", "bridge", "inside", "elsewhere"]
+    for k in 0..4u64 { std.sys.Stdio.write_out("map still_${names[k]} ${s.idle[k]} ${s.queued[k]} ${s.stuck[k]}\n")? }
+    std.sys.Stdio.write_out("map to_guard ${s.to_guard.show()}\nmap to_bell ${s.to_bell.show()}\n")?
+    std.sys.Stdio.write_out("map breaches ${s.breaches} ${s.lost} ${s.soon[0]} ${s.soon[1]}\nmap fallen ${s.fallen[0]} ${s.fallen[1]}\n")?
+}
+
+/// Sends Jade's waves and champions across an empty map and times them to the far gate.
+pub fn march() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let w = sim.World.new(1, [0, 1, 2, 3, 4, 5], sim.HEROES)
+    let s = Watch.new()
+    for h in 3..6u64 { w.heroes[h].bot = false }
+    let across: [Tally; 3] = [Tally {}, Tally {}, Tally {}]
+    let sent: u64 = 0
+    while w.time < 260.0 {
+        w.step()
+        for i in 0..sim.MAX_UNITS {
+            let u = w.units[i]
+            if !u.alive { continue }
+            if u.team is .Cinder && (u.kind.troop() || u.kind is .Tower) { w.units[i].alive = false }
+        }
+        s.look(w)
+        for i in 0..sim.MAX_UNITS {
+            let u = w.units[i]
+            if !u.alive || !u.kind.troop() { continue }
+            if u.pos.dist(heart(1)) < 16.0 {
+                across[u.lane.to_u64()].add(w.time - s.trails[i].born)
+                w.units[i].alive = false
+            }
+        }
+        if w.time > 150.0 { w.next_wave = 100.0 }
+    }
+    for u in w.units { if u.alive && u.kind.troop() && u.team is .Jade { sent += 1 } }
+    for lane in 0..sim.LANES { std.sys.Stdio.write_out("map across$lane ${across[lane].show()}\n")? }
+    std.sys.Stdio.write_out("map stranded $sent\n")?
+    s.report()?
+}
