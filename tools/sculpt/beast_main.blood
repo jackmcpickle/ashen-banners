@@ -1,22 +1,30 @@
 /// Sculpts the jungle's inhabitants.
 ///   blood run --release tools.sculpt.beast.main -- bake KIND OUT.abm [quick]     KIND is wolf, bandit or clay
 ///   ... -- show KIND IN.abm OUT.png VIEW LEVEL    VIEW holds body, face or levels, and grey or gaps
-///   ... -- check KIND IN.abm, or strip KIND IN.abm DIR run light light2 stagger launched death death2, and for the serpent heavy and rise
+///   ... -- check KIND IN.abm, or strip KIND IN.abm DIR run light light2 stagger launched death death2, and for the serpent heavy, turn and rise
 ///   blood run --release tools.sculpt.beast.main -- sheet OUT.png    all of them in grey beside Wei Shan, to scale
 namespace tools.sculpt
 
-fn beast_part_count(kind: u64) -> u64 { match kind { scene.BEAST_WOLF => 7, scene.BEAST_BANDIT => 21, scene.BEAST_CLAY => 11, scene.BEAST_SLEEPER => SLEEPER_PARTS, _ => 27 } }
+fn beast_part_count(kind: u64) -> u64 { match kind { scene.BEAST_WOLF => 7, scene.BEAST_BANDIT => 21, scene.BEAST_CLAY => 11, scene.BEAST_SLEEPER => SLEEPER_PARTS, _ => 33 } }
 
 fn beast_part(kind: u64, k: u64) -> Raw {
+    let m = beast_part_of(kind, k)
+    // Wraps, straps, sack and sash ends are only crumbs from afar.
+    if kind == scene.BEAST_BANDIT && (k == 9 || k == 13 || k == 14 || k == 16 || k == 20) { m.last = 1 }
+    move m
+}
+priv fn beast_part_of(kind: u64, k: u64) -> Raw {
     match kind {
         scene.BEAST_WOLF => match k { 0 => wolf_body(), 1 => wolf_head(), 2 => wolf_jaw(), 3 => troop_both(wolf_front_leg()), 4 => troop_both(wolf_hind_leg()), 5 => wolf_tail(), _ => wolf_eyes() }
         scene.BEAST_CLAY => match k {
             0 => clay_trunk(), 1 => clay_skirt(), 2 => clay_arm(false), 3 => beast_left(clay_arm(true)), 4 => clay_shoulder(false), 5 => beast_left(clay_shoulder(true)), 6 => troop_both(clay_leg()), 7 => clay_head(), _ => clay_embers(k - 8)
         }
         scene.BEAST_SLEEPER => sleeper_part(k)
-        scene.BEAST_SERPENT => match k { 0 => serpent_body(), 1 => serpent_head(), 2 => serpent_jaw(), 3 => troop_both(serpent_whisker()), 4 => serpent_eyes(), _ => serpent_fin(k - 5) }
+        scene.BEAST_SERPENT => match k { 0 => serpent_body(), 1 => troop_half(serpent_head(), 0.0150), 2 => troop_half(serpent_jaw(), 0.0130), 3 => troop_both(serpent_whisker()), 4 => serpent_eyes(), 5 => troop_both(serpent_antlers()), 6 => troop_both(serpent_brow()), 7 => troop_both(serpent_mane()), 8 => troop_both(serpent_teeth(true)), 9 => troop_both(serpent_teeth(false)), 10 => serpent_beard()
+            _ => serpent_fin(k - 11)
+         }
         _ => match k {
-            0 => troop_on_head(face(bandit_face_of())), 1 => troop_on_head(eyes(bandit_face_of())), 2 => bandit_scarf(), 3 => bandit_hair(), 4 => troop_tunic(0.255, true), 5 => troop_both(troop_hand(0.205)), 6 => troop_trousers()
+            0 => troop_on_head(face(bandit_face_of())), 1 => troop_on_head(eyes(bandit_face_of())), 2 => bandit_scarf(), 3 => bandit_hair(), 4 => troop_tunic(0.255, true), 5 => troop_both(troop_hand(0.205, true)), 6 => troop_trousers()
             7 => troop_boot(true), 8 => troop_sash(), 9 => troop_ends(), 10 => troop_hem(0.330), 11 => bandit_pelt(), 12 => bandit_blade(), 13 => troop_both(troop_bracer(0.400, 0.545)), 14 => troop_strap(), 15 => beast_left(troop_boot(false)), 16 => troop_flap_of(1, false), 17 => troop_jerkin(), 18 => bandit_hide(), 19 => bandit_plate(), _ => bandit_sack()
         }
     }
@@ -54,9 +62,9 @@ fn beast_samples(kind: u64) -> Vec<Vec<scene.Mat>> {
     for slot in [3u64, 40] {
         for (act, t, long) in [(sim.Act.Idle, 1.0f32, 0.0f32), (.Light, 0.24, dur), (.Light, 0.42, dur), (.Light, 0.55, dur), (.Stagger, 0.12, 0.5), (.Launched, 0.3, 0.0), (.Down, 0.3, 0.8), (.Dead, 0.3, 0.0), (.Dead, 1.0, 0.0)] {
             let u = sim.Unit { act, act_t: if long > 0.0 && act is .Light { t * long } else { t }, act_dur: long, ..unit }
-            out.push(troop_list(scene.beast_bones(kind, scene.TroopMark { gen: 0, act, since: u.act_t, turn: if slot == 3 { 0 } else { 1 } }, u, slot, 1.0, 1.0)))
+            out.push(troop_list(scene.beast_bones(kind, scene.TroopMark { gen: 0, act, since: u.act_t, turn: if slot == 3 { 0 } else { 1 } }, scene.SerpentTrack {}, u, slot, 1.0, 1.0)))
         }
-        for k in 0..4u64 { out.push(troop_list(scene.beast_bones(kind, scene.TroopMark { gen: 0, act: .Run, since: 5.0 }, sim.Unit { act: .Run, stride: 0.6 * k.to_f32(), ..unit }, slot, 1.0, 1.0))) }
+        for k in 0..4u64 { out.push(troop_list(scene.beast_bones(kind, scene.TroopMark { gen: 0, act: .Run, since: 5.0 }, scene.SerpentTrack {}, sim.Unit { act: .Run, stride: 0.6 * k.to_f32(), ..unit }, slot, 1.0, 1.0))) }
     }
     move out
 }
@@ -85,7 +93,7 @@ fn beast_bake(kind: u64, path: str, quick: bool) needs { std.sys.Fs, std.sys.Std
 }
 fn beast_show(kind: u64, model: str, path: str, what: str, level: u64) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
     let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
-    let bones = troop_list(scene.beast_bones(kind, scene.TroopMark { gen: 0, since: 5.0 }, sim.Unit { gen: 0, kind: beast_sim_kind(kind) }, 3, 1.0, 1.0))
+    let bones = troop_list(scene.beast_bones(kind, scene.TroopMark { gen: 0, since: 5.0 }, scene.SerpentTrack {}, sim.Unit { gen: 0, kind: beast_sim_kind(kind) }, 3, 1.0, 1.0))
     let (mid, far) = beast_view(kind)
     let look = View { eye: mid, at: mid, fov: 0.42, w: 800, h: 800, team: beast_dye(kind), clay: what.contains("grey"), gaps: what.contains("gaps") }
     let pics: Vec<image.Image> = []
@@ -113,15 +121,16 @@ fn beast_check(kind: u64, path: str) needs { std.sys.Fs, std.sys.Stdio, std.task
 /// ahead the teeth, blade or fist is as the blow lands.
 fn beast_strip(kind: u64, model: str, path: str, what: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
     let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
-    let act: sim.Act = if what == "heavy" { .Heavy } else if what == "rise" { .Idle } else { troop_act(what) }
+    let act: sim.Act = if what == "heavy" { .Heavy } else if what == "turn" { .Run } else if what == "rise" { .Idle } else { troop_act(what) }
     let (blow, pace): (f32, f32) = match kind { scene.BEAST_WOLF => (1.1, 6.2), scene.BEAST_BANDIT => (1.1, 5.0), scene.BEAST_SERPENT => (if what == "heavy" { 1.9 } else { 1.6 }, 4.6), _ => (1.6, 3.6) }
-    let long: f32 = match what { "run" => if kind == scene.BEAST_CLAY { 0.62 } else if kind == scene.BEAST_WOLF { 0.36 } else if kind == scene.BEAST_SERPENT { 1.05 } else { 0.68 }, "stagger" => 0.55, "rise" => 2.6, "launched" => 1.60, "death" | "death2" => 1.10, _ => blow }
+    let long: f32 = match what { "turn" => 2.4, "run" => if kind == scene.BEAST_CLAY { 0.62 } else if kind == scene.BEAST_WOLF { 0.36 } else if kind == scene.BEAST_SERPENT { 1.05 } else { 0.68 }, "stagger" => 0.55, "rise" => 2.6, "launched" => 1.60, "death" | "death2" => 1.10, _ => blow }
     let second = what.contains("2")
     let slot: u64 = 0
     while (scene.troop_luck(slot, 0) < 0.45) != second { slot += 1 }
     let u = sim.Unit { gen: 0, kind: beast_sim_kind(kind) }
     let k = scene.beast_scale(kind)
     let mark = scene.TroopMark {}
+    let track = scene.SerpentTrack {}
     let pics: Vec<image.Image> = []
     let (warm, next, slide, down) = (30u64, 0.0f32, 0.0f32, 0u64)
     let ends: [u64; 4] = [scene.B_ARM_R + 3, scene.B_ARM_L + 3, scene.B_LEG_R + 3, scene.B_LEG_L + 3]
@@ -147,12 +156,19 @@ fn beast_strip(kind: u64, model: str, path: str, what: str) needs { std.sys.Fs, 
                 u.act_dur = 0.8
             }
         }
+        // A run goes somewhere, and a turning one round a bend.
+        if act is .Run {
+            if what == "turn" { u.facing += 1.5 * sim.DT }
+            u.pos = u.pos.add(sim.from_angle(u.facing).mul(pace * sim.DT))
+        }
+        u.prev = u.pos
+        track.step(u)
         mark.step(u, sim.DT)
         // Only one of them has to be born for its picture.
         if what != "rise" { mark.age = 99.0 } else if n == warm { mark.age = 0.0 }
         if n < warm { continue }
         let t = (n - warm).to_f32() * sim.DT
-        let bones = scene.beast_bones(kind, mark, u, slot, t, 1.0)
+        let bones = scene.beast_bones(kind, mark, track, u, slot, t, 1.0)
         for e in (if kind == scene.BEAST_WOLF { 0u64 } else if kind == scene.BEAST_SERPENT { 4u64 } else { 2u64 })..4 {
             let j = if kind == scene.BEAST_WOLF { scene.wolf_joint(ends[e]) } else { scene.beast_build(kind).place(ends[e]).t }
             let p = bones[ends[e]].point(j).mul(k)

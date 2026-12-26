@@ -198,12 +198,13 @@ priv fn troop_fist(q: scene.V3) -> f32 {
     blend(d, seg(q, v(0.038, -0.045, -0.022), v(0.016, -0.100, -0.050), 0.0170, 0.0130), 0.004)
 }
 
-/// The right hand, with the arm above it from `bare` metres down where that shows.
-fn troop_hand(bare: f32) -> Raw {
+/// The right hand, with the arm above it from `bare` metres down where that shows. Unless it is `whole`, the arm is left out
+/// under the wrist's wraps.
+fn troop_hand(bare: f32, whole: bool) -> Raw {
     let wrist = scene.UPPER_ARM + scene.FOREARM
     let m = solid(Room { lo: v(-0.115, -0.780, -0.115), hi: v(0.120, 0.03 - bare, 0.120), cell: 0.0027, slack: 1.5 }, { q =>
         let d = hi(arm(q) - 0.002, q.y + bare)
-        if bare < 0.45 { d = cut(d, ab(q.y + 0.455) - 0.050) }
+        if bare < 0.45 && !whole { d = cut(d, ab(q.y + 0.455) - 0.050) }
         if q.y > 0.0 - wrist + 0.06 { d } else { blend(d, troop_fist(q.add(v(0.0, wrist, 0.0)).mul(1.0 / HAND)) * HAND, 0.010) }
     })
     m.paint({ s => Paint { col: TROOP_SKIN.mul(1.0 - 0.60 * s.dent + 0.10 * s.edge), mat: scene.SKIN, gloss: 0.4 } })

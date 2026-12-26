@@ -6,8 +6,8 @@ namespace tools.sculpt
 /// lifts at the tip.
 priv fn wolf_lock(a: scene.V3, b: scene.V3, fat: f32, up: scene.V3) -> Curve {
     curve([
-        Knot { p: a.sub(up.mul(fat * 0.5)), r: fat * 0.55, q: fat * 0.50, up }, Knot { p: a.mix(b, 0.28).add(up.mul(fat * 0.22)), r: fat, q: fat * 0.52, up }
-        Knot { p: a.mix(b, 0.65).add(up.mul(fat * 0.25)), r: fat * 0.62, q: fat * 0.36, up }, Knot { p: b, r: 0.0025, q: 0.0025, up }
+        Knot { p: a.sub(up.mul(fat * 0.5)), r: fat * 0.70, q: fat * 0.60, up }, Knot { p: a.mix(b, 0.22).add(up.mul(fat * 0.10)), r: fat, q: fat * 0.62, up }
+        Knot { p: a.mix(b, 0.60).add(up.mul(fat * 0.30)), r: fat * 0.66, q: fat * 0.44, up }, Knot { p: b, r: 0.0025, q: 0.0025, up }
     ], 5)
 }
 /// Streaks that run back and down along the coat.
@@ -18,18 +18,21 @@ priv fn wolf_coat(p: scene.V3) -> f32 {
 
 priv fn wolf_locks() -> Vec<Curve> {
     let locks: Vec<Curve> = []
-    // The ruff: rings of long locks that sweep back over each other, longest at the throat, no two alike.
-    for ring_ in 0..5u64 {
+    // The ruff: rings of long thin locks whose roots lie under the tips before them, longest at the throat, no two
+    // alike.
+    for ring_ in 0..6u64 {
         let f = ring_.to_f32()
-        for k in 0..7u64 {
+        let r = ring_.to_i32()
+        for k in 0..8u64 {
             let n = k.to_i32()
-            let a = (k.to_f32() + 0.5 * (ring_ % 2).to_f32() + 0.35 * (dice(n, ring_.to_i32(), 7) - 0.5)) / 6.3 * sim.PI
+            let a = (k.to_f32() + 0.5 * (ring_ % 2).to_f32() + 0.55 * (dice(n, r, 7) - 0.5)) / 7.3 * sim.PI
             if a > sim.PI + 0.05 { continue }
             let (s, c) = std.f32.sin_cos(a)
             let out = v(0.0, c, s)
-            let at = v(0.735 - f * 0.098, 0.885 - f * 0.010, 0.0).add(out.mul(0.112 + f * 0.030))
-            let long = 0.250 + 0.120 * step(0.3, -1.0, c) + 0.090 * dice(n, ring_.to_i32(), 3)
-            locks.push(wolf_lock(at, at.add(out.mul(0.060 - 0.008 * f)).add(v(0.0 - long, -0.070 - 0.130 * step(0.2, -1.0, c), 0.030 * (dice(n, 5, ring_.to_i32()) - 0.5))), 0.052 + 0.012 * dice(n, 2, ring_.to_i32()), out))
+            let at = v(0.745 - f * 0.082 - 0.030 * dice(n, r, 9), 0.885 - f * 0.010, 0.0).add(out.mul(0.106 + f * 0.026))
+            let long = 0.300 + 0.150 * step(0.3, -1.0, c) + 0.130 * dice(n, r, 3)
+            let fall = -0.085 - 0.150 * step(0.2, -1.0, c)
+            locks.push(wolf_lock(at, at.add(out.mul(0.088 - 0.006 * f)).add(v(0.0 - long, fall, 0.060 * (dice(n, 5, r) - 0.5))), 0.040 + 0.010 * dice(n, 2, r), out))
         }
     }
     // Hackles from the shoulders to the rump, and a fringe under the chest.
@@ -56,7 +59,7 @@ fn wolf_body() -> Raw {
                 along = k.near(q).t
             }
         }
-        if best < 0.010 { c.col = c.col.mul(0.50 + 0.40 * along).add(v(0.235, 0.220, 0.200).mul(step(0.35, 1.0, along))) }
+        if best < 0.010 { c.col = c.col.mul(0.30 + 0.55 * along).add(v(0.215, 0.238, 0.270).mul(step(0.35, 1.0, along))) }
         c
     })
     m.weigh({ s => wolf_trunk_skin(s.p) })
@@ -199,9 +202,9 @@ priv fn wolf_fur(s: Spot) -> Paint {
     let q = half(s.p)
     let up = step(0.72, 1.00, q.y) * step(-0.7, 0.4, s.n.y)
     let hair = noise(v(s.p.x * 14.0 + s.p.y * 8.0, s.p.y * 52.0 - s.p.x * 18.0, s.p.z * 52.0))
-    let c = v(0.088, 0.083, 0.081).mix(v(0.018, 0.018, 0.020), 0.90 * up).mix(v(0.170, 0.160, 0.146), step(0.0, -0.75, s.n.y) * 0.75)
+    let c = v(0.082, 0.092, 0.108).mix(v(0.017, 0.020, 0.026), 0.90 * up).mix(v(0.158, 0.174, 0.198), step(0.0, -0.75, s.n.y) * 0.75)
     // Legs lighten to dirty paws.
-    c = c.mix(v(0.115, 0.104, 0.092), step(0.42, 0.20, q.y) * 0.6).mix(v(0.060, 0.050, 0.042), step(0.050, 0.020, q.y))
+    c = c.mix(v(0.108, 0.116, 0.126), step(0.42, 0.20, q.y) * 0.6).mix(v(0.060, 0.050, 0.042), step(0.050, 0.020, q.y))
     c = c.mul((0.50 + 2.00 * hair) * (1.0 - 0.75 * s.dent) + 0.95 * s.edge)
     for k in 0..3u64 {
         let x = s.p.x + 0.050 + 0.055 * k.to_f32() + 0.45 * (s.p.y - 0.85)
@@ -220,7 +223,7 @@ priv fn wolf_face(s: Spot) -> Paint {
     if s.edge > 0.45 && q.y < 0.925 && q.x > 0.985 { return Paint { col: v(0.520, 0.470, 0.350), mat: scene.PLAIN, gloss: 0.6 } }
     if ab(q.y - 0.914) < 0.010 && q.x > 0.905 { return Paint { col: v(0.075, 0.022, 0.022), mat: scene.PLAIN, gloss: 0.55 } }
     let hair = noise(v(q.x * 24.0, q.y * 70.0, q.z * 70.0))
-    let c = v(0.082, 0.077, 0.075).mix(v(0.200, 0.187, 0.168), step(0.985, 0.930, q.y) * step(0.020, 0.050, z))
+    let c = v(0.076, 0.085, 0.099).mix(v(0.186, 0.202, 0.224), step(0.985, 0.930, q.y) * step(0.020, 0.050, z))
     c = c.mix(v(0.038, 0.036, 0.038), hi(step(1.010, 1.050, q.y) * 0.9, step(0.030, 0.012, z) * step(0.955, 0.975, q.y) * 0.8))
     c = c.mix(v(0.014, 0.012, 0.012), step(0.032, 0.018, q.sub(v(0.948, 0.996, if q.z > 0.0 { 0.052 } else { -0.052 })).length()))
     c = c.mul((0.65 + 1.60 * hair) * (1.0 - 0.7 * s.dent) + 0.6 * s.edge)

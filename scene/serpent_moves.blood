@@ -43,6 +43,15 @@ priv fn serpent_laid(line: [V3]) -> [V3; 27] {
         // What lies on the ground lies on its belly, however thick it is there.
         out[k].y += serpent_girth(serpent_link(k)) * 0.95 * std.f32.smoothstep(1.3, 0.35, out[k].y)
     }
+    // That bends it less where the neck rises, so every link is put back to its length, from the head on.
+    for i in 0..26u64 {
+        let k = 25 - i
+        let y = out[k].y
+        let flat = v3(out[k].x - out[k + 1].x, 0.0, out[k].z - out[k + 1].z)
+        let drop = sim.clampf(y - out[k + 1].y, -0.70, 0.70)
+        let run = std.f32.sqrt(serpent_link(1) * serpent_link(1) - drop * drop)
+        out[k] = v3(out[k + 1].x, out[k + 1].y + drop, out[k + 1].z).add(flat.norm().mul(run))
+    }
     out
 }
 pub fn SerpentPose.mix(a: SerpentPose, b: SerpentPose, t: f32) -> SerpentPose {
@@ -82,9 +91,10 @@ priv fn serpent_coiled(mid: V3, head: V3, open: f32, spin: f32) -> [V3; 27] {
     for i in 0..89u64 {
         let t = i.to_f32() / 88.0
         let a = spin - rounds * sim.TAU * (1.0 - t)
-        // Winding in, and rising at the end into the neck.
-        let r = (0.90 + 0.90 * rounds * (1.0 - t)) * open
-        line.push(v3(std.f32.cos(a) * r - 0.35, 0.42 * std.f32.smoothstep(0.84, 1.0, t) / open, 0.0 - std.f32.sin(a) * r))
+        // One thick loop close round the middle, rising at its end into the neck, and the tail laid round that.
+        let back = rounds * (1.0 - t)
+        let r = (1.02 + 0.66 * std.f32.smoothstep(0.30, 0.95, back) + 0.34 * sim.fmax(back - 0.95, 0.0)) * open
+        line.push(v3(std.f32.cos(a) * r - 0.10, 0.50 * std.f32.smoothstep(0.84, 1.0, t) / open, 0.0 - std.f32.sin(a) * r))
     }
     let last = line[88]
     let way = last.sub(line[86]).norm()
@@ -109,16 +119,57 @@ pub fn serpent_ready(facing: f32, time: f32) -> SerpentPose {
     }
 }
 
-/// On its way over the ground: the body follows the track of the neck, wave after wave, head held high.
-priv fn serpent_going(stride: f32, time: f32) -> SerpentPose {
-    let line: Vec<V3> = []
-    for i in 0..101u64 {
-        let x = -20.0 + i.to_f32() * 0.19
-        let wide = 1.15 * std.f32.smoothstep(-1.0, -4.5, x)
-        line.push(v3(x, 0.0, wide * std.f32.sin((x + stride) * 1.30)))
+/// Where it has been: places a stride apart on the map, newest first, which its body still has to pass. There is one
+/// serpent at a time, and a new one starts afresh.
+const SERPENT_CRUMBS: u64 = 18
+const SERPENT_STRIDE: f32 = 1.15
+@derive(Copy)
+pub struct SerpentTrack { gen: u32 = 0xffffffff, at: [sim.V2; 18] = [sim.V2 { x: 0.0, y: 0.0 }; 18] }
+
+/// Call once after every sim step.
+pub fn SerpentTrack.step(mut k: SerpentTrack, u: sim.Unit) {
+    if k.gen != u.gen {
+        k.gen = u.gen
+        for i in 0..SERPENT_CRUMBS { k.at[i] = u.pos.sub(sim.from_angle(u.facing).mul(i.to_f32() * SERPENT_STRIDE)) }
     }
-    let sway = 0.14 * std.f32.sin(stride * 1.30)
-    for q in [v3(-0.45, 0.22, 0.0), v3(0.10, 0.95, sway * 0.5), v3(0.45, 1.80, sway), v3(1.05, 2.20, sway), v3(1.75, 2.18, sway)] { line.push(q) }
+    let gone = u.pos.sub(k.at[0])
+    if gone.length() < SERPENT_STRIDE { return }
+    for i in 1..SERPENT_CRUMBS { k.at[SERPENT_CRUMBS - i] = k.at[SERPENT_CRUMBS - i - 1] }
+    k.at[0] = u.pos
+}
+/// The track as one sees it who stands at `pos` and faces `facing`, from there back, with its corners rounded.
+priv fn SerpentTrack.behind(k: SerpentTrack, pos: sim.V2, facing: f32) -> [V3; 19] {
+    let out = [v3(0.0, 0.0, 0.0); 19]
+    let (s, c) = std.f32.sin_cos(facing)
+    for i in 0..SERPENT_CRUMBS {
+        let d = k.at[i].sub(pos)
+        out[i + 1] = v3(d.x * c + d.y * s, 0.0, d.x * s - d.y * c)
+    }
+    for _ in 0..2u64 {
+        let was = out
+        for i in 1..SERPENT_CRUMBS { out[i] = was[i - 1].add(was[i + 1]).mul(0.25).add(was[i].mul(0.5)) }
+    }
+    out
+}
+
+/// On its way over the ground, head held high: the body follows where the neck has been, wave after wave.
+priv fn serpent_going(track: [V3; 19], stride: f32, time: f32) -> SerpentPose {
+    let line: Vec<V3> = []
+    // Along the track from its far end, swinging to either side of it. `s` is how far back along it we are.
+    let far: [f32; 19] = [0.0; 19]
+    for i in 1..19u64 { far[i] = far[i - 1] + track[i].sub(track[i - 1]).length() }
+    for i in 0..91u64 {
+        let s = 20.5 - i.to_f32() * 0.22
+        let k: u64 = 0
+        while k + 2 < 19 && far[k + 1] < s { k += 1 }
+        let way = track[k + 1].sub(track[k])
+        let along = way.mul(1.0 / sim.fmax(way.length(), 0.01))
+        let p = track[k].add(along.mul(s - far[k]))
+        let wide = 0.95 * std.f32.smoothstep(1.0, 4.5, s)
+        line.push(p.add(v3(along.z, 0.0, 0.0 - along.x).mul(wide * std.f32.sin((stride - s) * 1.05))))
+    }
+    let sway = 0.14 * std.f32.sin(stride * 1.05)
+    for q in [v3(-0.55, 0.16, 0.0), v3(0.10, 0.62, sway * 0.4), v3(0.46, 1.30, sway * 0.8), v3(0.68, 1.90, sway), v3(1.05, 2.20, sway), v3(1.75, 2.18, sway)] { line.push(q) }
     SerpentPose { p: serpent_laid(line), turn: 0.0 - sway, nod: -0.10, gape: 0.22 + 0.08 * std.f32.sin(time * 5.0) }
 }
 
@@ -131,14 +182,14 @@ priv fn serpent_play(beats: [(f32, SerpentPose)], t: f32) -> SerpentPose {
 }
 
 /// How it lies at this moment. See `troop_pose` for `turn` and `from`.
-pub fn serpent_pose(u: sim.Unit, turn: u64, from: SerpentPose, time: f32) -> SerpentPose {
+pub fn serpent_pose(u: sim.Unit, track: SerpentTrack, turn: u64, from: SerpentPose, time: f32) -> SerpentPose {
     let ready = serpent_ready(u.facing, time)
     let t = u.act_t
     let (at, dur) = (u.act_dur * 0.42, sim.fmax(u.act_dur, 0.2))
     let side: f32 = if turn % 2 == 0 { 1.0 } else { -1.0 }
     let spin = 0.6 - u.facing
     let p = match u.act {
-        .Run => serpent_going(u.stride, time)
+        .Run => serpent_going(track.behind(u.pos, u.facing), u.stride, time)
         .Light | .Skill => {
             // Drawn back in an S, then out like a whip, and shut.
             let back = SerpentPose { p: serpent_coiled(v3(-1.35, 2.35, 0.55 * side), v3(-0.45, 3.30, 0.30 * side), 1.0, spin), turn: -0.10 * side, nod: -0.24, gape: 0.55 }

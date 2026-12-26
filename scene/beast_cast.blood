@@ -20,7 +20,7 @@ const BEAST_EMBER: V3 = V3 { x: 1.000, y: 0.360, z: 0.070 }
 const BEAST_FROST: V3 = V3 { x: 0.220, y: 0.620, z: 1.000 }
 
 /// Every bone's way from its first place, before it is made as large as it is in the game.
-pub fn beast_bones(kind: u64, m: TroopMark, u: sim.Unit, slot: u64, time: f32, alpha: f32) -> [Mat; 60] {
+pub fn beast_bones(kind: u64, m: TroopMark, track: SerpentTrack, u: sim.Unit, slot: u64, time: f32, alpha: f32) -> [Mat; 60] {
     let luck = troop_luck(slot, u.gen)
     let (now, old) = m.clocks(u, alpha)
     let (turn, before) = (m.turn.to_u64(), m.turn_before())
@@ -30,8 +30,10 @@ pub fn beast_bones(kind: u64, m: TroopMark, u: sim.Unit, slot: u64, time: f32, a
     }
     if kind == BEAST_SLEEPER { return sleeper_bones(m, u, time, alpha) }
     if kind == BEAST_SERPENT {
-        let from = if now.act_t < 0.35 || m.eases(now) { serpent_pose(old, before, serpent_ready(u.facing, time), time) } else { serpent_ready(u.facing, time) }
-        let s = serpent_pose(now, turn, from, time)
+        now.pos = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
+        old.pos = now.pos
+        let from = if now.act_t < 0.35 || m.eases(now) { serpent_pose(old, track, before, serpent_ready(u.facing, time), time) } else { serpent_ready(u.facing, time) }
+        let s = serpent_pose(now, track, turn, from, time)
         // It comes up out of the water.
         let deep = 5.0 * (1.0 - eased(m.age / 2.4))
         for p in mut s.p { p.y -= deep }
@@ -47,11 +49,11 @@ pub fn beast_bones(kind: u64, m: TroopMark, u: sim.Unit, slot: u64, time: f32, a
 }
 
 /// Draws one that stands at `base`.
-pub fn draw_beast(mut f: Frame, c: Camera, kind: u64, m: TroopMark, u: sim.Unit, slot: u64, base: Mat, time: f32, alpha: f32, flash: f32) {
+pub fn draw_beast(mut f: Frame, c: Camera, kind: u64, m: TroopMark, track: SerpentTrack, u: sim.Unit, slot: u64, base: Mat, time: f32, alpha: f32, flash: f32) {
     let luck = troop_luck(slot, u.gen)
     let k = beast_scale(kind) * (1.0 + 0.05 * (troop_luck(slot * 7 + 3, u.gen) * 2.0 - 1.0))
     let at = base.scale(k, k, k)
-    let bones = beast_bones(kind, m, u, slot, time, alpha)
+    let bones = beast_bones(kind, m, track, u, slot, time, alpha)
     let out: Vec<Bone> = Vec.with_capacity<Bone>(beast_bone_count(kind))
     for b in 0..beast_bone_count(kind) { out.push(bone(at.after(bones[b]))) }
     let dye = BEAST_CLOTH

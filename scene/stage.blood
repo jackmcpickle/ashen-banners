@@ -27,6 +27,7 @@ pub struct Stage {
     cast: Cast
     /// What each soldier and beast is doing, by slot.
     troops: Vec<TroopMark>
+    track: SerpentTrack
 }
 
 pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
@@ -35,7 +36,7 @@ pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
         ground: move ground, fonts: move fonts, frame: Frame.new(), fx: Effects.new(), notes: [],
         cam: Camera.look(v3(0.0, 10.0, 0.0), v3(1.0, 9.0, 0.0), 1.0), focus: v3(0.0, 0.0, 0.0), time: 0.0,
         shown: Vec.filled<f32>(n, 1.0), bodies: Vec.filled<f32>(sim.MAX_UNITS, 1.0),
-        cast: Cast.new(), troops: Vec.filled<TroopMark>(sim.MAX_UNITS, TroopMark {}),
+        cast: Cast.new(), troops: Vec.filled<TroopMark>(sim.MAX_UNITS, TroopMark {}), track: SerpentTrack {},
     }
 }
 
@@ -47,6 +48,7 @@ pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
     for n in mut s.notes { n.t += sim.DT }
     s.notes.drop_front(s.notes.find_index(|n| n.t <= 4.2) ?? s.notes.len())
     for i in 0..sim.MAX_UNITS { if w.units[i].alive && (w.units[i].kind.troop() || beast_kind_of(w.units[i].kind) is .Some(_)) { s.troops[i].step(w.units[i], sim.DT) } }
+    for u in w.units { if u.alive && u.kind is .Serpent { s.track.step(u) } }
     for k in 0..sim.HEROES {
         let u = w.units[w.heroes[k].unit.ix.to_u64()]
         s.cast.step(k, w.heroes[k].id.to_u64(), u, w.move_of(u), Mat.at(lift(u.pos, s.height(w, u.pos) + u.z)).rot_y(u.facing), w.time, sim.DT)
@@ -267,7 +269,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
                 s.fx.magic.hold(u.hero, shen_mouth(bones), bones[B_WEAPON].point(SHEN.place(B_WEAPON).point(v3(-0.95, 0.0, 0.0))))
             }
         } else if u.kind.troop() { draw_troop(mut s.frame, s.troops[i], u, i, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, alpha, sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.30) }
-        else if beast_kind_of(u.kind) is .Some(kind) { draw_beast(mut s.frame, c, kind, s.troops[i], u, i, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, alpha, sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.30) }
+        else if beast_kind_of(u.kind) is .Some(kind) { draw_beast(mut s.frame, c, kind, s.troops[i], s.track, u, i, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, alpha, sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.30) }
         else { draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time) }
         s.frame.rim = 0.0
         if show < 1.0 { thin(mut s.frame, marks, show) }

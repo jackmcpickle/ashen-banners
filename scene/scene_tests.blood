@@ -884,3 +884,26 @@ test "a crown far away costs no more than twice the triangles of the cards it st
         assert sim.fabs(a - b) < 1.0
     }
 }
+
+test "the serpent's body passes where its neck has been, and another serpent starts afresh" {
+    let track = SerpentTrack {}
+    let u = sim.Unit { gen: 1, kind: .Serpent, act: .Run, act_t: 9.0 }
+    // A quarter turn, then straight on.
+    for n in 0..260u64 {
+        if n < 60 { u.facing += sim.PI * 0.5 / 60.0 }
+        let go = sim.from_angle(u.facing).mul(4.6 * sim.DT)
+        u.pos = u.pos.add(go)
+        u.stride += go.length()
+        track.step(u)
+    }
+    let s = serpent_pose(u, track, 0, serpent_ready(0.0, 0.0), 0.0)
+    for k in 0..26u64 { assert sim.fabs(s.p[k + 1].sub(s.p[k]).length() - serpent_link(1)) < 0.01 }
+    // It never lies further to the side of its track than it swings.
+    let straight = 200.0 * 4.6 * sim.DT
+    for k in 4..24u64 { if 0.0 - s.p[k].x < straight - 2.0 { assert sim.fabs(s.p[k].z) < 1.35 } }
+    let young = sim.Unit { gen: 2, kind: .Serpent, pos: sim.v2(50.0, 50.0) }
+    let clean = SerpentTrack {}
+    track.step(young)
+    clean.step(young)
+    for i in 0..18u64 { assert track.at[i].dist(clean.at[i]) == 0.0 }
+}

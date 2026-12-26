@@ -52,7 +52,7 @@ fn clay_trunk() -> Raw {
         for c in rifts { d = carve(d, c.oval(p) - 0.010, 0.010) }
         d
     })
-    m.paint({ s => clay_fired(s) })
+    m.paint({ s => clay_fired(s, 0.0) })
     m.weigh({ s => trunk_skin(s.p) })
     move m
 }
@@ -70,7 +70,7 @@ fn clay_skirt() -> Raw {
         d = hi(d, (0.010 - ab(ab(side) - 0.094)) * step(0.05, 0.09, t))
         join(d, rim(ab(r - 1.10) * rx - 0.035, ab(t - 0.020) - 0.036, 0.02))
     })
-    m.paint({ s => clay_fired(s) })
+    m.paint({ s => clay_fired(s, 0.0) })
     m.weigh({ s => beast_skirt_skin(s.p, 1.00, 0.66, 0.70) })
     move m
 }
@@ -92,7 +92,7 @@ fn clay_arm(broken: bool) -> Raw {
         d = blend(d, fist * 1.45, 0.02)
         d
     })
-    m.paint({ s => clay_fired(s) })
+    m.paint({ s => clay_fired(s, 1.50) })
     m.place(b.place(scene.B_ARM_R + 1))
     m.weigh({ s => beast_arm_skin(b, s.p) })
     move m
@@ -110,7 +110,7 @@ fn clay_shoulder(broken: bool) -> Raw {
         }
         d
     })
-    m.paint({ s => clay_fired(s) })
+    m.paint({ s => clay_fired(s, 1.50) })
     m.place(b.place(scene.B_PAD_R))
     m.bind(scene.B_PAD_R)
     move m
@@ -130,7 +130,7 @@ fn clay_leg() -> Raw {
         d = blend(d, block(f.sub(v(0.060, 0.075, 0.0)), v(0.195, 0.078, 0.112), 0.045), 0.03)
         hi(d, 0.0 - p.y)
     })
-    m.paint({ s => clay_fired(s) })
+    m.paint({ s => clay_fired(s, 0.0) })
     m.weigh({ s => beast_leg_skin(b, s.p) })
     move m
 }
@@ -151,7 +151,7 @@ fn clay_head() -> Raw {
         d = blend(d, seg(q, v(0.082, -0.090, 0.0), v(0.088, -0.128, 0.0), 0.020, 0.006), 0.008)
         d
     })
-    m.paint({ s => clay_fired(s) })
+    m.paint({ s => clay_fired(s, 1.80) })
     m.place(scene.Mat.at(v(0.070, 1.800, 0.0)).scale(size, size, size))
     m.bind(scene.B_HEAD)
     m.care = 1.6
@@ -160,15 +160,21 @@ fn clay_head() -> Raw {
     move m
 }
 /// Fired clay: orange-brown, blackened in its depths, with scraps of the white ground and the paint it once wore,
-/// and moss where rain stands.
-priv fn clay_fired(s: Spot) -> Paint {
+/// and moss where rain stands. `high` is how far above the ground the part's own frame is.
+priv fn clay_fired(s: Spot, high: f32) -> Paint {
     let kiln = rough(s.p.mul(5.0), 3)
-    let c = v(0.215, 0.078, 0.034).mix(v(0.108, 0.038, 0.021), step(0.38, 0.66, kiln))
+    let c = v(0.196, 0.080, 0.042).mix(v(0.098, 0.044, 0.028), step(0.38, 0.66, kiln))
     let slip = step(0.63, 0.70, rough(s.p.mul(7.5).add(v(9.0, 3.0, 1.0)), 3)) * step(0.5, 0.2, s.dent)
     c = c.mix(v(0.300, 0.230, 0.160), slip * 0.75)
     c = c.mul((1.10 + 0.45 * noise(s.p.mul(70.0))) * (1.0 - 0.80 * s.dent) * (1.0 - 0.88 * clay_crack(s.p)) + 0.9 * s.edge)
-    let moss = step(0.56, 0.72, rough(s.p.mul(8.0).add(v(2.0, 7.0, 4.0)), 2) + 0.22 * s.n.y) * step(-0.1, 0.5, s.n.y + 1.2 * s.dent)
-    Paint { col: c.mix(v(0.034, 0.046, 0.012).mul(0.6 + 0.8 * noise(s.p.mul(60.0))), moss * 0.9), mat: scene.PLAIN, gloss: 0.10 * (1.0 - moss) }
+    // Earth climbs from his feet and runs down in streaks; dust has dulled the rest.
+    let streak = noise(v(s.p.x * 34.0, s.p.y * 5.0, s.p.z * 34.0))
+    let soil = step(0.95, 0.05, s.p.y + high + 0.55 * (streak - 0.5)) * 0.75 + 0.55 * step(0.56, 0.80, streak) * step(0.4, -0.2, s.n.y)
+    c = c.mix(v(0.062, 0.043, 0.028).mul(0.7 + 0.7 * noise(s.p.mul(45.0))), sat(soil) * 0.80)
+    let up = s.n.y + 1.1 * s.dent + 0.35 * step(1.30, 1.60, s.p.y + high)
+    let moss = step(0.55, 0.68, rough(s.p.mul(6.0).add(v(2.0, 7.0, 4.0)), 3) + 0.16 * up) * step(0.0, 0.55, up)
+    let green = v(0.030, 0.034, 0.012).mix(v(0.056, 0.054, 0.020), noise(s.p.mul(16.0))).mul(0.55 + 0.9 * noise(s.p.mul(75.0)))
+    Paint { col: c.mix(green, moss * 0.85), mat: scene.PLAIN, gloss: 0.10 * (1.0 - moss) }
 }
 /// Where he is broken right through: from the ruined shoulder down across the chest, with branches.
 priv fn clay_rifts() -> Vec<Curve> {

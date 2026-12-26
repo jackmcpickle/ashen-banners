@@ -26,7 +26,7 @@ fn troop_part_of(kind: u64, k: u64) -> Raw {
         3 => troop_on_head(troop_mask())
         4 => troop_half(troop_tunic(if archer { 0.240 } else { 0.400 }, archer), 0.0050)
         5 => troop_both(troop_bracer(if archer { 0.385 } else { 0.360 }, 0.545))
-        6 => troop_both(troop_hand(if archer { 0.205 } else { 0.520 }))
+        6 => troop_both(troop_hand(if archer { 0.205 } else { 0.520 }, false))
         7 => troop_half(troop_trousers(), 0.0050)
         8 => troop_both(troop_boot(captain))
         9 => troop_sash()
