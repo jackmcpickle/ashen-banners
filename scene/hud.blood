@@ -43,7 +43,8 @@ pub fn listen_news(mut notes: Vec<Note>, w: sim.World, team: sim.Team, seat: u8)
             .Shrine => if e.hero == seat { "The Moonwell blesses you" } else { "" }
             .LevelUp => if e.hero == seat { "Level ${e.value.to_u64()}" } else { "" }
             .Fury => if e.hero == seat { "Fury is full. Press R" } else { "" }
-            .Bought => if e.hero == seat { "Forged" } else { "" }
+            .Bought => if e.hero == seat { "${sim.item_name(e.ix.to_u64())} is yours" } else { "" }
+            .Sold => if e.hero == seat { "${sim.item_name(e.ix.to_u64())} sold" } else { "" }
             _ => ""
         }
         if line.len() > 0 { notes.push(Note { text: move line, col, t: 0.0 }) }
@@ -99,7 +100,10 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
         fr.panel(bx, y + 47.0 * k, bw * h.fury / 100.0, 9.0 * k, glow.mul(pulse), 1.0, 3.0 * k, 0.0, 0.5)
     }
     let _ = fr.text(f, BODY, "${h.gold.to_u64()} gold", bx, y + 58.0 * k, 16.0 * k, paint(GOLD.mul(1.2), 1.0))
-    fr.text_right(f, BODY, "Edge ${h.forged[0]}   Plate ${h.forged[1]}   Spirit ${h.forged[2]}", bx + bw, y + 58.0 * k, 16.0 * k, paint(DIM.mul(1.6), 1.0))
+    if w.can_trade(seat) {
+        let can = can_shop(w, seat)
+        fr.text_right(f, BODY, if can { "B  shop: you can afford something" } else { "B  shop" }, bx + bw, y + 58.0 * k, 16.0 * k, paint(if can { GOLD.mul(1.5 + std.f32.sin(w.time * 5.0) * 0.3) } else { DIM.mul(1.6) }, 1.0))
+    }
 
     // Skills, bottom centre.
     let keys: [str; 4] = ["Q", "E", "R", "Space"]
@@ -108,7 +112,7 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
         let cy = sh - 58.0 * k
         let r = 24.0 * k
         let left: f32 = if n < 2 { h.cool[n] } else if n == 2 { 0.0 } else { h.dash_cool }
-        let whole: f32 = if n < 2 { sim.skill_move(id, (n + 1).to_u8()).cooldown } else { 1.1 }
+        let whole: f32 = if n < 2 { sim.skill_move(id, (n + 1).to_u8()).cooldown } else { sim.DASH_WAIT }
         let ready = if n == 2 { h.fury >= 100.0 } else { left <= 0.0 }
         fr.dial(cx, cy, r + 3.0 * k, 1.0, 0.0, NIGHT, 0.78)
         fr.dial(cx, cy, r, 1.0, 0.0, glow.mul(if ready { 0.20 } else { 0.05 }), 1.0)
@@ -119,6 +123,21 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
         if left > 0.4 && n < 2 { fr.text_mid(f, BODY, "${(left + 0.99).to_u64()}", cx, cy - 16.0 * k, 28.0 * k, paint(BONE, 1.0)) }
         else { fr.text_mid(f, BODY, keys[n], cx, cy - (if n == 3 { 10.0 } else { 16.0 }) * k, (if n == 3 { 17.0 } else { 27.0 }) * k, paint(c, 1.0)) }
         fr.text_mid(f, BODY, if n < 3 { sim.skill_name(id, n + 1) } else { "Dash" }, cx, cy + 28.0 * k, 15.5 * k, paint(c, 1.0))
+    }
+
+    // Items, between the skills and the map.
+    for n in 0..sim.SLOTS {
+        let s = 40.0 * k
+        let sx = sw * 0.5 + (218.0 + (n % 3).to_f32() * 45.0) * k
+        let top = sh - (102.0 - (n / 3).to_f32() * 45.0) * k
+        draw_slot(mut fr, f, w, seat, n, sx, top, s)
+        let id = h.items[n].to_u64()
+        if id < sim.ITEMS && sim.item_def(id).effect.active() {
+            let ready = h.item_cool <= 0.0
+            if ready { fr.panel(sx - 1.0 * k, top - 1.0 * k, s + 2.0 * k, s + 2.0 * k, GOLD.mul(1.5), 1.0, 6.0 * k, 2.0 * k, 0.0) }
+            fr.dial(sx + s - 5.0 * k, top + s - 5.0 * k, 9.0 * k, 1.0, 0.0, NIGHT, 0.95)
+            fr.text_mid(f, BODY, "F", sx + s - 5.0 * k, top + s - 14.0 * k, 16.0 * k, paint(if ready { BONE } else { DIM }, 1.0))
+        }
     }
 
     // Score, clock and towers left, top centre.
@@ -149,24 +168,7 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
     if u.act is .Dead {
         fr.panel(0.0, 0.0, sw, sh, v3(0.02, 0.0, 0.0), 0.45, 0.0, 0.0, 0.0)
         fr.text_mid(f, TITLE, "You have fallen", mid, sh * 0.36, 52.0 * k, paint(BONE, 1.0))
-        fr.text_mid(f, BODY, "Back at the fountain in ${(h.respawn + 0.99).to_u64()}", mid, sh * 0.36 + 62.0 * k, 24.0 * k, paint(DIM.mul(1.8), 1.0))
-    } else if u.pos.dist(sim.fountain(h.team)) < 9.0 {
-        // The forge.
-        let px = mid - 230.0 * k
-        let py = sh - 212.0 * k
-        fr.panel(px, py, 460.0 * k, 92.0 * k, NIGHT, 0.72, 7.0 * k, 0.0, 0.0)
-        fr.text_mid(f, TITLE, "The Forge", mid, py + 4.0 * k, 21.0 * k, paint(GOLD.mul(1.2), 1.0))
-        let names: [str; 3] = ["1  Edge", "2  Plate", "3  Spirit"]
-        let gives: [str; 3] = ["attack", "health, armour", "skills, haste"]
-        for n in 0..3u64 {
-            let cx = px + (80.0 + n.to_f32() * 150.0) * k
-            let cost = sim.forge_cost(h.forged[n])
-            let full = h.forged[n] >= 6
-            let can = !full && h.gold >= cost
-            fr.text_mid(f, BODY, names[n], cx, py + 30.0 * k, 21.0 * k, paint(if can { BONE } else { DIM }, 1.0))
-            fr.text_mid(f, BODY, gives[n], cx, py + 50.0 * k, 15.0 * k, paint(DIM.mul(1.5), 1.0))
-            fr.text_mid(f, BODY, if full { "mastered" } else { "${cost.to_u64()} gold" }, cx, py + 67.0 * k, 16.0 * k, paint(if can { GOLD.mul(1.3) } else { DIM }, 1.0))
-        }
+        fr.text_mid(f, BODY, "Back at the fountain in ${(h.respawn + 0.99).to_u64()}.   B to shop while you wait", mid, sh * 0.36 + 62.0 * k, 24.0 * k, paint(DIM.mul(1.8), 1.0))
     }
 }
 
@@ -201,9 +203,9 @@ pub fn draw_minimap(mut fr: Frame, w: sim.World, seat: u64, sw: f32, sh: f32, k:
 }
 
 pub fn draw_board(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32) {
-    let x = sw * 0.5 - 360.0 * k
+    let x = sw * 0.5 - 450.0 * k
     let y = sh * 0.5 - 190.0 * k
-    fr.panel(x, y, 720.0 * k, 372.0 * k, NIGHT, 0.88, 9.0 * k, 0.0, 0.0)
+    fr.panel(x, y, 900.0 * k, 372.0 * k, NIGHT, 0.88, 9.0 * k, 0.0, 0.0)
     let heads: [str; 7] = ["Champion", "Level", "Defeats", "Deaths", "Assists", "Routed", "Gold"]
     let cols: [f32; 7] = [28.0, 300.0, 370.0, 448.0, 520.0, 594.0, 662.0]
     for t in 0..2u64 {
@@ -211,15 +213,17 @@ pub fn draw_board(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh:
         let ty = y + (16.0 + t.to_f32() * 178.0) * k
         let _ = fr.text(f, TITLE, team_name(team), x + 28.0 * k, ty, 25.0 * k, paint(team_ui(team).mul(1.2), 1.0))
         for c in 1..7u64 { fr.text_mid(f, BODY, heads[c], x + cols[c] * k, ty + 10.0 * k, 16.0 * k, paint(DIM.mul(1.6), 1.0)) }
+        fr.text_mid(f, BODY, "Items", x + 794.0 * k, ty + 10.0 * k, 16.0 * k, paint(DIM.mul(1.6), 1.0))
         for n in 0..3u64 {
             let h = w.heroes[t * 3 + n]
             let ry = ty + (38.0 + n.to_f32() * 40.0) * k
-            if t * 3 + n == seat { fr.panel(x + 14.0 * k, ry - 2.0 * k, 692.0 * k, 35.0 * k, GOLD, 0.13, 5.0 * k, 0.0, 0.0) }
+            if t * 3 + n == seat { fr.panel(x + 14.0 * k, ry - 2.0 * k, 872.0 * k, 35.0 * k, GOLD, 0.13, 5.0 * k, 0.0, 0.0) }
             let id = h.id.to_u64()
             let e = fr.text(f, TITLE, sim.hero_name(id), x + 28.0 * k, ry + 1.0 * k, 22.0 * k, paint(BONE, 1.0))
             let _ = fr.text(f, BODY, sim.hero_title(id), e + 9.0 * k, ry + 7.0 * k, 15.0 * k, paint(DIM.mul(1.4), 1.0))
             let vals: [u32; 6] = [h.level, h.kills, h.deaths, h.assists, h.kos, h.gold.to_u32()]
             for c in 0..6u64 { fr.text_mid(f, BODY, "${vals[c]}", x + cols[c + 1] * k, ry + 2.0 * k, 23.0 * k, paint(BONE, 1.0)) }
+            for s in 0..sim.SLOTS { draw_slot(mut fr, f, w, t * 3 + n, s, x + (707.0 + s.to_f32() * 29.0) * k, ry + 2.0 * k, 27.0 * k) }
         }
     }
 }
@@ -229,7 +233,7 @@ pub const CONTROLS: [str; 7] = [
     "Left click  light attack      Right click  heavy attack",
     "Shift  guard          Space  dash",
     "Q  E  skills          R  fury art",
-    "1  2  3  forge at your fountain",
+    "B  shop at your fountain          F  use your item",
     "Tab  scores          Esc  pause",
     "Light, then heavy: each chain length ends in a different finisher",
 ]
@@ -246,7 +250,7 @@ pub fn draw_end(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
     let won = t == w.heroes[seat].team
     draw_board(mut fr, f, w, seat, sw, sh + 70.0 * k, k)
     fr.text_mid(f, TITLE, if won { "Victory" } else { "Defeat" }, sw * 0.5, sh * 0.5 - 250.0 * k, 72.0 * k, paint(if won { GOLD.mul(1.4) } else { v3(0.75, 0.13, 0.07) }, 1.0))
-    fr.text_mid(f, BODY, "${team_name(t)} takes the field after ${clock(w.time)}.   Return to choose again", sw * 0.5, sh - 40.0 * k, 21.0 * k, paint(BONE, 1.0))
+    fr.text_mid(f, BODY, "The Last Bell of the ${team_name(t.foe())} broke at ${clock(w.time)}.   Return to choose again", sw * 0.5, sh - 40.0 * k, 21.0 * k, paint(BONE, 1.0))
 }
 
 pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, sw: f32, sh: f32, k: f32) {

@@ -2,9 +2,10 @@
 ///
 /// Environment, for captures and tests:
 ///   ASHEN_SHOT=file   draw one frame to a file, then exit
-///   ASHEN_SCREEN      select, play (default), board, pause or end
+///   ASHEN_SCREEN      select, play (default), shop, board, pause or end
 ///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then
 ///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..3 casts that skill just before
+///   ASHEN_ITEM=n      what the shop screen has chosen: 0..19 an item, 20..25 a slot
 ///   ASHEN_SMOKE=secs  open the window, start a match, play itself for that long, then exit
 namespace game
 
@@ -53,17 +54,37 @@ priv fn upload_map(w: sim.World, team: sim.Team) needs { Host } {
     Host.texture(1, sim.SIZE.to_u32(), sim.SIZE.to_u32(), 4, px)
 }
 
+/// Two opposite keys as one number: 1, -1, or 0 for neither or both.
+priv fn pull(keys: u64, plus: u64, minus: u64) -> f32 {
+    (if keys & plus != 0 { 1.0 } else { 0.0 }) - (if keys & minus != 0 { 1.0 } else { 0.0 })
+}
+
 /// Turns keys and mouse into the same orders the bots give.
-priv fn orders_from(i: Input, yaw: f32) -> sim.Orders {
-    let f = (if i.on(KEY_W) { 1.0 } else { 0.0 }) - (if i.on(KEY_S) { 1.0 } else { 0.0f32 })
-    let r = (if i.on(KEY_D) { 1.0 } else { 0.0 }) - (if i.on(KEY_A) { 1.0 } else { 0.0f32 })
+priv fn orders_from(i: Input, yaw: f32, shopping: bool) -> sim.Orders {
+    // In the shop the arrows choose goods and the clicks buy them.
+    let up = if shopping { KEY_W } else { KEY_W | KEY_UP }
+    let down = if shopping { KEY_S } else { KEY_S | KEY_DOWN }
+    let left = if shopping { KEY_A } else { KEY_A | KEY_LEFT }
+    let right = if shopping { KEY_D } else { KEY_D | KEY_RIGHT }
+    let f = pull(i.down, up, down)
+    let r = pull(i.down, right, left)
     let ahead = sim.from_angle(yaw)
     let walk = ahead.mul(f).add(sim.v2(ahead.y, 0.0 - ahead.x).mul(r)).norm()
     sim.Orders {
         walk, aim: if walk.len2() > 0.01 { walk.angle() } else { yaw },
-        light: i.hit(KEY_LEFT_CLICK), heavy: i.hit(KEY_RIGHT_CLICK), guard: i.on(KEY_SHIFT), dash: i.hit(KEY_SPACE),
+        light: !shopping && i.hit(KEY_LEFT_CLICK), heavy: !shopping && i.hit(KEY_RIGHT_CLICK), guard: i.on(KEY_SHIFT), dash: i.hit(KEY_SPACE),
         skill: if i.hit(KEY_R) { 3 } else if i.hit(KEY_E) { 2 } else if i.hit(KEY_Q) { 1 } else { 0 },
-        buy: if i.hit(KEY_1) { 1 } else if i.hit(KEY_2) { 2 } else if i.hit(KEY_3) { 3 } else { 0 },
+        use_item: i.hit(KEY_F),
+    }
+}
+
+/// The same frame of input as the shop reads it.
+priv fn shop_input(i: Input) -> scene.ShopInput {
+    let slot: u64 = 0
+    for n in 0..6u64 { if i.hit(KEY_1 << n.to_u32()) { slot = n + 1 } }
+    scene.ShopInput {
+        x: i.mouse_x, y: i.mouse_y, click: i.hit(KEY_LEFT_CLICK), accept: i.hit(KEY_RETURN), slot,
+        dx: pull(i.pressed, KEY_RIGHT, KEY_LEFT), dy: pull(i.pressed, KEY_DOWN, KEY_UP),
     }
 }
 
@@ -101,6 +122,7 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     let debt: f32 = 0.0
     let held = sim.Orders {}
     let known: u32 = 0
+    let shop = scene.Shop {}
     let end_t: f32 = 0.0
     let input = Input {}
     let smoke = env_num("ASHEN_SMOKE", 0.0).to_f32()
@@ -125,8 +147,8 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         let alpha: f32 = 1.0
         match screen {
             .Select => {
-                if input.hit(KEY_D) { id = (id + 1) % 6 }
-                if input.hit(KEY_A) { id = (id + 5) % 6 }
+                if input.hit(KEY_D | KEY_RIGHT) { id = (id + 1) % 6 }
+                if input.hit(KEY_A | KEY_LEFT) { id = (id + 5) % 6 }
                 if input.hit(KEY_T) { side = side.foe() }
                 if input.hit(KEY_ESC) { return }
                 stage.showcase(w, id, side)
@@ -140,6 +162,7 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                     stage.notes.clear()
                     upload_map(w, side)
                     known = 0
+                    shop = scene.Shop {}
                     yaw = if side is .Jade { 0.785 } else { 0.785 - sim.PI }
                     pitch = 0.40
                     debt = 0.0
@@ -153,10 +176,21 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                 pitch = sim.clampf(pitch + input.mouse_dy * 0.0024, 0.10, 1.15)
                 dist = sim.clampf(dist - input.wheel * 0.5, 6.0, 17.0)
                 // Presses wait for the next step; keys that are down speak for themselves.
-                let now = orders_from(input, yaw)
+                let now = orders_from(input, yaw, shop.open)
+                if screen is .Play && (input.hit(KEY_B) || (shop.open && (input.hit(KEY_ESC) || w.winner is .Some(_)))) {
+                    shop.open = !shop.open && w.winner is .None
+                    Host.grab(if shop.open { 0 } else { 1 })
+                    // The key that closed the shop has done its work.
+                    input.pressed &= ~KEY_ESC
+                } else if shop.open {
+                    let trade = shop.steer(shop_input(input), w, seat, sw, sh, k)
+                    now.buy = trade.buy
+                    now.sell = trade.sell
+                }
                 held = sim.Orders {
                     light: held.light || now.light, heavy: held.heavy || now.heavy, dash: held.dash || now.dash,
-                    skill: std.num.max(held.skill, now.skill), buy: std.num.max(held.buy, now.buy), ..now
+                    skill: std.num.max(held.skill, now.skill), use_item: held.use_item || now.use_item,
+                    buy: std.num.max(held.buy, now.buy), sell: std.num.max(held.sell, now.sell), ..now
                 }
                 debt = sim.fmin(debt + dt, 0.1)
                 while debt >= sim.DT {
@@ -178,6 +212,7 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                     scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, k)
                     scene.draw_minimap(mut stage.frame, w, seat, sw, sh, k, yaw)
                     scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, k)
+                    if shop.open { scene.draw_shop(mut stage.frame, stage.fonts, w, seat, shop, sw, sh, k) }
                     if input.down & KEY_TAB != 0 { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, k) }
                     if input.hit(KEY_ESC) {
                         screen = .Pause
@@ -254,6 +289,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
             scene.draw_minimap(mut stage.frame, w, seat, sw, sh, 1.0, yaw)
             scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, 1.0)
             if what == "board" { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
+            if what == "shop" { scene.draw_shop(mut stage.frame, stage.fonts, w, seat, scene.Shop { open: true, at: env_num("ASHEN_ITEM", 0.0).to_u64() % scene.SPOTS }, sw, sh, 1.0) }
         }
     }
     let _ = Host.capture(path)

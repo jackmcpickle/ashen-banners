@@ -1,8 +1,8 @@
 # Ashen Banners
 
 A third-person battlefield brawler on a three-lane map. You are one champion among hosts of marching
-troops: cut through crowds with light and heavy chains, take the towers, and bring down the enemy
-citadel. Written in [Blood](https://github.com/anomalyco/blood), drawn with Metal.
+troops: cut through crowds with light and heavy chains, take the towers, and break the enemy's
+Last Bell to win. Written in [Blood](https://github.com/anomalyco/blood), drawn with Metal.
 
 ## Play
 
@@ -35,8 +35,13 @@ needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 | Shift / Space | guard / dash |
 | Q, E | skills |
 | R | fury art, once the fury bar is full |
-| 1 2 3 | forge Edge, Plate or Spirit at your fountain |
+| F | use the item that has a key |
+| B | the shop: browse anywhere, trade at your fountain or while fallen |
 | Tab / Esc | scores / pause |
+
+In the shop, point at things to read about them; click to choose and click again to trade. Arrows, 1 to 6
+and Return do the same, and W A S D still walks. There are twenty items and six slots. Basics stack,
+everything else is one to a champion, only one item with a key can be carried, and selling returns half.
 
 ## Champions
 
