@@ -354,10 +354,17 @@ FN float sun_at(SHADOWS near_map, SHADOWS far_map, float3 p, float3 n, bool fine
     return s;
 }
 
+// What the lamps do at a place: the light they shed, and their reflections.
+typedef struct { float3 light, shine; } Glow;
+
 // Lanterns, towers and spells light what's round them. The tile of the picture that `p` falls in and
-// its slice of distance know which of them can reach it.
-FN float3 lamp_light(float3 p, float3 n, WORLD) {
-    float3 sum = V3(0.0f, 0.0f, 0.0f);
+// its slice of distance know which of them can reach it. `look` is the view turned about the normal, for
+// reflections, which carry further than the light. One loop does both: a second one, even when it never
+// ran, made every pixel several times slower.
+FN Glow lamp_light(float3 p, float3 n, float3 look, float gloss, WORLD) {
+    Glow sum;
+    sum.light = V3(0.0f, 0.0f, 0.0f);
+    sum.shine = V3(0.0f, 0.0f, 0.0f);
     float3 way = p - G.eye.xyz;
     float z = max(dot(way, G.fwd.xyz), 0.01f);
     int i = (int)clamp((dot(way, G.right.xyz) / (z * G.right.w) * 0.5f + 0.5f) * 24.0f, 0.0f, 23.0f);
@@ -369,31 +376,18 @@ FN float3 lamp_light(float3 p, float3 n, WORLD) {
         float4 at = G.lamps[k * 2];
         float3 d = at.xyz - p;
         float far = dot(d, d) / (at.w * at.w);
-        if (far >= 1.0f) { continue; }
-        float fade = (1.0f - far) * (1.0f - far) / (1.0f + far * 6.0f);
-        sum = sum + G.lamps[k * 2 + 1].xyz * (fade * (0.35f + 0.65f * clamp(dot(n, normalize(d)), 0.0f, 1.0f)));
+        if (far >= 3.0f) { continue; }
+        d = normalize(d);
+        float near = max(1.0f - far, 0.0f);
+        float3 col = G.lamps[k * 2 + 1].xyz;
+        sum.light = sum.light + col * (near * near / (1.0f + far * 6.0f) * (0.35f + 0.65f * clamp(dot(n, d), 0.0f, 1.0f)));
+        sum.shine = sum.shine + col * (pow(max(dot(look, d), 0.0f), gloss) * (1.0f - far / 3.0f));
     }
     return sum;
 }
 
 // Colour in linear light, with no upper limit. The alpha is the share of it that is ambient light,
 // which is what shade_final darkens in corners.
-// The lamps' reflections in something polished: `r` is the view turned about its normal.
-FN float3 lamp_shine(float3 p, float3 r, float gloss, WORLD) {
-    float3 sum = V3(0.0f, 0.0f, 0.0f);
-    for (int k = 0; k < 32; k++) {
-        float4 at = G.lamps[k * 2];
-        if (at.w <= 0.0f) { break; }
-        float3 d = at.xyz - p;
-        float far = length(d);
-        float reach = at.w * 2.2f;
-        if (far > reach) { continue; }
-        float hit = pow(max(dot(r, d) / max(far, 0.01f), 0.0f), gloss);
-        sum = sum + G.lamps[k * 2 + 1].xyz * (hit * (1.0f - far / reach));
-    }
-    return sum;
-}
-
 // `finish` is baked occlusion, gloss (0.5 is usual) and glow. A picture that covers a model holds its
 // detail already, so `bare` is 0 for those and 1 for the rest.
 FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, float3 misc, float3 finish, float bare, float shadow, WORLD) {
@@ -437,9 +431,11 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     // Shade is lit by the sky above, by sunny ground below, and a little from the sun's side.
     float3 amb = mix(G.ground.xyz, G.sky.xyz, n.y * 0.5f + 0.5f) + G.sun_color.xyz * (0.035f * (1.0f + dot(n, V3(sun.x, 0.0f, sun.z))));
     amb = amb * finish.x;
+    float3 look = mirror_n * (2.0f * dot(mirror_n, v)) - v;
+    Glow glow = lamp_light(p, n, look, wet > 0.0f ? 40.0f : k.gloss * 0.5f, AIR);
     float3 body = albedo * (1.0f - 0.6f * k.mirror);
     float3 shade = body * amb;
-    float3 c = shade + body * (light + lamp_light(p, n, AIR));
+    float3 c = shade + body * (light + glow.light);
     // Leaves and flags glow when the sun is behind them.
     float behind = pow(max(0.0f - dot(v, sun), 0.0f), 3.0f);
     c = c + albedo * V3(1.15f, 1.05f, 0.55f) * G.sun_color.xyz * (k.through * clamp(0.15f - ndl, 0.0f, 1.0f) * mix(0.35f, 1.0f, behind) * shadow);
@@ -450,13 +446,12 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     c = c + albedo * mix(G.ground.xyz * 1.5f, G.sky.xyz * 2.4f, smoothstep(-0.25f, 0.45f, r.y)) * (k.mirror * finish.x);
     c = c + G.sky.xyz * (pow(1.0f - nv, 3.5f) * k.sheen * 0.6f * finish.x);
     if (wet > 0.01f) {
-        float3 look = mirror_n * (2.0f * dot(mirror_n, v)) - v;
-        float fres = 0.06f + 0.70f * pow(1.0f - max(dot(mirror_n, v), 0.0f), 4.0f);
+        float fres = 0.16f + 0.74f * pow(1.0f - max(dot(mirror_n, v), 0.0f), 3.0f);
         float3 seen = mix(haze_color(look, AIR), G.sky.xyz * V3(0.8f, 0.95f, 1.15f), smoothstep(0.0f, 0.5f, look.y));
-        seen = seen + G.sun_color.xyz * (pow(max(dot(look, sun), 0.0f), 90.0f) * 5.0f * shadow) + lamp_shine(p, look, 42.0f, AIR) * 3.2f;
-        c = mix(c, seen, wet * fres * finish.x) + lamp_shine(p, look, 14.0f, AIR) * (0.10f * wet);
+        seen = seen + G.sun_color.xyz * (pow(max(dot(look, sun), 0.0f), 90.0f) * 5.0f * shadow) + glow.shine * 2.4f;
+        c = mix(c, seen, wet * fres * finish.x) + glow.shine * (0.16f * wet);
     }
-    if (k.mirror > 0.3f) { c = c + albedo * lamp_shine(p, r, k.gloss * 0.5f, AIR) * (k.mirror * 1.6f); }
+    c = c + albedo * glow.shine * (k.mirror * 1.6f);
     // Champions carry an edge of light in their side's colour, and never sink into the shade.
     int side = (int)(misc.z + 0.5f);
     if (side > 0) {
@@ -497,15 +492,16 @@ FN float4 shade_water(float3 p, float4 under, float3 bed, float depth, float sha
     float below = clamp(p.y - bed.y, 0.0f, 3.0f);
     float path = below * mix(1.0f, 1.0f / max(v.y, 0.25f), 0.5f);
     float3 clear = V3(exp(path * -2.3f), exp(path * -0.62f), exp(path * -0.70f));
-    float3 light = G.sky.xyz * 0.9f + G.sun_color.xyz * (0.38f * shadow) + lamp_light(p, n, AIR);
+    float3 r = n * (2.0f * dot(n, v)) - v;
+    Glow glow = lamp_light(p, n, r, 60.0f, AIR);
+    float3 light = G.sky.xyz * 0.9f + G.sun_color.xyz * (0.38f * shadow) + glow.light;
     float murk = 1.0f - exp(-path * path * 2.2f - path * 0.25f);
     float shine = shadow * smoothstep(0.03f, 0.25f, below) * exp(-below * 1.2f) * smoothstep(45.0f, 25.0f, length(G.eye.xyz - p));
     if (shine > 0.02f) { shine = shine * caustics(V2(bed.x, bed.z), AIR); }
     float3 c = under.xyz * clear * (1.0f + shine * 1.1f) * (1.0f - 0.7f * murk) + mix(V3(0.050f, 0.290f, 0.260f), V3(0.012f, 0.155f, 0.185f), clamp(below * 1.3f, 0.0f, 1.0f)) * light * murk;
-    float3 r = n * (2.0f * dot(n, v)) - v;
     c = mix(c, sky_color(normalize(V3(r.x, max(r.y, 0.02f), r.z)), 0.0f, AIR), fres);
     float s = pow(max(dot(n, normalize(G.sun.xyz + v)), 0.0f), 260.0f);
-    c = c + G.sun_color.xyz * (s * 3.0f * shadow);
+    c = c + G.sun_color.xyz * (s * 3.0f * shadow) + glow.shine * 0.5f;
     // Foam laps at the shore in bands, rings whatever stands in the water, and flecks the crests.
     float ragged = vnoise(q * 2.6f + V2(t * 0.25f, t * -0.2f), AIR);
     float lace = vnoise(q * 7.0f + V2(t * -0.3f, t * 0.35f), AIR);
