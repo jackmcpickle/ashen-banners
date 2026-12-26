@@ -72,6 +72,8 @@ pub const PLAIN: f32 = 11.0
 pub const ROOF: f32 = 12.0
 /// Falling water: threads run down by local y, and turn white at the foot, y 0.
 pub const FALLS: f32 = 13.0
+/// Combed along the model's height, with bands of light across it.
+pub const HAIR: f32 = 14.0
 pub const PAINTED: f32 = 20.0
 
 /// The surface of vertices that are only TINT or PAINT. Any mesh number is safe; 0 is no guess.
