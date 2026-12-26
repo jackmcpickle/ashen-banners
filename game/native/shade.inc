@@ -8,10 +8,12 @@ SHADE_SRC(
 // What a whole picture shares. The same bytes as AbShade in common.h.
 typedef struct {
     float4 view_proj[4], light_vp[4], light_far[4];
-    float4 eye, sun, sun_color, sky, ground, fog, right, up, fwd, screen;
+    float4 eye, sun, sun_color, sky, ground, fog, right, up, fwd, screen, weather;
     float4 lamps[64];
     uint tiles[384], slices[32];
 } Globals;
+
+FN float2 fract2(float2 p) { return p - floor(p); }
 
 FN float hash21(float2 p) {
     float3 q = fract(V3(p.x, p.y, p.x) * 0.1031f);
@@ -240,6 +242,15 @@ FN float3 view_ray(float2 uv, WORLD) {
     return G.fwd.xyz + G.right.xyz * ((uv.x * 2.0f - 1.0f) * G.right.w) + G.up.xyz * ((1.0f - uv.y * 2.0f) * G.up.w);
 }
 
+// What lies on the ground at a place, whoever looks: x is snow, on the pass round each fortress, and y
+// is wet, in the temple courts inside. scene/frame.blood knows the same two centres.
+FN float2 ground_cover(float3 p) {
+    float2 a = V2(p.x - 22.0f, p.z + 22.0f);
+    float2 b = V2(p.x - 138.0f, p.z + 138.0f);
+    float r = min(length(a), length(b));
+    return V2(smoothstep(50.0f, 32.0f, r) * smoothstep(13.0f, 19.0f, r), smoothstep(19.0f, 15.0f, r));
+}
+
 // Haze, which the far ground fades into and the foot of the sky is made of.
 FN float3 haze_color(float3 v, WORLD) {
     float toward = max(dot(v, G.sun.xyz), 0.0f);
@@ -251,7 +262,19 @@ FN float3 sky_color(float3 v, float detail, WORLD) {
     float3 haze = haze_color(v, AIR);
     float3 c = mix(haze, G.sky.xyz * V3(0.62f, 0.86f, 1.18f), 1.0f - exp(-high * 4.2f));
     float toward = max(dot(v, G.sun.xyz), 0.0f);
-    c = c + G.sun_color.xyz * (smoothstep(0.9990f, 0.9996f, toward) * 5.0f + pow(toward, 220.0f) * 0.7f);
+    // The sun hands over to a moon in the same place, so shadows never swing.
+    float night = G.weather.x;
+    c = c + G.sun_color.xyz * ((smoothstep(0.9990f, 0.9996f, toward) * 5.0f + pow(toward, 220.0f) * 0.7f) * (1.0f - night));
+    if (night > 0.0f && detail > 0.5f) {
+        float2 dot_at = V2(v.x, v.z) * (90.0f / (high + 0.6f));
+        float star = hash21(floor(dot_at));
+        float2 from = fract2(dot_at) - 0.5f;
+        c = c + V3(0.55f, 0.65f, 0.90f) * (smoothstep(0.988f, 1.0f, star) * smoothstep(0.22f, 0.0f, length(from)) * smoothstep(0.05f, 0.30f, high) * night);
+        float disc = smoothstep(0.99845f, 0.99865f, toward);
+        float seas = vnoise(V2(v.x, v.y) * 70.0f, AIR) * 0.6f + vnoise(V2(v.x, v.y) * 160.0f, AIR) * 0.4f;
+        c = mix(c, V3(1.25f, 1.45f, 1.75f) * (0.55f + 0.75f * seas), disc * night);
+    }
+    c = c + G.sun_color.xyz * (pow(toward, 90.0f) * 0.35f * night);
     // Broad flat-bottomed clouds, thinning toward the horizon.
     float2 at = V2(v.x, v.z) * (1.0f / (high + 0.16f)) + V2(G.eye.w * 0.004f, 0.0f);
     float puff = vnoise(at * 1.5f, AIR) * 0.55f + vnoise(at * 3.4f + 9.0f, AIR) * 0.28f;
@@ -355,6 +378,22 @@ FN float3 lamp_light(float3 p, float3 n, WORLD) {
 
 // Colour in linear light, with no upper limit. The alpha is the share of it that is ambient light,
 // which is what shade_final darkens in corners.
+// The lamps' reflections in something polished: `r` is the view turned about its normal.
+FN float3 lamp_shine(float3 p, float3 r, float gloss, WORLD) {
+    float3 sum = V3(0.0f, 0.0f, 0.0f);
+    for (int k = 0; k < 32; k++) {
+        float4 at = G.lamps[k * 2];
+        if (at.w <= 0.0f) { break; }
+        float3 d = at.xyz - p;
+        float far = length(d);
+        float reach = at.w * 2.2f;
+        if (far > reach) { continue; }
+        float hit = pow(max(dot(r, d) / max(far, 0.01f), 0.0f), gloss);
+        sum = sum + G.lamps[k * 2 + 1].xyz * (hit * (1.0f - far / reach));
+    }
+    return sum;
+}
+
 // `finish` is baked occlusion, gloss (0.5 is usual) and glow. A picture that covers a model holds its
 // detail already, so `bare` is 0 for those and 1 for the rest.
 FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, float3 misc, float3 finish, float bare, float shadow, WORLD) {
@@ -364,6 +403,28 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     float fog = fog_at(p, AIR);
     if (bare > 0.5f) { albedo = detail_of(kind, albedo, n, q, p, smoothstep(38.0f, 10.0f, far), AIR); }
     Look k = look_of(kind);
+    // Snow lies on what faces up, and rain on what's flat. Not on bodies, flags or falling water.
+    float2 cover = kind == 3 || kind == 4 || kind == 5 || kind == 10 || kind == 13 || kind == 1 || misc.z > 0.5f ? V2(0.0f, 0.0f) : ground_cover(p);
+    float wet = 0.0f;
+    float3 mirror_n = n;
+    if (cover.x > 0.0f) {
+        float drift = vnoise(V2(p.x, p.z) * 0.32f, AIR) * 0.65f + vnoise(V2(p.x, p.z) * 1.7f, AIR) * 0.35f;
+        // Trodden earth stays mostly bare.
+        float path = kind == 9 ? smoothstep(1.12f, 1.30f, albedo.x / max(albedo.y, 0.001f)) * 0.45f : 0.0f;
+        float lie = smoothstep(0.50f, 0.78f, n.y + (drift - 0.5f) * 0.45f) * smoothstep(0.34f + path, 0.46f + path, drift + (kind == 9 ? 0.0f : 0.22f)) * smoothstep(0.02f, 0.45f, cover.x) * finish.x;
+        albedo = mix(albedo, V3(0.56f, 0.61f, 0.70f) * (0.86f + 0.20f * drift), lie);
+        k.shine = mix(k.shine, 0.12f, lie);
+        k.mirror = k.mirror * (1.0f - lie);
+        k.wrap = mix(k.wrap, 0.40f, lie);
+    }
+    if (cover.y > 0.0f) {
+        float pool = vnoise(V2(p.x, p.z) * 0.55f, AIR) * 0.6f + vnoise(V2(p.x, p.z) * 2.3f, AIR) * 0.4f;
+        wet = cover.y * smoothstep(0.70f, 0.95f, n.y) * mix(0.45f, 1.0f, smoothstep(0.40f, 0.62f, pool));
+        albedo = albedo * (1.0f - 0.45f * wet);
+        // Damp stone scatters what it mirrors; pools are nearly still.
+        float2 ruffle = V2(vnoise(V2(p.x, p.z) * 6.0f, AIR), vnoise(V2(p.x, p.z) * 6.0f + 31.0f, AIR)) - 0.5f;
+        mirror_n = normalize(mix(n, V3(0.0f, 1.0f, 0.0f), 0.6f) + V3(ruffle.x, 0.0f, ruffle.y) * mix(0.22f, 0.05f, wet));
+    }
     k.gloss = k.gloss * exp((finish.y - 0.5f) * 2.8f);
     k.shine = k.shine * finish.y * 2.0f;
     k.mirror = min(k.mirror * (0.5f + finish.y), 1.0f);
@@ -388,6 +449,14 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     float3 r = n * (2.0f * dot(n, v)) - v;
     c = c + albedo * mix(G.ground.xyz * 1.5f, G.sky.xyz * 2.4f, smoothstep(-0.25f, 0.45f, r.y)) * (k.mirror * finish.x);
     c = c + G.sky.xyz * (pow(1.0f - nv, 3.5f) * k.sheen * 0.6f * finish.x);
+    if (wet > 0.01f) {
+        float3 look = mirror_n * (2.0f * dot(mirror_n, v)) - v;
+        float fres = 0.06f + 0.70f * pow(1.0f - max(dot(mirror_n, v), 0.0f), 4.0f);
+        float3 seen = mix(haze_color(look, AIR), G.sky.xyz * V3(0.8f, 0.95f, 1.15f), smoothstep(0.0f, 0.5f, look.y));
+        seen = seen + G.sun_color.xyz * (pow(max(dot(look, sun), 0.0f), 90.0f) * 5.0f * shadow) + lamp_shine(p, look, 42.0f, AIR) * 3.2f;
+        c = mix(c, seen, wet * fres * finish.x) + lamp_shine(p, look, 14.0f, AIR) * (0.10f * wet);
+    }
+    if (k.mirror > 0.3f) { c = c + albedo * lamp_shine(p, r, k.gloss * 0.5f, AIR) * (k.mirror * 1.6f); }
     // Champions carry an edge of light in their side's colour, and never sink into the shade.
     int side = (int)(misc.z + 0.5f);
     if (side > 0) {

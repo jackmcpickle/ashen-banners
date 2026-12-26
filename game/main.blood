@@ -226,6 +226,7 @@ priv fn upload_still(stage: scene.Stage, w: sim.World) needs { Host } {
 }
 
 priv fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } {
+    stage.frame.snow(stage.cam, stage.time)
     stage.frame.seal()
     let g = scene.globals(stage.cam, stage.time, sw, sh, stage.focus, 1.0)
     g.lamps = stage.frame.lamps(stage.focus)
