@@ -1,0 +1,49 @@
+min_version = "2026.12.12"
+
+[settings]
+# `mise install` writes and enforces checksums from mise.lock.
+lockfile = true
+
+[tools]
+"github:anomalyco/blood" = "0.0.23" # keep equal to `toolchain` in workspace.blood
+actionlint = "1.7.12"
+cocogitto = "7.0.0"
+gitleaks = "8.30.1"
+prek = "0.6.2"
+shellcheck = "0.12.0"
+typos = "1.53.0"
+zizmor = "1.33.1"
+
+[env]
+# Never download or switch toolchains behind mise's back. A `toolchain` in workspace.blood that
+# differs from the pin above then fails `blood check` instead of fetching another compiler.
+BLOOD_TOOLCHAIN_AUTO = "0"
+
+[tasks.check]
+description = "Type-check the Blood workspace"
+run = "blood check"
+
+[tasks.test]
+description = "Run the Blood tests"
+run = "blood test"
+
+[tasks."lint:actions"]
+description = "Lint the GitHub workflows"
+# zizmor adds its online audits when GH_TOKEN is set, as it is in CI.
+run = ["actionlint", "zizmor --persona=pedantic .github"]
+
+[tasks."lint:shell"]
+description = "Lint every tracked shell script"
+run = "git ls-files -z -- '*.sh' | xargs -0 shellcheck"
+
+[tasks.spell]
+description = "Spell-check code and docs"
+run = "typos"
+
+[tasks.secrets]
+description = "Scan the whole git history for secrets"
+run = "gitleaks git --redact --no-banner ."
+
+[tasks.verify]
+description = "Every fast check (the tests are `mise run test`)"
+depends = ["check", "lint:actions", "lint:shell", "spell", "secrets"]
