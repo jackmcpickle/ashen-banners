@@ -14,6 +14,8 @@
 ///   ASHEN_STAGES=0    with ASHEN_TIME, only time whole frames. tools/timing.sh compares two builds this way
 ///   ASHEN_STEP=0..4   draw the scene with fewer pixels, as the game does when the GPU can't keep up
 ///   ASHEN_SMOKE=secs  open the window, start a match, play itself for that long, then exit
+///   ASHEN_FALLBACK=1  draw as on a GPU that isn't Apple's own, such as a virtual Mac's: the river reads a copy of
+///                     the scene, and nothing stays in tile memory. The picture should be the same. Works in play too
 ///   ASHEN_LOG=1       while playing, print frames that came late and why, and a summary every ten seconds
 ///   ASHEN_ITEM=n      what the shop screen has chosen: 0..19 an item, 20..25 a slot
 ///   ASHEN_MUTE=1      start with the sound off

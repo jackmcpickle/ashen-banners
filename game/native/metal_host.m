@@ -48,6 +48,16 @@ static const char *head_src =
     "}\n"
     "#define smoothstep ramp\n";
 
+// Water reads the pixel it's about to cover, which only Apple's own GPUs can do. Others, such as the
+// one a virtual Mac offers, read a copy of the scene that's made just before.
+static const char *beneath_src[2] = {
+    "#define BENEATH float4 beneath [[color(0)]]\n"
+    "#define BENEATH_AT(p) beneath\n",
+    "#define BENEATH texture2d<float> beneath [[texture(11)]]\n"
+    "#define BENEATH_AT(p) beneath.read(uint2(p))\n",
+};
+static BOOL plain;  // do without what only Apple's GPUs have: reading that pixel, and tile memory
+
 static const char *main_src =
 #include "metal.inc"
 ;
@@ -69,7 +79,7 @@ static id<MTLComputePipelineState> p_cells;
 static id<MTLRenderPipelineState> p_air, p_smooth_x, p_smooth_y, p_pick, p_shrink, p_spread, p_final, p_final_court, p_streaks;
 static id<MTLDepthStencilState> d_write, d_read, d_off;
 static id<MTLTexture> t_cells, t_ways, t_grain, t_near, t_far, t_far_next, t_color, t_depth, t_out, slots[TEXTURES];
-static id<MTLTexture> t_scene, t_flat, t_air, t_half, t_streaks, glow_down[GLOWS], glow_up[GLOWS];  // t_flat: the depth of t_scene
+static id<MTLTexture> t_scene, t_flat, t_air, t_half, t_streaks, t_beneath, glow_down[GLOWS], glow_up[GLOWS];  // t_flat: the depth of t_scene
 static NSUInteger glows;
 static AbPace pace;
 static atomic_int refused;   // frames the GPU gave back with an error
@@ -195,7 +205,7 @@ static id<MTLTexture> target(MTLPixelFormat f, NSUInteger w, NSUInteger h, NSUIn
     d.usage = use;
     if (samples > 1) {
         // Only the resolved picture is kept, so on Apple's GPUs the samples never leave tile memory.
-        if ([device supportsFamily:MTLGPUFamilyApple7]) d.storageMode = MTLStorageModeMemoryless;
+        if (!plain && [device supportsFamily:MTLGPUFamilyApple7]) d.storageMode = MTLStorageModeMemoryless;
         d.textureType = MTLTextureType2DMultisample;
         d.sampleCount = samples;
     }
@@ -248,6 +258,10 @@ static int gpu_cores(void) {
     return n;
 }
 
+static id<MTLLibrary> compile(NSError **err) {
+    return [device newLibraryWithSource:[NSString stringWithFormat:@"%s\n%s\n%s\n%s", head_src, beneath_src[plain], shade_src, main_src] options:nil error:err];
+}
+
 int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
     @autoreleasepool {
         shot_mode = shot;
@@ -278,9 +292,16 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         queue = [device newCommandQueue];
         flight = dispatch_semaphore_create(FLIGHT);
 
-        NSString *src = [NSString stringWithFormat:@"%s\n%s\n%s", head_src, shade_src, main_src];
+        const char *fallback = getenv("ASHEN_FALLBACK");
+        BOOL forced = fallback && atoi(fallback);
+        plain = forced || ![device supportsFamily:MTLGPUFamilyApple1];
         NSError *err = nil;
-        id<MTLLibrary> lib = [device newLibraryWithSource:src options:nil error:&err];
+        id<MTLLibrary> lib = compile(&err);
+        if (!lib && !plain) {
+            // It claims to be one of Apple's, but doesn't take their shaders.
+            plain = YES;
+            lib = compile(&err);
+        }
         if (!lib) {
             complain(@"the shaders don't compile here", err);
             return 2;
@@ -302,6 +323,12 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         p_fade = pipeline(lib, @"solid_v", @"fade_f", SCENE, EITHER);
         p_sky = pipeline(lib, @"full_v", @"sky_f", SCENE, EITHER);
         p_water = pipeline(lib, @"solid_v", @"water_f", SCENE_OVER, EITHER);
+        if (!p_water && !plain) {
+            plain = YES;
+            id<MTLLibrary> other = compile(&err);
+            if (other) p_water = pipeline(other, @"solid_v", @"water_f", SCENE_OVER, EITHER);
+        }
+        if (plain && !forced) complain(@"drawing without what only Apple's GPUs have", nil);
         for (int k = 0; k < 3; k++) if (!(p_fx[k] = pipeline(lib, @"fx_v", @"fx_f", SCENE_BLEND, FAMILY + k))) return 3;
         p_air = pipeline(lib, @"full_v", @"air_f", AIR_PASS, EITHER);
         p_smooth_x = pipeline(lib, @"full_v", @"smooth_x_f", AIR_PASS, EITHER);
@@ -687,6 +714,7 @@ static void size_targets(NSUInteger w, NSUInteger h) {
     NSUInteger part = h > 1000 ? 3 : 2;
     t_air = target(MTLPixelFormatRGBA16Float, (w + part - 1) / part, (h + part - 1) / part, 1, READ);
     t_half = target(MTLPixelFormatRGBA16Float, t_air.width, t_air.height, 1, READ);
+    t_beneath = plain ? target(MTLPixelFormatRG11B10Float, w, h, 1, MTLTextureUsageShaderRead) : nil;
     t_streaks = target(MTLPixelFormatRGBA16Float, t_air.width, t_air.height, 1, READ);
     for (glows = 0; glows < GLOWS && (glows == 0 || h > 20); glows++) {
         w = glows ? (w + 1) / 2 : (w + 3) / 4;
@@ -824,7 +852,11 @@ static void fill_cells(id<MTLCommandBuffer> cb, const AbGlobals *g) {
     [e setTexture:t_cells atIndex:0];
     [e setTexture:t_ways atIndex:1];
     [e setTexture:t_grain atIndex:5];
-    [e dispatchThreads:MTLSizeMake(CELLS_X, CELLS_Y, CELLS_Z) threadsPerThreadgroup:MTLSizeMake(8, 6, 4)];
+    _Static_assert(CELLS_X % 8 == 0 && CELLS_Y % 6 == 0 && CELLS_Z % 4 == 0, "whole groups of 8 by 6 by 4");
+    MTLSize group = MTLSizeMake(8, 6, 4);
+    // The same work either way; older families only take whole groups.
+    if (plain) [e dispatchThreadgroups:MTLSizeMake(CELLS_X / 8, CELLS_Y / 6, CELLS_Z / 4) threadsPerThreadgroup:group];
+    else [e dispatchThreads:MTLSizeMake(CELLS_X, CELLS_Y, CELLS_Z) threadsPerThreadgroup:group];
     [e endEncoding];
 }
 
@@ -881,6 +913,11 @@ static void draw_scene(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
 }
 
 static void draw_clear(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f) {
+    if (plain) {
+        id<MTLBlitCommandEncoder> copy = [cb blitCommandEncoder];
+        [copy copyFromTexture:t_scene toTexture:t_beneath];
+        [copy endEncoding];
+    }
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.colorAttachments[0].texture = t_scene;
     d.colorAttachments[0].loadAction = MTLLoadActionLoad;
@@ -900,6 +937,7 @@ static void draw_clear(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
     [e setFragmentTexture:t_ways atIndex:10];
     if (slots[2]) {
         [e setRenderPipelineState:p_water];
+        if (plain) [e setFragmentTexture:t_beneath atIndex:11];
         draw_pass(e, &views[CAMERA], 1, ANY, EITHER);
     }
     // scene/frame.blood gives each family a range of its own, so its first effect speaks for all.
@@ -1098,7 +1136,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         } else if (!t_out) t_out = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, 1, MTLTextureUsageRenderTarget);
         if (!shot_mode) ab_keep_pace(&pace, atomic_load(&took));
         size_targets(w, h);
-        if (!t_color || !t_depth || !t_scene || !t_flat || !t_air || !t_half || !t_streaks || !glow_up[0]) {
+        if (!t_color || !t_depth || !t_scene || !t_flat || !t_air || !t_half || !t_streaks || (plain && !t_beneath) || !glow_up[0]) {
             complain([NSString stringWithFormat:@"no room for a picture of %lu by %lu", w, h], nil);
             return -1;
         }

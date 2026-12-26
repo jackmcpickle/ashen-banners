@@ -55,7 +55,7 @@ sort -k1,1 -k2,2 -k3,3 -k4,4n "$tmp/figures" | awk -v load="$load" -v cores="$(s
   function flush() {
     if (!n) return
     row = view " " size; if (!(row in seen)) { seen[row] = 1; order[++rows] = row }
-    low[row, name] = v[1]; mid[row, name] = v[int((n + 1) / 2)]
+    low[row, name] = v[1]; mid[row, name] = v[int(n / 2) + 1]
     if (mid[row, name] > v[1] * 1.08) { shaky[row] = 1; bad++ }
     total++; n = 0
   }

@@ -12,8 +12,13 @@ test "the Sleeper's slam lands on the floor when the sim says, and hangs over hi
     let m = w.move_of(sim.Unit { kind: .Sleeper, act: .Heavy, act_dur: 1.9 })
     let slam = sim.Unit { kind: .Sleeper, act: .Heavy, act_dur: m.dur }
     assert sim.fabs(sleeper_seal_at(sim.Unit { act_t: m.at, ..slam }, 0, 9.0).y) < 0.15
-    for t in [0.50f32, 0.70, 0.88] { assert sleeper_seal_at(sim.Unit { act_t: t, ..slam }, 0, 9.0).y > 7.0 }
-    assert sim.fabs(SLEEPER_REACH - m.range - sim.Unit {}.radius) < 0.001
+    for t in [0.50f32, 0.70, 0.88] { assert sleeper_seal_at(sim.Unit { act_t: t, ..slam }, 0, 9.0).y > 6.6 }
+    // The ring is as wide as the blow, for the Serpent too.
+    let hero = w.units[w.heroes[0].unit.ix.to_u64()].radius
+    for kind in [sim.Kind.Sleeper, .Serpent] {
+        let blow = w.move_of(sim.Unit { kind, act: .Heavy, act_dur: 1.9 })
+        assert sim.fabs(SLAM_REACH - blow.range - hero) < 0.001 && blow.at == m.at
+    }
 }
 
 test "nothing but the slam lifts the Sleeper's seal over his head" {
@@ -30,5 +35,41 @@ test "each of the Sleeper's sweeps has the seal ahead of him as it lands" {
     for turn in 0..2u64 {
         let at = sleeper_seal_at(sim.Unit { act: .Light, act_t: 1.6 * 0.42, act_dur: 1.6 }, turn, 9.0)
         assert at.x > 3.5 && at.x < 5.6 && sim.fabs(at.z) < 1.5
+    }
+}
+
+test "the Sleeper is up from the floor well before any blow lands, however soon after he wakes" {
+    for (act, dur, land) in [(sim.Act.Light, 1.6f32, 0.672f32), (.Heavy, 1.9, 1.05)] {
+        for wait in 0..12u64 {
+            for walked in 0..2u64 {
+                let u = sim.Unit { kind: .Sleeper, gen: 7 }
+                let mark = TroopMark {}
+                mark.step(u, sim.DT)
+                for _ in 0..wait * 2 { mark.step(u, sim.DT) }
+                if walked == 1 {
+                    u.act = .Run
+                    for _ in 0..12u64 {
+                        u.stride += 3.4 * sim.DT
+                        mark.step(u, sim.DT)
+                    }
+                }
+                u.act = act
+                u.act_dur = dur
+                let (last, lowest, jump) = (0.0f32, 9.0f32, 0.0f32)
+                for k in 0..100u64 {
+                    u.act_t = k.to_f32() * sim.DT
+                    mark.step(u, sim.DT)
+                    let bones = sleeper_bones(mark, u, 0.0, 1.0)
+                    let feet = sim.fmin(bones[B_LEG_R + 2].point(beast_build(BEAST_SLEEPER).place(B_LEG_R + 2).t).y, bones[B_LEG_L + 2].point(beast_build(BEAST_SLEEPER).place(B_LEG_L + 2).t).y)
+                    if u.act_t > land - 0.20 { lowest = sim.fmin(lowest, feet) }
+                    let hips = bones[B_HIPS].point(v3(0.0, 1.0, 0.0)).y
+                    if k > 0 { jump = sim.fmax(jump, sim.fabs(hips - last)) }
+                    last = hips
+                }
+                assert lowest > 0.05 && lowest < 1.0
+                // And he never jumps from one place to another.
+                assert jump < 0.16
+            }
+        }
     }
 }

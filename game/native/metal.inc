@@ -226,11 +226,13 @@ fragment float4 cut_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)
 }
 
 // Water and effects go over the finished solids, so they can see how far behind them those lie, and
-// compare depths themselves. `size` starts with the width and height of the scene.
-fragment float4 water_f(Solid v [[stage_in]], float4 under [[color(0)]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], constant float4 &size [[buffer(3)]],
+// compare depths themselves. `size` starts with the width and height of the scene. BENEATH is the colour
+// under the water: metal_host.m defines it as the pixel itself, or a copy where a GPU can't read that.
+fragment float4 water_f(Solid v [[stage_in]], BENEATH, constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], constant float4 &size [[buffer(3)]],
                         SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX heights [[texture(2)]], DEPTH d [[texture(3)]]) {
     float2 uv = v.clip.xy / size.xy;
     float z = view_depth(d, uv, AIR);
+    float4 under = BENEATH_AT(v.clip.xy);
     if (dot(v.world - G.eye.xyz, G.fwd.xyz) > z) { return under; }
     float s = sun_at(a, b, v.world, float3(0.0f, 1.0f, 0.0f), false, AIR);
     return float4(shade_water(v.world, under.xyz, G.eye.xyz + view_ray(uv, AIR) * z, bed_depth(heights, v.world), s, cells, ways, AIR), 1.0f);

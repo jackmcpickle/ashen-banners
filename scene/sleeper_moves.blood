@@ -34,8 +34,10 @@ pub fn sleeper_kneel() -> Stance {
 /// The seal high above his crown: the warning that anyone in the tomb can read.
 pub fn sleeper_raised() -> Stance {
     Stance {
+        // Gripped close under the seal, which keeps it in the picture above his crown.
+        hold: sim.v2(0.30, -0.08)
         look: v3(0.0, -0.22, 0.0), jaw: 0.42, foot_r: v3(-0.22, 0.10, 0.36), foot_l: v3(0.24, 0.10, -0.32), knees: sim.v2(0.45, 0.45)
-        ..sleeper_grip(v3(0.44, 1.98, 0.0), v3(0.0, 1.86, 0.0), 0.0, 0.955, -0.26)
+        ..sleeper_grip(v3(0.46, 1.62, 0.0), v3(0.0, 1.78, 0.0), 0.0, 0.955, -0.26)
     }
 }
 /// The seal's face flat on the ground before him, and all his weight on it.
@@ -145,10 +147,16 @@ priv fn sleeper_waking(ready: Stance, age: f32) -> Stance {
     play([Beat { t: 0.0, s: deep }, Beat { t: 0.85, s: down }, Beat { t: 1.15, s: down }, Beat { t: 1.45, s: wake }, Beat { t: 2.15, s: stood }, Beat { t: SLEEPER_WAKES, s: ready }], age)
 }
 
-/// How he stands at this moment. `turn` counts his blows and `from` is how he stood before this one began.
+/// How long he takes to get from the floor into whatever he does before he has finished waking. A blow always finds
+/// him up well before it lands.
+priv fn sleeper_haste(act: sim.Act) -> f32 { match act { .Light => 0.38, .Heavy | .Skill => 0.45, .Run => 0.60, _ => 0.30 } }
+
+/// How he stands at this moment. `turn` counts his blows, and `from` is how he stood before this began. `age` is how
+/// long he has been waking, or past `SLEEPER_WAKES` if he is up.
 pub fn sleeper_stance(u: sim.Unit, turn: u64, age: f32, from: Stance, time: f32) -> Stance {
     let ready = sleeper_ready(time)
     let t = u.act_t
+    if u.act is .Idle && age < SLEEPER_WAKES { return sleeper_waking(ready, age) }
     if u.act is .Dead { return sleeper_death(from, t) }
     let s = match u.act {
         .Run => sleeper_walk(u.stride)
@@ -157,11 +165,8 @@ pub fn sleeper_stance(u: sim.Unit, turn: u64, age: f32, from: Stance, time: f32)
         .Stagger | .Launched | .Down => sleeper_shaken(from, ready, u.act_dur, t)
         _ => ready
     }
-    if t < 0.30 { s = from.unwound(s).mix(s, eased(t / 0.30)) }
-    if age >= SLEEPER_WAKES { return s }
-    // Whoever is too near when he wakes may be struck by him before he is up.
-    let w = sleeper_waking(ready, age)
-    if u.act is .Light | .Heavy { w.unwound(s).mix(s, eased(t / 0.35)) } else { w.unwound(s).mix(s, std.f32.smoothstep(SLEEPER_WAKES - 0.5, SLEEPER_WAKES, age)) }
+    let over: f32 = if age < SLEEPER_WAKES { sleeper_haste(u.act) } else { 0.30 }
+    if t < over { from.unwound(s).mix(s, eased(t / over)) } else { s }
 }
 
 /// How bright his eyes and the characters on the seal burn: embers at rest, lit as he wakes, and a blaze while he holds
@@ -173,7 +178,9 @@ pub fn sleeper_light(u: sim.Unit, age: f32, time: f32) -> f32 {
         .Dead => (calm + 0.6) * std.f32.smoothstep(1.05, 0.55, u.act_t)
         _ => calm
     }
-    lit * std.f32.smoothstep(1.05, 1.40, age) + 1.4 * std.f32.smoothstep(1.15, 1.45, age) * std.f32.smoothstep(2.4, 1.6, age)
+    // Whatever rouses him early lights them at once.
+    let awake = sim.fmax(std.f32.smoothstep(1.05, 1.40, age), if u.act is .Idle { 0.0 } else { std.f32.smoothstep(0.0, 0.30, u.act_t) })
+    lit * awake + 1.4 * std.f32.smoothstep(1.15, 1.45, age) * std.f32.smoothstep(2.4, 1.6, age)
 }
 
 /// What hangs at `at` from `parent`, plumb whichever way that leans, but for `back` and `side`.
@@ -216,28 +223,41 @@ pub fn sleeper_solve(s: Stance, flow: f32, time: f32) -> [Mat; 60] {
 /// Every bone in a match, `alpha` of the way from the step before to the last one.
 pub fn sleeper_bones(m: TroopMark, u: sim.Unit, time: f32, alpha: f32) -> [Mat; 60] {
     let (now, old) = m.clocks(u, alpha)
-    let from = if m.eases(now) || now.act_t < 0.40 { sleeper_stance(old, m.turn_before(), m.age, sleeper_ready(time), time) } else { Stance {} }
+    let ready = sleeper_ready(time)
+    // He is up once he has struck or walked, however lately he woke.
+    let struck = m.turn_before() != (u.gen % 2).to_u64()
+    let began = m.age - now.act_t
+    let waking = m.age < SLEEPER_WAKES + 1.0 && !struck
+    let from = if waking && old.act is .Run {
+        // He walked before this, and may not have been up by the end of it.
+        sleeper_stance(sim.Unit { act_t: m.was_t, ..old }, 0, began, sleeper_waking(ready, began - m.was_t), time)
+    } else if waking && old.act is .Idle { sleeper_waking(ready, began) }
+    else if m.eases(now) || now.act_t < 0.40 { sleeper_stance(old, m.turn_before(), SLEEPER_WAKES, ready, time) } else { Stance {} }
+    let up = struck || (now.act is .Idle && old.act is .Run)
     let flow: f32 = match now.act { .Run => 1.0, .Light => 0.6, .Heavy => 0.9 * std.f32.smoothstep(0.92, 1.05, now.act_t) * std.f32.smoothstep(1.6, 1.1, now.act_t), _ => 0.0 }
-    sleeper_solve(sleeper_stance(now, m.turn.to_u64(), m.age, from, time), flow, time)
+    sleeper_solve(sleeper_stance(now, m.turn.to_u64(), if up { SLEEPER_WAKES } else { m.age }, from, time), flow, time)
 }
 
-/// How far from him the slam strikes a champion, by the middle of the body: the sim's 8 m and their own half width.
-pub const SLEEPER_REACH: f32 = 8.45
+/// How far from a boss the slam strikes a champion, by the middle of the body: the sim's 8 m and their own half width.
+/// The serpent's slam is the same.
+pub const SLAM_REACH: f32 = 8.5
+const SERPENT_VENOM: V3 = V3 { x: 0.420, y: 1.000, z: 0.260 }
 /// `foot_ring` draws its line at this share of the size it is given.
 const RING_LINE: f32 = 0.86
 
-/// On the ground round him: how far the slam will reach, as he lifts the seal, and then the blow running out to it. The
-/// edge follows the ground, which rises at the tomb's rim.
-pub fn sleeper_warning(mut f: Frame, g: Ground, w: sim.World, u: sim.Unit, time: f32) {
+/// On the ground round a boss: how far the slam will reach, as it is made ready, and then the blow running out to it.
+/// The edge follows the ground, which rises at the tomb's rim, and lies on the water in the pool.
+pub fn slam_warning(mut f: Frame, g: Ground, w: sim.World, u: sim.Unit, time: f32) {
     if !(u.act is .Heavy) { return }
-    let floor_ = lift(u.pos, g.at(u.pos) + 0.09)
+    let col = if u.kind is .Serpent { SERPENT_VENOM } else { BEAST_FROST }
+    let floor_ = lift(u.pos, sim.fmax(g.at(u.pos), RIVER) + 0.09)
     let warn = std.f32.smoothstep(0.10, 0.60, u.act_t) * std.f32.smoothstep(1.10, 1.05, u.act_t)
     if warn > 0.0 {
-        foot_ring(mut f, floor_, SLEEPER_REACH / RING_LINE, BEAST_FROST, 0.75 * warn)
-        reach_line(mut f, g, w, u.pos, SLEEPER_REACH, BEAST_FROST, 1.6 * warn, time)
+        foot_ring(mut f, floor_, SLAM_REACH / RING_LINE, col, 0.75 * warn)
+        reach_line(mut f, g, w, u.pos, SLAM_REACH, col, 1.6 * warn, time)
     }
     let run = (u.act_t - 1.05) / 0.38
-    if run >= 0.0 && run < 1.0 { foot_ring(mut f, floor_, sim.mix(2.0, SLEEPER_REACH, 1.0 - (1.0 - run) * (1.0 - run)) / RING_LINE, BEAST_FROST, 1.1 * (1.0 - run)) }
+    if run >= 0.0 && run < 1.0 { foot_ring(mut f, floor_, sim.mix(2.0, SLAM_REACH, 1.0 - (1.0 - run) * (1.0 - run)) / RING_LINE, col, 1.1 * (1.0 - run)) }
 }
 
 /// Moments that between them bend him every way he bends: each a unit, which blow it is, and his age.
