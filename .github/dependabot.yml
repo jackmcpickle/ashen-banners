@@ -1,0 +1,11 @@
+# Keeps the pinned action SHAs and their version comments current. The tools in mise.toml are
+# bumped by hand: change the pin, then `mise lock --platform macos-arm64,linux-x64`.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: ci }
+    groups:
+      actions: { patterns: ["*"] }
