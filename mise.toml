@@ -28,6 +28,10 @@ run = "blood check"
 description = "Run the Blood tests"
 run = "blood test"
 
+[tasks.dmg]
+description = "Build the app and its disk image"
+run = "sh tools/dmg.sh"
+
 [tasks."lint:blood"]
 description = "Strict Blood lint: no advice and no dead code"
 # `blood lint` exits 0 when it only has advice, so nothing but its all-clear line passes.

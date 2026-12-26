@@ -2,3 +2,25 @@
 # History before the hooks is not conventional, so nothing runs `cog check` over it.
 ignore_merge_commits = true
 ignore_fixup_commits = true
+
+# Releases: tools/release.sh runs `cog bump --auto` on main. feat raises the minor version, fix the
+# patch version, and a breaking change the major one (the minor one before 1.0).
+tag_prefix = "v"
+branch_whitelist = ["main"]
+
+[changelog]
+path = "CHANGELOG.md"
+template = "remote"
+remote = "github.com"
+owner = "jackmcpickle"
+repository = "ashen-banners"
+
+# The changelog is for players, so work they can't see stays out of it.
+[commit_types]
+build = { changelog_title = "Build", omit_from_changelog = true }
+chore = { changelog_title = "Chores", omit_from_changelog = true }
+ci = { changelog_title = "CI", omit_from_changelog = true }
+docs = { changelog_title = "Documentation", omit_from_changelog = true }
+refactor = { changelog_title = "Refactoring", omit_from_changelog = true }
+style = { changelog_title = "Style", omit_from_changelog = true }
+test = { changelog_title = "Tests", omit_from_changelog = true }

@@ -1,11 +1,11 @@
 # Static checks of the workflows, shell scripts, spelling and git history. Any finding fails.
 name: lint
 on:
-  push: { branches: [main] }
   pull_request:
+  workflow_call: # release.yml runs it on main
   workflow_dispatch:
 permissions: {}
-concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
+concurrency: { group: "lint-${{ github.ref }}", cancel-in-progress: true }
 env:
   MISE_AUTO_INSTALL: "false"
 jobs:

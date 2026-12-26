@@ -1,0 +1,47 @@
+# Every push to main: all the checks, then a release when there's a feat, a fix or a breaking change.
+name: release
+on:
+  push: { branches: [main] }
+permissions: {}
+# Never cancel a release halfway. A newer push waits its turn.
+concurrency: { group: release, cancel-in-progress: false }
+# actionlint 1.7.12 rejects the newer `$/` form that zizmor asks for.
+jobs:
+  lint:
+    name: lint
+    permissions:
+      contents: read
+    uses: ./.github/workflows/lint.yml # zizmor: ignore[self-repository]
+  mac:
+    name: mac
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mac.yml # zizmor: ignore[self-repository]
+  release:
+    name: release
+    needs: [lint, mac]
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: write # pushes the changelog commit and tag, and publishes the release
+    env:
+      MISE_AUTO_INSTALL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the version and changelog come from the history
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          version: 2026.12.12
+          sha256: e8f3262fecfbb5ce5f02f22741aab81c9cfbd133c6664b653dd57a3b7d9feb25
+          install_args: --locked github:anomalyco/blood cocogitto
+          cache: false
+      - name: Version, build and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git
+          sh tools/release.sh
