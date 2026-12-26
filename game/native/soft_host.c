@@ -85,9 +85,11 @@ static float grain_read(float2 p) {
 enum { SS = 2, SHADOW = 2048, GLOWS = 8 };
 // A mesh holds vertices of one kind or the other.
 typedef struct { AbVert *v; AbPoint *p; uint32_t *ix; size_t nv, ni; AbBall ball; } Mesh;
-typedef struct { Mesh levels[LEVELS]; float until[LEVELS]; int count; } Model;
+typedef struct { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span; } Model;  // set: one more than its number, or 0
+typedef struct { Pic mips[MIPS]; int count; } Picture;
 static Mesh meshes[MESHES];
 static Model models[MODELS];
+static Picture sets[SETS][3];
 static struct { uint32_t w, h, ch; uint8_t *d; } tex_u8[4];
 _Static_assert(sizeof(Globals) == sizeof(AbGlobals), "Globals in shade.inc");
 static uint32_t W, H;
@@ -117,6 +119,88 @@ void ab_model(uint32_t id, uint32_t level, float until, const AbPoint *v, size_t
     models[id].until[level] = until;
     if (models[id].count <= (int)level) models[id].count = (int)level + 1;
 }
+// One channel of a BC4 block, or half of a BC5 one.
+static void unpack_channel(const uint8_t *b, float out[16]) {
+    float p[8] = {b[0], b[1]};
+    for (int i = 2; i < 8; i++) p[i] = b[0] > b[1] ? (p[0] * (8 - i) + p[1] * (i - 1)) / 7 : i == 6 ? 0 : i == 7 ? 255 : (p[0] * (6 - i) + p[1] * (i - 1)) / 5;
+    uint64_t bits = 0;
+    for (int i = 0; i < 6; i++) bits |= (uint64_t)b[2 + i] << (8 * i);
+    for (int i = 0; i < 16; i++) out[i] = p[bits >> (3 * i) & 7] / 255;
+}
+static float3 unpack_565(unsigned c) { return V3((c >> 11) / 31.0f, (c >> 5 & 63) / 63.0f, (c & 31) / 31.0f); }
+static float to_linear(float c) { return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f); }
+
+// The 16 texels of a block, in linear light if it holds colour.
+static void unpack(uint32_t kind, const uint8_t *b, float4 out[16]) {
+    if (kind == AB_COLOR) {
+        unsigned c0 = b[0] | b[1] << 8, c1 = b[2] | b[3] << 8;
+        float3 p[4] = {unpack_565(c0), unpack_565(c1)};
+        p[2] = c0 > c1 ? (p[0] * 2 + p[1]) / 3 : (p[0] + p[1]) / 2;
+        p[3] = c0 > c1 ? (p[0] + p[1] * 2) / 3 : V3(0, 0, 0);
+        for (int i = 0; i < 16; i++) {
+            float3 c = p[b[4 + i / 4] >> (2 * (i % 4)) & 3];
+            out[i] = V4(to_linear(c.x), to_linear(c.y), to_linear(c.z), 1);
+        }
+        return;
+    }
+    float x[16], y[16] = {0};
+    unpack_channel(b, x);
+    if (kind == AB_NORMAL) unpack_channel(b + 8, y);
+    for (int i = 0; i < 16; i++) out[i] = V4(x[i], y[i], 0, 1);
+}
+
+int32_t ab_paint(uint32_t set, uint32_t kind, uint32_t w, uint32_t h, uint32_t levels, const uint8_t *blocks, size_t n) {
+    size_t want = ab_blocks(kind, w, h, levels);
+    if (set >= SETS || !want || n != want) return -1;
+    Picture *p = &sets[set][kind];
+    for (int k = 0; k < p->count; k++) free(p->mips[k].c);
+    p->count = (int)levels;
+    for (uint32_t k = 0; k < levels; k++) {
+        int mw = w >> k ? (int)(w >> k) : 1, mh = h >> k ? (int)(h >> k) : 1;
+        Pic m = {mw, mh, malloc(sizeof(float4) * mw * mh), NULL};
+        for (int by = 0; by < mh; by += 4) for (int bx = 0; bx < mw; bx += 4) {
+            float4 t[16];
+            unpack(kind, blocks, t);
+            blocks += kind == AB_NORMAL ? 16 : 8;
+            for (int i = 0; i < 16; i++) if (bx + i % 4 < mw && by + i / 4 < mh) m.c[(size_t)(by + i / 4) * mw + bx + i % 4] = t[i];
+        }
+        p->mips[k] = m;
+    }
+    return 0;
+}
+void ab_dress(uint32_t model, uint32_t set, float span) {
+    if (model >= MODELS || set >= SETS) return;
+    models[model].set = set + 1;
+    models[model].span = span;
+}
+
+static float4 repeated(const Pic *t, float2 uv) {
+    float x = fract(uv.x) * t->w - 0.5f, y = fract(uv.y) * t->h - 0.5f;
+    int xi = (int)floorf(x), yi = (int)floorf(y);
+    float fx = x - xi, fy = y - yi;
+    const float4 *a = t->c + (size_t)((yi + t->h) % t->h) * t->w, *b = t->c + (size_t)((yi + 1) % t->h) * t->w;
+    int l = (xi + t->w) % t->w, r = (xi + 1) % t->w;
+    return (a[l] * (1 - fx) + a[r] * fx) * (1 - fy) + (b[l] * (1 - fx) + b[r] * fx) * fy;
+}
+// Blends between mipmaps, with up to four taps along the longer way across the pixel, as Metal does.
+static float4 painted(const Picture *p, float2 uv, float2 dx, float2 dy, float4 otherwise) {
+    if (!p->count) return otherwise;
+    float2 size = V2(p->mips[0].w, p->mips[0].h);
+    float lx = length(dx * size), ly = length(dy * size);
+    float2 way = lx > ly ? dx : dy;
+    float most = fmaxf(lx, ly), least = fminf(lx, ly);
+    int taps = (int)ceilf(fminf(most / fmaxf(least, most / 4 + 1e-6f), 4));
+    taps = taps < 1 ? 1 : taps;
+    float level = clamp(log2f(fmaxf(most / taps, 1e-6f)), 0, p->count - 1);
+    int k = (int)level, next = k + 1 < p->count ? k + 1 : k;
+    float4 sum = V4(0, 0, 0, 0);
+    for (int i = 0; i < taps; i++) {
+        float2 at = uv + way * ((i + 0.5f) / taps - 0.5f);
+        sum += repeated(&p->mips[k], at) * (1 - (level - k)) + repeated(&p->mips[next], at) * (level - k);
+    }
+    return sum / taps;
+}
+
 void ab_texture(uint32_t s, uint32_t w, uint32_t h, uint32_t ch, const uint8_t *d, size_t n) {
     if (s >= 4) return;
     free(tex_u8[s].d);
@@ -153,7 +237,8 @@ static Vtx placed(const float *pos, float3 normal, float4 a, float4 b, float4 c)
     return o;
 }
 
-static Vtx point(const AbPoint *v, const AbBody *body, const AbBone *t, float time) {
+// `span` is above 0 for a textured model.
+static Vtx point(const AbPoint *v, const AbBody *body, const AbBone *t, float span, float time) {
     float4 a = V4(0, 0, 0, 0), b = a, c = a;
     for (int k = 0; k < 4 && (!k || v->weights[k]); k++) {
         const AbBone *at = &t[body->bone + v->bones[k]];
@@ -163,6 +248,11 @@ static Vtx point(const AbPoint *v, const AbBody *body, const AbBone *t, float ti
     Vtx o = placed(v->pos, V3(v->normal[0], v->normal[1], v->normal[2]), a, b, c);
     o.color = dyed(V3(v->color[0], v->color[1], v->color[2]) / 255.0f, v3(body->color), v->surface[1] / 255.0f);
     o.finish = V3(v->color[3] / 255.0f, v->surface[2] / 256.0f, v->surface[3] / 255.0f);
+    if (span > 0) {
+        o.uv = V2(v->color[0] | v->color[1] << 8, v->color[2] | v->color[3] << 8) / 65535.0f * span;
+        o.color = mix(V3(1, 1, 1), v3(body->color), v->surface[1] / 255.0f);
+        o.finish.x = fmaxf(v->normal[3], 0) / 127.0f;
+    }
     o.kind = surface_of_point(v->surface[0]);
     o.world += sway(o.kind, o.local, o.world, time);
     return o;
@@ -181,7 +271,7 @@ static Pic scene, near_map, far_map, bed;  // the scene at SS times the size, co
 
 // Draws one clipped triangle. `mode`: 0 solid, 1 water, 2 effects, 3 shadow, 4 the depth of solids,
 // which goes first so that only what shows is shaded, 5 the wide shadow.
-static void raster(WORLD, const float *color, const float *misc, const Vtx *a, const Vtx *b, const Vtx *c, int mode) {
+static void raster(WORLD, const float *color, const float *misc, const Picture *set, const Vtx *a, const Vtx *b, const Vtx *c, int mode) {
     const Pic *to = mode == 3 ? &near_map : mode == 5 ? &far_map : &scene;
     int w = to->w, h = to->h;
     float *zb = to->z;
@@ -218,8 +308,22 @@ static void raster(WORLD, const float *color, const float *misc, const Vtx *a, c
             scene.c[k] = shade_water(wp, scene.c[k], bed_at, bed_depth(&bed, wp), sun_at(&near_map, &far_map, wp, V3(0, 1, 0), AIR), AIR);
         } else {
             float3 n = normalize(a->normal * fa + b->normal * fb + c->normal * fc);
-            float3 col = a->color * fa + b->color * fb + c->color * fc;
-            scene.c[k] = shade_surface(a->kind, col, n, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), a->finish * fa + b->finish * fb + c->finish * fc, sun_at(&near_map, &far_map, wp, n, AIR), AIR);
+            float3 col = a->color * fa + b->color * fb + c->color * fc, bent = n, finish = a->finish * fa + b->finish * fb + c->finish * fc;
+            if (set) {
+                // How the texture coordinate changes to the next whole pixel, which is SS samples away.
+                float2 uv = a->uv * fa + b->uv * fb + c->uv * fc, step[2];
+                for (int i = 0; i < 2; i++) {
+                    float ex = px + (i ? 0 : SS), ey = py + (i ? SS : 0);
+                    float eu = ((bx - ex) * (cy - ey) - (by - ey) * (cx - ex)) / area * ia, ev = ((cx - ex) * (ay - ey) - (cy - ey) * (ax - ex)) / area * ib;
+                    float et = (1 - eu / ia - ev / ib) * ic, eq = eu + ev + et;
+                    step[i] = (a->uv * eu + b->uv * ev + c->uv * et) / eq - uv;
+                }
+                float4 tilt = painted(&set[AB_NORMAL], uv, step[0], step[1], V4(0.5f, 0.5f, 0, 1));
+                bent = tilted(n, tilt.xy * 2 - 1, b->world - a->world, c->world - a->world, b->uv - a->uv, c->uv - a->uv);
+                col *= painted(&set[AB_COLOR], uv, step[0], step[1], V4(1, 1, 1, 1)).xyz;
+                finish.x *= painted(&set[AB_OPEN], uv, step[0], step[1], V4(1, 1, 1, 1)).x;
+            }
+            scene.c[k] = shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, sun_at(&near_map, &far_map, wp, n, AIR), AIR);
         }
     }
 }
@@ -234,10 +338,11 @@ static Vtx lerp_v(const Vtx *a, const Vtx *b, float t) {
 }
 
 // Draws a mesh for an instance, or one of a model for a body.
-static void draw(WORLD, const AbInst *in, const AbBody *body, const AbBone *t, const Mesh *m, int mode) {
+static void draw(WORLD, const AbInst *in, const AbBody *body, const AbBone *t, const Model *model, const Mesh *m, int mode) {
+    const Picture *set = model && model->set && sets[model->set - 1][AB_COLOR].count ? sets[model->set - 1] : NULL;
     const float4 *vp = mode == 3 ? G.light_vp : mode == 5 ? G.light_far : G.view_proj;
     Vtx *vs = malloc(m->nv * sizeof *vs);
-    for (size_t i = 0; i < m->nv; i++) { vs[i] = body ? point(&m->p[i], body, t, G.eye.w) : vertex(&m->v[i], in, G.eye.w, mode != 1 && mode != 2); vs[i].clip = xf(vp, vs[i].world); }
+    for (size_t i = 0; i < m->nv; i++) { vs[i] = body ? point(&m->p[i], body, t, set ? model->span : 0, G.eye.w) : vertex(&m->v[i], in, G.eye.w, mode != 1 && mode != 2); vs[i].clip = xf(vp, vs[i].world); }
     for (size_t i = 0; i + 2 < m->ni; i += 3) {
         Vtx t[3] = {vs[m->ix[i]], vs[m->ix[i + 1]], vs[m->ix[i + 2]]}, o[4];
         const float near = 0.05f;
@@ -248,7 +353,7 @@ static void draw(WORLD, const AbInst *in, const AbBody *body, const AbBone *t, c
             if (pi) o[n++] = *p;
             if (pi != qi) o[n++] = lerp_v(p, q, (near - p->clip.w) / (q->clip.w - p->clip.w));
         }
-        for (int k = 2; k < n; k++) raster(AIR, body ? body->color : in->color, body ? body->misc : in->misc, &o[0], &o[k - 1], &o[k], mode);
+        for (int k = 2; k < n; k++) raster(AIR, body ? body->color : in->color, body ? body->misc : in->misc, set, &o[0], &o[k - 1], &o[k], mode);
     }
     free(vs);
 }
@@ -347,14 +452,14 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
                 for (size_t i = r[k].first; i < end; i++) {
                     if (!b[i].bones || (size_t)b[i].bone + b[i].bones > nt) continue;
                     int level = ab_level(&eyes, view, m->levels[0].ball, m->until, m->count, &b[i], &t[b[i].bone]);
-                    if (level >= 0) draw(AIR, NULL, &b[i], t, &m->levels[level], mode);
+                    if (level >= 0) draw(AIR, NULL, &b[i], t, m, &m->levels[level], mode);
                 }
                 continue;
             }
             if (r[k].mesh >= MESHES || end > ni) continue;
             const Mesh *m = &meshes[r[k].mesh];
             for (size_t i = r[k].first; i < end; i++) {
-                if (ab_seen(&eyes, view, ab_placed(m->ball, inst[i].row0, inst[i].row1, inst[i].row2))) draw(AIR, &inst[i], NULL, NULL, m, mode);
+                if (ab_seen(&eyes, view, ab_placed(m->ball, inst[i].row0, inst[i].row1, inst[i].row2))) draw(AIR, &inst[i], NULL, NULL, NULL, m, mode);
             }
         }
     }
