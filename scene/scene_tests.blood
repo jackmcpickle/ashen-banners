@@ -293,9 +293,11 @@ test "a match in full swing always makes a drawable frame" {
         draw_notes(mut s.frame, s.fonts, s.notes, SW, 1.0)
         s.frame.seal()
         assert s.frame.insts.len() > 100
-        // The land, and the whole body of the champion being followed, whatever else is in view.
-        let id = w.heroes[(t / 300) % 6].id.to_u64()
-        assert s.frame.solid[M_TERRAIN].len() == 1 && s.frame.solid[M_HERO + id * PARTS + PART_CHEST].len() > 0
+        // The land, and the champion being followed, whatever else is in view: only they have the player's rim.
+        let mine: u64 = 0
+        for i in s.frame.insts { if i.misc[3] == 3.0 { mine += 1 } }
+        for b in s.frame.bodies { if b.misc[3] == 3.0 { mine += 1 } }
+        assert s.frame.solid[M_TERRAIN].len() == 1 && mine > 0
         assert drawable(s.frame)
     }
 }

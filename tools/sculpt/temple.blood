@@ -15,7 +15,7 @@ priv fn bell_wall(y: f32) -> f32 {
 /// tip to toe.
 priv fn crane_relief(p: scene.V3, neck: Curve) -> f32 {
     let d = egg(p.sub(v(0.0, 0.0, 0.0)), v(0.24, 0.10, 0.055))
-    d = blend(d, neck.tube(p), 0.02)
+    d = blend(d, rope(neck, p), 0.02)
     d = join(d, limb(p, v(0.455, 0.245, 0.0), v(0.60, 0.215, 0.0), 0.016, 0.005))
     // Legs trail behind, and the tail between them.
     d = join(d, limb(p, v(-0.18, -0.03, 0.0), v(-0.62, -0.13, 0.0), 0.014, 0.008))
@@ -52,8 +52,8 @@ priv fn last_bell(broken: bool) -> Raw {
         let around = std.f32.atan2(p.z, p.x)
         // Eight shallow lobes round the lip.
         let foot = 0.035 + 0.045 * ab(std.f32.cos(around * 4.0))
-        let outer = blend_meet(blend_meet((r - wall) * 0.88, p.y - BELL_H, 0.05), foot - p.y, 0.02)
-        let d = cut(outer, blend_meet((r - wall + 0.095) * 0.88, p.y - BELL_H + 0.13, 0.05))
+        let outer = soft_meet(soft_meet((r - wall) * 0.88, p.y - BELL_H, 0.05), foot - p.y, 0.02)
+        let d = cut(outer, soft_meet((r - wall + 0.095) * 0.88, p.y - BELL_H + 0.13, 0.05))
         for y in [0.30f32, 0.46, 1.86, 2.02] { d = blend(d, len2(r - bell_wall(y), p.y - y) - 0.026, 0.015) }
         // Studs between the upper bands.
         let (_, q) = sector(p, 28.0)

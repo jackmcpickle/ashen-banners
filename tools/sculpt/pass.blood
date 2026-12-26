@@ -26,8 +26,8 @@ priv fn lion_mask() -> Raw {
         d = blend(d, egg(q.sub(v(0.22, -0.02, 0.0)), v(0.20, 0.15, 0.17)), 0.07)
         d = blend(d, egg(q.sub(v(0.36, 0.055, 0.0)), v(0.10, 0.065, 0.095)), 0.03)
         d = blend(d, ball(q.sub(v(0.36, 0.035, 0.075)), 0.045), 0.02)
-        d = blend(d, brow.tube(q), 0.035)
-        d = blend(d, lip.tube(q), 0.030)
+        d = blend(d, rope(brow, q), 0.035)
+        d = blend(d, rope(lip, q), 0.030)
         // Cheeks, an open mouth, the jaw under it.
         d = blend(d, egg(q.sub(v(0.17, -0.06, 0.24)), v(0.12, 0.11, 0.11)), 0.04)
         d = carve(d, egg(q.sub(v(0.36, -0.25, 0.0)), v(0.24, 0.10, 0.20)), 0.02)

@@ -238,14 +238,17 @@ priv fn load_scenery() needs { std.sys.Fs, Host } fails { std.sys.IoError, std.M
         let until = scene.kit_levels(k)
         let file = scene.kit_file(k)
         let spans: f32 = 0.0
-        let made = if file.is_empty() { scene.kit_asset(k) } else { scene.Asset.parse(std.sys.Fs.read("assets/$file.abm")?)? }
-        for level in 0..made.levels.len() {
+        let made = if file.is_empty() { scene.kit_built(k) } else {
+            let a = scene.Asset.parse(std.sys.Fs.read("assets/$file.abm")?)?
+            std.mem.take(mut a.levels)
+        }
+        for level in 0..made.len() {
             if scene.kit_wear(k) is .Some(w) {
                 // Every level spans as many repeats as the first, since a model has one span.
-                let (verts, idx, span) = scene.dress(made.levels[level].verts, made.levels[level].idx, w, means[w.tile], if level == 0 { 0.0 } else { spans })
+                let (verts, idx, span) = scene.dress(made[level].verts, made[level].idx, w, means[w.tile], if level == 0 { 0.0 } else { spans })
                 spans = span
                 Host.model(id, level.to_u32(), until[level], verts, idx)
-            } else { Host.model(id, level.to_u32(), until[level], made.levels[level].verts, made.levels[level].idx) }
+            } else { Host.model(id, level.to_u32(), until[level], made[level].verts, made[level].idx) }
         }
         if scene.kit_wear(k) is .Some(w) {
             Host.dress(id, (scene.TILE_SET + w.tile).to_u32(), spans)
