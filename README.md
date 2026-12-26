@@ -14,7 +14,7 @@ curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
 sh tools/app.sh && open "build/Ashen Banners.app"
 ```
 
-Or, from the project folder, `blood run --release game.main`.
+Or, from the project folder, `blood pkg fetch` once, then `blood run --release game.main`.
 
 | Input | Does |
 |---|---|

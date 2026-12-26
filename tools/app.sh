@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 app="build/Ashen Banners.app/Contents"
 rm -rf "build/Ashen Banners.app"
 mkdir -p "$app/MacOS" "$app/Resources/assets"
+blood pkg fetch
 blood build --release game.main -o "$app/MacOS/ashen"
 cp assets/font.txt assets/font.r8 assets/OFL-*.txt "$app/Resources/assets/"
 cat > "$app/Info.plist" <<'P'
