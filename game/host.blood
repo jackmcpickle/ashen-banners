@@ -49,5 +49,6 @@ pub extern service Host {
     fn poll(mut input: Input) = "ab_poll"
     fn grab(on: u32) = "ab_grab"
     fn present(g: scene.Globals, insts: [scene.Inst], ranges: [scene.Range], quads: [scene.Quad], bodies: [scene.Body], bones: [scene.Bone]) -> i32 = "ab_present"
+    fn scenery(g: scene.Globals, insts: [scene.Inst], ranges: [scene.Range], bodies: [scene.Body], bones: [scene.Bone]) = "ab_scenery"
     fn capture(path: [u8]) -> i32 = "ab_capture"
 }

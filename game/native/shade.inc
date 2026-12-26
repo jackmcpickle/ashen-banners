@@ -5,11 +5,12 @@
 // grain_at, which reads the table of random numbers that ab_grain in common.h fills.
 SHADE_SRC(
 
-// What a whole picture shares. The same bytes as AbGlobals in host.h.
+// What a whole picture shares. The same bytes as AbShade in common.h.
 typedef struct {
     float4 view_proj[4], light_vp[4], light_far[4];
     float4 eye, sun, sun_color, sky, ground, fog, right, up, fwd, screen;
-    float4 lamps[12];
+    float4 lamps[64];
+    uint tiles[384], slices[32];
 } Globals;
 
 FN float hash21(float2 p) {
@@ -270,44 +271,74 @@ FN float fog_at(float3 p, WORLD) {
 }
 FN float3 add_fog(float3 c, float3 p, WORLD) { return mix(c, haze_color(normalize(p - G.eye.xyz), AIR), fog_at(p, AIR)); }
 
-// 5 by 5 texels under a tent, in nine taps that the sampler blends (after Castano).
-FN float shadow_soft(SHADOWS map, float2 uv, float z) {
-    float2 at = uv * 2048.0f;
+// 5 by 5 texels under a tent, in nine taps that the sampler blends (after Castano). `size` is the map's.
+FN float shadow_soft(SHADOWS map, float size, float2 uv, float z) {
+    float2 at = uv * size;
     float2 base = floor(at + 0.5f);
     float2 st = at + 0.5f - base;
-    base = (base - 0.5f) / 2048.0f;
+    base = (base - 0.5f) / size;
     float3 wx = V3(4.0f - 3.0f * st.x, 7.0f, 1.0f + 3.0f * st.x);
     float3 wy = V3(4.0f - 3.0f * st.y, 7.0f, 1.0f + 3.0f * st.y);
-    float3 ox = V3((3.0f - 2.0f * st.x) / wx.x - 2.0f, (3.0f + st.x) / 7.0f, st.x / wx.z + 2.0f) / 2048.0f;
-    float3 oy = V3((3.0f - 2.0f * st.y) / wy.x - 2.0f, (3.0f + st.y) / 7.0f, st.y / wy.z + 2.0f) / 2048.0f;
+    float3 ox = V3((3.0f - 2.0f * st.x) / wx.x - 2.0f, (3.0f + st.x) / 7.0f, st.x / wx.z + 2.0f) / size;
+    float3 oy = V3((3.0f - 2.0f * st.y) / wy.x - 2.0f, (3.0f + st.y) / 7.0f, st.y / wy.z + 2.0f) / size;
     float a = wx.x * shadow_tap(map, base + V2(ox.x, oy.x), z) + wx.y * shadow_tap(map, base + V2(ox.y, oy.x), z) + wx.z * shadow_tap(map, base + V2(ox.z, oy.x), z);
     float b = wx.x * shadow_tap(map, base + V2(ox.x, oy.y), z) + wx.y * shadow_tap(map, base + V2(ox.y, oy.y), z) + wx.z * shadow_tap(map, base + V2(ox.z, oy.y), z);
     float c = wx.x * shadow_tap(map, base + V2(ox.x, oy.z), z) + wx.y * shadow_tap(map, base + V2(ox.y, oy.z), z) + wx.z * shadow_tap(map, base + V2(ox.z, oy.z), z);
     return (a * wy.x + b * wy.y + c * wy.z) / 144.0f;
 }
 
-// Sunlight reaching `p`: a sharp map round the hero, which hands over to a wide one for the distance.
-FN float sun_at(SHADOWS near_map, SHADOWS far_map, float3 p, float3 n, WORLD) {
+// The same for 3 by 3 texels, in four taps.
+FN float shadow_quick(SHADOWS map, float size, float2 uv, float z) {
+    float2 at = uv * size;
+    float2 base = floor(at + 0.5f);
+    float2 st = at + 0.5f - base;
+    base = (base - 0.5f) / size;
+    float2 wx = V2(3.0f - 2.0f * st.x, 1.0f + 2.0f * st.x);
+    float2 wy = V2(3.0f - 2.0f * st.y, 1.0f + 2.0f * st.y);
+    float2 ox = V2((2.0f - st.x) / wx.x - 1.0f, st.x / wx.y + 1.0f) / size;
+    float2 oy = V2((2.0f - st.y) / wy.x - 1.0f, st.y / wy.y + 1.0f) / size;
+    float a = wx.x * shadow_tap(map, base + V2(ox.x, oy.x), z) + wx.y * shadow_tap(map, base + V2(ox.y, oy.x), z);
+    float b = wx.x * shadow_tap(map, base + V2(ox.x, oy.y), z) + wx.y * shadow_tap(map, base + V2(ox.y, oy.y), z);
+    return (a * wy.x + b * wy.y) / 16.0f;
+}
+
+FN bool is_close(float3 p, WORLD) { return dot(p - G.eye.xyz, p - G.eye.xyz) < 256.0f; }
+
+// Does the sun matter to a surface that faces away from it? Only if light comes through.
+FN bool meets_sun(int kind, float3 n, WORLD) { return dot(n, G.sun.xyz) > -0.1f || kind == 8 || kind == 10 || kind == 13; }
+
+// Sunlight reaching `p`: a sharp map round the hero, which hands over to a wide one that holds the
+// still scenery of the whole battlefield.
+// `fine` asks for the softer, dearer filter.
+FN float sun_at(SHADOWS near_map, SHADOWS far_map, float3 p, float3 n, bool fine, WORLD) {
     float slope = 1.3f - clamp(dot(n, G.sun.xyz), 0.0f, 1.0f);
     float3 a = project(G.light_vp[0], G.light_vp[1], G.light_vp[2], G.light_vp[3], p + n * (0.075f * slope)).xyz;
     float w = smoothstep(0.86f, 0.97f, max(fabs(a.x), fabs(a.y)));
     float s = 1.0f;
-    if (w < 1.0f) { s = shadow_soft(near_map, V2(a.x * 0.5f + 0.5f, 0.5f - a.y * 0.5f), a.z - 0.0003f); }
+    float2 at = V2(a.x * 0.5f + 0.5f, 0.5f - a.y * 0.5f);
+    if (w < 1.0f) { s = fine ? shadow_soft(near_map, 2048.0f, at, a.z - 0.0003f) : shadow_quick(near_map, 2048.0f, at, a.z - 0.0003f); }
     if (w > 0.0f) {
-        float3 b = project(G.light_far[0], G.light_far[1], G.light_far[2], G.light_far[3], p + n * (0.26f * slope)).xyz;
+        float3 b = project(G.light_far[0], G.light_far[1], G.light_far[2], G.light_far[3], p + n * (0.16f * slope)).xyz;
         float edge = smoothstep(0.90f, 0.98f, max(fabs(b.x), fabs(b.y)));
-        float f = edge < 1.0f ? shadow_soft(far_map, V2(b.x * 0.5f + 0.5f, 0.5f - b.y * 0.5f), b.z - 0.0004f) : 1.0f;
+        float f = edge < 1.0f ? shadow_quick(far_map, 4096.0f, V2(b.x * 0.5f + 0.5f, 0.5f - b.y * 0.5f), b.z - 0.0004f) : 1.0f;
         s = mix(s, mix(f, 1.0f, edge), w);
     }
     return s;
 }
 
-// Lanterns, towers and spells: the nearest few light what's round them.
+// Lanterns, towers and spells light what's round them. The tile of the picture that `p` falls in and
+// its slice of distance know which of them can reach it.
 FN float3 lamp_light(float3 p, float3 n, WORLD) {
     float3 sum = V3(0.0f, 0.0f, 0.0f);
-    for (int k = 0; k < 6; k++) {
+    float3 way = p - G.eye.xyz;
+    float z = max(dot(way, G.fwd.xyz), 0.01f);
+    int i = (int)clamp((dot(way, G.right.xyz) / (z * G.right.w) * 0.5f + 0.5f) * 24.0f, 0.0f, 23.0f);
+    int j = (int)clamp((0.5f - dot(way, G.up.xyz) / (z * G.up.w) * 0.5f) * 16.0f, 0.0f, 15.0f);
+    uint left = G.tiles[j * 24 + i] & G.slices[(int)min(log2(max(z, 1.0f)) * (32.0f / 7.0f), 31.0f)];
+    for (int count = 0; count < 32 && left != 0u; count++) {
+        int k = low_bit(left);
+        left = left & (left - 1u);
         float4 at = G.lamps[k * 2];
-        if (at.w <= 0.0f) { break; }
         float3 d = at.xyz - p;
         float far = dot(d, d) / (at.w * at.w);
         if (far >= 1.0f) { continue; }
@@ -326,7 +357,7 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     float3 v = (G.eye.xyz - p) / max(far, 0.001f);
     float3 sun = G.sun.xyz;
     float fog = fog_at(p, AIR);
-    if (bare > 0.5f) { albedo = detail_of(kind, albedo, n, q, p, smoothstep(55.0f, 12.0f, far), AIR); }
+    if (bare > 0.5f) { albedo = detail_of(kind, albedo, n, q, p, smoothstep(38.0f, 10.0f, far), AIR); }
     Look k = look_of(kind);
     k.gloss = k.gloss * exp((finish.y - 0.5f) * 2.8f);
     k.shine = k.shine * finish.y * 2.0f;
@@ -394,7 +425,8 @@ FN float4 shade_water(float3 p, float4 under, float3 bed, float depth, float sha
     float3 clear = V3(exp(path * -2.3f), exp(path * -0.62f), exp(path * -0.70f));
     float3 light = G.sky.xyz * 0.9f + G.sun_color.xyz * (0.38f * shadow) + lamp_light(p, n, AIR);
     float murk = 1.0f - exp(-path * path * 2.2f - path * 0.25f);
-    float shine = caustics(V2(bed.x, bed.z), AIR) * shadow * smoothstep(0.03f, 0.25f, below) * exp(-below * 1.2f);
+    float shine = shadow * smoothstep(0.03f, 0.25f, below) * exp(-below * 1.2f) * smoothstep(45.0f, 25.0f, length(G.eye.xyz - p));
+    if (shine > 0.02f) { shine = shine * caustics(V2(bed.x, bed.z), AIR); }
     float3 c = under.xyz * clear * (1.0f + shine * 1.1f) * (1.0f - 0.7f * murk) + mix(V3(0.050f, 0.290f, 0.260f), V3(0.012f, 0.155f, 0.185f), clamp(below * 1.3f, 0.0f, 1.0f)) * light * murk;
     float3 r = n * (2.0f * dot(n, v)) - v;
     c = mix(c, sky_color(normalize(V3(r.x, max(r.y, 0.02f), r.z)), 0.0f, AIR), fres);
@@ -460,7 +492,7 @@ FN float4 shade_fx(float2 uv, float4 color, float4 misc, float gap, WORLD) {
         float x = uv.x + (vnoise(V2(uv.y * 5.0f, misc.z * 9.0f + floor(time * 24.0f)), AIR) - 0.5f) * 0.9f;
         a = (exp(-fabs(x) * 16.0f) * 1.8f + exp(-fabs(x) * 4.0f) * 0.35f) * (1.0f - age) * smoothstep(1.0f, 0.9f, fabs(uv.y));
     }
-    else if (kind == 7) { a = ring_band(r, 0.86f, 0.10f) * 0.9f + 0.10f * step(r, 0.86f); }
+    else if (kind == 7) { a = ring_band(r, 0.86f, 0.10f) * 0.9f + 0.10f * step(r, 0.86f) * (1.0f - age); }
     else { a = smoothstep(1.0f, 0.2f, r) * 0.45f; cover = 1.0f; }
     // Glows and dust melt into what they touch.
     if (kind == 0 || kind == 4) { a = a * smoothstep(0.0f, 0.55f, gap); }
@@ -496,8 +528,8 @@ FN float4 shade_air(DEPTH d, SHADOWS far_map, float2 uv, float2 px, float2 pixel
         float2 size = V2(reach / (G.right.w * z), reach / (G.up.w * z)) * 0.5f;
         size = size * min(1.0f, 0.12f / max(size.y, 0.0001f));
         float sum = 0.0f;
-        for (int k = 0; k < 9; k++) {
-            float r = ((float)k + 0.5f) / 9.0f;
+        for (int k = 0; k < 8; k++) {
+            float r = ((float)k + 0.5f) / 8.0f;
             float a = ((float)k * 2.3999632f) + dice * 6.2831853f;
             float2 at = uv + V2(cos(a), sin(a)) * size * r;
             float3 w = view_ray(at, AIR) * view_depth(d, at, AIR) - p;
@@ -505,19 +537,19 @@ FN float4 shade_air(DEPTH d, SHADOWS far_map, float2 uv, float2 px, float2 pixel
             float fall = max(1.0f - far / (reach * reach), 0.0f);
             sum = sum + fall * max(dot(w, n) / sqrt(far + 0.0001f) - 0.12f - 0.0015f * z, 0.0f);
         }
-        open = clamp(1.0f - sum * (2.6f / 9.0f), 0.0f, 1.0f);
+        open = clamp(1.0f - sum * (2.6f / 8.0f), 0.0f, 1.0f);
         open = mix(open, 1.0f, smoothstep(60.0f, 90.0f, z));
     }
     // March toward the surface through the shadow map: air in the sun shines, air in shade doesn't.
     float len = length(ray);
     float reach = min(z * len, 60.0f);
     float shine = 0.0f;
-    for (int k = 0; k < 10; k++) {
-        float3 at = G.eye.xyz + ray * (((float)k + dice) * 0.1f * reach / len);
+    for (int k = 0; k < 7; k++) {
+        float3 at = G.eye.xyz + ray * (((float)k + dice) / 7.0f * reach / len);
         float3 b = project(G.light_far[0], G.light_far[1], G.light_far[2], G.light_far[3], at).xyz;
         shine = shine + shadow_tap(far_map, V2(b.x * 0.5f + 0.5f, 0.5f - b.y * 0.5f), b.z - 0.0004f) * exp(-max(at.y, 0.0f) * 0.10f);
     }
-    return V4(open, shine * 0.1f * (1.0f - exp(-reach * 0.022f)), z, 1.0f);
+    return V4(open, shine / 7.0f * (1.0f - exp(-reach * 0.022f)), z, 1.0f);
 }
 
 // Evens out the dice of shade_air along `step_by`, without mixing near and far.
@@ -535,7 +567,7 @@ FN float4 shade_smooth(TEX t, float2 uv, float2 step_by) {
     return V4(sum.x / all, sum.y / all, c.z, 1.0f);
 }
 
-// Halves a picture. The first time, only what outshines the scene goes on.
+// Halves a picture, or quarters it the first time, when only what outshines the scene goes on.
 FN float4 shade_shrink(TEX t, float2 uv, float2 pixel, float first) {
     float3 a = tex(t, uv + V2(-1.0f, -1.0f) * pixel).xyz;
     float3 b = tex(t, uv + V2(1.0f, -1.0f) * pixel).xyz;
@@ -563,10 +595,11 @@ FN float4 shade_spread(TEX low, TEX own, float2 uv, float2 pixel) {
 }
 
 // Full size: puts the passes together, then exposes and grades. The result is linear, 0 to 1.
+// `pixel` is half a pixel of `air`.
 FN float3 shade_final(TEX scene, TEX air, TEX glow, DEPTH d, float2 uv, float2 pixel, WORLD) {
     float4 c = tex(scene, uv);
     float z = view_depth(d, uv, AIR);
-    // Of the four half-size pixels round this one, trust those at the same distance.
+    // Of the four pixels of air round this one, trust those at the same distance.
     float2 sum = V2(0.0f, 0.0f);
     float all = 0.0f;
     for (int k = 0; k < 4; k++) {
@@ -580,7 +613,7 @@ FN float3 shade_final(TEX scene, TEX air, TEX glow, DEPTH d, float2 uv, float2 p
     float3 r = c.xyz * (1.0f - (1.0f - sum.x) * mix(0.22f, 1.0f, c.w) * smoothstep(0.0f, 0.02f, c.w));
     float toward = max(dot(normalize(view_ray(uv, AIR)), G.sun.xyz), 0.0f);
     r = r + G.sun_color.xyz * (sum.y * (0.012f + 0.16f * pow(toward, 4.0f)));
-    r = r + tex(glow, uv).xyz * 0.22f;
+    r = r + tex(glow, uv).xyz * 0.24f;
     float3 k = tonemap(r * 0.86f);
     // Cool, slightly lifted darks against warm lights.
     float l = brightness(k);
