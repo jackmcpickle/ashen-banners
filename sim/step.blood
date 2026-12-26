@@ -192,7 +192,7 @@ priv fn World.run_action(mut w: World, i: u64) {
         } else if u.kind.boss() {
             w.land(i, m)
         } else if w.live(u.target) is .Some(t) {
-            if w.gap_to(i, t) < u.reach + 1.0 {
+            if w.gap(i, t) < u.reach + 1.0 {
                 let siege = u.kind is .Captain && w.units[t].kind.fixed()
                 let _ = w.strike(t, Blow { from: w.ref_of(i), team: u.team, origin: u.pos, damage: u.power, school: if siege { .Siege } else { .Steel }, impact: m.impact, shove: m.shove })
             }
@@ -209,8 +209,6 @@ priv fn World.run_action(mut w: World, i: u64) {
     }
     if w.units[i].act is .Light | .Heavy | .Skill && w.units[i].act_t >= u.act_dur { w.act(i, .Idle, 0, 0.0) }
 }
-
-priv fn World.gap_to(w: World, i: u64, t: u64) -> f32 { w.units[i].pos.dist(w.units[t].pos) - w.units[i].radius - w.units[t].radius }
 
 /// Timers and slow damage that every unit shares.
 priv fn World.tick_unit(mut w: World, i: u64) {

@@ -23,7 +23,8 @@ priv fn World.pick(w: World, i: u64, r: f32, mut found: Vec<u64>) -> Ref {
     best
 }
 
-priv fn World.gap(w: World, i: u64, t: u64) -> f32 {
+/// The bare ground between two bodies; negative when they overlap.
+fn World.gap(w: World, i: u64, t: u64) -> f32 {
     w.units[i].pos.dist(w.units[t].pos) - w.units[i].radius - w.units[t].radius
 }
 
