@@ -133,6 +133,8 @@ static void unpack_channel(const uint8_t *b, float out[16]) {
 static float3 unpack_565(unsigned c) { return V3((c >> 11) / 31.0f, (c >> 5 & 63) / 63.0f, (c & 31) / 31.0f); }
 static float to_linear(float c) { return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f); }
 
+static uint8_t to_screen(float c) { return (uint8_t)((c <= 0.0031308f ? c * 12.92f : 1.055f * powf(c, 1 / 2.4f) - 0.055f) * 255 + 0.5f); }
+
 // The 16 texels of a block, in linear light if it holds colour.
 static void unpack(uint32_t kind, const uint8_t *b, float4 out[16]) {
     if (kind == AB_COLOR) {
@@ -512,7 +514,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         for (uint32_t i = 0; i < W * H; i++) {
             float3 c = clamp(out[i], 0.0f, 1.0f);
             // Shading works in linear light; the screen wants sRGB.
-            uint8_t b[3] = {(uint8_t)(powf(c.x, 1 / 2.2f) * 255 + 0.5f), (uint8_t)(powf(c.y, 1 / 2.2f) * 255 + 0.5f), (uint8_t)(powf(c.z, 1 / 2.2f) * 255 + 0.5f)};
+            uint8_t b[3] = {to_screen(c.x), to_screen(c.y), to_screen(c.z)};
             fwrite(b, 1, 3, f);
         }
         ok = fclose(f) == 0;

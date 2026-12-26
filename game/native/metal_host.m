@@ -3,6 +3,7 @@
 // frames render to a texture that ab_capture saves as a PNG.
 #import <AppKit/AppKit.h>
 #import <ImageIO/ImageIO.h>
+#import <IOKit/IOKitLib.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -11,12 +12,6 @@
 #include "common.h"
 
 enum { TEXTURES = 4, FLIGHT = 3, SAMPLES = 4, GLOWS = 8, PIECES = 256 };
-// The scene is drawn with at most this many pixels, about four fifths of the way along each
-// side of a 2560 by 1600 window, and scaled
-// up to anything larger. The HUD is always drawn at full size.
-static const double MOST_PIXELS = 2.7e6;
-// When the GPU needs longer than this on average, the scene drops to fewer pixels to keep 60 frames a second.
-static const double SLOW_MS = 15.5;
 
 #define SHADE_SRC(...) #__VA_ARGS__
 static const char *shade_src =
@@ -70,7 +65,7 @@ static id<MTLDepthStencilState> d_write, d_read, d_off;
 static id<MTLTexture> t_grain, t_near, t_far, t_far_next, t_color, t_depth, t_out, slots[TEXTURES];
 static id<MTLTexture> t_scene, t_flat, t_air, t_half, glow_down[GLOWS], glow_up[GLOWS];  // t_flat: the depth of t_scene
 static NSUInteger glows;
-static int coarse;           // how many times the scene has dropped to fewer pixels
+static AbPace pace;
 static _Atomic double took;  // milliseconds of GPU time for the last finished frame
 static id<MTLBuffer> insts[FLIGHT], quads[FLIGHT], bodies[FLIGHT], bones[FLIGHT];
 typedef struct Model { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span[2]; } Model;  // set: one more than its number, or 0; span: see dressed_v
@@ -205,11 +200,27 @@ static void make_menu(void) {
     NSApp.mainMenu = bar;
 }
 
+// How many cores the GPU has, or 0 if macOS won't say.
+static int gpu_cores(void) {
+    int n = 0;
+    io_service_t gpu = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AGXAccelerator"));
+    if (!gpu) return 0;
+    CFTypeRef count = IORegistryEntryCreateCFProperty(gpu, CFSTR("gpu-core-count"), kCFAllocatorDefault, 0);
+    if (count && CFGetTypeID(count) == CFNumberGetTypeID()) CFNumberGetValue(count, kCFNumberIntType, &n);
+    if (count) CFRelease(count);
+    IOObjectRelease(gpu);
+    return n;
+}
+
 int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
     @autoreleasepool {
         shot_mode = shot;
         shot_w = w;
         shot_h = h;
+        // The smallest chips start a step down, and unknown ones do too.
+        pace.step = gpu_cores() > 8 ? 0 : 2;
+        const char *step = shot ? getenv("ASHEN_STEP") : NULL;
+        if (step) pace.step = MIN(MAX(atoi(step), 0), AB_STEPS - 1);
         const char *pixels = shot ? getenv("ASHEN_PIXELS") : NULL;
         if (pixels && (sscanf(pixels, "%ux%u", &shot_w, &shot_h) != 2 || !shot_w || !shot_h || shot_w > 8192 || shot_h > 8192)) {
             NSLog(@"Ashen Banners: ASHEN_PIXELS should look like 2560x1600");
@@ -436,8 +447,12 @@ int32_t ab_capture(const uint8_t *path, size_t n) {
     return shot_path ? 0 : -1;
 }
 
+static int grown;
 static id<MTLBuffer> room(id<MTLBuffer> __strong *slot, size_t bytes) {
-    if (!*slot || (*slot).length < bytes) *slot = [device newBufferWithLength:MAX(bytes * 3 / 2, (size_t)65536) options:MTLResourceStorageModeShared];
+    if (!*slot || (*slot).length < bytes) {
+        *slot = [device newBufferWithLength:MAX(bytes * 3 / 2, (size_t)65536) options:MTLResourceStorageModeShared];
+        grown++;
+    }
     return *slot;
 }
 
@@ -565,18 +580,8 @@ static int32_t save_png(id<MTLBuffer> buf, NSUInteger w, NSUInteger h, NSUIntege
     return ok ? 1 : -1;
 }
 
-// Once a frame: every 90 of them, decides whether the GPU is keeping up.
-static void keep_pace(void) {
-    static double sum;
-    static int n;
-    sum += atomic_load(&took);
-    if (++n < 90) return;
-    if (sum / n > SLOW_MS && coarse < 3) coarse++;
-    sum = n = 0;
-}
-
 static void size_targets(NSUInteger w, NSUInteger h) {
-    double fit = MIN(1.0, sqrt(MOST_PIXELS / ((double)w * h))) * pow(0.84, coarse);
+    double fit = MIN(1.0, sqrt(ab_most_pixels[pace.step] / ((double)w * h)));
     w = MAX(1, (NSUInteger)(w * fit));
     h = MAX(1, (NSUInteger)(h * fit));
     if (t_scene && t_scene.width == w && t_scene.height == h) return;
@@ -841,6 +846,43 @@ static double time_stage(int n, int stage, double *slow, double *worst, void (^d
     return ms[n / 2];
 }
 
+// Draws whole frames with a command buffer for each stage, and prints the slowest with where their
+// time went. `apart` is time between our stages, when the GPU did something else or nothing.
+static void show_slowest(int n, void (^draw)(id<MTLCommandBuffer>, int)) {
+    enum { WARM = 10, SHOWN = 5 };
+    double (*ms)[STAGE_COUNT + 2] = calloc(n, sizeof *ms);  // the stages, apart, the sum
+    if (!ms) return;
+    for (int k = -WARM; k < n; k++)  {
+        NSMutableArray<id<MTLCommandBuffer>> *all = [NSMutableArray new];
+        for (int s = 0; s < STAGE_COUNT; s++) {
+            id<MTLCommandBuffer> cb = [queue commandBuffer];
+            draw(cb, s);
+            [cb commit];
+            [all addObject:cb];
+        }
+        [all.lastObject waitUntilCompleted];
+        if (k < 0) {
+            if (k < 3 - WARM) fprintf(stderr, "%s %.2f%s", k == -WARM ? "  first frames:" : "", (all.lastObject.GPUEndTime - all[0].GPUStartTime) * 1000, k == 2 - WARM ? "\n" : ",");
+            continue;
+        }
+        for (int s = 0; s < STAGE_COUNT; s++) {
+            ms[k][s] = (all[s].GPUEndTime - all[s].GPUStartTime) * 1000;
+            if (s) ms[k][STAGE_COUNT] += MAX(all[s].GPUStartTime - all[s - 1].GPUEndTime, 0) * 1000;
+        }
+        ms[k][STAGE_COUNT + 1] = (all.lastObject.GPUEndTime - all[0].GPUStartTime) * 1000;
+    }
+    fprintf(stderr, "  slowest of %d frames, stage by stage as listed above, then apart, then the frame:\n", n);
+    for (int shown = 0; shown < MIN(SHOWN, n); shown++) {
+        int worst = 0;
+        for (int k = 1; k < n; k++) if (ms[k][STAGE_COUNT + 1] > ms[worst][STAGE_COUNT + 1]) worst = k;
+        fprintf(stderr, "   %4d:", worst);
+        for (int s = 0; s < STAGE_COUNT + 2; s++) fprintf(stderr, " %5.2f", ms[worst][s]);
+        fprintf(stderr, "\n");
+        ms[worst][STAGE_COUNT + 1] = 0;
+    }
+    free(ms);
+}
+
 // ASHEN_TIME=n draws the captured frame n times more, one at a time, and prints what the GPU took:
 // first whole, then stage by stage. Stages overlap in a whole frame, so they add up to more.
 static void time_frames(int n, double looking, void (^draw)(id<MTLCommandBuffer>, int)) {
@@ -870,7 +912,33 @@ static void time_frames(int n, double looking, void (^draw)(id<MTLCommandBuffer>
         }
         fprintf(stderr, "  %s: %zu triangles in %zu instances and %zu draws\n", v == CAMERA ? "camera" : STAGES[v], tris, things, views[v].count);
     }
+    show_slowest(n, draw);
     fprintf(stderr, "  cpu: culling and copying %.2f ms\n", looking);
+}
+
+// ASHEN_LOG=1 prints every live frame that came late, with what it was doing, and a line every ten
+// seconds. `grew` counts buffers that had to be made larger.
+static void log_frame(double cpu, int grew) {
+    static double last, shown, worst, sum;
+    static int frames, late;
+    static long all;
+    double now = CACurrentMediaTime() * 1000, gap = last ? now - last : 0, gpu = atomic_load(&took);
+    last = now;
+    all++;
+    if (!shown) shown = now;
+    if (!gap) return;
+    frames++;
+    sum += gap;
+    worst = MAX(worst, gap);
+    if (gap > 20) {
+        late++;
+        fprintf(stderr, "late: frame %ld after %.1f ms; host %.1f ms, last gpu frame %.1f ms, size step %d, %d buffers grew%s\n", all, gap, cpu, gpu, pace.step, grew, still.drawing ? ", redrawing the wide shadows" : "");
+    }
+    if (now - shown < 10000) return;
+    fprintf(stderr, "%d frames, %.1f ms on average, worst %.1f, %d late; last gpu frame %.1f ms, size step %d\n", frames, sum / frames, worst, late, gpu, pace.step);
+    shown = now;
+    worst = sum = 0;
+    frames = late = 0;
 }
 
 int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq,
@@ -892,7 +960,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
             drawable = [layer nextDrawable];
             if (!drawable) return 2;
         } else if (!t_out) t_out = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, 1, MTLTextureUsageRenderTarget);
-        keep_pace();
+        if (!shot_mode) ab_keep_pace(&pace, atomic_load(&took));
         size_targets(w, h);
         dispatch_semaphore_wait(flight, DISPATCH_TIME_FOREVER);
         NSUInteger f = frame_no++ % FLIGHT;
@@ -946,6 +1014,8 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         }
         if (drawable) [cb presentDrawable:drawable];
         [cb commit];
+        if (drawable && getenv("ASHEN_LOG")) log_frame((CACurrentMediaTime() - began) * 1000, grown);
+        grown = 0;
         if (!back) return 0;
         [cb waitUntilCompleted];
         if (cb.error) {

@@ -36,6 +36,7 @@ typedef struct {
     float fog[4];                       // w: density
     float right[4], up[4], fwd[4];      // camera axes; w: half the view's width and height at distance 1
     float screen[4];                    // width, height in points; near and far planes
+    float weather[4];                   // where the hero is: how much night, sunset; the rest is spare
     float lamps[256];                   // 32 lights, brightest first: place and reach, then colour
 } AbGlobals;
 typedef struct {
@@ -55,7 +56,7 @@ _Static_assert(sizeof(AbPoint) == 32, "AbPoint");
 _Static_assert(sizeof(AbBone) == 48, "AbBone");
 _Static_assert(sizeof(AbBody) == 48, "AbBody");
 _Static_assert(sizeof(AbQuad) == 64, "AbQuad");
-_Static_assert(sizeof(AbGlobals) == 1376, "AbGlobals");
+_Static_assert(sizeof(AbGlobals) == 1392, "AbGlobals");
 _Static_assert(sizeof(AbInput) == 56, "AbInput");
 
 int32_t ab_open(uint32_t width, uint32_t height, uint32_t shot);

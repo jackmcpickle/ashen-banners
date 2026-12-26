@@ -8,7 +8,9 @@
 ///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..3 casts that skill just before
 ///   ASHEN_YAW, ASHEN_PITCH and ASHEN_DIST place the camera; ASHEN_X and ASHEN_Y (metres) move your champion first
 ///   ASHEN_PIXELS=2560x1600 the size to draw a capture at   ASHEN_TIME=n  draw it n times and print the time each stage takes
+///   ASHEN_STEP=0..4   draw the scene with fewer pixels, as the game does when the GPU can't keep up
 ///   ASHEN_SMOKE=secs  open the window, start a match, play itself for that long, then exit
+///   ASHEN_LOG=1       while playing, print frames that came late and why, and a summary every ten seconds
 namespace game
 
 @derive(Copy, Eq)
@@ -259,6 +261,7 @@ priv fn upload_still(stage: scene.Stage, w: sim.World) needs { Host } {
 }
 
 priv fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } {
+    stage.frame.snow(stage.cam, stage.time)
     stage.frame.seal()
     let g = scene.globals(stage.cam, stage.time, sw, sh, stage.focus, 1.0)
     g.lamps = stage.frame.lamps(stage.focus)
