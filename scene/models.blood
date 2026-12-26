@@ -1,8 +1,6 @@
 /// Every mesh in the game, built from code at start-up. Mesh numbers are the `M_*` constants.
 namespace scene
 
-/// Cinder's citadel. Jade's is `M_CITADEL`.
-pub const M_KEEP: u64 = 0
 pub const M_BALL: u64 = 3
 pub const M_WILLOW: u64 = 4
 /// A tapering metre that hangs from the origin.
@@ -17,7 +15,6 @@ pub const M_SPEAR: u64 = 12
 pub const M_PINE: u64 = 13
 pub const M_MAPLE: u64 = 14
 pub const M_ROCK: u64 = 15
-pub const M_TOWER: u64 = 16
 pub const M_CITADEL: u64 = 17
 pub const M_BUSH: u64 = 18
 pub const M_LANTERN: u64 = 19
@@ -33,7 +30,6 @@ pub const M_TERRAIN: u64 = 27
 pub const M_WALL: u64 = 28
 pub const M_STELE: u64 = 29
 pub const M_WELL: u64 = 30
-pub const M_GATE: u64 = 31
 pub const M_RUIN: u64 = 32
 pub const M_ARROW: u64 = 33
 pub const M_BAMBOO: u64 = 34
@@ -89,7 +85,6 @@ pub fn build_mesh(id: u64) -> Mesh {
     if id >= M_THIGH && id <= M_SERPENT_JAW { return troop_part(id) }
     let m = Mesh.new()
     match id {
-        0 => citadel_cinder(mut m)
         3 => {
             m.tint(1.0, TINT)
             m.ball(Mat.id(), 8, 12, 0.0, 1)
@@ -99,10 +94,10 @@ pub fn build_mesh(id: u64) -> Mesh {
             m.drum(Mat.id().rot_x(sim.PI), 0.5, 0.36, 0.0, 1.0, 9, true)
         }
         6 | 7 | 8 | 9 | 10 | 11 | 12 | 33 => weapon(mut m, id)
-        15 => rock(mut m), 16 => tower_jade(mut m, true), 17 => citadel_jade(mut m)
+        15 => rock(mut m), 17 => citadel(mut m)
         19 => lantern(mut m), 20 => banner(mut m), 21 => cloth(mut m, false), 22 => cloth(mut m, true)
         23 => snag(mut m), 24 => fern(mut m), 25 => square(mut m), 26 => lake(mut m)
-        28 => cracked_wall(mut m), 29 => seal_stone(mut m), 30 => well(mut m), 31 => gate(mut m), 32 => ruin(mut m)
+        28 => cracked_wall(mut m), 29 => seal_stone(mut m), 30 => well(mut m), 32 => ruin(mut m)
         106 => grass(mut m), 107 => reeds(mut m), 108 => flowers(mut m), 109 => lilies(mut m)
         112 => log(mut m), 113 => far_range(mut m), 114 => flags(mut m), 116 => shrine(mut m), 117 => stakes(mut m)
         118 => relics(mut m), 119 => cart(mut m), 120 => rick(mut m), 121 => post_lamp(mut m), 122 => brazier(mut m), 123 => guardian(mut m)

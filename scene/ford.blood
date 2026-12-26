@@ -42,9 +42,26 @@ pub const K_SPIRE: u64 = 31
 pub const K_QUAY: u64 = 34
 pub const K_WHARF: u64 = 35
 pub const K_SAMPAN: u64 = 36
-/// The masonry under the watchtowers: Jade's, then Cinder's.
 pub const K_TOWER_FOOT: u64 = 37
-pub const KIT: u64 = 39
+/// Cinder's flag; Jade's is `K_PENNANT`.
+pub const K_PENNANT_C: u64 = 38
+/// Iron Pass: see `pass.blood`.
+pub const K_CURTAIN: u64 = 39
+pub const K_BASTION: u64 = 40
+/// A tower wide enough to serve two gates.
+pub const K_BASTION_WIDE: u64 = 41
+pub const K_SLITS: u64 = 42
+pub const K_GATE_STONE: u64 = 43
+pub const K_GATE_HALL: u64 = 44
+pub const K_DOOR: u64 = 45
+pub const K_FIRE_BOWL: u64 = 46
+pub const K_BARRIER: u64 = 47
+/// A long banner for a wall: Jade's, then Cinder's.
+pub const K_HANGING: u64 = 48
+pub const K_MASK: u64 = 50
+/// Old paving stones sunk in a road.
+pub const K_SETTS: u64 = 51
+pub const KIT: u64 = 52
 
 /// The bridge runs along x, `BRIDGE_L` to each side of the middle, and its road is `BRIDGE_W` to
 /// each side of the centre line.
@@ -62,7 +79,8 @@ const BRONZE: V3 = V3 { x: 0.560, y: 0.360, z: 0.120 }
 /// down to which each one serves.
 pub fn kit_levels(id: u64) -> Vec<f32> {
     match id {
-        K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 31 | 32 | 33 => [0.62, 0.0], 28 | 29 => [0.62, 0.26, 0.0], 37 | 38 => [0.30, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.13, 0.0], K_PENNANT => [0.30, 0.0], K_DOCK => [0.34, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
+        K_BRIDGE => [0.42, 0.0], 1 | 2 | 3 => [0.24, 0.070, 0.0], 14 | 15 | 16 => [0.95, 0.36, 0.0], 31 | 32 | 33 => [0.62, 0.0], 28 | 29 => [0.62, 0.26, 0.0], K_TOWER_FOOT => [0.30, 0.0], K_PENNANT_C => [0.30, 0.0], K_CURTAIN => [0.24, 0.0], K_BASTION | K_BASTION_WIDE => [0.42, 0.0], K_GATE_STONE => [0.50, 0.0]
+        K_GATE_HALL => [0.55, 0.0], K_DOOR => [0.24, 0.0], K_FIRE_BOWL => [0.12, 0.0], K_BARRIER => [0.12, 0.0], 48 | 49 => [0.10, 0.0], K_MASK => [0.14, 0.045, 0.0], K_PILLAR => [0.13, 0.045, 0.0], K_RAIL => [0.12, 0.04, 0.0], K_FOOT => [0.20, 0.07, 0.0], K_PEBBLES => [0.32, 0.13, 0.0], K_PENNANT => [0.30, 0.0], K_DOCK => [0.34, 0.0], K_ROAD => [0.70, 0.0], K_WALLS => [0.42, 0.0], K_HULL => [0.50, 0.0]
         8 | 9 => [0.80, 0.42, 0.17, 0.0], K_PLUMES => [0.22, 0.0], K_QUAY => [0.60, 0.0], K_SAMPAN => [0.30, 0.0], K_JUNK => [0.50, 0.0], K_CLOUD_PINE => [0.40, 0.0]
         K_MAPLE => [0.85, 0.48, 0.20, 0.0], K_WILLOW => [0.70, 0.34, 0.0], K_PINE => [0.85, 0.50, 0.0], K_BUSH => [0.34, 0.17, 0.0], K_GROVE => [0.72, 0.40, 0.0], _ => [0.0]
     }
@@ -71,17 +89,17 @@ pub fn kit_levels(id: u64) -> Vec<f32> {
 /// The tile a piece wears, if any.
 pub fn kit_wear(id: u64) -> Option<Wear> {
     match id {
-        K_ROAD | K_QUAY => .Some(Wear { tile: T_PAVING }), K_WHARF | K_WALLS | 37 | 38 => .Some(Wear { tile: T_ASHLAR }), K_HULL => .Some(Wear { tile: T_TIMBER })
+        K_ROAD | K_QUAY => .Some(Wear { tile: T_PAVING }), K_WHARF | K_WALLS | K_TOWER_FOOT | K_CURTAIN | K_BASTION | K_BASTION_WIDE | K_GATE_STONE => .Some(Wear { tile: T_ASHLAR }), K_HULL => .Some(Wear { tile: T_TIMBER })
         K_BRIDGE | K_PILLAR | K_RAIL | K_FOOT => .Some(Wear { tile: T_DRESSED }), K_DOCK | K_BOLLARD | K_SAMPAN => .Some(Wear { tile: T_GRAIN })
         1 | 2 | 3 => .Some(Wear { tile: T_ROCK, scale: 0.7 }), 14 | 15 | 16 | 31 | 32 | 33 => .Some(Wear { tile: T_ROCK, scale: 9.0 }), _ => .None
     }
 }
 
-/// The sculpted model that a piece is loaded from, in assets/ford, or "" for one built here.
+/// The sculpted model that a piece is loaded from, in assets, or "" for one built here.
 pub fn kit_file(id: u64) -> str {
     match id {
-        1 => "boulder1", 2 => "boulder2", 3 => "boulder3", 14 => "peak1", 15 => "peak2", 16 => "peak3", 31 => "spire1", 32 => "spire2", 33 => "spire3"
-        K_PILLAR => "pillar", K_RAIL => "rail", K_FOOT => "pier", _ => ""
+        1 => "ford/boulder1", 2 => "ford/boulder2", 3 => "ford/boulder3", 14 => "ford/peak1", 15 => "ford/peak2", 16 => "ford/peak3", 31 => "ford/spire1", 32 => "ford/spire2", 33 => "ford/spire3", K_MASK => "pass/mask"
+        K_PILLAR => "ford/pillar", K_RAIL => "ford/rail", K_FOOT => "ford/pier", _ => ""
     }
 }
 
@@ -93,16 +111,17 @@ pub fn kit_part(id: u64, level: u64) -> Mesh {
         K_PEBBLES => pebble_bed(mut m, [30u64, 12, 6][level], close)
         K_ROAD => road(mut m, close), K_WALLS => bridge_faces(mut m, close), K_HULL => hull(mut m, close)
         8 | 9 => bamboo_stand(mut m, id + 5, [6u64, 6, 5, 4][level], [8u64, 7, 6, 4][level], 3 - level)
-        K_PLUMES => plume_grass(mut m, if close { 26 } else { 9 }, if close { 7 } else { 3 }), K_PENNANT => pennant(mut m, close), K_DOCK => dock(mut m, close)
+        K_PLUMES => plume_grass(mut m, if close { 26 } else { 9 }, if close { 7 } else { 3 }), K_PENNANT => pennant(mut m, false, close), K_PENNANT_C => pennant(mut m, true, close), K_DOCK => dock(mut m, close)
         K_JUNK => junk(mut m, close), K_FALLS => falls(mut m)
         K_CLOUD_PINE => cloud_pine(mut m, close), K_BOLLARD => bollard(mut m), K_SEDGE => sedge(mut m)
         K_MAPLE => broadleaf(mut m, level), K_WILLOW => willow(mut m, level)
         K_PINE => { if level < 2 { pine(mut m, close) } else { pine_far(mut m) } }
         K_QUAY => quay_road(mut m, close), K_WHARF => wharf(mut m), K_SAMPAN => sampan(mut m, close)
-        37 => tower_foot(mut m, false, close), 38 => tower_foot(mut m, true, close)
+        K_TOWER_FOOT => tower_foot(mut m, close), K_CURTAIN => curtain(mut m, close), K_BASTION => bastion(mut m, TOWER_R, close), K_BASTION_WIDE => bastion(mut m, 2.50, close)
+        K_SLITS => bastion_trim(mut m), K_GATE_STONE => gate_stone(mut m, close), K_GATE_HALL => gate_hall(mut m, close), K_DOOR => gate_door(mut m, close)
+        K_FIRE_BOWL => fire_bowl(mut m, close), K_BARRIER => barrier(mut m, close), 48 | 49 => hanging(mut m, id == 49, close), K_SETTS => setts(mut m)
         K_BUSH => bush(mut m, level), K_GROVE => grove(mut m, level)
-        28 => { if level < 2 { tower_jade(mut m, close) } else { tower_far(mut m, false) } }
-        29 => { if level < 2 { tower_cinder(mut m, close) } else { tower_far(mut m, true) } }
+        28 | 29 => { if level < 2 { watchtower(mut m, close, id == 29) } else { tower_far(mut m) } }
         _ => {}
     }
     move m
@@ -587,8 +606,8 @@ priv fn bollard(mut m: Mesh) {
     lashing(mut m, o, 0.165, 0.30, 4)
 }
 
-/// A pole with a cross-piece, lashed, and a forked flag bearing a wave. Cloth in the instance's tint.
-priv fn pennant(mut m: Mesh, close: bool) {
+/// A pole with a cross-piece, lashed, and a side's flag. Cloth in the instance's tint.
+priv fn pennant(mut m: Mesh, cinder: bool, close: bool) {
     let o = Mat.id()
     m.own(v3(0.20, 0.125, 0.065), WOODEN)
     m.drum(o, 0.060, 0.050, -0.4, 3.95, 9, true)
@@ -607,7 +626,7 @@ priv fn pennant(mut m: Mesh, close: bool) {
         let v = j.to_f32() / (rows - 1).to_f32()
         for i in 0..cols {
             let u = i.to_f32() / (cols - 1).to_f32() * 2.0 - 1.0
-            let fork = 1.45 + sim.fabs(u) * 0.95 - (1.0 - sim.fabs(u)) * 0.15 + std.f32.sin(u * 23.0) * 0.055
+            let fork = 1.05 + flag_foot(u, cinder) * 1.9 + std.f32.sin(u * 23.0) * 0.055
             let fold = std.f32.sin(u * 8.0 + v * 2.2) * 0.045 * (0.4 + v) + std.f32.sin(v * 4.6 + u * 1.1) * 0.11 * v
             let p = v3(0.06 + fold, 3.66 - v * fork, u * (0.62 - v * 0.10))
             out.push(p)
@@ -622,19 +641,9 @@ priv fn pennant(mut m: Mesh, close: bool) {
         let k = 0.80 + 0.25 * std.f32.cos(p.z * 26.0) * 0.5 + 0.12 * (p.y - 2.4)
         if u > 0.86 || p.y > 3.58 { v3(1.0, 1.0, 1.0).mul(1.55) } else { v3(k, k, k) }
     })
-    // The wave, in pale silk on both faces.
-    m.own(v3(0.62, 0.66, 0.52), FLAG)
-    for s in 0..2u64 {
-        let x: f32 = if s == 0 { 0.155 } else { -0.050 }
-        let at = o.move_by(x, 2.92, 0.0).rot_y(sim.PI * 0.5)
-        let f = at.scale(1.0, 1.0, 0.22)
-        m.tube(f, [v3(-0.40, -0.10, 0.0), v3(-0.20, -0.04, 0.0), v3(0.02, 0.12, 0.0), v3(0.20, 0.30, 0.0), v3(0.34, 0.26, 0.0), v3(0.34, 0.12, 0.0), v3(0.24, 0.10, 0.0)], [0.012, 0.055, 0.090, 0.085, 0.060, 0.036, 0.010], 6)
-        m.tube(f, [v3(-0.02, 0.33, 0.0), v3(0.08, 0.44, 0.0), v3(0.22, 0.48, 0.0)], [0.010, 0.034, 0.008], 5)
-        for k in 0..2u64 {
-            let y = -0.20 - k.to_f32() * 0.15
-            m.tube(f, [v3(-0.38, y - 0.03, 0.0), v3(-0.16, y + 0.05, 0.0), v3(0.08, y - 0.03, 0.0), v3(0.34, y + 0.06, 0.0)], [0.010, 0.036, 0.036, 0.010], 5)
-        }
-    }
+    // The emblem, in pale silk on both faces.
+    m.own(v3(0.66, 0.66, 0.54), FLAG)
+    for x in [0.155f32, -0.050] { emblem(mut m, o.move_by(x, 2.88, 0.0).rot_y(sim.PI * 0.5), 0.36, cinder) }
 }
 
 /// Four metres of jetty along x on roped piles, its deck half a metre over the water.
@@ -1004,4 +1013,39 @@ priv fn sampan(mut m: Mesh, close: bool) {
     m.tube(Mat.id(), [v3(-1.7, 0.95, 0.10), v3(-2.5, 0.48, 0.16), v3(-3.5, -0.20, 0.22)], [0.026, 0.030, 0.055], 6)
     m.own(v3(0.300, 0.205, 0.100), CLOTH)
     for (x, z, r) in [(1.35f32, 0.12f32, 0.20f32), (1.68, -0.14, 0.16)] { m.loft(Mat.id().move_by(x, 0.08, z), [ring(0.0, r * 0.75, r * 0.75), ring(r, r, r), ring(r * 1.5, r * 0.86, r * 0.86), ring(r * 1.42, r * 0.70, r * 0.70)], 10) }
+}
+
+/// A cluster of old paving stones, no two alike, sunk so that only their worn faces show. It's longer
+/// along x, the way a road goes.
+priv fn setts(mut m: Mesh) {
+    let rng = sim.Rng.new(1201)
+    for row in 0..5u64 {
+        let x: f32 = -1.5 + rng.span(0.0, 0.5)
+        let z = (row.to_f32() - 2.0) * 0.44
+        while x < 1.5 {
+            let r = rng.span(0.17, 0.27)
+            // Thinner toward the ends and sides of the patch.
+            let edge = sim.fabs(x) / 1.7 + sim.fabs(z) / 2.2
+            if rng.unit() > edge * 0.85 {
+                let c = v3(x + r, rng.span(-0.004, 0.014), z + rng.span(-0.06, 0.06))
+                let n: u64 = 5 + rng.next() % 3
+                let turn = rng.span(0.0, 3.0)
+                m.tint(rng.span(0.78, 1.16), SOIL)
+                let mid = m.vert(c.add(v3(0.0, 0.012, 0.0)), v3(0.0, 1.0, 0.0))
+                let rim: Vec<u32> = []
+                for i in 0..n {
+                    let (s, co) = std.f32.sin_cos(turn - i.to_f32() / n.to_f32() * sim.TAU)
+                    let k = r * rng.span(0.82, 1.10)
+                    rim.push(m.vert(c.add(v3(co * k * 1.15, 0.006, s * k * 0.86)), v3(co * 0.25, 1.0, s * 0.25)))
+                }
+                let foot: Vec<u32> = []
+                for i in rim { foot.push(m.vert(v3(m.verts[i.to_u64()].px * 1.0, -0.06, m.verts[i.to_u64()].pz), v3(m.verts[i.to_u64()].nx, 0.5, m.verts[i.to_u64()].nz))) }
+                for i in 0..n {
+                    let j = (i + 1) % n
+                    for v in [mid, rim[i], rim[j], rim[i], foot[i], rim[j], rim[j], foot[i], foot[j]] { m.idx.push(v) }
+                }
+            }
+            x += r * 2.2
+        }
+    }
 }

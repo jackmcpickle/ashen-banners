@@ -106,7 +106,7 @@ priv fn Stage.hides(s: Stage, at: V3, girth: f32, top: f32) -> bool {
     // Shoulders of the view in front of the lens, then the line to the hero.
     let near_lens = to.length() - girth
     // Close to the lens, anything tall whose far side still rises well above the picture's lower edge.
-    if top < 1.8 && near_lens > 0.8 { return false }
+    if top < 1.8 && at.y < 2.5 && near_lens > 0.8 { return false }
     if near_lens < 9.0 && (ahead > -girth || near_lens < 1.0) {
         let (down, across) = (0.0 - s.cam.fwd.y, std.f32.sqrt(sim.fmax(1.0 - s.cam.fwd.y * s.cam.fwd.y, 0.01)))
         let half = std.f32.tan(s.cam.fov * 0.5) * 0.62

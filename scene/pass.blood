@@ -1,0 +1,288 @@
+/// Iron Pass: the kit for the walls round each fortress. Curtain wall, towers, a gatehouse over each
+/// lane with its doors thrown open, fire bowls, and the flags of whoever holds it. Stone is the same
+/// dark grey for both sides; doors, roof trim and cloth take the instance's colour.
+///
+/// Gates face +x, outward, with the lane running under them along x.
+namespace scene
+
+const GRANITE: V3 = V3 { x: 0.60, y: 0.60, z: 0.64 }
+const GILT: V3 = V3 { x: 0.640, y: 0.400, z: 0.120 }
+const SLATE: V3 = V3 { x: 0.085, y: 0.088, z: 0.105 }
+
+/// The opening that the gatehouse is drawn for. It's stretched to the real one.
+pub const GATE_W: f32 = 10.0
+/// How high the wall walk stands, and how far a tower reaches from its middle.
+pub const WALK: f32 = 4.7
+pub const TOWER_R: f32 = 1.75
+
+/// A row of merlons along z from -`half` to `half`, each with a sloped coping that holds the snow.
+priv fn merlons(mut m: Mesh, at: Mat, half: f32, y: f32, n: u64, thick: f32) {
+    let gap = half * 2.0 / n.to_f32()
+    for k in 0..n {
+        let f = at.move_by(0.0, 0.0, -half + (k.to_f32() + 0.5) * gap)
+        m.own(GRANITE.mul(0.94 + (k * 5 % 3).to_f32() * 0.07), STONE)
+        m.block(f, thick, gap * 0.31, y, y + 0.66, 1.0, 1.0)
+        m.own(GRANITE.mul(1.18), STONE)
+        m.slab(f, thick + 0.06, gap * 0.31 + 0.06, y + 0.64, y + 0.80, 0.055)
+    }
+}
+
+/// Two metres of wall along z, outer face at +x: battered foot, string course, merlons.
+priv fn curtain(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    m.own(GRANITE.mul(0.92), STONE)
+    m.block(o, 1.02, 1.03, -1.6, 1.0, 0.84, 1.0)
+    m.own(GRANITE, STONE)
+    m.block(o, 0.80, 1.03, 0.9, WALK, 0.94, 1.0)
+    if !close {
+        m.block(o.move_by(0.62, 0.0, 0.0), 0.20, 0.34, WALK, WALK + 1.10, 1.0, 1.0)
+        return
+    }
+    m.own(GRANITE.mul(1.15), STONE)
+    m.slab(o.move_by(0.02, 0.0, 0.0), 0.92, 1.03, WALK - 0.20, WALK, 0.04)
+    // Parapet with merlons outside, a kerb inside.
+    m.own(GRANITE.mul(0.96), STONE)
+    m.block(o.move_by(0.66, 0.0, 0.0), 0.18, 1.03, WALK, WALK + 0.34, 1.0, 1.0)
+    merlons(mut m, o.move_by(0.66, 0.0, 0.0), 1.0, WALK + 0.34, 2, 0.18)
+    m.own(GRANITE.mul(0.96), STONE)
+    m.block(o.move_by(-0.72, 0.0, 0.0), 0.12, 1.03, WALK, WALK + 0.26, 1.0, 1.0)
+}
+
+/// A square tower, `half` to each side along z, that leans in as it rises and flares at the top.
+priv fn bastion(mut m: Mesh, half: f32, close: bool) {
+    let o = Mat.id()
+    let r = TOWER_R
+    let top: f32 = 8.0
+    let lean = (half - 0.28) / half
+    m.own(GRANITE.mul(0.88), STONE)
+    m.block(o, r + 0.16, half + 0.16, -1.6, 0.75, 0.96, 0.96)
+    m.own(GRANITE, STONE)
+    m.block(o, r, half, 0.7, top, (r - 0.28) / r, lean)
+    m.own(GRANITE.mul(1.12), STONE)
+    m.block(o, r - 0.20, half - 0.20, top - 0.45, top, 1.16, 1.0 + 0.24 / half)
+    m.slab(o, r + 0.05, half + 0.05, top - 0.02, top + 0.16, 0.05)
+    let across = std.f32.round(half * 1.15).to_u64()
+    for k in 0..4u64 {
+        let f = o.rot_y(k.to_f32() * sim.PI * 0.5)
+        let (d, w, n) = if k % 2 == 0 { (r, half, across) } else { (half, r, 2u64) }
+        if close { merlons(mut m, f.move_by(d - 0.13, 0.0, 0.0), w, top + 0.14, n + 1, 0.17) }
+        else { m.block(f.move_by(d - 0.13, 0.0, 0.0), 0.17, w * 0.5, top + 0.14, top + 0.90, 1.0, 1.0) }
+        if !close { continue }
+        // Quoins, and slits with a lit room behind.
+        for j in 0..6u64 {
+            let y = 0.80 + j.to_f32() * 1.12
+            let s = 1.0 - 0.28 * (y / top)
+            m.own(GRANITE.mul(1.10), STONE)
+            m.slab(f.move_by(d - 0.32 + s * 0.30 - 0.22, 0.0, w - 0.32 + s * 0.30 - 0.22), if j % 2 == 0 { 0.42 } else { 0.28 }, if j % 2 == 0 { 0.28 } else { 0.42 }, y, y + 0.94, 0.04)
+        }
+    }
+}
+
+/// Window slits, wall-side iron and the hoarding poles of a tower: what isn't squared stone.
+priv fn bastion_trim(mut m: Mesh) {
+    for k in 0..4u64 {
+        let f = Mat.id().rot_y(k.to_f32() * sim.PI * 0.5).move_by(TOWER_R - 0.215, 0.0, 0.0)
+        for z in [-0.62f32, 0.62] {
+            m.own(INK, PLAIN)
+            m.block(f.move_by(0.0, 0.0, z), 0.030, 0.17, 6.25, 7.05, 1.0, 1.0)
+            m.lamp(v3(0.55, 0.28, 0.08))
+            m.block(f.move_by(0.012, 0.0, z), 0.030, 0.10, 6.32, 6.98, 1.0, 1.0)
+        }
+    }
+}
+
+/// The stone of a gatehouse: jambs, a deep lintel over the lane, and the platform that carries the hall.
+priv fn gate_stone(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    let half = GATE_W * 0.5
+    m.own(GRANITE.mul(0.96), STONE)
+    m.block(o, 1.45, half + 0.25, 5.15, 6.30, 1.0, 1.0)
+    m.own(GRANITE.mul(1.15), STONE)
+    m.slab(o, 1.58, half + 0.25, 6.24, 6.46, 0.05)
+    for s in 0..2u64 {
+        let f = if s == 0 { o } else { o.rot_y(sim.PI) }
+        if close { merlons(mut m, f.move_by(1.38, 0.0, 0.0), half, 6.44, 9, 0.16) }
+        // Corbels step out under the ends of the lintel.
+        m.own(GRANITE.mul(1.05), STONE)
+        for x in [-0.95f32, 0.95] { for j in 0..3u64 { m.block(o.move_by(x, 0.0, (half - 0.10 - j.to_f32() * 0.30) * (if s == 0 { 1.0 } else { -1.0 })), 0.34, 0.24, 4.40 + j.to_f32() * 0.27, 5.20, 1.0, 1.0) } }
+    }
+}
+
+/// The timber hall on top, two tiers under swept slate roofs whose ridges carry the side's colour.
+priv fn gate_hall(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    let half = GATE_W * 0.5
+    let bays: u64 = if close { 7 } else { 0 }
+    for (y, hx, hz, h, eave, rise) in [(6.46f32, 1.15f32, 3.70f32, 1.75f32, 0.95f32, 1.15f32), (9.00, 0.86, 2.85, 1.20, 0.90, 1.70)] {
+        m.own(v3(0.105, 0.040, 0.026), WOODEN)
+        m.block(o, hx, hz, y, y + h + 0.3, 1.0, 1.0)
+        for s in 0..2u64 {
+            let f = if s == 0 { o } else { o.rot_y(sim.PI) }
+            for k in 0..bays {
+                let z = (k.to_f32() - 3.0) * hz * 2.0 / 7.0
+                window(mut m, f.move_by(hx + 0.01, 0.0, z), hz / 7.0 * 0.66, y + 0.42, y + h - 0.22, 3)
+            }
+            for k in 0..(if close { 8u64 } else { 3 }) {
+                let n: f32 = if close { 7.0 } else { 2.0 }
+                m.own(VERMILION.mul(0.85), WOODEN)
+                m.block(f.move_by(hx + 0.10, 0.0, (k.to_f32() / n * 2.0 - 1.0) * hz), 0.10, 0.10, y, y + h + 0.1, 1.0, 1.0)
+            }
+            if close {
+                m.own(VERMILION.mul(0.7), WOODEN)
+                m.block(f.move_by(hx + 0.12, 0.0, 0.0), 0.05, hz, y + 0.22, y + 0.34, 1.0, 1.0)
+                m.own(GILT, METAL)
+                m.block(f.move_by(hx + 0.13, 0.0, 0.0), 0.07, hz + 0.05, y + h - 0.10, y + h + 0.02, 1.0, 1.0)
+            }
+        }
+        // The roof is drawn on a square plan and stretched along the wall.
+        let from = m.verts.len()
+        let w = hx + eave
+        roof(mut m, o.scale(1.0, 1.0, (hz + eave) / w), w, y + h, y + h + rise, 0.20, 0.42, if close { 11 } else { 0 })
+        slated(mut m, from)
+        let crest = (hz + eave) / w * 0.20
+        m.tint(1.0, ROOF)
+        m.tube(o, [v3(0.0, y + h + rise + 0.40, -crest - 0.50), v3(0.0, y + h + rise + 0.10, -crest - 0.15), v3(0.0, y + h + rise + 0.10, crest + 0.15), v3(0.0, y + h + rise + 0.40, crest + 0.50)], [0.05, 0.15, 0.15, 0.05], if close { 7 } else { 4 })
+        if !close { continue }
+        m.own(GILT, METAL)
+        for z in [-1.0f32, 1.0] { m.tube(o, [v3(0.0, y + h + rise + 0.08, z * (crest + 0.32)), v3(0.0, y + h + rise + 0.48, z * (crest + 0.62)), v3(0.0, y + h + rise + 0.72, z * (crest + 0.44)), v3(0.0, y + h + rise + 0.62, z * (crest + 0.26))], [0.09, 0.10, 0.07, 0.02], 7) }
+    }
+    if !close { return }
+    // Gilded brackets under the lintel's ends, and the carved board over the lane.
+    for s in 0..2u64 {
+        let f = if s == 0 { o } else { o.rot_y(sim.PI) }
+        m.own(GILT.mul(0.92), METAL)
+        for z in [-1.0f32, 1.0] {
+            m.slab(f.move_by(1.47, 0.0, z * (half - 0.85)), 0.035, 0.85, 5.40, 6.05, 0.03)
+            for k in 0..2u64 { wall_curl(mut m, f.move_by(1.50, 5.72, z * (half - 0.50 - k.to_f32() * 0.72)).rot_y(sim.PI * 0.5), 0.27, z, 0.24) }
+            m.tube(f, [v3(1.50, 5.36, z * (half - 1.55)), v3(1.50, 4.98, z * (half - 1.00)), v3(1.50, 4.86, z * (half - 0.45)), v3(1.50, 4.45, z * (half - 0.12))], [0.05, 0.10, 0.13, 0.08], 7)
+        }
+        m.own(v3(0.125, 0.112, 0.105), STONE)
+        m.slab(f.move_by(1.47, 0.0, 0.0), 0.035, 1.60, 5.36, 6.10, 0.03)
+        m.own(GILT.mul(0.9), METAL)
+        for k in 0..3u64 { wall_curl(mut m, f.move_by(1.51, 5.73, (k.to_f32() - 1.0) * 0.92).rot_y(sim.PI * 0.5), 0.25, if k == 1 { -1.0 } else { 1.0 }, 0.24) }
+    }
+}
+
+/// One leaf of a gate, hinged at the origin and reaching 2.6 m along +x, dressed on both faces.
+priv fn gate_door(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    let l: f32 = 2.60
+    let h: f32 = 4.55
+    m.tint(0.92, WOODEN)
+    m.block(o.move_by(l * 0.5, 0.0, 0.0), l * 0.5, 0.085, 0.06, h, 1.0, 1.0)
+    m.own(IRON.mul(1.1), METAL)
+    for y in [0.06f32, h - 0.20] { m.block(o.move_by(l * 0.5, 0.0, 0.0), l * 0.5 + 0.02, 0.10, y, y + 0.16, 1.0, 1.0) }
+    if !close { return }
+    for x in [0.05f32, l - 0.05] { m.block(o.move_by(x, 0.0, 0.0), 0.06, 0.10, 0.06, h, 1.0, 1.0) }
+    for s in 0..2u64 {
+        let z: f32 = if s == 0 { 0.085 } else { -0.085 }
+        let out: f32 = if s == 0 { 1.0 } else { -1.0 }
+        for i in 0..4u64 { for j in 0..6u64 {
+            m.own(GILT, METAL)
+            m.ball(o.move_by(0.36 + i.to_f32() * 0.63, 0.56 + j.to_f32() * 0.70, z).scale(0.105, 0.105, 0.075), 4, 8, 0.0, 1)
+        } }
+        // The ring, in a boss.
+        m.drum(o.move_by(1.95, 2.10, z).rot_x(out * sim.PI * 0.5), 0.24, 0.20, 0.0, 0.07, 12, true)
+        let hoop: Vec<V3> = []
+        let r: Vec<f32> = []
+        for i in 0..11u64 {
+            let (sa, ca) = std.f32.sin_cos(i.to_f32() / 10.0 * sim.TAU)
+            hoop.push(v3(1.95 + sa * 0.19, 1.90 + ca * 0.19, z + out * 0.10))
+            r.push(0.030)
+        }
+        m.tube(o, hoop, r, 5)
+    }
+}
+
+/// A stone pedestal with an iron-bound bowl of coals, chest high.
+priv fn fire_bowl(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    m.own(v3(0.150, 0.150, 0.162), STONE)
+    m.slab(o, 0.62, 0.62, -0.5, 0.20, 0.05)
+    m.block(o, 0.50, 0.50, 0.20, 1.05, 0.78, 0.78)
+    m.slab(o, 0.48, 0.48, 1.03, 1.16, 0.04)
+    m.own(IRON.mul(0.9), METAL)
+    let n: u64 = if close { 12 } else { 6 }
+    m.plate(o, [ring(1.14, 0.26, 0.26), ring(1.28, 0.56, 0.56), ring(1.56, 0.70, 0.70), ring(1.62, 0.66, 0.66)], 0.0, sim.TAU, n + 1, 0.07)
+    m.own(GILT.mul(0.8), METAL)
+    if close { m.plate(o, [ring(1.60, 0.72, 0.72), ring(1.50, 0.72, 0.72)], 0.0, sim.TAU, n + 1, 0.05) }
+    m.lamp(v3(0.90, 0.22, 0.04))
+    m.drum(o, 0.58, 0.50, 1.44, 1.52, n, true)
+    for k in 0..(if close { 9u64 } else { 4 }) {
+        let a = k.to_f32() * 2.4
+        let d = 0.10 + (k % 3).to_f32() * 0.14
+        let (s, c) = std.f32.sin_cos(a)
+        m.lamp(if k % 3 == 0 { v3(1.0, 0.62, 0.18) } else { v3(1.0, 0.34, 0.06) })
+        m.drum(o.move_by(c * d, 1.46, s * d).rot_z(-c * 0.16).rot_x(s * 0.16), 0.15, 0.0, 0.0, 0.55 + (k * 5 % 4).to_f32() * 0.17 - d * 0.5, 6, true)
+    }
+}
+
+/// Crossed stakes on a rail, two metres along z, points outward.
+priv fn barrier(mut m: Mesh, close: bool) {
+    let rng = sim.Rng.new(313)
+    let o = Mat.id()
+    let sides: u64 = if close { 7 } else { 4 }
+    m.own(TIMBER.mul(0.62), WOODEN)
+    m.drum(o.move_by(0.0, 0.62, 0.0).rot_x(sim.PI * 0.5), 0.085, 0.085, -1.25, 1.25, sides, true)
+    for k in 0..6u64 {
+        let z = (k.to_f32() - 2.5) * 0.40
+        let lean: f32 = if k % 2 == 0 { -0.95 } else { 0.72 }
+        let at = o.move_by(0.0, 0.62, z).rot_z(lean + rng.span(-0.06, 0.06))
+        let l = rng.span(0.95, 1.15)
+        m.own(TIMBER.mul(rng.span(0.75, 1.10)), WOODEN)
+        m.drum(at, 0.075, 0.066, -0.85, l, sides, true)
+        m.own(PALE.mul(0.62), WOODEN)
+        m.drum(at, 0.066, 0.0, l, l + 0.36, sides, true)
+        if close { lashing(mut m, at, 0.080, -0.04, 2) }
+    }
+}
+
+/// What a side sews on its cloth: for Jade a wave that curls over, for Cinder a flame with three
+/// tongues. In the XY plane, about `k` to each side of `at`.
+priv fn emblem(mut m: Mesh, at: Mat, k: f32, cinder: bool) {
+    let f = at.scale(k, k, k * 0.22)
+    if cinder {
+        for (x, h, w, bend) in [(0.0f32, 1.0f32, 0.26f32, 0.16f32), (-0.44, 0.42, 0.19, -0.20), (0.44, 0.52, 0.19, 0.20)] {
+            m.tube(f, [v3(x * 0.35, -0.72, 0.0), v3(x * 1.05, -0.36, 0.0), v3(x + bend * 0.5, 0.02, 0.0), v3(x - bend * 0.55, h * 0.62, 0.0), v3(x + bend * 0.4, h, 0.0)], [w * 0.55, w, w * 0.86, w * 0.44, 0.012], 6)
+        }
+        return
+    }
+    m.tube(f, [v3(-0.95, -0.22, 0.0), v3(-0.50, -0.10, 0.0), v3(0.02, 0.26, 0.0), v3(0.42, 0.66, 0.0), v3(0.76, 0.58, 0.0), v3(0.76, 0.26, 0.0), v3(0.52, 0.22, 0.0)], [0.03, 0.13, 0.21, 0.20, 0.14, 0.085, 0.02], 6)
+    for j in 0..2u64 {
+        let y = -0.48 - j.to_f32() * 0.32
+        m.tube(f, [v3(-0.88, y - 0.06, 0.0), v3(-0.38, y + 0.10, 0.0), v3(0.20, y - 0.06, 0.0), v3(0.80, y + 0.12, 0.0)], [0.02, 0.085, 0.085, 0.02], 5)
+    }
+}
+
+/// How far a flag's foot hangs at `u`, -1 to 1 across it: Jade's cloth is forked, Cinder's comes to a point.
+priv fn flag_foot(u: f32, cinder: bool) -> f32 { if cinder { 0.72 - sim.fabs(u) * 0.46 } else { 0.26 + sim.fabs(u) * 0.46 } }
+
+/// A long banner that hangs flat on a wall, facing +x, 1.5 m wide and 4 m long, from y = 0 down.
+priv fn hanging(mut m: Mesh, cinder: bool, close: bool) {
+    let o = Mat.id()
+    m.own(GILT, METAL)
+    m.drum(o.move_by(0.10, 0.0, 0.0).rot_x(sim.PI * 0.5), 0.055, 0.055, -0.90, 0.90, if close { 8 } else { 4 }, true)
+    if close { for z in [-0.92f32, 0.92] { m.ball(o.move_by(0.10, 0.0, z).scale(0.09, 0.09, 0.09), 5, 8, 0.0, 1) } }
+    let (cols, rows) = (if close { 11u64 } else { 5 }, if close { 9u64 } else { 4 })
+    let (out, back): (Vec<V3>, Vec<V3>) = ([], [])
+    for j in 0..rows { for i in 0..cols {
+        let u = i.to_f32() / (cols - 1).to_f32() * 2.0 - 1.0
+        let t = j.to_f32() / (rows - 1).to_f32()
+        let p = v3(0.12 + std.f32.sin(u * 7.0 + t) * 0.018 + std.f32.sin(t * 5.0) * 0.03, -t * (3.35 + flag_foot(u, cinder)), u * 0.75)
+        out.push(p)
+        back.push(p.sub(v3(0.03, 0.0, 0.0)))
+    } }
+    let from = m.verts.len()
+    m.tint(1.0, CLOTH)
+    m.skin_pair(out, back, cols, v3(-9.0, -2.0, 0.0))
+    // A gilt border inside a dark hem.
+    for i in from..m.verts.len() {
+        let v = m.verts[i]
+        let edge = sim.fabs(v.pz) / 0.75
+        if edge > 0.72 && edge < 0.95 { m.verts[i] = Vert { r: GILT.x, g: GILT.y, b: GILT.z, mat: CLOTH + PAINTED, ..v } }
+    }
+    if !close { return }
+    m.own(GILT.mul(1.15), CLOTH)
+    emblem(mut m, o.move_by(0.165, -1.75, 0.0).rot_y(sim.PI * 0.5), 0.46, cinder)
+    for y in [-0.70f32, -2.95] { wall_curl(mut m, o.move_by(0.165, y, 0.0).rot_y(sim.PI * 0.5), 0.17, 1.0, 0.24) }
+}

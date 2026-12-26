@@ -172,7 +172,7 @@ test "depth runs from 0 at the near plane to 1 at the far one" {
 
 test "every mesh is whole: triangles, real corners, unit normals" {
     // Numbers that nothing uses any more.
-    let spare: Vec<u64> = [1, 2, 4, 13, 14, 18, 34, 110, 111, 115, 127]
+    let spare: Vec<u64> = [0, 16, 31, 1, 2, 4, 13, 14, 18, 34, 110, 111, 115, 127]
     for id in 0..128u64 {
         if id == M_TERRAIN || spare.contains(id) { continue }
         let m = build_mesh(id)
@@ -470,4 +470,24 @@ test "the sides differ by brightness as well as by hue" {
     let eye = v3(0.2126, 0.7152, 0.0722)
     let ratio = team_color(.Jade).dot(eye) / team_color(.Cinder).dot(eye)
     assert ratio > 2.7 && ratio < 3.6
+}
+
+test "the walls of both bases stand on solid ground and leave every gate as wide as it was" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let (walls, bad, halls) = (0u64, 0u64, 0u64)
+    for p in g.props {
+        if p.mesh < KIT_MESH { continue }
+        let k = p.mesh - KIT_MESH
+        if k == K_GATE_HALL { halls += 1 }
+        let half: f32 = if k == K_CURTAIN { 0.95 } else if k == K_BASTION { 1.65 } else if k == K_BASTION_WIDE { 2.50 } else { 0.0 }
+        if half == 0.0 { continue }
+        walls += 1
+        for (x, z) in [(-0.7f32, -half), (0.7, -half), (0.0, 0.0), (-0.7, half), (0.7, half)] {
+            let q = p.m.point(v3(x, 0.0, z))
+            if map.open_at(sim.v2(q.x, -q.z)) { bad += 1 }
+        }
+    }
+    assert walls > 80 && halls == 6
+    assert bad == 0
 }

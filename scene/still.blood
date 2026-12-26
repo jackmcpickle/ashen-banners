@@ -14,6 +14,9 @@ priv fn stands(u: sim.Unit) -> bool { u.alive && u.kind.fixed() && !(u.act is .D
 pub fn Stage.still(s: Stage, w: sim.World) -> Frame {
     let f = Frame.new()
     f.flatten_small()
+    // Cloth moves, so it casts only in the sharp map round the hero: this one would hold its shadow still.
+    f.mesh_flat[M_BANNER] = true
+    for k in [K_PENNANT, K_PENNANT_C, K_JUNK] { f.model_flat[KIT_BASE + k] = true }
     // This map is drawn once, so the ground and its crags can afford to be in it.
     f.mesh_flat[M_TERRAIN] = false
     for k in 0..3u64 { f.model_flat[KIT_BASE + K_PEAK + k] = false }
