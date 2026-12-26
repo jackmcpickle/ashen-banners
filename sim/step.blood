@@ -199,7 +199,7 @@ priv fn World.run_action(mut w: World, i: u64) {
         }
     } else if !light_foot {
         if m.shape is .Rush {
-            // A rush touches each body once: strike whoever is newly in the way.
+            // A rush strikes everyone in its way every fourth tick, each time at about a third of the move's strength.
             if u.act_t >= m.at && (w.tick % 4 == 0) && u.act_t < m.dur * 0.85 { w.land(i, Move { mult: m.mult * 0.34, impact: m.impact * 0.5, ..m }) }
         } else if u.hits < m.hits && u.act_t >= m.at + every * u.hits.to_f32() {
             w.units[i].hits = u.hits + 1
