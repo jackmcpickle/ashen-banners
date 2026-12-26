@@ -72,7 +72,8 @@ needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 | `ASHEN_SMOKE=20 build/ashen` | a live window that plays itself |
 
 The `mac` workflow runs all of them on every push. When a change of look is meant, regenerate the
-references with the Linux software renderer: 320x180 PNGs of the same six pictures.
+references with the Linux software renderer: take the pictures there with `sh tools/golden.sh BINARY DIR ppm`,
+then `blood run tools.refs.main -- DIR`.
 
 `game/main.blood` lists the other capture settings. Fonts: Barlow Condensed and Marcellus SC, both
 under the SIL Open Font License (`assets/OFL-*.txt`). After changing a font or the

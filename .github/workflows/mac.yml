@@ -24,7 +24,10 @@ jobs:
           sha256: e8f3262fecfbb5ce5f02f22741aab81c9cfbd133c6664b653dd57a3b7d9feb25
           install_args: --locked github:anomalyco/blood
           cache: false
+      - run: blood pkg fetch
       - run: blood check
+      - name: Strict lint, with no advice and no dead code
+        run: mise run lint:blood
       - run: blood test
       - name: Bot matches, for stalemates, fairness and speed
         run: sh tools/bots.sh 10
@@ -32,8 +35,7 @@ jobs:
       - name: Metal pictures match the references
         run: |
           sh tools/golden.sh "$PWD/build/Ashen Banners.app/Contents/MacOS/ashen" "$PWD/shots"
-          python3 -m venv build/venv && build/venv/bin/pip -q install pillow
-          build/venv/bin/python tools/golden.py shots
+          blood run tools.golden.main -- shots
       - name: Live window for 20 seconds
         run: ASHEN_SMOKE=20 "build/Ashen Banners.app/Contents/MacOS/ashen"
       - name: Pack the app

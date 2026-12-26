@@ -8,3 +8,4 @@ PNGs = "PNGs"
 
 [default.extend-words]
 criticals = "criticals"
+loca = "loca" # the TrueType glyph location table
