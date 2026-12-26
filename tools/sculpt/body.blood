@@ -68,62 +68,83 @@ pub const GRIP: scene.V3 = scene.V3 { x: 0.0, y: -0.094, z: -0.014 }
 pub const HAND: f32 = 1.42
 pub const SHAFT: f32 = 0.0165
 
+
 /// A right hand closed round a shaft, seen from the wrist. The thumb is on the +X side.
 pub struct Fist { fingers: Vec<Curve>, thumb: Curve }
+
 
 pub fn Fist.new() -> Fist {
     let fingers: Vec<Curve> = []
     for i in 0..4u64 {
         let x = 0.0355 - i.to_f32() * 0.0235
-        let fat: f32 = [0.0122f32, 0.0128, 0.0124, 0.0112][i]
+        let fat: f32 = [0.0127f32, 0.0132, 0.0128, 0.0116][i]
         let r = SHAFT + fat * 0.80
         let k: Vec<Knot> = []
-        // From the knuckle on the back of the hand, over the shaft and round into the palm.
+        // From the knuckle on the back of the hand, over the shaft and round into the palm. No two bend quite
+        // alike: the middle finger's knuckle leads and the little one curls tightest.
+        let lead = [0.02f32, 0.06, 0.00, -0.10][i]
+        let lean = [-0.0010f32, -0.0002, 0.0004, 0.0012][i]
         k.push(Knot { p: v(x * 0.94, -0.046, 0.008), r: fat, q: fat })
-        // Straight between the joints, so that each joint is a corner.
-        let bend: [f32; 5] = [0.95, 0.02, -1.35, -2.30, -2.85]
-        let out: [f32; 5] = [0.0085, 0.0075, 0.0068, 0.0040, 0.0010]
-        for j in 0..5u64 {
-            let (s, c) = std.f32.sin_cos(bend[j])
-            k.push(Knot { p: v(x, GRIP.y + s * (r + out[j]), GRIP.z + c * (r + out[j])), r: fat * (1.04 - 0.045 * j.to_f32()), q: fat * (0.96 - 0.04 * j.to_f32()), up: v(0.0, s, c) })
+        // Flat between the joints and square at them: each joint has a place before and after its corner.
+        let bend: [f32; 8] = [0.95, 0.52, 0.10, -0.12, -0.95, -1.42, -2.30, -2.85]
+        let out: [f32; 8] = [0.0078, 0.0056, 0.0080, 0.0075, 0.0044, 0.0056, 0.0034, 0.0008]
+        let thick: [f32; 8] = [1.10, 0.97, 1.08, 1.06, 0.92, 0.97, 0.88, 0.74]
+        for j in 0..8u64 {
+            let t = j.to_f32() / 7.0
+            let (s, c) = std.f32.sin_cos(bend[j] + lead * (1.0 - t) - 0.06 * i.to_f32() * t)
+            k.push(Knot { p: v(x + lean * 3.0 * t, GRIP.y + s * (r + out[j]), GRIP.z + c * (r + out[j])), r: fat * hi(thick[j], 1.0 - 0.20 * step(0.72, 1.0, t)), q: fat * thick[j] * 0.90, up: v(0.0, s, c) })
         }
         fingers.push(curve(k, 3))
     }
+    // The thumb lies over the first two fingers, thick at its root and broad at its last joint.
     let thumb = curve([
-        Knot { p: v(0.012, -0.014, -0.008), r: 0.0200, q: 0.018 }
-        Knot { p: v(0.036, -0.042, -0.022), r: 0.0180, q: 0.016 }
-        Knot { p: v(0.044, -0.066, -0.038), r: 0.0142, q: 0.012 }
-        Knot { p: v(0.034, -0.086, -0.0475), r: 0.0138, q: 0.011 }
-        Knot { p: v(0.022, -0.098, -0.0480), r: 0.0115, q: 0.010 }
+        Knot { p: v(0.012, -0.014, -0.008), r: 0.0200, q: 0.0180 }
+        Knot { p: v(0.035, -0.040, -0.021), r: 0.0172, q: 0.0155 }
+        Knot { p: v(0.044, -0.060, -0.034), r: 0.0150, q: 0.0138 }
+        Knot { p: v(0.0425, -0.072, -0.0425), r: 0.0152, q: 0.0132 }
+        Knot { p: v(0.034, -0.086, -0.0480), r: 0.0136, q: 0.0102 }
+        Knot { p: v(0.020, -0.101, -0.0490), r: 0.0104, q: 0.0080 }
     ], 4)
     Fist { fingers: move fingers, thumb: move thumb }
 }
 
 pub fn Fist.at(f: Fist, q: scene.V3) -> f32 {
     // A palm as thick as a plank, broadest at the knuckles.
-    let d = block(q.sub(v(0.000, -0.044, 0.004)), v(0.0455 - 0.10 * hi(q.y + 0.044, 0.0), 0.038, 0.0185), 0.014)
+    let d = block(q.sub(v(0.000, -0.044, 0.004)), v(0.0455 - 0.10 * hi(q.y + 0.044, 0.0), 0.038, 0.0185), 0.012)
     d = blend(d, seg(q, v(0.0, 0.030, 0.0), v(0.002, -0.020, 0.002), 0.0290, 0.0260), 0.024)
+    // The heel of the hand, and the ball of the thumb.
     d = blend(d, egg(q.sub(v(-0.028, -0.048, -0.012)), v(0.020, 0.036, 0.016)), 0.012)
     let hand = d
     for i in 0..4u64 {
         let c = f.fingers[i]
         let n = c.near(q)
-        // Square in section: a flat back and flat sides.
-        let one = rim(ab(n.side) - n.r * 0.92, ab(n.rise) - n.q * 0.96, n.r * 0.62)
+        // Nearly round in section, with sides that press on the next finger.
+        let one = rim(ab(n.side) - n.r * 0.98, ab(n.rise) - n.q * 0.98, n.r * 0.80)
         if n.past != 0.0 { one = hi(one, n.far - n.r) }
-        one += 0.0008 * bump(0.40, 0.030, n.t) + 0.0008 * bump(0.80, 0.025, n.t)
-        hand = lo(hand, blend(d, one, 0.007))
+        // Two wrinkles over the middle joint, one over the last.
+        one += 0.0009 * bump(0.405, 0.022, n.t) + 0.0007 * bump(0.445, 0.018, n.t) + 0.0009 * bump(0.72, 0.022, n.t)
+        hand = blend(hand, blend(d, one, 0.005), 0.0022)
     }
-    // Knuckles, and the cords that run to them.
+    // Knuckles that stand up as a row, the middle one highest, and the cords that run to them.
     for i in 0..4u64 {
         let x = 0.0355 - i.to_f32() * 0.0235
-        hand = blend(hand, ball(q.sub(v(x, -0.0700, 0.0205)), 0.0078), 0.008)
-        hand = blend(hand, seg(q, v(x, -0.064, 0.0215), v(x * 0.4, -0.008, 0.0200), 0.0032, 0.0018), 0.007)
+        let high = [0.0205f32, 0.0222, 0.0208, 0.0180][i]
+        hand = blend(hand, egg(q.sub(v(x, -0.0705, high)), v(0.0088, 0.0098, 0.0080)), 0.006)
+        hand = blend(hand, seg(q, v(x, -0.062, high + 0.0010), v(x * 0.42, -0.008, 0.0200), 0.0030, 0.0016), 0.006)
+        // A dip between one knuckle and the next.
+        if i > 0 { hand = carve(hand, seg(q, v(x + 0.01175, -0.074, 0.0275), v(x + 0.0100, -0.058, 0.0270), 0.0030, 0.0010), 0.006) }
     }
     let t = f.thumb.near(q)
-    let thumb = rim(ab(t.side) - t.r * 0.95, ab(t.rise) - t.q * 0.98, t.r * 0.70)
+    let thumb = rim(ab(t.side) - t.r * 0.95, ab(t.rise) - t.q * 0.98, t.r * 0.66)
     if t.past != 0.0 { thumb = hi(thumb, t.far - t.r) }
-    blend(hand, thumb, 0.004)
+    thumb += 0.0008 * bump(0.60, 0.030, t.t) + 0.0006 * bump(0.655, 0.022, t.t)
+    hand = blend(hand, thumb, 0.003)
+    // The nail lies in a shallow bed.
+    let nail = f.nail(q)
+    if nail < 0.004 { hand += 0.0008 * step(0.0016, 0.0002, ab(nail)) }
+    // Skin inside the grip, narrower than the shaft: it hides there, and closes an empty fist.
+    let core = v(0.0, q.y - GRIP.y, q.z - GRIP.z).length()
+    lo(hand, hi(core - SHAFT * 0.93, ab(q.x + 0.001) - 0.0300))
 }
 
 /// The bare right arm and its hand.
@@ -139,14 +160,12 @@ pub fn arm_and_fist(skin: scene.V3) -> Raw {
     })
     m.paint({ s =>
         let q = s.p.add(v(0.0, wrist, 0.0)).mul(1.0 / HAND)
-        let c = skin.mul(1.0 - 0.55 * s.dent + 0.10 * s.edge)
-        // Knuckles and fingertips are redder.
-        let warm = step(-0.055, -0.085, q.y) * step(0.008, 0.022, ab(q.z + 0.012)) * 0.7
-        Paint { col: v(c.x * (1.0 + 0.10 * warm), c.y * (1.0 - 0.12 * warm), c.z * (1.0 - 0.12 * warm)), mat: scene.SKIN }
+        Paint { col: if q.y < 0.02 { f.flesh(skin, q, s) } else { skin.mul(1.0 - 0.55 * s.dent + 0.10 * s.edge) }, mat: scene.SKIN }
     })
     m.place(place)
     m.weigh({ s => arm_skin(s.p) })
-    m.care = 1.6
+    m.care = 1.8
+    m.fine = 2.2
     move m
 }
 
@@ -168,4 +187,14 @@ pub fn trunk_front(y: f32, z: f32) -> f32 {
     let x: f32 = 0.40
     for _ in 0..30u64 { x -= trunk(v(x, y, z)) }
     x
+}
+
+fn Fist.nail(f: Fist, q: scene.V3) -> f32 {
+    let n = f.thumb.near(q)
+    // On the back of its last joint, away from the shaft.
+    let out = q.sub(v(0.030, -0.092, -0.030))
+    if n.t < 0.70 || out.z > -0.012 { return 9.0 }
+    let along = (n.t - 0.885) * 0.105
+    let across = (if ab(n.side) < ab(n.rise) { n.side } else { n.rise })
+    std.f32.sqrt(along * along * 0.75 + across * across) - 0.0066
 }

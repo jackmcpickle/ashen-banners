@@ -3,18 +3,24 @@ namespace tools.sculpt
 
 const LUO_HEAD: scene.V3 = scene.V3 { x: 0.018, y: 1.768, z: 0.0 }
 const LUO_SIZE: f32 = 1.16
-const LUO_SKIN: scene.V3 = scene.V3 { x: 0.470, y: 0.245, z: 0.155 }
+const LUO_SKIN: scene.V3 = scene.V3 { x: 0.415, y: 0.203, z: 0.124 }
 const LUO_INK: scene.V3 = scene.V3 { x: 0.0125, y: 0.0105, z: 0.0135 }
 const LUO_EYE: scene.V3 = scene.V3 { x: 0.0585, y: 0.0020, z: 0.0310 }
 const LUO_EYE_R: f32 = 0.0195
 const LUO_MOUTH: f32 = -0.0590
+
+const LUO_SOCKET: Socket = Socket { eye: scene.V3 { x: 0.0585, y: 0.0020, z: 0.0310 }, r: 0.0195, iris: 0.0092, rest: 0.45, tilt: 0.40 }
+const LUO_MARKS: Marks = Marks {
+    eye: scene.V3 { x: 0.0585, y: 0.0020, z: 0.0310 }, mouth: -0.0590, tip: scene.V3 { x: 0.0990, y: -0.0265, z: 0.0 }, wing: scene.V3 { x: 0.0885, y: -0.0300, z: 0.0108 }
+    ear: scene.V3 { x: -0.008, y: -0.006, z: 0.070 }, cheek: scene.V3 { x: 0.0630, y: -0.0260, z: 0.0420 }, chin: -0.0950
+}
 
 /// The slit between the lids: long, and lifted at the outer corner.
 priv fn luo_lids(q: scene.V3) -> f32 {
     let t = (q.z - 0.0135) / 0.0370
     let s = hi(4.0 * t * (1.0 - t), 0.0)
     let axis = luo_lid_axis(t)
-    hi(hi(q.y - axis - 0.0084 * std.f32.pow(s, 0.55), axis - 0.0049 * std.f32.pow(s, 0.8) - q.y), hi(0.0135 - q.z, q.z - 0.0505))
+    hi(hi(q.y - axis - 0.0059 * std.f32.pow(s, 0.55), axis - 0.0042 * std.f32.pow(s, 0.8) - q.y), hi(0.0135 - q.z, q.z - 0.0505))
 }
 priv fn luo_lid_axis(t: f32) -> f32 { LUO_EYE.y - 0.0044 + 0.0096 * t }
 
@@ -23,12 +29,12 @@ fn luo_skull(p: scene.V3) -> f32 {
     let d = egg(q.sub(v(-0.014, 0.036, 0.0)), v(0.098, 0.094, 0.075))
     d = blend(d, egg(q.sub(v(0.032, 0.040, 0.0)), v(0.055, 0.054, 0.058)), 0.03)
     // A narrow mask, and a fine jaw that runs to a small chin.
-    d = blend(d, egg(q.sub(v(0.030, -0.026, 0.0)), v(0.0595, 0.070, 0.0510)), 0.030)
-    let corner = v(0.002, -0.042, 0.0370)
-    d = blend(d, blend(seg(q, corner, v(0.068, -0.0930, 0.0060), 0.0140, 0.0120), seg(q, corner, v(-0.012, -0.010, 0.060), 0.0120, 0.010), 0.02), 0.034)
-    d = blend(d, egg(q.sub(v(0.0740, -0.0950, 0.0)), v(0.0135, 0.0115, 0.0110)), 0.018)
+    d = blend(d, egg(q.sub(v(0.030, -0.026, 0.0)), v(0.0595, 0.071, 0.0450)), 0.030)
+    let corner = v(0.004, -0.040, 0.0300)
+    d = blend(d, blend(seg(q, corner, v(0.070, -0.0920, 0.0040), 0.0125, 0.0100), seg(q, corner, v(-0.012, -0.010, 0.060), 0.0120, 0.010), 0.02), 0.034)
+    d = blend(d, egg(q.sub(v(0.0725, -0.0925, 0.0)), v(0.0140, 0.0115, 0.0125)), 0.028)
     // Young, full cheeks.
-    d = blend(d, egg(q.sub(v(0.038, -0.042, 0.026)), v(0.0480, 0.044, 0.0285)), 0.026)
+    d = blend(d, egg(q.sub(v(0.038, -0.036, 0.025)), v(0.0480, 0.040, 0.0225)), 0.026)
     // High cheekbones.
     d = blend(d, seg(q, v(0.063, -0.017, 0.035), v(0.008, -0.004, 0.0600), 0.0135, 0.0080), 0.026)
     d = blend(d, seg(q, v(0.0840, 0.0230, 0.012), v(0.0655, 0.0270, 0.050), 0.0088, 0.0080), 0.014)
@@ -37,24 +43,28 @@ fn luo_skull(p: scene.V3) -> f32 {
     d = blend(d, ball_ - 0.0016, 0.005)
     // The upper lid stands out over the eye, with its lashes painted on.
     let t = sat((q.z - 0.0135) / 0.0370)
-    let rim_y = luo_lid_axis(t) + 0.0084 * std.f32.pow(4.0 * t * (1.0 - t), 0.55) + 0.0016
-    let fold = std.f32.sqrt((ball_ - 0.0020) * (ball_ - 0.0020) + (q.y - rim_y) * (q.y - rim_y)) - 0.0026
-    d = blend(d, hi(fold, hi(0.0140 - q.z, q.z - 0.0525)), 0.0022)
+    let rim_y = luo_lid_axis(t) + 0.0059 * std.f32.pow(4.0 * t * (1.0 - t), 0.55) + 0.0016
+    let fold = std.f32.sqrt((ball_ - 0.0020) * (ball_ - 0.0020) + (q.y - rim_y) * (q.y - rim_y)) - 0.0029
+    d = blend(d, hi(fold, hi(0.0140 - q.z, q.z - 0.0535)), 0.0018)
+    let above = std.f32.sqrt((ball_ - 0.0034) * (ball_ - 0.0034) + (q.y - rim_y - 0.0062) * (q.y - rim_y - 0.0062))
+    d = carve(d, hi(above - 0.0009, hi(0.0165 - q.z, q.z - 0.0520)), 0.0026)
     d = cut(d, hi(luo_lids(q), 0.045 - q.x))
     // A short straight nose.
-    d = blend(d, seg(q, v(0.0820, 0.014, 0.0), v(0.0985, -0.023, 0.0), 0.0056, 0.0060), 0.012)
+    d = blend(d, seg(q, v(0.0825, 0.014, 0.0), v(0.1000, -0.0225, 0.0), 0.0052, 0.0056), 0.010)
     d = blend(d, egg(q.sub(v(0.0990, -0.0265, 0.0)), v(0.0080, 0.0060, 0.0056)), 0.007)
-    d = blend(d, egg(q.sub(v(0.0890, -0.0295, 0.0078)), v(0.0078, 0.0044, 0.0040)), 0.005)
-    d = carve(d, egg(q.sub(v(0.0935, -0.0355, 0.0050)), v(0.0045, 0.0024, 0.0024)), 0.0025)
+    d = blend(d, egg(q.sub(v(0.0895, -0.0292, 0.0086)), v(0.0080, 0.0050, 0.0044)), 0.004)
+    d = carve(d, seg(q, v(0.0880, -0.0240, 0.0122), v(0.0850, -0.0330, 0.0134), 0.0007, 0.0006), 0.003)
+    d = carve(d, egg(q.sub(v(0.0930, -0.0350, 0.0054)), v(0.0048, 0.0028, 0.0027)), 0.0025)
     // Full lips.
     d = blend(d, egg(q.sub(v(0.066, -0.058, 0.0)), v(0.028, 0.021, 0.028)), 0.016)
     let upper = seg(q, v(0.0935, -0.0545, 0.0036), v(0.0815, -0.0590, 0.0190), 0.0052, 0.0014)
     let lower = seg(q, v(0.0918, -0.0652, 0.0), v(0.0812, -0.0610, 0.0165), 0.0066, 0.0016)
-    d = blend(blend(d, upper, 0.0035), lower, 0.0035)
+    d = carve(d, seg(q, v(0.0950, -0.0400, 0.0), v(0.0945, -0.0500, 0.0), 0.0004, 0.0005), 0.004)
+    d = blend(blend(d, upper, 0.0024), lower, 0.0028)
+    d = carve(d, ball(q.sub(v(0.0815, -0.0600, 0.0212)), 0.0012), 0.004)
     d = cut(d, luo_mouth(q))
     let e = into(scene.Mat.at(v(-0.008, -0.006, 0.0700)).rot_y(0.30).rot_z(0.18), q)
-    let ear = blend(egg(e, v(0.0130, 0.0235, 0.0050)), egg(e.sub(v(0.003, -0.019, 0.0)), v(0.008, 0.011, 0.005)), 0.006)
-    d = blend(d, carve(ear, egg(e.sub(v(0.002, 0.003, 0.007)), v(0.0090, 0.0175, 0.0052)), 0.004), 0.006)
+    d = blend(d, auricle(e.mul(1.27)) / 1.27, 0.005)
     // A long neck.
     let neck = seg(q, v(-0.026, -0.040, 0.0), v(-0.034, -0.230, 0.0), 0.0440, 0.0500)
     neck = blend(neck, seg(q, v(-0.018, -0.055, 0.046), v(0.018, -0.178, 0.014), 0.0080, 0.0060), 0.020)
@@ -70,46 +80,24 @@ fn luo_face() -> Raw {
     let m = solid(Room { lo: v(-0.13, -0.24, -0.10), hi: v(0.125, 0.145, 0.10), cell: 0.0016 }, { p => hi(luo_skull(p), -0.215 - p.y) })
     m.paint({ s =>
         let q = half(s.p)
-        let c = LUO_SKIN.mul(1.0 - 0.40 * s.dent)
-        let warm = hi(0.8 * step(0.030, 0.0, q.sub(v(0.070, -0.030, 0.040)).length()), 0.6 * step(0.018, 0.0, q.sub(v(0.100, -0.027, 0.0)).length()))
-        c = v(c.x * (1.0 + 0.06 * warm), c.y * (1.0 - 0.14 * warm), c.z * (1.0 - 0.12 * warm))
-        // Dark round the eyes, and a wing of liner past the outer corner.
-        c = c.mul(1.0 - 0.38 * step(0.022, 0.006, q.sub(v(0.080, 0.007, 0.034)).length()))
+        let c = Flesh { skin: LUO_SKIN, age: 0.0, rouge: 0.55 }.on_face(q, s, LUO_MARKS)
         let bow = 0.0036 * step(0.0, 0.007, ab(q.z - 0.0035)) * step(0.013, 0.004, q.z)
         let red = lo(step(0.0062, 0.0040, (if q.y > LUO_MOUTH { q.y - LUO_MOUTH + 0.0012 - bow * 0.4 } else { (LUO_MOUTH - q.y) * 0.62 }) + 6.0 * q.z * q.z), step(0.0225, 0.0190, q.z)) * step(0.076, 0.082, q.x)
-        c = c.mix(v(0.360, 0.036, 0.038), red * 0.95)
+        let full = if q.y > LUO_MOUTH { 0.68 } else { 0.95 + 0.45 * step(0.0036, 0.0008, ab(q.y - LUO_MOUTH + 0.0052)) * step(0.012, 0.002, q.z) }
+        c = c.mix(v(0.330, 0.050, 0.046).mul(full), red * 0.90)
         let l = luo_lids(q)
         let above = q.y > luo_lid_axis(sat((q.z - 0.0135) / 0.0370)) + 0.0006
-        let lash = step((if above { 0.0046 } else { 0.0014 }), 0.0006, l) * step(0.052, 0.056, q.x) * step(0.010, 0.0135, q.z)
+        c = shaded(c, 0.50 * (if above { bump(0.0074, 0.0022, l) } else { 0.4 * bump(0.0046, 0.0028, l) }) * step(0.052, 0.058, q.x) * step(0.012, 0.018, q.z))
+        let lash = step((if above { 0.0050 } else { 0.0014 }), 0.0006, l) * step(0.052, 0.056, q.x) * step(0.010, 0.0135, q.z)
         c = c.mix(LUO_INK, lash * (if above { 0.97 } else { 0.6 }))
         let wing = seg(v(0.0, q.y, q.z), v(0.0, 0.0058, 0.0480), v(0.0, 0.0125, 0.0580), 0.0018, 0.0002)
         c = c.mix(LUO_INK, 0.9 * step(0.0009, 0.0, wing) * step(0.03, 0.04, q.x))
-        if luo_mouth(q) < 0.0008 && q.x < 0.075 { c = v(0.020, 0.004, 0.004) }
+        if luo_mouth(q) < 0.0008 && q.x < 0.075 { c = v(0.020, 0.004, 0.004).mix(shaded(LUO_SKIN, 0.35), step(0.0110, 0.0165, q.z)) }
         Paint { col: c, mat: scene.SKIN, gloss: 0.5 + 0.25 * red }
     })
     m.care = 3.0
     m.afar = 1.5
-    m.fine = 2.6
-    move m
-}
-
-fn luo_eyes() -> Raw {
-    let m = solid(Room { lo: v(0.036, -0.022, -0.054), hi: v(0.082, 0.026, 0.054), cell: 0.0011 }, { p => half(p).sub(LUO_EYE).length() - LUO_EYE_R })
-    m.paint({ s =>
-        let q = half(s.p)
-        let (y, z) = (q.y - LUO_EYE.y - 0.0002, q.z - LUO_EYE.z + 0.0012)
-        let d = std.f32.sqrt(y * y + z * z)
-        let white = v(0.40, 0.36, 0.34).mul(step(0.0075, 0.0, y) * 0.6 + 0.4)
-        // Brown irises, lighter below.
-        let c = white.mix(v(0.105, 0.040, 0.015).mul(0.55 + 110.0 * hi(0.0 - y, 0.0)), step(0.0092, 0.0084, d))
-        c = c.mix(v(0.002, 0.002, 0.002), hi(step(0.0042, 0.0034, d), bump(0.0088, 0.0011, d)))
-        let side = s.p.z - (if s.p.z > 0.0 { LUO_EYE.z } else { 0.0 - LUO_EYE.z }) - 0.0024
-        let lit = step(0.0020, 0.0012, std.f32.sqrt(side * side + (y - 0.0028) * (y - 0.0028)))
-        Paint { col: c.mix(v(0.9, 0.9, 0.9), lit), mat: scene.SKIN, gloss: 0.95, glow: 0.10 * lit }
-    })
-    m.care = 3.0
-    m.fine = 3.0
-    m.last = 1
+    m.fine = 5.0
     move m
 }
 
@@ -123,15 +111,15 @@ priv fn luo_on_skin(p: scene.V3) -> scene.V3 {
 /// Slim, straight, and drawn down to the nose.
 fn luo_brows() -> Raw {
     let c = curve([
-        Knot { p: luo_on_skin(v(0.0, 0.0150, 0.0100)), r: 0.0020, q: 0.0014, up: v(1.0, 0.1, 0.0) }
-        Knot { p: luo_on_skin(v(0.0, 0.0215, 0.0240)), r: 0.0029, q: 0.0018, up: v(1.0, 0.1, 0.3) }
-        Knot { p: luo_on_skin(v(0.0, 0.0290, 0.0410)), r: 0.0024, q: 0.0016, up: v(0.8, 0.1, 0.6) }
+        Knot { p: luo_on_skin(v(0.0, 0.0125, 0.0095)), r: 0.0030, q: 0.0016, up: v(1.0, 0.1, 0.0) }
+        Knot { p: luo_on_skin(v(0.0, 0.0190, 0.0240)), r: 0.0043, q: 0.0020, up: v(1.0, 0.1, 0.3) }
+        Knot { p: luo_on_skin(v(0.0, 0.0268, 0.0410)), r: 0.0034, q: 0.0018, up: v(0.8, 0.1, 0.6) }
         Knot { p: luo_on_skin(v(0.0, 0.0290, 0.0540)), r: 0.0005, q: 0.0006, up: v(0.6, 0.1, 0.8) }
     ], 6)
     let m = solid(Room { lo: v(0.040, 0.0, -0.064), hi: v(0.112, 0.050, 0.064), cell: 0.0012 }, { p => c.oval(half(p)) })
     m.paint({ _ => Paint { col: LUO_INK, mat: scene.PLAIN, gloss: 0.15 } })
     m.fine = 2.0
-    m.care = 2.0
+    m.care = 3.0
     m.afar = 1.6
     move m
 }
@@ -142,7 +130,7 @@ const LUO_KNOT: scene.V3 = scene.V3 { x: -0.052, y: 0.132, z: 0.0 }
 fn luo_hair_paint(s: Spot, strand: f32) -> Paint { Paint { col: LUO_INK.mul(0.50 + 1.7 * strand * strand + 0.3 * s.edge - 0.4 * s.dent), mat: scene.HAIR, gloss: 0.42 } }
 
 /// Below 0 where hair grows.
-priv fn luo_hairline(q: scene.V3) -> f32 {
+fn luo_hairline(q: scene.V3) -> f32 {
     // Up from the brow and round the temple, down before the ear, over it, and behind it to the nape.
     let front = 0.080 - 1.25 * hi(0.074 - q.x, 0.0) - 0.10 * q.z - 0.034 * step(0.056, 0.024, q.x)
     let line = mix(front, 0.006, step(0.012, 0.000, q.x))

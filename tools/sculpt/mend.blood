@@ -12,7 +12,7 @@ fn thin(a: scene.V3, b: scene.V3, c: scene.V3, share: f32) -> bool {
 }
 
 /// Folds a needle's shortest side to a point, or turns its longest side to the far corner of the
-/// triangle beyond it.
+/// triangle beyond it, or moves its middle corner to an end of its longest side.
 pub fn mend(mut m: Raw) {
     for _ in 0..14u64 {
         let n = m.tri.len() / 3
@@ -35,16 +35,11 @@ pub fn mend(mut m: Raw) {
             let side = [p[1].sub(p[0]).length(), p[2].sub(p[1]).length(), p[0].sub(p[2]).length()]
             let short: u64 = if side[0] <= side[1] && side[0] <= side[2] { 0 } else if side[1] <= side[2] { 1 } else { 2 }
             let long: u64 = if side[0] >= side[1] && side[0] >= side[2] { 0 } else if side[1] >= side[2] { 1 } else { 2 }
-            let done = for turn in 0..2u64 {
-                let (a, b) = if turn == 0 { (q[short], q[(short + 1) % 3]) } else { (q[(short + 1) % 3], q[short]) }
-                if still[a.to_u64()] || !may_fold(m, fan, a, b) { continue }
-                for f in fan[a.to_u64()] { for e in 0..3u64 {
-                    busy[m.tri[f.to_u64() * 3 + e].to_u64()] = true
-                } }
-                for f in fan[a.to_u64()] { for e in 0..3u64 { if m.tri[f.to_u64() * 3 + e] == a { m.tri[f.to_u64() * 3 + e] = b } } }
-                break true
-            } else { false }
+            let done = folded(mut m, fan, still, mut busy, q[short], q[(short + 1) % 3]) || folded(mut m, fan, still, mut busy, q[(short + 1) % 3], q[short])
             if !done { done = turned_edge(mut m, fan, mut busy, t, [q[long], q[(long + 1) % 3], q[(long + 2) % 3]]) }
+            // Last, the corner that lies along the longest side goes to either end of it.
+            let mid = q[(long + 2) % 3]
+            if !done { done = folded(mut m, fan, still, mut busy, mid, q[long]) || folded(mut m, fan, still, mut busy, mid, q[(long + 1) % 3]) }
             if done { changed = true }
         }
         let tri: Vec<u32> = []
@@ -55,6 +50,14 @@ pub fn mend(mut m: Raw) {
         m.tri = move tri
         if !changed { break }
     }
+}
+
+/// Moves corner `a` onto `b`, if the surface allows it.
+priv fn folded(mut m: Raw, fan: [Vec<u32>], still: [bool], mut busy: Vec<bool>, a: u32, b: u32) -> bool {
+    if still[a.to_u64()] || !may_fold(m, fan, a, b) { return false }
+    for f in fan[a.to_u64()] { for e in 0..3u64 { busy[m.tri[f.to_u64() * 3 + e].to_u64()] = true } }
+    for f in fan[a.to_u64()] { for e in 0..3u64 { if m.tri[f.to_u64() * 3 + e] == a { m.tri[f.to_u64() * 3 + e] = b } } }
+    true
 }
 
 /// Turns the edge between the first two of `q`, the corners of triangle `t`, to join the third with the far
@@ -86,7 +89,7 @@ priv fn turned_edge(mut m: Raw, fan: [Vec<u32>], mut busy: Vec<bool>, t: u64, q:
     false
 }
 
-/// Whether `a` can go to `b` without pinching the surface or turning a triangle over.
+/// Whether `a` can go to `b` without pinching the surface where it shows, or turning a triangle over.
 priv fn may_fold(m: Raw, fan: [Vec<u32>], a: u32, b: u32) -> bool {
     let (ra, rb): (Vec<u32>, Vec<u32>) = ([], [])
     for f in fan[a.to_u64()] { for e in 0..3u64 {
@@ -99,7 +102,9 @@ priv fn may_fold(m: Raw, fan: [Vec<u32>], a: u32, b: u32) -> bool {
     } }
     let common: u64 = 0
     for i in ra { if rb.contains(i) { common += 1 } }
-    if common != 2 { return false }
+    // A lock of hair thins to three sides. Where one is this narrow, nobody sees it go flat.
+    let tiny = m.spot[a.to_u64()].p.sub(m.spot[b.to_u64()].p).length() < 0.0025
+    if common != 2 && !(tiny && common == 3) { return false }
     for f in fan[a.to_u64()] {
         let q = [m.tri[f.to_u64() * 3], m.tri[f.to_u64() * 3 + 1], m.tri[f.to_u64() * 3 + 2]]
         if q[0] == b || q[1] == b || q[2] == b { continue }

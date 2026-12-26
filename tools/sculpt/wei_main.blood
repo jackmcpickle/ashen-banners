@@ -15,7 +15,7 @@ pub fn draft(parts: [Raw], rays: u64) -> scene.Level needs { std.tasks.Tasks } {
 }
 
 /// How many parts he has.
-const WEI_PARTS: u64 = 33
+const WEI_PARTS: u64 = 35
 
 /// The head's parts are sculpted round its own centre.
 priv fn on_head(move m: Raw) -> Raw {
@@ -47,8 +47,8 @@ priv fn both(move m: Raw) -> Raw {
 fn wei_part(k: u64) -> Raw {
     let f = wei_face()
     match k {
-        0 => half_of(on_head(face(f)), 0.0020)
-        1 => on_head(eyes(f))
+        0 => half_of(on_head(wei_visage()), 0.0020)
+        1 => on_head(whites(SOCKET))
         2 => half_of(on_head(teeth()), 0.0019)
         3 => near_only(half_of(on_head(brows(f)), 0.0015))
         4 => on_head(wei_hair())
@@ -72,6 +72,11 @@ fn wei_part(k: u64) -> Raw {
         22 => glaive_blade()
         23 => glaive_socket()
         24 => near_only(glaive_tassel())
+        34 | 35 => {
+            let m = on_head(if k == 34 { irises(SOCKET, f.iris) } else { lid_caps(SOCKET, f.skin, f.hair) })
+            m.bind(if k == 34 { scene.B_IRIS } else { scene.B_LIDS })
+            move m
+        }
         25 | 26 => near_only(wei_ends(k - 25))
         27 => {
             let m = wei_tail(0)
@@ -98,6 +103,20 @@ fn wei_raw(k: u64) -> Raw {
     move m
 }
 
+/// A pose with the eyes moved, so that what they uncover is kept.
+fn looking(pose: [scene.Mat], e: scene.Eyes, blink: f32, aside: f32) -> Vec<scene.Mat> {
+    let bones: [scene.Mat; 60] = [scene.Mat.id(); 60]
+    for k in 0..60u64 { bones[k] = pose[k] }
+    e.set(mut bones, blink, sim.v2(aside, 0.0))
+    [m for m in bones]
+}
+
+/// The first pose with the eyes open, to each side, and shut: enough for a quick bake.
+fn eye_poses(e: scene.Eyes) -> Vec<Vec<scene.Mat>> {
+    let still = [scene.Mat.id(); 60]
+    [looking(still, e, 0.0, 0.0), looking(still, e, 0.0, 1.0), looking(still, e, 0.0, -1.0), looking(still, e, 1.0, 0.0)]
+}
+
 /// Stances that between them bend him every way he bends, with his cloth at rest and blown about.
 fn wei_poses() -> Vec<Vec<scene.Mat>> {
     let out: Vec<Vec<scene.Mat>> = []
@@ -107,6 +126,9 @@ fn wei_poses() -> Vec<Vec<scene.Mat>> {
         if k < 4 || k % 2 == 0 { out.push(settled(all[k], v(0.0, 0.0, 0.0))) }
         if k < 4 || k % 2 == 1 { out.push(settled(all[k], v(-5.0, 1.0, 3.0))) }
     }
+    out.push(looking(out[0], scene.WEI_EYES, 0.0, 1.0))
+    out.push(looking(out[0], scene.WEI_EYES, 0.0, -1.0))
+    out.push(looking(out[0], scene.WEI_EYES, 1.0, 0.0))
     move out
 }
 
@@ -130,8 +152,7 @@ fn wei_check(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
 fn wei_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let which: Vec<u64> = [k for k in 0..WEI_PARTS + 1]
     let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(wei_raw(k), 1.0) })
-    let poses: Vec<Vec<scene.Mat>> = []
-    if !quick { poses = wei_poses() }
+    let poses = if quick { eye_poses(scene.WEI_EYES) } else { wei_poses() }
     let a = dress("wei", pieces, poses, Plan { counts: [45000, 12000, 4200, 0] }, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
@@ -204,7 +225,11 @@ fn wei_show(model: str, path: str, what: str, level: u64, reference: str) needs 
         for eye in [v(5.4, 1.30, -0.9), v(3.0, 1.6, 4.4), v(-4.2, 1.8, 3.2)] {
             pics.push(picture(l, a.maps, pose, View { eye, at: v(0.25, 0.80, 0.0), fov: 0.34, clay, gaps, w: size, h: size, team }))
         }
-    } else { for c in see { pics.push(picture(l, a.maps, [], View { clay, gaps, w: size, h: size, team, fov: 0.42, ..c })) } }
+    } else {
+        let still = [scene.Mat.id(); 60]
+        let pose = if what.contains("blink") { looking(still, scene.WEI_EYES, 1.0, 0.0) } else if what.contains("glance") { looking(still, scene.WEI_EYES, 0.0, 1.0) } else { [] }
+        for c in see { pics.push(picture(l, a.maps, pose, View { clay, gaps, w: size, h: size, team, fov: 0.42, ..c })) }
+    }
     std.sys.Fs.write(path, image.png_encode(strip(pics, 2))?)?
 }
 

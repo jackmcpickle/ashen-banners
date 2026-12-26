@@ -50,11 +50,19 @@ mise x -- blood build --release tools.sculpt.wei.main -o /tmp/wei
 
 Model and texture set numbers: characters have models 0 to 127 and sets 0 to 63. A champion's are both its id. Scenery has the rest.
 
+## Faces and hands
+
+- `Flesh.on_face` paints skin: blood in ears and nose, shade in the sockets, folds and age. A face of another shape passes its own `Marks`. `Raw.rooted` lets hair grow out of the skin.
+- Faces need `fine` near 5 and eyes near 6: at the usual density a lash is less than a texel wide.
+- Lids and irises are thin shells close over the eyeball, so they need `care` near 5. Coarser ones let the white through.
+- `Fist` closes round a shaft of radius `SHAFT`. An empty one is turned with `roll_l` so that its back faces the viewer.
+
 ## Moves
 
 - `scene/motion.blood` does run, guard, dash, stagger, launched, down and death for anyone who brings a `Manner`.
 - Write your own idle, cuts, heavies and skills as `Beat`s, timed from the move's `at` and `dur`, and start each from `from`, the stance they were in. The blade must point ahead at `at`.
 - A free hand's `palm` is a place in the first pose, measured from the ground like everything else: a fist at the hip is about y = 1.05. It then moves with the chest. A small or negative y leaves the arm hanging straight down.
+- Bones 58 and 59 (`B_LIDS`, `B_IRIS`) are for eyes. A champion whose eyes move has `whites`, `irises` and `lid_caps` built from one `Socket`, an `Eyes` with the same middle in the first pose, and a line in `hero_eyes`. Someone who uses those bones for something else can't blink. The poses for the bake must include `eye_poses`, or the lids are thrown away as never seen.
 - `stepping` plants the feet through a lunge. Hands follow the shaft by themselves; if one can't reach, the weapon moves.
 - To put a champion in the game, add a line to each function at the top of `scene/cast.blood`.
 - `NAME_stances` samples every kind of move for the bake. A pose missing from it may show gaps.

@@ -1,7 +1,7 @@
 /// Luo Qing's parts and her program. `tools.sculpt.luo.main` takes the same words as Wei Shan's.
 namespace tools.sculpt
 
-const LUO_PARTS: u64 = 30
+const LUO_PARTS: u64 = 32
 
 priv fn luo_on_head(move m: Raw) -> Raw {
     m.place(scene.Mat.at(LUO_HEAD).scale(LUO_SIZE, LUO_SIZE, LUO_SIZE))
@@ -36,8 +36,17 @@ priv fn luo_crown(move m: Raw) -> Raw {
 
 fn luo_raw(k: u64) -> Raw {
     match k {
-        0 => luo_half(luo_on_head(luo_face()), 0.0019)
-        1 => luo_on_head(luo_eyes())
+        0 => {
+            let m = luo_face()
+            m.rooted(LUO_INK, { q => luo_hairline(q) })
+            luo_half(luo_on_head(move m), 0.0019)
+        }
+        1 => luo_on_head(whites(LUO_SOCKET))
+        30 | 31 => {
+            let m = luo_on_head(if k == 30 { irises(LUO_SOCKET, v(0.062, 0.028, 0.014)) } else { lid_caps(LUO_SOCKET, LUO_SKIN, LUO_INK) })
+            m.bind(if k == 30 { scene.B_IRIS } else { scene.B_LIDS })
+            move m
+        }
         2 => luo_near(luo_half(luo_crown(luo_brows()), 0.0014))
         3 => luo_crown(luo_hair())
         4 => luo_ponytail()
@@ -92,6 +101,9 @@ fn luo_poses() -> Vec<Vec<scene.Mat>> {
         if k < 4 || k % 2 == 0 { out.push(luo_settled(all[k], v(0.0, 0.0, 0.0))) }
         if k < 4 || k % 2 == 1 { out.push(luo_settled(all[k], v(-5.0, 1.0, 3.0))) }
     }
+    out.push(looking(out[0], scene.LUO_EYES, 0.0, 1.0))
+    out.push(looking(out[0], scene.LUO_EYES, 0.0, -1.0))
+    out.push(looking(out[0], scene.LUO_EYES, 1.0, 0.0))
     move out
 }
 fn luo_settled(s: scene.Stance, wind: scene.V3) -> Vec<scene.Mat> {
@@ -108,8 +120,7 @@ fn luo_settled(s: scene.Stance, wind: scene.V3) -> Vec<scene.Mat> {
 fn luo_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let which: Vec<u64> = [k for k in 0..LUO_PARTS]
     let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(luo_piece(k), 1.0) })
-    let poses: Vec<Vec<scene.Mat>> = []
-    if !quick { poses = luo_poses() }
+    let poses = if quick { eye_poses(scene.LUO_EYES) } else { luo_poses() }
     let a = dress("luo", pieces, poses, Plan { counts: [45000, 12000, 4500, 0], tell: quick }, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
@@ -152,7 +163,7 @@ fn luo_show(model: str, path: str, what: str, level: u64, reference: str) needs 
         let eyes_: [scene.V3; 3] = if what.contains("dive") { [v(1.2, 1.2, 5.4), v(4.2, 1.5, 3.2), v(-3.6, 1.9, 3.8)] } else { [v(5.4, 1.35, 0.3), v(3.4, 1.6, 4.0), v(-4.2, 1.8, 3.2)] }
         for eye in eyes_ { pics.push(picture(l, a.maps, pose, View { eye, at: v(0.0, if what.contains("eddy") { 1.35 } else { 1.05 }, 0.0), fov: 0.46, ..plain })) }
     } else {
-        let idle = if what.contains("idle") || what.contains("face") || what.contains("back") { luo_settled(scene.luo_idle(0.0), v(-0.9, 0.0, 0.7)) } else { [] }
+        let idle = if what.contains("blink") { looking([scene.Mat.id(); 60], scene.LUO_EYES, 1.0, 0.0) } else if what.contains("idle") || what.contains("face") || what.contains("back") { luo_settled(scene.luo_idle(0.0), v(-0.9, 0.0, 0.7)) } else { [] }
         let see: Vec<(scene.V3, scene.V3)> = if what.contains("face") {
             let at = v(0.05, 1.70, 0.0)
             [(v(1.10, 1.73, 0.0), at), (v(0.80, 1.73, 0.74), at), (v(0.05, 1.75, 1.10), at), (v(0.72, 1.90, -0.72), at)]

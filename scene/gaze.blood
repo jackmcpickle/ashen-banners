@@ -1,0 +1,77 @@
+/// Eyes that blink and look about, and the small movements of someone standing still. All of it follows from
+/// the time, so the same moment always looks the same.
+namespace scene
+
+/// The last two bones of every champion: one turns both upper lids about the line through the eyes, and one
+/// slides both irises over the whites.
+pub const B_LIDS: u64 = 58
+pub const B_IRIS: u64 = 59
+
+/// Where a head's eyes are in the first pose: how far ahead and how high, and the head's size.
+@derive(Copy)
+pub struct Eyes { x: f32, y: f32, size: f32 }
+
+/// How far the lids turn to close, in radians.
+const LIDS_SHUT: f32 = 0.72
+
+/// Chance for the `n`th time that something happens to someone, in 0..1.
+priv fn chance_of(id: u64, n: u64, salt: u64) -> f32 {
+    let r = sim.Rng.new(id * 7919 + n * 104729 + salt * 1299709 + 11)
+    let _ = r.next()
+    r.unit()
+}
+
+/// How far the eyes are shut at `time`, 0 to 1. A blink takes a sixth of a second, and comes every two to six.
+pub fn blink_at(id: u64, time: f32) -> f32 {
+    let every: f32 = 3.9
+    let n = (time / every).to_u64()
+    let start = n.to_f32() * every + 0.4 + 2.6 * chance_of(id, n, 1)
+    let once = shutting(time - start)
+    // Now and then twice.
+    if chance_of(id, n, 2) > 0.78 { sim.fmax(once, shutting(time - start - 0.27)) } else { once }
+}
+priv fn shutting(t: f32) -> f32 {
+    if t <= 0.0 || t >= 0.17 { 0.0 } else if t < 0.06 { std.f32.smoothstep(0.0, 0.06, t) } else { 1.0 - std.f32.smoothstep(0.08, 0.17, t) }
+}
+
+/// Where the eyes look at `time`, to the left and up, in -1..1. They rest ahead most of the time, and jump.
+pub fn glance_at(id: u64, time: f32) -> sim.V2 {
+    let every: f32 = 2.6
+    let n = (time / every).to_u64()
+    let t = time - n.to_f32() * every
+    let k = std.f32.smoothstep(0.0, 0.05, t)
+    let (a, b) = (glance_of(id, if n == 0 { 0 } else { n - 1 }), glance_of(id, n))
+    sim.v2(sim.mix(a.x, b.x, k), sim.mix(a.y, b.y, k))
+}
+priv fn glance_of(id: u64, n: u64) -> sim.V2 {
+    if chance_of(id, n, 3) < 0.55 { return sim.v2(0.0, 0.0) }
+    sim.v2(chance_of(id, n, 4) * 2.0 - 1.0, (chance_of(id, n, 5) - 0.6) * 0.7)
+}
+
+/// Sets the two bones, given where the head is.
+pub fn Eyes.set(e: Eyes, mut bones: [Mat; 60], blink: f32, glance: sim.V2) {
+    let at = v3(e.x, e.y, 0.0)
+    let head = bones[B_HEAD]
+    let shut = Mat.at(at).rot_z(0.0 - LIDS_SHUT * blink).after(Mat.at(at.mul(-1.0)))
+    // Shut eyes look ahead, so that nothing shows through the lid.
+    let k = (1.0 - blink) * e.size
+    bones[B_LIDS] = head.after(shut)
+    bones[B_IRIS] = head.after(Mat.at(v3(0.0, 0.0011 * k * glance.y, -0.0024 * k * glance.x)))
+}
+
+/// Someone at rest: the weight goes from one foot to the other, and the head follows the eyes, late.
+pub fn Stance.at_ease(s: Stance, id: u64, time: f32, much: f32) -> Stance {
+    let o = s
+    let lag = {
+        let (a, b) = (glance_at(id, sim.fmax(time - 0.10, 0.0)), glance_at(id, sim.fmax(time - 0.35, 0.0)))
+        sim.v2((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
+    }
+    let shift = std.f32.sin(time * 0.61 + id.to_f32()) + 0.35 * std.f32.sin(time * 1.07 + 2.0)
+    o.hips.z += 0.011 * shift * much
+    o.hips.y -= 0.0035 * shift * shift * much
+    o.turn.z += 0.020 * shift * much
+    o.chest.z -= 0.030 * shift * much
+    o.look.x += 0.13 * lag.x * much
+    o.look.y -= 0.07 * lag.y * much
+    o
+}

@@ -11,9 +11,11 @@ pub const HERO_UNTIL: [f32; 4] = [0.30, 0.10, 0.0, 0.0]
 // What a new champion adds: a line in each of these, and in `model_file` above.
 
 /// How many bones a champion's model uses.
-priv fn hero_bones(id: u64) -> u64 { match id { 1 => LUO_BONES, 2 => BAO_BONES, 3 => SHEN_BONES, 4 => HAN_BONES, 5 => 54, _ => 50 } }
+priv fn hero_bones(id: u64) -> u64 { match id { 0 | 1 => 60, 2 => BAO_BONES, 3 => SHEN_BONES, 4 => HAN_BONES, 5 => 54, _ => 50 } }
 /// Their proportions.
 pub fn hero_build(id: u64) -> Build { match id { 1 => luo_build(), 2 => BAO, 3 => SHEN, 4 => han_build(), _ => Build {} } }
+/// Where their eyes are, if they can move.
+priv fn hero_eyes(id: u64) -> Option<Eyes> { match id { 0 => .Some(WEI_EYES), 1 => .Some(LUO_EYES), _ => .None } }
 /// What hangs from them.
 priv fn hero_strands(id: u64) -> Vec<Strand> { match id { 0 => wei_strands(), 1 => luo_strands(), 2 => bao_strands(), 3 => shen_strands(), 4 => han_strands(), 5 => gu_strands(), _ => [] } }
 /// How they stand at this moment of what they are doing. `from` is how they stood when it began.
@@ -21,7 +23,7 @@ pub fn hero_stance(id: u64, u: sim.Unit, m: sim.Move, from: Stance, time: f32) -
 
 /// One champion's body: how it stands now and stood a step ago, how it stood when the present act began,
 /// and what that act is.
-pub struct Actor { id: u64, now: Stance, was: Stance, from: Stance, act: sim.Act, ix: u8, t: f32, since: f32, moving: bool, m: sim.Move, swing: Swing, set: bool }
+pub struct Actor { id: u64, now: Stance, was: Stance, from: Stance, act: sim.Act, ix: u8, t: f32, since: f32, moving: bool, m: sim.Move, swing: Swing, set: bool, time: f32 }
 
 pub struct Cast { strands: Vec<Vec<Strand>>, actors: Vec<Actor> }
 
@@ -71,6 +73,8 @@ pub fn Cast.step(mut c: Cast, seat: u64, id: u64, u: sim.Unit, m: sim.Move, base
     let mine = u
     if u.act is .Idle | .Run | .Guard { mine.act_t = a.since }
     let next = hero_stance(id, mine, m, a.from, time)
+    if u.act is .Idle { next = next.at_ease(id, time, eased(a.since)) }
+    a.time = time
     a.was = if a.set { a.now.unwound(next) } else { next }
     a.now = next
     a.set = true
@@ -80,7 +84,7 @@ pub fn Cast.step(mut c: Cast, seat: u64, id: u64, u: sim.Unit, m: sim.Move, base
     a.swing.step(c.strands[id], mut bones, hero_build(id), v3(0.0 - 0.9 * gust, 0.0, 0.7 * gust), base.t.y - u.z, dt)
     c.actors[seat] = move a
 }
-priv fn blank_actor() -> Actor { Actor { id: 0, now: Stance {}, was: Stance {}, from: Stance {}, act: .Idle, ix: 0, t: 0.0, since: 0.0, moving: false, m: sim.Move {}, swing: Swing.new(), set: false } }
+priv fn blank_actor() -> Actor { Actor { id: 0, now: Stance {}, was: Stance {}, from: Stance {}, act: .Idle, ix: 0, t: 0.0, since: 0.0, moving: false, m: sim.Move {}, swing: Swing.new(), set: false, time: 0.0 } }
 
 /// The bones of the champion in `seat`, `alpha` of the way from the step before to the last one.
 pub fn Cast.bones(c: Cast, seat: u64, base: Mat, alpha: f32) -> [Mat; 60] {
@@ -88,6 +92,11 @@ pub fn Cast.bones(c: Cast, seat: u64, base: Mat, alpha: f32) -> [Mat; 60] {
     let bones = stand(a.was.mix(a.now, alpha), hero_build(a.id), base)
     hero_extras(a.id, Doing { act: a.act, ix: a.ix, t: sim.fmax(a.t - (1.0 - alpha) * sim.DT, 0.0), m: a.m }, mut bones)
     a.swing.bend(c.strands[a.id], mut bones, alpha)
+    if hero_eyes(a.id) is .Some(e) {
+        let now = sim.fmax(a.time - (1.0 - alpha) * sim.DT, 0.0)
+        // The dead look at nothing.
+        if a.act is .Dead { e.set(mut bones, sim.clampf(a.t * 3.0 - 1.2, 0.0, 1.0), sim.v2(0.0, 0.0)) } else { e.set(mut bones, blink_at(a.id, now), glance_at(a.id, now)) }
+    }
     bones
 }
 

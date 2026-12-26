@@ -659,8 +659,8 @@ test "Wei Shan stands and his cloth hangs as they did before anyone had two blad
         }
         hung += weighed(bones)
     }
-    assert sim.fabs(stood - 876.0922) < 0.002
-    assert sim.fabs(hung - 2144.0327) < 0.005
+    assert sim.fabs(stood - 837.1606) < 0.002
+    assert sim.fabs(hung - 2105.101) < 0.005
 }
 
 test "with a blade in each hand, the left one points its own way and leaves the right alone" {

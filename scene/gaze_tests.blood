@@ -1,0 +1,30 @@
+namespace scene
+
+test "everyone blinks fully every few seconds and has their eyes open the rest of the time" {
+    for id in 0..6u64 {
+        let (shut, wide) = (0u64, 0u64)
+        for n in 0..10u64 {
+            let most: f32 = 0.0
+            for k in 0..390u64 {
+                let b = blink_at(id, n.to_f32() * 3.9 + k.to_f32() * 0.01)
+                assert b >= 0.0 && b <= 1.0
+                most = sim.fmax(most, b)
+                if b > 0.0 { shut += 1 } else { wide += 1 }
+            }
+            assert most > 0.95
+        }
+        assert shut * 8 < wide
+    }
+}
+
+test "eyes at rest leave both face bones on the head, and shut lids turn down" {
+    let bones: [Mat; 60] = [Mat.id(); 60]
+    WEI_EYES.set(mut bones, 0.0, sim.v2(0.0, 0.0))
+    let lash = v3(WEI_EYES.x + 0.02, WEI_EYES.y, 0.04)
+    assert bones[B_LIDS].point(lash).sub(lash).length() < 0.00001
+    assert bones[B_IRIS].point(lash).sub(lash).length() < 0.00001
+    WEI_EYES.set(mut bones, 1.0, sim.v2(1.0, 0.0))
+    assert bones[B_LIDS].point(lash).y < lash.y - 0.010
+    // Shut eyes look ahead.
+    assert bones[B_IRIS].point(lash).sub(lash).length() < 0.00001
+}

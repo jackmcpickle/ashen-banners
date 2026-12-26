@@ -252,13 +252,12 @@ fn luo_arm_and_fist() -> Raw {
     })
     m.paint({ s =>
         let q = s.p.add(v(0.0, wrist, 0.0)).mul(1.0 / LUO_HAND)
-        let c = LUO_SKIN.mul(1.0 - 0.50 * s.dent + 0.10 * s.edge)
-        let warm = step(-0.055, -0.085, q.y) * step(0.008, 0.022, ab(q.z + 0.012)) * 0.7
-        Paint { col: v(c.x * (1.0 + 0.08 * warm), c.y * (1.0 - 0.12 * warm), c.z * (1.0 - 0.12 * warm)), mat: scene.SKIN }
+        Paint { col: if q.y < 0.02 { f.flesh(LUO_SKIN, q, s) } else { LUO_SKIN.mul(1.0 - 0.50 * s.dent + 0.10 * s.edge) }, mat: scene.SKIN }
     })
     m.place(luo_place(scene.B_ARM_R + 1))
     m.weigh({ s => luo_arm_skin(s.p) })
-    m.care = 1.5
+    m.care = 1.7
+    m.fine = 2.2
     move m
 }
 

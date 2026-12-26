@@ -374,3 +374,6 @@ pub fn luo_stances() -> Vec<Stance> {
     out.push(luo_heavy(4, slam, idle, slam.at))
     move out
 }
+
+/// Where her eyes are: see tools/sculpt/luo.blood.
+pub const LUO_EYES: Eyes = Eyes { x: 0.0859, y: 1.7703, size: 1.16 }

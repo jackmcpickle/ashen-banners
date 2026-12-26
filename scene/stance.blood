@@ -242,6 +242,8 @@ pub fn Stance.solve_as(s: Stance, b: Build) -> [Mat; 60] {
     at[B_WEAPON] = tool
     let all = Mat.at(s.hips.add(v3(0.0, s.lift, 0.0))).turned(s.whole).after(Mat.at(s.hips.mul(-1.0)))
     for k in 0..25u64 { out[k] = all.after(at[k]).after(first[k].back()) }
+    // Eyes that nobody moves stay in the head.
+    for k in B_LIDS..B_IRIS + 1 { out[k] = out[B_HEAD] }
     out
 }
 priv fn carried_from(parent: Mat, first: [Mat; 25], up: u64, b: u64) -> Mat { parent.after(first[up].back().after(first[b])) }

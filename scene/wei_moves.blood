@@ -82,7 +82,7 @@ fn wei_idle(time: f32) -> Stance {
         hips: v3(-0.02, 0.935 + b * 0.004, 0.02), turn: v3(-0.22, 0.02, 0.0), chest: v3(0.10, 0.06 + b * 0.014, 0.0), look: v3(0.0, 0.07 + b * 0.01, 0.0)
         foot_r: v3(-0.12, 0.10, 0.27), foot_l: v3(0.14, 0.10, -0.22), step_r: sim.v2(-0.60, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.60, 0.30)
         arms: v3(0.18, 1.10 + b * 0.004, 0.60), aim: v3(1.75, 1.44, 0.0), hold: sim.v2(0.12, 0.30), elbows: sim.v2(0.75, 0.70)
-        free: 1.0, palm: v3(0.17, 1.05, -0.33)
+        free: 1.0, palm: v3(0.17, 1.05, -0.33), roll_l: -1.3
     }
 }
 
@@ -305,3 +305,6 @@ pub fn wei_stances() -> Vec<Stance> {
     out.push(wei_heavy(4, slam, idle, slam.at))
     move out
 }
+
+/// Where his eyes are: see tools/sculpt/head.blood, whose head he wears at 1.16.
+pub const WEI_EYES: Eyes = Eyes { x: 0.0953, y: 1.7755, size: 1.16 }
