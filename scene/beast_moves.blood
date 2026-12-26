@@ -1,5 +1,5 @@
-/// How those of the jungle who go on two legs stand and fight: bandits, quick and crooked, and clay guardians,
-/// slow and heavy.
+/// How those of the jungle who go on two legs stand and fight: bandits, quick and crooked, clay guardians,
+/// slow and heavy, and the sleeper with his seal.
 namespace scene
 
 /// A heavy walk: `long` metres to a double step, one foot always down.
@@ -18,12 +18,14 @@ priv fn beast_walk(stride: f32, long: f32) -> Stance {
 pub fn beast_ready(kind: u64, luck: f32, time: f32) -> Stance {
     let p = beast_rest(kind)
     let lean = luck * 2.0 - 1.0
-    if kind == BEAST_CLAY {
+    if kind == BEAST_CLAY || kind == BEAST_SLEEPER {
         // He hardly moves: a slow swell, as if the clay were breathing.
         let b = std.f32.sin(time * 1.1 + luck * 40.0)
         p.chest.y += 0.025 * b
         p.palm.y += 0.010 * b
         p.palm_r.y += 0.010 * b
+        // The king holds still for no one's sake.
+        if kind == BEAST_SLEEPER { return p }
         p.look.x += 0.22 * std.f32.sin(time * 0.4 + luck * 20.0)
         p.chest.x += 0.08 * lean
         return p
@@ -41,6 +43,12 @@ pub fn beast_ready(kind: u64, luck: f32, time: f32) -> Stance {
 }
 
 priv fn beast_run(kind: u64, stride: f32, luck: f32) -> Stance {
+    if kind == BEAST_SLEEPER {
+        // The seal drags along the ground behind him.
+        let turn = stride / beast_scale(kind)
+        let swing = std.f32.sin((turn / 1.60 - 0.31) * sim.TAU)
+        return Stance { arms: v3(-0.24, 0.90, 0.52), aim: v3(2.95 + 0.06 * swing, -0.62, 0.0), hold: sim.v2(-0.20, 0.3), elbows: sim.v2(0.8, 1.0), free: 1.0, palm: v3(0.22 + 0.20 * swing, 1.00, -0.48), ..beast_walk(turn, 1.60) }
+    }
     if kind == BEAST_CLAY {
         let turn = stride / beast_scale(kind) + luck * 1.5
         let swing = std.f32.sin((turn / 1.55 - 0.31) * sim.TAU)
@@ -87,6 +95,40 @@ priv fn clay_blow(which: u64, ready: Stance, at: f32, dur: f32, t: f32) -> Stanc
     play([Beat { t: 0.0, s: ready }, Beat { t: at * 0.66, s: wind }, Beat { t: at * 0.80, s: wind }, Beat { t: at, s: hit }, Beat { t: at + 0.12, s: past }, Beat { t: at + 0.46, s: past }, Beat { t: dur, s: ready }], t)
 }
 
+/// The sleeper's blows. Only the slam ever lifts the seal over his head: that is its warning.
+priv fn sleeper_blow(which: u64, ready: Stance, at: f32, dur: f32, t: f32) -> Stance {
+    let feet = Stance { foot_r: v3(0.58, 0.10, 0.28), foot_l: v3(-0.24, 0.10, -0.30), step_r: sim.v2(-0.15, 0.0), step_l: sim.v2(0.75, 0.10), knees: sim.v2(0.35, 0.50), ..ready }
+    let z: f32 = if which == 0 { 1.0 } else { -1.0 }
+    // Right round at the height of a man's chest, from one side or the other.
+    let hold = Stance { hold: sim.v2(-0.02, -0.46), free: 0.0, elbows: sim.v2(1.1, 0.9), ..feet }
+    let wind = Stance { hips: v3(-0.12, 0.86, 0.0), turn: v3(-0.50 * z, 0.05, 0.0), chest: v3(-0.70 * z, 0.05, 0.0), look: v3(0.0, 0.14, 0.0), arms: v3(0.10, 1.04, 0.30 * z), aim: v3(-1.90 * z, -0.02, 1.57 * z), foot_r: ready.foot_r, foot_l: ready.foot_l, step_r: ready.step_r, step_l: ready.step_l, ..hold }
+    let hit = Stance { hips: v3(0.24, 0.78, 0.0), turn: v3(0.10 * z, 0.16, 0.0), chest: v3(0.15 * z, 0.22, 0.0), look: v3(0.0, 0.16, 0.0), arms: v3(0.72, 0.86, 0.06), aim: v3(0.0, -0.30, 1.57 * z), ..hold }
+    let past = Stance { hips: v3(0.22, 0.79, 0.0), turn: v3(0.45 * z, 0.14, 0.0), chest: v3(0.70 * z, 0.18, 0.0), look: v3(0.10 * z, 0.14, 0.0), arms: v3(0.44, 0.92, -0.22 * z), aim: v3(1.45 * z, -0.16, 1.57 * z), ..hold }
+    play([Beat { t: 0.0, s: ready.unwound(wind) }, Beat { t: at * 0.64, s: wind }, Beat { t: at * 0.76, s: wind }, Beat { t: at, s: hit }, Beat { t: at + 0.16, s: past }, Beat { t: at + 0.42, s: past }, Beat { t: dur, s: ready.unwound(past) }], t)
+}
+/// The slam: the seal goes up over his crown in both hands and stays there; then he drops with it.
+priv fn sleeper_slam(ready: Stance, t: f32) -> Stance {
+    let (land, dur): (f32, f32) = (1.05, 1.90)
+    let grip = Stance { hold: sim.v2(0.06, -0.42), free: 0.0, elbows: sim.v2(1.3, 1.2), ..ready }
+    let up = Stance { hips: v3(-0.04, 0.955, 0.0), turn: v3(0.0, -0.04, 0.0), chest: v3(0.0, -0.20, 0.0), look: v3(0.0, 0.10, 0.0), arms: v3(0.02, 1.98, 0.02), aim: v3(0.0, 1.62, 0.0), ..grip }
+    let hang = Stance { hips: v3(-0.08, 0.965, 0.0), chest: v3(0.0, -0.30, 0.0), look: v3(0.0, 0.02, 0.0), arms: v3(-0.06, 2.03, 0.02), aim: v3(0.0, 1.80, 0.0), ..up }
+    let hit = Stance {
+        hips: v3(0.26, 0.60, 0.0), turn: v3(0.0, 0.36, 0.0), chest: v3(0.0, 0.52, 0.0), look: v3(0.0, 0.10, 0.0), arms: v3(0.80, 0.80, 0.02), aim: v3(0.0, -0.62, 0.0)
+        foot_r: v3(-0.36, 0.13, 0.32), foot_l: v3(0.50, 0.10, -0.30), step_r: sim.v2(-0.6, 0.35), step_l: sim.v2(0.2, 0.0), knees: sim.v2(0.60, 0.45), ..grip
+    }
+    let sunk = Stance { hips: v3(0.27, 0.56, 0.0), chest: v3(0.0, 0.58, 0.0), arms: v3(0.80, 0.78, 0.02), ..hit }
+    play([Beat { t: 0.0, s: ready.unwound(up) }, Beat { t: land * 0.46, s: up }, Beat { t: land * 0.84, s: hang }, Beat { t: land, s: hit }, Beat { t: land + 0.10, s: sunk }, Beat { t: land + 0.42, s: sunk }, Beat { t: dur, s: ready }], t)
+}
+/// How brightly his eyes and the characters of his seal burn: embers at rest, a blaze while the slam hangs over him.
+pub fn sleeper_light(u: sim.Unit, time: f32) -> f32 {
+    let calm = 0.45 + 0.08 * std.f32.sin(time * 1.2)
+    match u.act {
+        .Heavy => calm + 2.2 * std.f32.smoothstep(0.10, 0.75, u.act_t) * std.f32.smoothstep(1.45, 1.08, u.act_t)
+        .Dead => calm * std.f32.smoothstep(0.8, 0.1, u.act_t)
+        _ => calm
+    }
+}
+
 /// How bright the light inside a clay guardian is: an ember at rest, a flare just before he strikes, and out as
 /// he dies.
 pub fn clay_light(u: sim.Unit, luck: f32, time: f32) -> f32 {
@@ -110,8 +152,8 @@ pub fn beast_stance(kind: u64, u: sim.Unit, turn: u64, luck: f32, from: Stance, 
     let p = match u.act {
         .Idle | .Guard | .Dash => ready
         .Run => beast_run(kind, u.stride, luck)
-        .Light | .Heavy | .Skill => if clay { clay_blow(turn % 2, ready, at, dur, t) } else { bandit_cut(turn % 2, ready, at, dur, t) }
-        .Dead if !clay && luck > 0.5 => { return troop_topple(from, if turn % 2 == 0 { 1.0 } else { -1.0 }, t) }
+        .Light | .Heavy | .Skill => if kind == BEAST_SLEEPER { if u.act is .Heavy { sleeper_slam(ready, t) } else { sleeper_blow(turn % 2, ready, at, dur, t) } } else if clay { clay_blow(turn % 2, ready, at, dur, t) } else { bandit_cut(turn % 2, ready, at, dur, t) }
+        .Dead if kind == BEAST_BANDIT && luck > 0.5 => { return troop_topple(from, if turn % 2 == 0 { 1.0 } else { -1.0 }, t) }
         _ => {
             let loose = if clay { Stance { drop: 1.0, palm_r: v3(0.10, 1.10, 0.72), palm: v3(0.10, 1.10, -0.72), free: 1.0, ..ready } } else { Stance { arms: v3(-0.05, 1.10, 0.62), aim: v3(-1.0, 0.3, 0.0), elbows: sim.v2(1.1, 1.0), palm: v3(0.18, 1.20, -0.55), ..ready } }
             let lying = if clay { loose } else { Stance { arms: v3(0.06, 1.00, 0.52), aim: v3(0.0, 1.42, 1.57), elbows: sim.v2(0.9, 0.9), palm: v3(0.10, 1.12, -0.46), ..ready } }
@@ -126,10 +168,10 @@ pub fn beast_stance(kind: u64, u: sim.Unit, turn: u64, luck: f32, from: Stance, 
         }
     }
     if u.since_hit < 0.28 {
-        let k = (1.0 - u.since_hit / 0.28) * (if clay { 0.35 } else if u.act is .Light { 0.5 } else { 1.0 })
+        let k = (1.0 - u.since_hit / 0.28) * (if clay || kind == BEAST_SLEEPER { 0.25 } else if u.act is .Light { 0.5 } else { 1.0 })
         p.chest = p.chest.add(v3(0.25 * k * (if luck > 0.5 { 1.0 } else { -1.0 }), -0.35 * k, 0.0))
         p.hips.x -= 0.05 * k
     }
-    let over: f32 = if clay { 0.26 } else { 0.18 }
+    let over: f32 = if clay { 0.26 } else if kind == BEAST_SLEEPER { 0.34 } else { 0.18 }
     if t < over { from.unwound(p).mix(p, eased(t / over)) } else { p }
 }

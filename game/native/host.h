@@ -59,6 +59,7 @@ _Static_assert(sizeof(AbQuad) == 64, "AbQuad");
 _Static_assert(sizeof(AbGlobals) == 1392, "AbGlobals");
 _Static_assert(sizeof(AbInput) == 56, "AbInput");
 
+// 0 on success; otherwise the reason has been printed: 1 no GPU, 2 shaders, 3 pipelines, 4 settings, 5 textures.
 int32_t ab_open(uint32_t width, uint32_t height, uint32_t shot);
 void ab_mesh(uint32_t id, const AbVert *v, size_t nv, const uint32_t *ix, size_t ni);
 // One level of detail of a model, finest first. It serves while the model's radius is at least `until`
@@ -86,7 +87,7 @@ void ab_grab(uint32_t on);
 // The still scenery, for the shadow map of the whole battlefield. Give all of it, seen or not, at the
 // start and again when some of it falls. The new map is drawn over several frames, then takes over.
 void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt);
-// 0 drawn, 1 drawn and the capture saved, 2 nothing to draw on just now, -1 failed
+// 0 drawn, 1 drawn and the capture saved, 2 nothing to draw on just now, -1 failed, or too many earlier frames did
 int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq,
                    const AbBody *b, size_t nb, const AbBone *t, size_t nt);
 int32_t ab_capture(const uint8_t *path, size_t n);

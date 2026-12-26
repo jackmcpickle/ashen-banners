@@ -72,6 +72,8 @@ static id<MTLTexture> t_cells, t_ways, t_grain, t_near, t_far, t_far_next, t_col
 static id<MTLTexture> t_scene, t_flat, t_air, t_half, t_streaks, glow_down[GLOWS], glow_up[GLOWS];  // t_flat: the depth of t_scene
 static NSUInteger glows;
 static AbPace pace;
+static atomic_int refused;   // frames the GPU gave back with an error
+enum { TOO_MANY = 30 };      // of those, before the game gives up
 static _Atomic double took;  // milliseconds of GPU time for the last finished frame
 static id<MTLBuffer> insts[FLIGHT], quads[FLIGHT], bodies[FLIGHT], bones[FLIGHT];
 typedef struct Model { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span[2]; BOOL cut; } Model;  // set: one more than its number, or 0; span: see dressed_v
@@ -130,6 +132,14 @@ static AshenDelegate *delegate;
 
 enum { DEPTH_ONLY, WIDE_DEPTH_ONLY, SCENE, SCENE_BLEND, SCENE_OVER, SCREEN, SCREEN_BLEND, AIR_PASS, GLOW_PASS };
 
+// Says what went wrong and on which GPU, as that is the first thing anyone will ask.
+static void complain(NSString *what, NSError *err) {
+    NSMutableArray *family = [NSMutableArray new];
+    for (int k = 1; k <= 9; k++) if ([device supportsFamily:(MTLGPUFamily)(MTLGPUFamilyApple1 + k - 1)]) [family addObject:[NSString stringWithFormat:@"Apple%d", k]];
+    NSLog(@"Ashen Banners: %@. GPU: %@, families %@, BC textures %@.%@%@", what, device ? device.name : @"none", family.count ? [family componentsJoinedByString:@" "] : @"none",
+          device.supportsBCTextureCompression ? @"yes" : @"no", err ? @" " : @"", err ? err.localizedDescription : @"");
+}
+
 enum { PLACE, PERSON, EITHER, COURT, FAMILY };  // which shader to build; COURT is for the finished picture near a temple, and FAMILY on for effects
 
 static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSString *f, int kind, int who) {
@@ -168,7 +178,7 @@ static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSSt
     }
     NSError *err = nil;
     id<MTLRenderPipelineState> p = [device newRenderPipelineStateWithDescriptor:d error:&err];
-    if (!p) NSLog(@"Ashen Banners: pipeline %@/%@ failed: %@", v, f, err);
+    if (!p) complain([NSString stringWithFormat:@"shader %@ with %@ can't run here", f, v], err);
     return p;
 }
 
@@ -257,7 +267,14 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         if (res && [NSFileManager.defaultManager fileExistsAtPath:[res stringByAppendingPathComponent:@"assets/font.r8"]]) chdir(res.fileSystemRepresentation);
 
         device = MTLCreateSystemDefaultDevice();
-        if (!device) return 1;
+        if (!device) {
+            complain(@"this Mac offers no Metal GPU", nil);
+            return 1;
+        }
+        if (!device.supportsBCTextureCompression) {
+            complain(@"this GPU can't read the game's compressed textures", nil);
+            return 5;
+        }
         queue = [device newCommandQueue];
         flight = dispatch_semaphore_create(FLIGHT);
 
@@ -265,7 +282,7 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         NSError *err = nil;
         id<MTLLibrary> lib = [device newLibraryWithSource:src options:nil error:&err];
         if (!lib) {
-            NSLog(@"Ashen Banners: shaders failed: %@", err);
+            complain(@"the shaders don't compile here", err);
             return 2;
         }
         p_shadow = pipeline(lib, @"shadow_v", nil, DEPTH_ONLY, EITHER);
@@ -306,7 +323,7 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         id<MTLFunction> cells = [lib newFunctionWithName:@"cells_k"];
         p_cells = cells ? [device newComputePipelineStateWithFunction:cells error:&err] : nil;
         if (!p_cells) {
-            NSLog(@"Ashen Banners: the lamp grid failed: %@", err);
+            complain(@"the lamp grid can't be built here", err);
             return 3;
         }
         MTLTextureDescriptor *grid = [MTLTextureDescriptor new];
@@ -319,6 +336,10 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         grid.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
         t_cells = [device newTextureWithDescriptor:grid];
         t_ways = [device newTextureWithDescriptor:grid];
+        if (!t_cells || !t_ways) {
+            complain(@"the lamp grid can't be built here", nil);
+            return 3;
+        }
         smooth = picture(1, 1, 4, (const uint8_t[]){128, 128, 255, 255});
         open_all = picture(1, 1, 1, (const uint8_t[]){255});
         t_grain = picture(GRAIN, GRAIN, 1, grain);
@@ -1003,6 +1024,8 @@ static void time_frames(int n, double looking, void (^draw)(id<MTLCommandBuffer>
     fprintf(stderr, "\n");
     double middle = time_stage(n, STAGE_COUNT, &slow, &worst, draw);
     fprintf(stderr, "gpu ms: median %.2f, 95%% within %.2f, worst %.2f of %d frames at %ux%u on %s\n", middle, slow, worst, n, shot_w, shot_h, device.name.UTF8String);
+    const char *stages = getenv("ASHEN_STAGES");
+    if (stages && !atoi(stages)) return;
     for (int s = 0; s < STAGE_COUNT; s++) if (s != 1) fprintf(stderr, "  %-18s %.2f\n", STAGES[s], time_stage(n, s, &slow, &worst, draw));
     // The wide shadow map is redrawn only when some scenery falls, a part in each of the next frames.
     int parts = 0;
@@ -1075,6 +1098,10 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         } else if (!t_out) t_out = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, 1, MTLTextureUsageRenderTarget);
         if (!shot_mode) ab_keep_pace(&pace, atomic_load(&took));
         size_targets(w, h);
+        if (!t_color || !t_depth || !t_scene || !t_flat || !t_air || !t_half || !t_streaks || !glow_up[0]) {
+            complain([NSString stringWithFormat:@"no room for a picture of %lu by %lu", w, h], nil);
+            return -1;
+        }
         dispatch_semaphore_wait(flight, DISPATCH_TIME_FOREVER);
         NSUInteger f = frame_no++ % FLIGHT;
         CFTimeInterval began = CACurrentMediaTime();
@@ -1114,6 +1141,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         dispatch_semaphore_t done = flight;
         [cb addCompletedHandler:^(id<MTLCommandBuffer> ended) {
             atomic_store(&took, (ended.GPUEndTime - ended.GPUStartTime) * 1000);
+            if (ended.error && !atomic_fetch_add(&refused, 1)) complain(@"the GPU refused a frame", ended.error);
             dispatch_semaphore_signal(done);
         }];
         for (int k = 0; k < STAGE_COUNT; k++) draw(cb, k);
@@ -1130,12 +1158,9 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         [cb commit];
         if (drawable && getenv("ASHEN_LOG")) log_frame((CACurrentMediaTime() - began) * 1000, grown);
         grown = 0;
-        if (!back) return 0;
+        if (!back) return atomic_load(&refused) < TOO_MANY ? 0 : -1;
         [cb waitUntilCompleted];
-        if (cb.error) {
-            NSLog(@"Ashen Banners: the GPU refused the frame: %@", cb.error);
-            return -1;
-        }
+        if (cb.error) return -1;
         int32_t ok = save_png(back, w, h, stride);
         shot_path = nil;
         return ok;

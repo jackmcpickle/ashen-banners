@@ -257,6 +257,24 @@ FN float4 speed_band(float u, float v, float3 color, float alpha, WORLD) {
     return laid(mix(color * 1.3f, V3(1.7f, 1.35f, 1.15f), core * 0.75f), line * alpha, 0.85f);
 }
 
+// One arrow of the Black Rain, `k` from 0 at the end of its trail to 1 at its point: black, with an edge of
+// violet fire, and `trail` of the same smoking off behind it.
+FN float4 dark_arrow(float k, float v, float seed, float trail, float alpha, WORLD) {
+    // The arrow is the last two fifths; the rest is trail.
+    float a = (k - 0.60f) / 0.40f;
+    float side = fabs(v);
+    float shaft = step(0.0f, a) * (0.10f + 0.30f * smoothstep(0.30f, 0.22f, a) * smoothstep(0.0f, 0.08f, a));
+    float head = step(0.76f, a) * 0.62f * (1.0f - a) / 0.24f;
+    float wide = max(shaft * step(a, 0.80f), head);
+    float body = smoothstep(wide + 0.05f, wide - 0.05f, side) * step(0.01f, wide);
+    float flame = vnoise(V2(k * 9.0f - G.eye.w * 7.0f, seed * 17.0f + v * 1.5f), AIR);
+    float rim = exp(-max(side - wide, 0.0f) * 5.5f) * smoothstep(-0.10f, 0.05f, a) * smoothstep(1.02f, 0.96f, a);
+    float tail = smoothstep(0.0f, 0.60f, k) * smoothstep(0.66f, 0.56f, k) * smoothstep(0.75f, 0.0f, side + (flame - 0.5f) * 0.7f) * trail;
+    float glow = clamp(max(rim * (0.55f + 0.5f * flame), tail * (0.45f + 0.6f * flame)), 0.0f, 1.0f) * smoothstep(1.0f, 0.7f, side);
+    float3 c = mix(V3(0.85f, 0.32f, 2.10f), V3(0.020f, 0.012f, 0.035f), body);
+    return laid(c, max(body, glow * 0.85f) * alpha, 0.95f);
+}
+
 // A feather flying point first along uv.x.
 FN float4 quill(float2 uv, float3 color, float age, float alpha) {
     float x = uv.x * 0.5f + 0.5f;
@@ -312,6 +330,7 @@ FN float4 shade_effect(bool plain, bool magic, bool marks, DEPTH d, float2 at, f
         return mark_fire(q, off, misc.w, misc.z, a, AIR);
     }
     if (!magic) { return V4(0.0f, 0.0f, 0.0f, 0.0f); }
+    if (kind == 27) { return dark_arrow(mix(misc.y, misc.z, t), uv.y, color.y, color.x, misc.w, AIR); }
     if (kind > 21 && kind < 27) {
         float u = mix(misc.y, misc.z, t);
         float a = mix(color.w, misc.w, t) * smoothstep(0.0f, 0.25f, gap);

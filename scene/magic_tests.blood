@@ -76,6 +76,12 @@ test "a storm is marked to its true edge, and its bolts strike inside it" {
                 struck += 1
                 assert sim.v2(k.to.x, -k.to.z).dist(spot) <= 5.55 && k.from.y > k.to.y
             }
+            for k in e.magic.rain {
+                struck += 1
+                assert sim.v2(k.to.x, -k.to.z).dist(spot) <= 5.55 && k.from.y > k.to.y
+            }
+            // The rain is dense while it lasts.
+            if kind == 4 && t > 60 { assert e.magic.rain.len() > 80 }
             e.step(s.ground, sim.DT)
         }
     }

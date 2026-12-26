@@ -398,20 +398,22 @@ pub fn Effects.tend_zone(mut e: Effects, w: sim.World, g: Ground, z: sim.Zone) {
                 let toll = w.tick % 42
                 if toll == 0 {
                     e.add(Spark { shape: WAVE, pos: lift(z.pos, g.at(z.pos) + 0.2), life: 0.75, size: 1.0, grow: 13.0, col, flat: true, a: 0.8 })
-                    e.add(Spark { shape: RING, pos: lift(z.pos, g.at(z.pos) + 6.2), life: 0.45, size: 0.8, grow: 7.0, col: v3(1.0, 0.85, 0.5), flat: true, a: 0.6 })
+                    e.add(Spark { shape: RING, pos: lift(z.pos, g.at(z.pos) + 5.0), life: 0.45, size: 0.8, grow: 7.0, col: v3(1.0, 0.85, 0.5), flat: true, a: 0.6 })
                 }
                 if w.tick % 6 == 0 { e.strike(at, 8.0, col, q) }
             } else if w.tick % 9 == 0 { e.strike(at, 3.2, col, q) }
             if w.tick % 3 == 0 { e.add(Spark { shape: STREAK, pos: at.add(v3(0.0, 0.2, 0.0)), vel: v3(0.0, e.rng.span(1.5, 4.0), 0.0), life: 0.35, size: 0.20, col }) }
         }
         4 => {
-            // Black Rain: dark shafts that fall and stay standing a while.
-            let lean = v3(3.5, -30.0, 1.5)
-            let dark = v3(0.42, 0.20, 0.95)
-            e.toss(Chip { mesh: M_ARROW, pos: at.add(v3(-1.05, 9.0, -0.45)), vel: lean, turn: 0.4, tip: -1.45, life: 0.95, size: 1.15, col: v3(0.10, 0.07, 0.16), rest: at.y + 0.40 })
-            // Each falls in a violet glow, and marks where it lands.
-            e.magic.shaft(at.add(v3(-0.9, 7.8, -0.4)), at)
-            if w.tick % 3 == 0 { e.add(Spark { shape: ZONE, pos: at.add(v3(0.0, 0.10, 0.0)), life: 0.35, size: 0.45, col: dark, a: 0.7 }) }
+            // Black Rain: a dense fall of dark arrows for as long as the zone lasts, and none after.
+            if z.life > FALL {
+                e.magic.shaft(at.add(v3(-1.5, 9.5, -0.7)), at)
+                let b = e.rng.span(0.0, sim.TAU)
+                let p2 = z.pos.add(sim.from_angle(b).mul(z.radius * std.f32.sqrt(e.rng.unit())))
+                let at2 = lift(p2, g.at(p2))
+                e.magic.shaft(at2.add(v3(-1.5, 9.5, -0.7)), at2)
+            }
+            if w.tick % 3 == 0 { e.add(Spark { shape: ZONE, pos: at.add(v3(0.0, 0.10, 0.0)), life: 0.35, size: 0.45, col: v3(0.55, 0.24, 1.2), a: 0.8 }) }
             if w.tick % 4 == 0 { e.add(Spark { shape: PUFF, pos: at.add(v3(0.0, 0.12, 0.0)), vel: v3(0.0, 0.5, 0.0), life: 0.4, size: 0.18, grow: 0.8, col: EARTH, a: 0.30, p1: q }) }
             if w.tick % 12 == 0 { e.plumes(at.add(v3(0.0, 5.0, 0.0)), a, sim.PI, 1, 1.5, v3(0.05, 0.05, 0.06), at.y) }
         }
@@ -592,16 +594,16 @@ pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32, 
         if z.kind == 3 { painted(mut f, STORM, at, z.radius, VIOLET, show, 0.0, std.f32.fract(z.pos.x * 0.37 + z.pos.y * 0.61)) } else { painted(mut f, ZONE, at, z.radius, v3(0.50, 0.24, 1.15), show, 0.0, 0.0) }
         if z.kind == 3 { f.light(at.add(v3(0.0, 1.5, 0.0)), 1.9, v3(0.50, 0.30, 1.2).mul(show)) }
         if z.kind == 3 && z.radius > 8.0 {
-            // The bell hangs over the storm, above everyone's head.
+            // The bell hangs over the storm, above everyone's head but low enough to be in the picture.
             let k = sim.fmin(z.life * 3.0, 1.0)
             let swing = std.f32.sin((w.tick % 84).to_f32() / 84.0 * sim.TAU) * 0.42
             // Storm clouds round it, lit from below.
             for n in 0..9u64 {
                 let i = n.to_f32()
-                let p = at.add(round(i * 0.698 + w.time * 0.10, 2.6 + 1.9 * std.f32.fract(i * 0.618), 9.4 + 0.7 * std.f32.fract(i * 0.37)))
-                f.fx.push(inst(board(c, p, 2.6, 1.1), v3(0.15, 0.10, 0.28), 0.95 * k, [PUFF, 0.10, std.f32.fract(i * 0.37), 0.0]))
+                let p = at.add(round(i * 0.698 + w.time * 0.10, 2.0 + 1.6 * std.f32.fract(i * 0.618), 6.8 + 0.6 * std.f32.fract(i * 0.37)))
+                f.fx.push(inst(board(c, p, 2.0, 0.8), v3(0.15, 0.10, 0.28), 0.95 * k, [PUFF, 0.10, std.f32.fract(i * 0.37), 0.0]))
             }
-            f.put(M_BELL, Mat.at(at.add(v3(0.0, 9.2, 0.0))).rot_z(swing).scale(1.35 * k, 1.35 * k, 1.35 * k), plain, 0.15, 0.0)
+            f.put(M_BELL, Mat.at(at.add(v3(0.0, 6.4, 0.0))).rot_z(swing).scale(0.95 * k, 0.95 * k, 0.95 * k), plain, 0.15, 0.0)
         }
     }
 }

@@ -19,9 +19,10 @@ const SPECTRAL: V3 = V3 { x: 0.25, y: 1.0, z: 0.62 }
 const BREATH: V3 = V3 { x: 0.95, y: 0.97, z: 1.0 }
 const BLOOD_RED: V3 = V3 { x: 0.85, y: 0.03, z: 0.05 }
 
-/// A spell in progress. `dir` is where it was aimed, `reach` how far its blow goes.
+/// A spell in progress. `dir` is where it was aimed, `reach` how far its blow goes. `mouth` and `butt` are
+/// where the two ends of Shen Yu's staff are now: the bell's mouth, and the foot.
 @derive(Copy)
-priv struct Spell { id: u64, skill: u8, seat: u8, at: V3, dir: f32, t: f32 = 0.0, life: f32, reach: f32, over: bool = false }
+priv struct Spell { id: u64, skill: u8, seat: u8, at: V3, dir: f32, t: f32 = 0.0, life: f32, reach: f32, over: bool = false, mouth: V3, butt: V3 }
 
 /// A place a champion went through while a spell ran.
 @derive(Copy)
@@ -29,13 +30,21 @@ priv struct Step { id: u64, seat: u8, at: V3, dir: f32, far: f32, t: f32 = 0.0 }
 
 /// A bolt from the sky that has just struck.
 @derive(Copy)
-priv struct Strike { from: V3, to: V3, wide: f32, t: f32 = 0.0, shaft: bool = false }
+priv struct Strike { from: V3, to: V3, wide: f32, t: f32 = 0.0 }
 
-pub struct Magic { spells: Vec<Spell>, steps: Vec<Step>, strikes: Vec<Strike> }
+/// An arrow of the Black Rain: it falls from `from` to `to`, then stands there a while.
+@derive(Copy)
+priv struct Shaft { from: V3, to: V3, t: f32 = 0.0 }
 
-pub fn Magic.new() -> Magic { Magic { spells: [], steps: [], strikes: [] } }
+pub struct Magic { spells: Vec<Spell>, steps: Vec<Step>, strikes: Vec<Strike>, rain: Vec<Shaft> }
+
+pub fn Magic.new() -> Magic { Magic { spells: [], steps: [], strikes: [], rain: [] } }
 
 const STRIKE_LIFE: f32 = 0.24
+const DARK_ARROW: f32 = 27.0
+/// How long an arrow falls, and how long it's there at all.
+const FALL: f32 = 0.30
+const SHAFT_LIFE: f32 = 0.85
 
 /// Lightning from `high` metres up onto `to`.
 pub fn Magic.strike(mut s: Magic, to: V3, high: f32, lean: f32) {
@@ -48,6 +57,15 @@ priv fn way_life(id: u64) -> f32 { if id == 1 { 0.34 } else { 0.85 } }
 /// Does a spell belong to the place where it was cast, and outlast the casting?
 priv fn stays(id: u64, skill: u8) -> bool { id == 2 || (id == 5 && skill == 2) }
 
+/// Tells the spells of `seat` where his staff is in this picture.
+pub fn Magic.hold(mut s: Magic, seat: u8, mouth: V3, butt: V3) {
+    for q in mut s.spells {
+        if q.seat != seat { continue }
+        q.mouth = mouth
+        q.butt = butt
+    }
+}
+
 /// Which way Gu Moran faced when he planted the lantern at `at`.
 pub fn Magic.planted(s: Magic, at: V3) -> f32 {
     for q in s.spells { if q.id == 5 && q.skill == 2 && q.at.sub(at).length() < 2.5 { return q.dir } }
@@ -57,7 +75,7 @@ pub fn Magic.planted(s: Magic, at: V3) -> f32 {
 pub fn Magic.cast(mut s: Magic, id: u64, skill: u8, seat: u8, at: V3, dir: f32, reach: f32) {
     let m = sim.skill_move(id, skill)
     // Cracks stay open and glow for a while after the blow.
-    s.spells.push(Spell { id, skill, seat, at, dir, life: if id == 2 { m.at + 1.5 } else if stays(id, skill) { m.life + 1.0 } else { m.dur }, reach })
+    s.spells.push(Spell { id, skill, seat, at, dir, life: if id == 2 { m.at + 1.5 } else if stays(id, skill) { m.life + 1.0 } else { m.dur }, reach, mouth: at.add(v3(0.0, 1.9, 0.0)), butt: at })
 }
 
 /// Keeps the spells of `seat` where the champion is, and remembers the way.
@@ -82,12 +100,14 @@ pub fn Magic.step(mut s: Magic, dt: f32) {
     s.spells.retain(|q| q.t < q.life && !q.over)
     for k in mut s.strikes { k.t += dt }
     s.strikes.retain(|k| k.t < STRIKE_LIFE)
+    for k in mut s.rain { k.t += dt }
+    s.rain.retain(|k| k.t < SHAFT_LIFE)
     for k in mut s.steps { k.t += dt }
     s.steps.retain(|k| k.t < way_life(k.id))
 }
 
-/// One arrow of the Black Rain, on its way from `from` to `to`.
-pub fn Magic.shaft(mut s: Magic, from: V3, to: V3) { if s.strikes.len() < 40 { s.strikes.push(Strike { from, to, wide: 0.12, shaft: true }) } }
+/// Looses one arrow of the Black Rain from `from` onto `to`.
+pub fn Magic.shaft(mut s: Magic, from: V3, to: V3) { if s.rain.len() < 220 { s.rain.push(Shaft { from, to }) } }
 
 /// The grains a spell throws off this step.
 pub fn Magic.shed(s: Magic, mut e: Effects, g: Ground, tick: u64) {
@@ -180,19 +200,25 @@ pub fn Magic.draw(s: Magic, mut f: Frame, g: Ground, c: Camera) {
     }
     for k in s.strikes {
         if !c.sees(k.to, 6.0, 90.0) { continue }
-        if k.shaft {
-            let head = k.from.mix(k.to, k.t / STRIKE_LIFE)
-            let up = v3(k.wide, 0.0, k.wide * 0.6)
-            ribbon(mut f, SPEED, head.add(k.from.sub(k.to).norm().mul(3.0)), head, up.mul(0.3), up, (0.0, 3.0), (0.0, 0.9))
-            let last = f.fx.len() - 1
-            f.fx[last].color = [VIOLET.x * 0.8, VIOLET.y * 0.8, VIOLET.z * 0.8, 0.0]
-            continue
-        }
         let mid = k.from.mix(k.to, 0.5)
         let show = 1.0 - k.t / STRIKE_LIFE
         // In two lengths, so that its bends stay sharp.
         bolt(mut f, k.from, mid, k.wide, VIOLET, show, k.to.x)
         bolt(mut f, mid, k.to, k.wide * 0.8, VIOLET, show, k.to.x + k.from.sub(mid).length() * 0.8)
+    }
+    for k in s.rain {
+        if !c.sees(k.to, 9.0, 80.0) { continue }
+        let way = k.to.sub(k.from).norm()
+        let falling = k.t < FALL
+        // It comes to rest with its point in the ground.
+        let tip = if falling { k.from.mix(k.to, k.t / FALL) } else { k.to.add(way.mul(0.22)) }
+        let up = way.cross(c.fwd).norm().mul(0.19)
+        let trail: f32 = if falling { 1.0 } else { sim.fmax(1.0 - (k.t - FALL) * 9.0, 0.0) }
+        // Once its trail is gone, only the arrow is drawn.
+        let start: f32 = if trail > 0.0 { 0.0 } else { 0.57 }
+        ribbon(mut f, DARK_ARROW, tip.sub(way.mul(3.6 * (1.0 - start))), tip, up, up, (start, 1.0), (1.0, std.f32.smoothstep(SHAFT_LIFE, SHAFT_LIFE - 0.25, k.t)))
+        let last = f.fx.len() - 1
+        f.fx[last].color = [trail, std.f32.fract(k.to.x * 0.73 + k.to.z * 0.41), 0.0, 1.0]
     }
     s.draw_ways(mut f, g, c)
 }
@@ -290,15 +316,12 @@ pub fn bolt(mut f: Frame, a: V3, b: V3, wide: f32, col: V3, show: f32, at: f32) 
     }
 }
 
-/// Where the bell of Shen Yu's staff is while he holds it out, or up.
-priv fn bell(q: Spell, out: f32, high: f32) -> V3 { q.at.add(lift(sim.from_angle(q.dir), 0.0).mul(out)).add(v3(0.0, high, 0.0)) }
-
 /// Forked Bolt: a hand of lightning that springs from the bell across the arc the bolts will fly through.
 priv fn forked(mut f: Frame, q: Spell, show: f32) {
     let m = sim.skill_move(3, 1)
     let near = std.f32.smoothstep(m.at - 0.08, m.at, q.t) * std.f32.smoothstep(m.dur, m.at + 0.05, q.t)
     if near <= 0.0 { return }
-    let from = bell(q, 1.2, 1.45)
+    let from = q.mouth
     for k in 0..5u64 {
         let i = k.to_f32() - 2.0
         let d = lift(sim.from_angle(q.dir + i * m.arc * 0.5), 0.0)
@@ -309,11 +332,10 @@ priv fn forked(mut f: Frame, q: Spell, show: f32) {
 
 /// Static Field and Toll of Heaven: lightning runs down the staff, or up from the lifted bell.
 priv fn called_down(mut f: Frame, q: Spell, show: f32) {
-    if q.skill == 2 { bolt(mut f, bell(q, 0.45, 2.1), bell(q, 0.45, 0.05), 0.24, VIOLET, show, 3.0) } else {
-        let top = bell(q, 0.3, 2.6)
-        for k in 0..3u64 { bolt(mut f, top.add(round(k.to_f32() * 2.1, 1.6, 4.5)), top, 0.45, VIOLET, show, k.to_f32() * 5.0) }
+    if q.skill == 2 { bolt(mut f, q.mouth, q.butt, 0.24, VIOLET, show, 3.0) } else {
+        for k in 0..3u64 { bolt(mut f, q.mouth.add(round(k.to_f32() * 2.1, 1.6, 4.5)), q.mouth, 0.45, VIOLET, show, k.to_f32() * 5.0) }
     }
-    f.light(bell(q, 0.4, 1.4), 1.6, v3(0.60, 0.35, 1.3).mul(show))
+    f.light(q.mouth.mix(q.butt, 0.4), 1.6, v3(0.60, 0.35, 1.3).mul(show))
 }
 
 /// Fan of Quills: nine lines of spectral light spread from the string as she draws.

@@ -159,6 +159,7 @@ test "Wei Shan's own file is sound at every level" {
 test "the game sends every bone that a beast's model hangs on" {
     provide { std.sys.Host } {
     for kind in 0..scene.BEASTS {
+            if !scene.beast_sculpted(kind) { continue }
         let a = scene.Asset.parse(std.sys.Fs.read(scene.beast_file(kind))?)?
         for l in a.levels { for q in l.verts { for k in 0..4u64 { if q.weights[k] > 0 { assert q.bones[k].to_u64() < scene.beast_bone_count(kind) } } } }
     }

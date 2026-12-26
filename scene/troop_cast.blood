@@ -28,11 +28,13 @@ pub struct TroopMark {
     was_t: f32 = 0.0
     was_dur: f32 = 0.0
     dur: f32 = 0.0
+    /// How long he has been in the match, counted from when we first saw him.
+    age: f32 = 99.0
 }
 
 /// Call once after every sim step, for every living soldier.
 pub fn TroopMark.step(mut m: TroopMark, u: sim.Unit, dt: f32) {
-    if m.gen != u.gen { m = TroopMark { gen: u.gen, act: u.act, was: u.act, since: 9.0, dur: u.act_dur, turn: (u.gen % 2).to_u8() } }
+    if m.gen != u.gen { m = TroopMark { gen: u.gen, act: u.act, was: u.act, since: 9.0, age: 0.0, dur: u.act_dur, turn: (u.gen % 2).to_u8() } }
     else if u.act != m.act || (u.act_t < m.seen && !(u.act is .Idle | .Run)) {
         m.was = m.act
         m.was_t = m.since
@@ -44,6 +46,7 @@ pub fn TroopMark.step(mut m: TroopMark, u: sim.Unit, dt: f32) {
         if !(u.act is .Idle | .Run) { m.turn = (m.turn + 1) % 128 }
     } else { m.since += dt }
     m.seen = u.act_t
+    m.age += dt
 }
 
 /// A number from 0 to 1 that is this soldier's own.

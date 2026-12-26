@@ -1,0 +1,172 @@
+/// How the serpent lies, goes and strikes. A pose is the line of its back from tail to neck, and its body always
+/// keeps its length along that line: when the neck shoots forward, the coil pays it out.
+namespace scene
+
+/// Its bones: a chain along the body, each at the start of its stretch, then head and jaw. In the first pose it
+/// lies straight along X with its tail at 0.
+pub const SERPENT_LINKS: u64 = 26
+pub const SERPENT_HEAD: u64 = 26
+pub const SERPENT_JAW: u64 = 27
+pub const SERPENT_LONG: f32 = 19.0
+pub fn serpent_link(k: u64) -> f32 { k.to_f32() / SERPENT_LINKS.to_f32() * SERPENT_LONG }
+/// The number of the bone at link `k`. The middle one comes first, as the first bone places a model for culling.
+pub fn serpent_bone(k: u64) -> u64 { if k == 0 { 13 } else if k == 13 { 0 } else { k } }
+/// Half its thickness, `x` metres from the tip of its tail.
+pub fn serpent_girth(x: f32) -> f32 {
+    let t = x / SERPENT_LONG
+    0.030 + 0.410 * std.f32.pow(sim.clampf(t / 0.62, 0.0, 1.0), 0.80) - 0.085 * std.f32.smoothstep(0.68, 0.93, t)
+}
+
+@derive(Copy)
+pub struct SerpentPose {
+    /// Where each link starts, and at last the neck's end, where the head joins.
+    p: [V3; 27]
+    /// The head turned left and nose up, and the jaw open.
+    turn: f32 = 0.0
+    nod: f32 = 0.0
+    gape: f32 = 0.15
+}
+
+/// The place `s` metres back from the end of a line. `left` is how much of the line is left at each of its places.
+priv fn serpent_place(line: [V3], left: [f32], s: f32) -> V3 {
+    let k: u64 = 0
+    while k + 2 < line.len() && left[k + 1] > s { k += 1 }
+    line[k].mix(line[k + 1], (left[k] - s) / sim.fmax(left[k] - left[k + 1], 0.0001))
+}
+/// The body laid along a line that is at least as long.
+priv fn serpent_laid(line: [V3]) -> [V3; 27] {
+    let n = line.len()
+    let left = Vec.filled<f32>(n, 0.0)
+    for i in 1..n { left[n - 1 - i] = left[n - i] + line[n - i].sub(line[n - 1 - i]).length() }
+    let out = [v3(0.0, 0.0, 0.0); 27]
+    for k in 0..27u64 { out[k] = serpent_place(line, left, SERPENT_LONG - serpent_link(k))
+        // What lies on the ground lies on its belly, however thick it is there.
+        out[k].y += serpent_girth(serpent_link(k)) * 0.95 * std.f32.smoothstep(1.3, 0.35, out[k].y)
+    }
+    out
+}
+pub fn SerpentPose.mix(a: SerpentPose, b: SerpentPose, t: f32) -> SerpentPose {
+    let p = b.p
+    p[26] = a.p[26].mix(b.p[26], t)
+    // From the head back, so that no link stretches on the way.
+    for i in 0..26u64 {
+        let k = 25 - i
+        let way = a.p[k].sub(a.p[k + 1]).mix(b.p[k].sub(b.p[k + 1]), t).norm()
+        p[k] = p[k + 1].add(way.mul(serpent_link(1)))
+        p[k].y = sim.fmax(p[k].y, sim.fmin(a.p[k].y, b.p[k].y))
+    }
+    SerpentPose { p, turn: sim.mix(a.turn, b.turn, t), nod: sim.mix(a.nod, b.nod, t), gape: sim.mix(a.gape, b.gape, t) }
+}
+
+/// Every bone's way from its first place to where it is now.
+pub fn SerpentPose.solve(s: SerpentPose) -> [Mat; 60] {
+    let out: [Mat; 60] = [Mat.id(); 60]
+    for k in 0..SERPENT_LINKS {
+        let x = s.p[k + 1].sub(s.p[k]).norm()
+        // Its back is up, and to the rear where the neck stands.
+        let up = v3(0.0 - 1.2 * sim.fmax(x.y, 0.0) * std.f32.smoothstep(0.55, 0.75, k.to_f32() / 26.0), 1.0, 0.0)
+        let z = x.cross(up).norm()
+        out[serpent_bone(k)] = Mat { x, y: z.cross(x), z, t: s.p[k] }.move_by(0.0 - serpent_link(k), 0.0, 0.0)
+    }
+    let head = Mat.at(s.p[26]).rot_y(s.turn).rot_z(s.nod)
+    out[SERPENT_HEAD] = head.move_by(0.0 - SERPENT_LONG, 0.0, 0.0)
+    out[SERPENT_JAW] = head.move_by(-0.10, -0.16, 0.0).rot_z(0.0 - s.gape).move_by(0.10 - SERPENT_LONG, 0.16, 0.0)
+    out
+}
+
+/// Coiled round the middle, the neck standing up out of the coil through `mid` to `head`. `open` spreads the coil,
+/// and `spin` is where on the ground it lies, so that it can stay put while the head turns.
+priv fn serpent_coiled(mid: V3, head: V3, open: f32, spin: f32) -> [V3; 27] {
+    let line: Vec<V3> = []
+    let rounds: f32 = 2.2
+    for i in 0..89u64 {
+        let t = i.to_f32() / 88.0
+        let a = spin - rounds * sim.TAU * (1.0 - t)
+        // Winding in, and rising at the end into the neck.
+        let r = (0.90 + 0.90 * rounds * (1.0 - t)) * open
+        line.push(v3(std.f32.cos(a) * r - 0.35, 0.42 * std.f32.smoothstep(0.84, 1.0, t) / open, 0.0 - std.f32.sin(a) * r))
+    }
+    let last = line[88]
+    let way = last.sub(line[86]).norm()
+    let knots: [V3; 5] = [last, last.add(way.mul(0.75)).mix(v3(mid.x - 0.2, last.y + 0.75, mid.z), 0.45), mid, head.add(v3(-0.75, 0.10, 0.0)), head]
+    for i in 0..4u64 {
+        let (a, b, c, d) = (if i == 0 { line[84] } else { knots[i - 1] }, knots[i], knots[i + 1], knots[if i < 3 { i + 2 } else { 4 }])
+        for j in 1..9u64 {
+            let t = j.to_f32() / 8.0
+            let (t2, t3) = (t * t, t * t * t)
+            line.push(a.mul((2.0 * t2 - t3 - t) * 0.5).add(b.mul((3.0 * t3 - 5.0 * t2 + 2.0) * 0.5)).add(c.mul((4.0 * t2 - 3.0 * t3 + t) * 0.5)).add(d.mul((t3 - t2) * 0.5)))
+        }
+    }
+    serpent_laid(line)
+}
+
+/// Waiting, head high, swaying.
+pub fn serpent_ready(facing: f32, time: f32) -> SerpentPose {
+    let (s, c) = std.f32.sin_cos(time * 0.9)
+    SerpentPose {
+        p: serpent_coiled(v3(-0.75 + 0.08 * c, 2.30, 0.16 * s), v3(0.75 + 0.10 * c, 3.45 + 0.10 * std.f32.sin(time * 1.3), 0.42 * s), 1.0, 0.6 - facing)
+        turn: 0.10 * c, nod: -0.16 + 0.05 * std.f32.sin(time * 1.3), gape: 0.14 + 0.06 * std.f32.sin(time * 1.4)
+    }
+}
+
+/// On its way over the ground: the body follows the track of the neck, wave after wave, head held high.
+priv fn serpent_going(stride: f32, time: f32) -> SerpentPose {
+    let line: Vec<V3> = []
+    for i in 0..101u64 {
+        let x = -20.0 + i.to_f32() * 0.19
+        let wide = 1.15 * std.f32.smoothstep(-1.0, -4.5, x)
+        line.push(v3(x, 0.0, wide * std.f32.sin((x + stride) * 1.30)))
+    }
+    let sway = 0.14 * std.f32.sin(stride * 1.30)
+    for q in [v3(-0.45, 0.22, 0.0), v3(0.10, 0.95, sway * 0.5), v3(0.45, 1.80, sway), v3(1.05, 2.20, sway), v3(1.75, 2.18, sway)] { line.push(q) }
+    SerpentPose { p: serpent_laid(line), turn: 0.0 - sway, nod: -0.10, gape: 0.22 + 0.08 * std.f32.sin(time * 5.0) }
+}
+
+priv fn serpent_play(beats: [(f32, SerpentPose)], t: f32) -> SerpentPose {
+    let last = beats.len() - 1
+    if t >= beats[last].0 { return beats[last].1 }
+    let k: u64 = 0
+    while k + 1 < last && beats[k + 1].0 <= t { k += 1 }
+    beats[k].1.mix(beats[k + 1].1, eased((t - beats[k].0) / sim.fmax(beats[k + 1].0 - beats[k].0, 0.001)))
+}
+
+/// How it lies at this moment. See `troop_pose` for `turn` and `from`.
+pub fn serpent_pose(u: sim.Unit, turn: u64, from: SerpentPose, time: f32) -> SerpentPose {
+    let ready = serpent_ready(u.facing, time)
+    let t = u.act_t
+    let (at, dur) = (u.act_dur * 0.42, sim.fmax(u.act_dur, 0.2))
+    let side: f32 = if turn % 2 == 0 { 1.0 } else { -1.0 }
+    let spin = 0.6 - u.facing
+    let p = match u.act {
+        .Run => serpent_going(u.stride, time)
+        .Light | .Skill => {
+            // Drawn back in an S, then out like a whip, and shut.
+            let back = SerpentPose { p: serpent_coiled(v3(-1.35, 2.35, 0.55 * side), v3(-0.45, 3.30, 0.30 * side), 1.0, spin), turn: -0.10 * side, nod: -0.24, gape: 0.55 }
+            let out = SerpentPose { p: serpent_coiled(v3(0.70, 1.95, 0.25 * side), v3(3.75, 1.30, 0.0), 1.0, spin), nod: -0.16, gape: 0.90 }
+            let shut = SerpentPose { p: serpent_coiled(v3(0.90, 1.75, 0.20 * side), v3(4.15, 0.95, 0.0), 1.0, spin), nod: -0.22, gape: 0.03 }
+            let haul = SerpentPose { p: serpent_coiled(v3(0.20, 2.10, -0.45 * side), v3(2.70, 1.70, -0.65 * side), 1.0, spin), turn: 0.45 * side, nod: 0.05, gape: 0.08 }
+            serpent_play([(0.0, ready), (at * 0.66, back), (at * 0.94, out), (at + 0.05, shut), (at + 0.30, haul), (dur, ready)], t)
+        }
+        .Heavy => {
+            // Up to its full height and held there, for all to see; then it falls full length, and the coil bursts open.
+            let land: f32 = 1.05
+            let tall = SerpentPose { p: serpent_coiled(v3(-0.70, 3.10, 0.0), v3(-0.30, 5.60, 0.0), 0.92, spin), nod: 0.42, gape: 0.95 }
+            let higher = SerpentPose { p: serpent_coiled(v3(-0.80, 3.20, 0.0), v3(-0.60, 5.95, 0.0), 0.90, spin), nod: 0.55, gape: 1.05 }
+            let down = SerpentPose { p: serpent_coiled(v3(1.10, 1.05, 0.0), v3(4.60, 0.62, 0.0), 1.75, spin + 1.6), nod: -0.05, gape: 0.35 }
+            let still = SerpentPose { p: serpent_coiled(v3(1.10, 0.95, 0.0), v3(4.50, 0.55, 0.10), 1.85, spin + 2.0), nod: -0.04, gape: 0.25 }
+            serpent_play([(0.0, ready), (land * 0.50, tall), (land * 0.86, higher), (land, down), (land + 0.32, still), (dur, ready)], t)
+        }
+        .Dead => {
+            let hurt = SerpentPose { p: serpent_coiled(v3(-0.90, 2.60, 0.30 * side), v3(-0.20, 4.10, 0.50 * side), 1.05, spin), turn: 0.4 * side, nod: 0.65, gape: 1.0 }
+            let flat = SerpentPose { p: serpent_coiled(v3(0.90, 0.80, 0.90 * side), v3(3.40, 0.46, 1.90 * side), 1.45, spin + 0.5), turn: -0.40 * side, nod: -0.02, gape: 0.55 }
+            return serpent_play([(0.0, from), (0.22, hurt), (0.72, flat), (0.80, flat)], t)
+        }
+        .Stagger | .Launched | .Down => {
+            let reel = SerpentPose { p: serpent_coiled(v3(-1.20, 2.10, 0.50 * side), v3(-0.60, 2.90, 1.05 * side), 1.08, spin), turn: 0.6 * side, nod: 0.40, gape: 0.70 }
+            return serpent_play([(0.0, from), (0.10, reel), (dur * 0.6, reel.mix(ready, 0.3)), (dur, ready)], t)
+        }
+        _ => ready
+    }
+    if u.since_hit < 0.22 { p.nod += 0.14 * (1.0 - u.since_hit / 0.22) }
+    if t < 0.35 && !(u.act is .Light | .Heavy) { from.mix(p, eased(t / 0.35)) } else { p }
+}

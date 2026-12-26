@@ -89,6 +89,7 @@ publishes the disk image. `mise run dmg` builds an image without releasing it.
 | `blood test` | rules, map, maths, meshes, whole frames, and the struct layouts shared with C |
 | `sh tools/bots.sh 10` | 40 bot matches: no stalemates, a fair map, and a fast enough step |
 | `sh tools/golden.sh "$PWD/build/ashen" "$PWD/shots"`, then `blood run tools.golden.main -- shots` | six pictures against `tests/golden`. Build first with `blood build game.main -o build/ashen` |
+| `sh tools/timing.sh NEW [OLD]` | GPU time of six fixed views at two sizes, one build against another. It says when the Mac is too busy to trust |
 | `ASHEN_SMOKE=20 build/ashen` | a live window that plays itself |
 | `blood run --release tools.listen.main -- OUTDIR` | writes every sound, each piece of music and a whole bot match to WAV, and prints their levels |
 

@@ -2,66 +2,80 @@
 /// middle, looking along +X; the bones bend the one and carry the other.
 namespace tools.sculpt
 
-fn serpent_girth(x: f32) -> f32 {
-    let t = x / scene.SERPENT_LONG
-    // A long tail, thickest two thirds along, and slimmer at the neck.
-    0.030 + 0.410 * std.f32.pow(sat(t / 0.62), 0.80) - 0.085 * step(0.68, 0.93, t)
-}
 fn serpent_skin(x: f32) -> Skin {
     let n = scene.SERPENT_LINKS.to_f32()
     let at = lo(hi(x / scene.SERPENT_LONG * n - 0.5, 0.0), n - 1.0)
     let k = lo(std.f32.floor(at), n - 2.0)
-    let b = k.to_u64().to_u8()
-    Skin { bone: [b, b + 1, 0, 0], pull: [1.0 - step(0.0, 1.0, at - k), step(0.0, 1.0, at - k), 0.0, 0.0] }
+    let (b, t) = (k.to_u64(), step(0.0, 1.0, at - k))
+    Skin { bone: [scene.serpent_bone(b).to_u8(), scene.serpent_bone(b + 1).to_u8(), 0, 0], pull: [1.0 - t, t, 0.0, 0.0] }
 }
-/// Scales in rows that lap toward the tail.
-priv fn serpent_scale(x: f32, a: f32, r: f32) -> f32 {
+/// Scales in rows that lap toward the tail: how far they stand out, and how near its lip a place on a scale is.
+priv fn serpent_scale(x: f32, a: f32, r: f32) -> (f32, f32) {
     let long: f32 = 0.150
     let row = std.f32.floor(x / long)
     let (_, side) = every(a * 0.42 + 0.075 * (row - 2.0 * std.f32.floor(row * 0.5)), 0.150)
     let t = x / long - row
     let bow = t - 0.45 * (side / 0.075) * (side / 0.075)
-    r * 0.050 * std.f32.fract(1.0 - bow + 1.0)
+    let k = std.f32.fract(2.0 - bow)
+    (r * 0.050 * k, k)
 }
-/// One stretch of the body, `part` of `of`.
-fn serpent_body(part: u64, of: u64) -> Raw {
+/// The whole body.
+fn serpent_body() -> Raw {
     let l = scene.SERPENT_LONG
-    let (x0, x1) = (l * part.to_f32() / of.to_f32(), l * (part + 1).to_f32() / of.to_f32())
-    let m = solid(Room { lo: v(x0 - 0.18, -0.62, -0.62), hi: v(x1 + 0.18, 0.62, 0.62), cell: 0.0170, slack: 2.0 }, { p =>
-        let r = serpent_girth(lo(hi(p.x, 0.0), l))
+    let m = solid(Room { lo: v(-0.10, -0.60, -0.60), hi: v(l + 0.30, 0.60, 0.60), cell: 0.0190, slack: 2.0 }, { p =>
+        let r = scene.serpent_girth(lo(hi(p.x, 0.0), l))
         let a = std.f32.atan2(p.z, p.y)
         // Deeper than it is wide, with broad plates along the belly.
         let d = std.f32.sqrt(p.z * p.z * 1.18 + p.y * p.y) - r
         let under = step(2.25, 2.45, ab(a))
         let (_, b) = every(p.x, 0.220)
-        d -= serpent_scale(p.x, a, r) * (1.0 - under) + under * 0.030 * r * step(0.110, 0.070, ab(b))
-        hi(d * 0.9, hi(x0 - 0.05 - p.x, p.x - x1 - 0.05))
+        d -= serpent_scale(p.x, a, r).0 * (1.0 - under) + under * 0.030 * r * step(0.110, 0.070, ab(b))
+        hi(d * 0.9, hi(0.0 - p.x, p.x - l - 0.20))
+    })
+    m.paint({ s =>
+        let a = std.f32.atan2(s.p.z, s.p.y)
+        let under = step(2.10, 2.35, ab(a))
+        let (_, t) = serpent_scale(s.p.x, a, 1.0)
+        let (k, b) = every(s.p.x, 0.220)
+        // Slate along the back, jade-grey down the flanks, each scale pale at its lip and dark where it goes under the next.
+        let old = rough(s.p.mul(2.2), 3)
+        let c = v(0.190, 0.222, 0.206).mix(v(0.080, 0.096, 0.100), step(1.15, 0.20, ab(a) + 0.5 * (old - 0.5)))
+        c = c.mix(v(0.270, 0.176, 0.078), step(0.56, 0.72, rough(s.p.mul(3.4).add(v(5.0, 1.0, 8.0)), 2)) * 0.7)
+        c = c.mul((0.45 + 1.10 * t) * (0.8 + 0.4 * noise(s.p.mul(30.0))))
+        let belly = v(0.400, 0.340, 0.225).mul((0.80 + 0.25 * dice(k.to_i32(), 3, 3)) * (1.0 - 0.60 * step(0.080, 0.108, ab(b))))
+        Paint { col: c.mix(belly, under).mul(1.0 - 0.45 * s.dent), mat: scene.PLAIN, gloss: mix(0.62, 0.35, under) }
     })
     m.weigh({ s => serpent_skin(s.p.x) })
     move m
 }
 /// The crest: fins that lean back, one behind another, from the nape to the tail, highest on the neck.
 fn serpent_fin(k: u64) -> Raw {
-    let x = scene.SERPENT_LONG - 0.55 - k.to_f32() * 0.62
-    let r = serpent_girth(x)
-    let tall = 0.16 + 0.30 * step(4.0, 14.0, x)
-    let long: f32 = 0.52
+    let x = scene.SERPENT_LONG - 0.90 - k.to_f32() * 0.56
+    let r = scene.serpent_girth(x)
+    let tall = 0.13 + 0.33 * step(12.2, 15.0, x)
+    let long = 0.34 + 0.18 * step(12.2, 15.0, x)
     let o = outline([
         .Corner { x: 0.18, y: -0.10 }, .Bend { x: 0.08, y: tall * 0.45 }, .Bend { x: -0.10, y: tall * 0.85 }, .Corner { x: 0.0 - long * 0.80, y: tall * 1.10 }
         .Bend { x: -0.24, y: tall * 0.48 }, .Corner { x: -0.26, y: -0.10 }
     ], 5)
     let m = solid(Room { lo: v(-0.60, -0.16, -0.060), hi: v(0.30, tall * 1.10 + 0.08, 0.060), cell: 0.0120, slack: 1.8 }, { p => o.plate(p, 0.030 - 0.018 * sat(p.y / tall), 0.06) })
+    m.paint({ s =>
+        let up = sat(s.p.y / tall)
+        let ray = 0.70 + 0.45 * std.f32.pow(ab(std.f32.sin((s.p.x + 0.5 * s.p.y) * 46.0)), 0.5)
+        Paint { col: v(0.090, 0.098, 0.096).mix(v(0.330, 0.205, 0.080), step(0.15, 0.95, up)).mul(ray + 0.5 * s.edge), mat: scene.PLAIN, gloss: 0.40 }
+    })
     m.place(scene.Mat.at(v(x, r, 0.0)))
     m.weigh({ _ => serpent_skin(x) })
+    m.afar = 1.6
     move m
 }
 
 fn serpent_head() -> Raw {
     let horn = curve([
         Knot { p: v(-0.12, 0.30, 0.20), r: 0.082, q: 0.075 }, Knot { p: v(-0.46, 0.58, 0.31), r: 0.066, q: 0.060 }
-        Knot { p: v(-0.86, 0.76, 0.33), r: 0.046, q: 0.042 }, Knot { p: v(-1.16, 1.06, 0.42), r: 0.005, q: 0.005 }
+        Knot { p: v(-0.86, 0.76, 0.33), r: 0.046, q: 0.042 }, Knot { p: v(-1.16, 1.06, 0.42), r: 0.014, q: 0.014 }
     ], 8)
-    let tine = curve([Knot { p: v(-0.52, 0.60, 0.31), r: 0.046, q: 0.042 }, Knot { p: v(-0.58, 0.84, 0.42), r: 0.032, q: 0.030 }, Knot { p: v(-0.74, 1.04, 0.46), r: 0.004, q: 0.004 }], 6)
+    let tine = curve([Knot { p: v(-0.52, 0.60, 0.31), r: 0.046, q: 0.042 }, Knot { p: v(-0.58, 0.84, 0.42), r: 0.032, q: 0.030 }, Knot { p: v(-0.74, 1.04, 0.46), r: 0.013, q: 0.013 }], 6)
     let brow = curve([Knot { p: v(0.52, 0.20, 0.15), r: 0.040, q: 0.034 }, Knot { p: v(0.26, 0.31, 0.27), r: 0.078, q: 0.058 }, Knot { p: v(-0.06, 0.37, 0.33), r: 0.070, q: 0.052 }, Knot { p: v(-0.38, 0.44, 0.43), r: 0.006, q: 0.006 }], 8)
     let mane: Vec<Curve> = []
     for k in 0..6u64 {
@@ -93,6 +107,21 @@ fn serpent_head() -> Raw {
         for c in mane { d = blend(d, c.oval(q), 0.02) }
         join(blend(d, horn.oval(q), 0.03), tine.oval(q))
     })
+    m.paint({ s =>
+        let q = half(s.p)
+        if horn.oval(q) < 0.012 || tine.oval(q) < 0.010 {
+            let ringed = 0.75 + 0.35 * std.f32.sin((q.x - q.y) * 62.0)
+            return Paint { col: v(0.235, 0.165, 0.090).mix(v(0.520, 0.440, 0.300), step(0.62, 1.05, q.y)).mul(ringed), mat: scene.PLAIN, gloss: 0.45 }
+        }
+        for c in mane { if c.oval(q) < 0.014 {
+            let t = c.near(q).t
+            return Paint { col: v(0.060, 0.040, 0.026).mix(v(0.330, 0.205, 0.085), t).mul(0.65 + 0.7 * noise(v(q.x * 12.0, q.y * 60.0, q.z * 60.0))), mat: scene.PLAIN, gloss: 0.25 }
+        } }
+        serpent_face(s, brow.oval(q) < 0.034)
+    })
+    m.care = 1.8
+    m.fine = 1.9
+    m.afar = 1.5
     m.place(scene.Mat.at(v(scene.SERPENT_LONG, 0.0, 0.0)))
     m.bind(scene.SERPENT_HEAD)
     move m
@@ -112,6 +141,14 @@ fn serpent_jaw() -> Raw {
         for c in beard { d = blend(d, c.oval(q), 0.015) }
         d
     })
+    m.paint({ s =>
+        let q = half(s.p)
+        for c in beard { if c.oval(q) < 0.012 { return Paint { col: v(0.060, 0.040, 0.026).mix(v(0.360, 0.225, 0.090), c.near(q).t).mul(0.7 + 0.6 * noise(q.mul(50.0))), mat: scene.PLAIN, gloss: 0.25 } } }
+        serpent_face(s, false)
+    })
+    m.care = 1.4
+    m.fine = 1.5
+    m.afar = 1.3
     m.place(scene.Mat.at(v(scene.SERPENT_LONG, 0.0, 0.0)))
     m.bind(scene.SERPENT_JAW)
     move m
@@ -120,10 +157,39 @@ fn serpent_jaw() -> Raw {
 fn serpent_whisker() -> Raw {
     let c = curve([
         Knot { p: v(0.86, 0.100, 0.130), r: 0.026, q: 0.026 }, Knot { p: v(1.06, 0.160, 0.400), r: 0.022, q: 0.022 }, Knot { p: v(0.80, 0.020, 0.760), r: 0.018, q: 0.018 }
-        Knot { p: v(0.36, 0.060, 0.900), r: 0.013, q: 0.013 }, Knot { p: v(-0.04, 0.260, 1.060), r: 0.004, q: 0.004 }
+        Knot { p: v(0.36, 0.060, 0.900), r: 0.013, q: 0.013 }, Knot { p: v(-0.04, 0.260, 1.060), r: 0.009, q: 0.009 }
     ], 8)
     let m = solid(Room { lo: v(-0.12, -0.10, 0.06), hi: v(1.16, 0.34, 1.12), cell: 0.0110, slack: 1.6 }, { p => c.oval(p) })
+    m.paint({ s => Paint { col: v(0.300, 0.180, 0.066).mix(v(0.460, 0.360, 0.200), step(0.5, 1.0, s.p.z)), mat: scene.PLAIN, gloss: 0.4 } })
+    m.care = 3.0
+    m.afar = 3.0
     m.place(scene.Mat.at(v(scene.SERPENT_LONG, 0.0, 0.0)))
     m.bind(scene.SERPENT_HEAD)
+    move m
+}
+/// The face, in the colours of the junk's dragon: gilt brows, lips and nostrils on jade-grey hide, a dull red
+/// mouth and ivory teeth.
+priv fn serpent_face(s: Spot, brow: bool) -> Paint {
+    let q = half(s.p)
+    if s.edge > 0.30 && q.y < -0.055 && q.y > -0.30 && q.x > 0.10 && q.z > 0.055 && s.dent < 0.25 && ab(s.n.y) < 0.75 { return Paint { col: v(0.560, 0.490, 0.350), mat: scene.PLAIN, gloss: 0.6 } }
+    if ab(q.y + 0.105) < 0.075 && q.x > -0.05 && q.x < 0.86 && ab(s.n.y) > 0.60 && q.z < 0.20 { return Paint { col: v(0.120, 0.034, 0.032).mul(1.0 - 0.6 * s.dent), mat: scene.PLAIN, gloss: 0.55 } }
+    let gilt = brow || (q.x > 0.80 && q.y > 0.10) || (ab(q.y + 0.030) < 0.034 && q.x > 0.12 && q.z > 0.09)
+    if gilt { return Paint { col: v(0.330, 0.200, 0.070).mul(0.65 + 0.6 * noise(s.p.mul(24.0)) + 0.8 * s.edge - 0.5 * s.dent), mat: scene.METAL, gloss: 0.50 } }
+    let (d, _) = cells(s.p.mul(11.0))
+    let c = v(0.095, 0.112, 0.114).mix(v(0.225, 0.255, 0.236), step(0.24, -0.02, q.y)).mix(v(0.400, 0.340, 0.225), step(-0.16, -0.26, q.y))
+    Paint { col: c.mul((0.55 + 0.6 * step(0.0, 0.12, d)) * (1.0 - 0.65 * s.dent) + 0.6 * s.edge), mat: scene.PLAIN, gloss: 0.55 }
+}
+fn serpent_eyes() -> Raw {
+    let m = solid(Room { lo: v(0.16, 0.12, -0.31), hi: v(0.34, 0.28, 0.31), cell: 0.0080 }, { p => ball(half(p).sub(v(0.240, 0.195, 0.215)), 0.071) })
+    m.paint({ s =>
+        let q = half(s.p).sub(v(0.240, 0.195, 0.215))
+        // A slit pupil.
+        let slit = step(0.013, 0.007, ab(q.x - 0.012)) * step(0.050, 0.040, ab(q.y))
+        Paint { col: v(1.000, 0.560, 0.080).mul(1.0 - 0.98 * slit), mat: scene.PLAIN, gloss: 0.9, glow: 0.45 * (1.0 - slit) }
+    })
+    m.place(scene.Mat.at(v(scene.SERPENT_LONG, 0.0, 0.0)))
+    m.bind(scene.SERPENT_HEAD)
+    m.care = 2.6
+    m.fine = 3.0
     move m
 }
