@@ -1,0 +1,173 @@
+/// Building meshes out of simple solids. Faces are wound by pointing them away from a centre, so
+/// no builder has to think about vertex order.
+namespace scene
+
+/// How a vertex takes colour: tinted by its instance, tinted and self-lit, or painted as is.
+pub const TINT: f32 = 0.0
+pub const GLOW: f32 = 1.0
+pub const PAINT: f32 = 2.0
+
+@repr(C) @derive(Copy)
+pub struct Vert { px: f32, py: f32, pz: f32, nx: f32, ny: f32, nz: f32, r: f32, g: f32, b: f32, mat: f32 }
+
+pub struct Mesh { verts: Vec<Vert>, idx: Vec<u32>, col: V3, mat: f32 }
+
+pub fn Mesh.new() -> Mesh { Mesh { verts: [], idx: [], col: v3(1.0, 1.0, 1.0), mat: TINT } }
+
+pub fn Mesh.paint(mut m: Mesh, r: f32, g: f32, b: f32, mat: f32) {
+    m.col = v3(r, g, b)
+    m.mat = mat
+}
+
+pub fn Mesh.vert(mut m: Mesh, p: V3, n: V3) -> u32 {
+    m.verts.push(Vert { px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, r: m.col.x, g: m.col.y, b: m.col.z, mat: m.mat })
+    (m.verts.len() - 1).to_u32()
+}
+
+/// A flat triangle facing away from `inside`.
+pub fn Mesh.tri(mut m: Mesh, a: V3, b: V3, c: V3, inside: V3) {
+    let n = b.sub(a).cross(c.sub(a)).norm()
+    let out = n.dot(a.add(b).add(c).mul(0.33333).sub(inside)) >= 0.0
+    let k = if out { n } else { n.mul(0.0 - 1.0) }
+    let ia = m.vert(a, k)
+    let ib = m.vert(b, k)
+    let ic = m.vert(c, k)
+    m.idx.push(ia)
+    m.idx.push(if out { ib } else { ic })
+    m.idx.push(if out { ic } else { ib })
+}
+
+pub fn Mesh.quad(mut m: Mesh, a: V3, b: V3, c: V3, d: V3, inside: V3) {
+    m.tri(a, b, c, inside)
+    m.tri(a, c, d, inside)
+}
+
+/// A box whose top is `tx` by `tz` times its base, standing in `at`'s frame from y0 to y1.
+pub fn Mesh.block(mut m: Mesh, at: Mat, hx: f32, hz: f32, y0: f32, y1: f32, tx: f32, tz: f32) {
+    let a0 = at.point(v3(0.0 - hx, y0, 0.0 - hz))
+    let b0 = at.point(v3(hx, y0, 0.0 - hz))
+    let c0 = at.point(v3(hx, y0, hz))
+    let d0 = at.point(v3(0.0 - hx, y0, hz))
+    let a1 = at.point(v3(0.0 - hx * tx, y1, 0.0 - hz * tz))
+    let b1 = at.point(v3(hx * tx, y1, 0.0 - hz * tz))
+    let c1 = at.point(v3(hx * tx, y1, hz * tz))
+    let d1 = at.point(v3(0.0 - hx * tx, y1, hz * tz))
+    let mid = at.point(v3(0.0, (y0 + y1) * 0.5, 0.0))
+    m.quad(a0, b0, c0, d0, mid)
+    m.quad(a1, b1, c1, d1, mid)
+    m.quad(a0, b0, b1, a1, mid)
+    m.quad(b0, c0, c1, b1, mid)
+    m.quad(c0, d0, d1, c1, mid)
+    m.quad(d0, a0, a1, d1, mid)
+}
+
+/// A round solid of revolution round Y from radius `r0` at y0 to `r1` at y1. `smooth` shares
+/// normals round the side.
+pub fn Mesh.drum(mut m: Mesh, at: Mat, r0: f32, r1: f32, y0: f32, y1: f32, sides: u64, smooth: bool) {
+    let mid = at.point(v3(0.0, (y0 + y1) * 0.5, 0.0))
+    let slope = (r0 - r1) / sim.fmax(y1 - y0, 0.001)
+    for i in 0..sides {
+        let a = i.to_f32() / sides.to_f32() * sim.TAU
+        let b = (i + 1).to_f32() / sides.to_f32() * sim.TAU
+        let (sa, ca) = std.f32.sin_cos(a)
+        let (sb, cb) = std.f32.sin_cos(b)
+        let p0 = at.point(v3(ca * r0, y0, sa * r0))
+        let p1 = at.point(v3(cb * r0, y0, sb * r0))
+        let q0 = at.point(v3(ca * r1, y1, sa * r1))
+        let q1 = at.point(v3(cb * r1, y1, sb * r1))
+        if smooth {
+            let na = at.dir(v3(ca, slope, sa)).norm()
+            let nb = at.dir(v3(cb, slope, sb)).norm()
+            let a0 = m.vert(p0, na)
+            let b0 = m.vert(p1, nb)
+            let a1 = m.vert(q0, na)
+            let b1 = m.vert(q1, nb)
+            m.idx.push(a0)
+            m.idx.push(a1)
+            m.idx.push(b0)
+            m.idx.push(b0)
+            m.idx.push(a1)
+            m.idx.push(b1)
+        } else { m.quad(p0, p1, q1, q0, mid) }
+        if r0 > 0.001 { m.tri(at.point(v3(0.0, y0, 0.0)), p0, p1, mid) }
+        if r1 > 0.001 { m.tri(at.point(v3(0.0, y1, 0.0)), q0, q1, mid) }
+    }
+}
+
+/// A sphere of radius 1 in `at`'s frame, roughened by `rough`.
+pub fn Mesh.ball(mut m: Mesh, at: Mat, rings: u64, sides: u64, rough: f32, seed: u64) {
+    let r = sim.Rng.new(seed)
+    let pts: Vec<V3> = []
+    for j in 0..rings + 1 {
+        let v = j.to_f32() / rings.to_f32() * sim.PI
+        for i in 0..sides {
+            let u = i.to_f32() / sides.to_f32() * sim.TAU
+            let k = 1.0 + (if j == 0 || j == rings { 0.0 } else { r.span(0.0 - rough, rough) })
+            pts.push(v3(std.f32.sin(v) * std.f32.cos(u), std.f32.cos(v), std.f32.sin(v) * std.f32.sin(u)).mul(k))
+        }
+    }
+    if rough > 0.0 {
+        for j in 0..rings {
+            for i in 0..sides {
+                let n = (i + 1) % sides
+                m.quad(at.point(pts[j * sides + i]), at.point(pts[j * sides + n]), at.point(pts[(j + 1) * sides + n]), at.point(pts[(j + 1) * sides + i]), at.t)
+            }
+        }
+        return
+    }
+    let first = m.verts.len().to_u32()
+    for p in pts { let _ = m.vert(at.point(p), at.dir(p).norm()) }
+    let n = sides.to_u32()
+    for j in 0..rings.to_u32() {
+        for i in 0..n {
+            let a = first + j * n + i
+            let b = first + j * n + (i + 1) % n
+            m.idx.push(a)
+            m.idx.push(b)
+            m.idx.push(a + n)
+            m.idx.push(b)
+            m.idx.push(b + n)
+            m.idx.push(a + n)
+        }
+    }
+}
+
+/// A flat blade in the XY plane: an outline of points, bevelled to `thick` along its middle line.
+pub fn Mesh.blade(mut m: Mesh, at: Mat, edge: [V3], thick: f32) {
+    let c = v3(0.0, 0.0, 0.0)
+    for p in edge { c = c.add(p) }
+    c = c.mul(1.0 / edge.len().to_f32())
+    let front = at.point(v3(c.x, c.y, thick))
+    let back = at.point(v3(c.x, c.y, 0.0 - thick))
+    for i in 0..edge.len() {
+        let a = at.point(edge[i])
+        let b = at.point(edge[(i + 1) % edge.len()])
+        m.tri(front, a, b, back)
+        m.tri(back, a, b, front)
+    }
+}
+
+/// A sweeping tiled roof: four sides that dip in the middle and lift at the corners.
+pub fn Mesh.eaves(mut m: Mesh, at: Mat, w: f32, y0: f32, y1: f32, top: f32) {
+    let up: f32 = (y1 - y0) * 0.35
+    let mid = at.point(v3(0.0, y0 - 1.0, 0.0))
+    for k in 0..4u64 {
+        let f = at.rot_y(k.to_f32() * sim.PI * 0.5)
+        let l = f.point(v3(w, y0 + up, 0.0 - w))
+        let c = f.point(v3(w * 0.92, y0, 0.0))
+        let r = f.point(v3(w, y0 + up, w))
+        let il = f.point(v3(w * 0.55, y0 + (y1 - y0) * 0.45, 0.0 - w * 0.55))
+        let ir = f.point(v3(w * 0.55, y0 + (y1 - y0) * 0.45, w * 0.55))
+        let tl = f.point(v3(top, y1, 0.0 - top))
+        let tr = f.point(v3(top, y1, top))
+        m.tri(l, c, il, mid)
+        m.tri(c, ir, il, mid)
+        m.tri(c, r, ir, mid)
+        m.quad(il, ir, tr, tl, mid)
+        // Underside, so that the eaves aren't open from below.
+        let hub = f.point(v3(0.0, y0 + 0.1, 0.0))
+        let above = f.point(v3(w * 0.5, y1 + 3.0, 0.0))
+        m.tri(l, c, hub, above)
+        m.tri(c, r, hub, above)
+    }
+}

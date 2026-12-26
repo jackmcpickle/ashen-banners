@@ -1,0 +1,133 @@
+/// What one picture is made of, in the exact layout `game/native/host.h` expects.
+namespace scene
+
+@repr(C) @derive(Copy)
+pub struct Inst { row0: [f32; 4], row1: [f32; 4], row2: [f32; 4], color: [f32; 4], misc: [f32; 4] }
+
+@repr(C) @derive(Copy)
+pub struct Range { mesh: u32, first: u32, count: u32, pass: u32 }
+
+@repr(C) @derive(Copy)
+pub struct Quad { rect: [f32; 4], uv: [f32; 4], color: [f32; 4], misc: [f32; 4] }
+
+@repr(C) @derive(Copy)
+pub struct Globals {
+    view_proj: [f32; 16]
+    light_vp: [f32; 16]
+    eye: [f32; 4]
+    sun: [f32; 4]
+    sun_color: [f32; 4]
+    sky: [f32; 4]
+    ground: [f32; 4]
+    fog: [f32; 4]
+    right: [f32; 4]
+    up: [f32; 4]
+    screen: [f32; 4]
+}
+
+@derive(Copy)
+pub struct Camera { eye: V3, fwd: V3, right: V3, up: V3, fov: f32 }
+
+pub fn Camera.look(eye: V3, at: V3, fov: f32) -> Camera {
+    let fwd = at.sub(eye).norm()
+    let right = fwd.cross(v3(0.0, 1.0, 0.0)).norm()
+    Camera { eye, fwd, right, up: right.cross(fwd), fov }
+}
+
+/// Collects instances by mesh, so that each mesh is one draw call.
+pub struct Frame {
+    solid: Vec<Vec<Inst>>
+    fx: Vec<Inst>
+    insts: Vec<Inst>
+    ranges: Vec<Range>
+    quads: Vec<Quad>
+}
+
+pub fn Frame.new() -> Frame {
+    let solid: Vec<Vec<Inst>> = []
+    for _ in 0..MESHES { solid.push([]) }
+    Frame { solid: move solid, fx: [], insts: [], ranges: [], quads: [] }
+}
+
+pub fn Frame.clear(mut f: Frame) {
+    for k in 0..MESHES { f.solid[k].clear() }
+    f.fx.clear()
+    f.insts.clear()
+    f.ranges.clear()
+    f.quads.clear()
+}
+
+pub fn inst(m: Mat, col: V3, a: f32, misc: [f32; 4]) -> Inst {
+    Inst {
+        row0: [m.x.x, m.y.x, m.z.x, m.t.x], row1: [m.x.y, m.y.y, m.z.y, m.t.y], row2: [m.x.z, m.y.z, m.z.z, m.t.z],
+        color: [col.x, col.y, col.z, a], misc,
+    }
+}
+
+pub fn Frame.put(mut f: Frame, mesh: u64, m: Mat, col: V3, glow: f32, flash: f32) {
+    f.solid[mesh].push(inst(m, col, 1.0, [glow, flash, 0.0, 0.0]))
+}
+
+/// Packs everything into one instance list with a range per mesh.
+pub fn Frame.seal(mut f: Frame) {
+    for k in 0..MESHES {
+        let n = f.solid[k].len()
+        if n == 0 { continue }
+        let first = f.insts.len()
+        for i in 0..n { f.insts.push(f.solid[k][i]) }
+        f.ranges.push(Range { mesh: k.to_u32(), first: first.to_u32(), count: n.to_u32(), pass: if k == M_WATER { 1 } else { 0 } })
+    }
+    if f.fx.len() > 0 {
+        let first = f.insts.len()
+        for i in 0..f.fx.len() { f.insts.push(f.fx[i]) }
+        f.ranges.push(Range { mesh: M_QUAD.to_u32(), first: first.to_u32(), count: f.fx.len().to_u32(), pass: 2 })
+    }
+}
+
+pub fn globals(c: Camera, time: f32, w: f32, h: f32, focus: V3, day: f32) -> Globals {
+    let sy = 1.0 / std.f32.tan(c.fov * 0.5)
+    // Late sun, low over the river mouth.
+    let sun = v3(0.0 - 0.52, 0.66, 0.42).norm()
+    let lf = sun.mul(0.0 - 1.0)
+    let lr = lf.cross(v3(0.0, 1.0, 0.0)).norm()
+    let lu = lr.cross(lf)
+    // Move the shadow box in whole texels so that shadow edges don't crawl.
+    let half: f32 = 34.0
+    let texel = half * 2.0 / 2048.0
+    let a = std.f32.floor(focus.dot(lr) / texel) * texel
+    let b = std.f32.floor(focus.dot(lu) / texel) * texel
+    let at = lr.mul(a).add(lu.mul(b)).add(lf.mul(focus.dot(lf)))
+    Globals {
+        view_proj: view_proj(c.eye, c.right, c.up, c.fwd, sy * h / w, sy, 0.15, 260.0),
+        light_vp: ortho(at, lr, lu, lf, half, 130.0),
+        eye: [c.eye.x, c.eye.y, c.eye.z, time],
+        sun: [sun.x, sun.y, sun.z, 1.0],
+        sun_color: [2.35 * day, 1.62 * day, 0.98 * day, 1.0],
+        sky: [0.17, 0.235, 0.37, 1.0],
+        ground: [0.085, 0.070, 0.052, 1.0],
+        fog: [0.235, 0.225, 0.245, 0.0062],
+        right: [c.right.x, c.right.y, c.right.z, 0.0],
+        up: [c.up.x, c.up.y, c.up.z, 0.0],
+        screen: [w, h, 0.0, 0.0],
+    }
+}
+
+/// Screen position in points of a world position, when it's in front of the camera.
+pub fn Camera.project(c: Camera, p: V3, w: f32, h: f32) -> Option<sim.V2> {
+    let d = p.sub(c.eye)
+    let z = d.dot(c.fwd)
+    if z < 0.5 { return .None }
+    let s = h * 0.5 / std.f32.tan(c.fov * 0.5) / z
+    .Some(sim.v2(w * 0.5 + d.dot(c.right) * s, h * 0.5 - d.dot(c.up) * s))
+}
+
+/// A cheap cone test: is a ball of radius `r` at `p` possibly on screen?
+pub fn Camera.sees(c: Camera, p: V3, r: f32, far: f32) -> bool {
+    let d = p.sub(c.eye)
+    let z = d.dot(c.fwd)
+    if z < 0.0 - r || z > far { return false }
+    let side = sim.fabs(d.dot(c.right))
+    let rise = sim.fabs(d.dot(c.up))
+    let t = std.f32.tan(c.fov * 0.5)
+    side < z * t * 2.1 + r * 1.6 && rise < z * t * 1.2 + r * 2.0
+}

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Builds "build/Ashen Banners.app". Run on a Mac: sh tools/app.sh
+set -e
+cd "$(dirname "$0")/.."
+app="build/Ashen Banners.app/Contents"
+rm -rf "build/Ashen Banners.app"
+mkdir -p "$app/MacOS" "$app/Resources/assets"
+blood build --release game.main -o "$app/MacOS/ashen"
+cp assets/font.txt assets/font.r8 assets/OFL-*.txt "$app/Resources/assets/"
+cat > "$app/Info.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Ashen Banners</string>
+  <key>CFBundleIdentifier</key><string>game.ashenbanners.demo</string>
+  <key>CFBundleExecutable</key><string>ashen</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>LSApplicationCategoryType</key><string>public.app-category.action-games</string>
+</dict></plist>
+P
+codesign --force --sign - "build/Ashen Banners.app"
+echo "built build/Ashen Banners.app"

@@ -292,8 +292,9 @@ pub fn World.near(w: World, p: V2, r: f32, mut out: Vec<u64>) {
 }
 
 /// Towers fall from the outside in, and the citadel can't be hurt while both of its guards stand.
-pub fn World.exposed(w: World, i: u64) -> bool {
-    let u = w.units[i]
+pub fn World.exposed(w: World, i: u64) -> bool { w.exposed_unit(w.units[i]) }
+
+pub fn World.exposed_unit(w: World, u: Unit) -> bool {
     if u.team is .Wild { return true }
     let up = w.towers[u.team.ix()]
     match u.kind {

@@ -1,0 +1,256 @@
+/// Sparks, dust, slashes and spells. Purely for show: nothing here feeds back into the match.
+namespace scene
+
+// Shapes drawn by `shade_fx` in game/native/shade.inc.
+const SOFT: f32 = 0.0
+const RING: f32 = 1.0
+const SLASH: f32 = 2.0
+const STREAK: f32 = 3.0
+const PUFF: f32 = 4.0
+const RUNE: f32 = 5.0
+const BOLT: f32 = 6.0
+const FOOT: f32 = 7.0
+const BLOB: f32 = 8.0
+
+@derive(Copy)
+pub struct Spark {
+    shape: f32
+    pos: V3
+    vel: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+    fall: f32 = 0.0
+    t: f32 = 0.0
+    life: f32
+    size: f32
+    grow: f32 = 0.0
+    col: V3
+    a: f32 = 1.0
+    /// Heading for things that lie on the ground; tilt for slashes.
+    turn: f32 = 0.0
+    tilt: f32 = 0.0
+    flat: bool = false
+    p1: f32 = 0.0
+    p2: f32 = 1.0
+}
+
+/// A number that jumps off a hit.
+@derive(Copy)
+pub struct Popup { pos: V3, t: f32, value: u64, crit: bool }
+
+pub struct Effects { sparks: Vec<Spark>, popups: Vec<Popup>, rng: sim.Rng, shake: f32 }
+
+pub fn Effects.new() -> Effects { Effects { sparks: [], popups: [], rng: sim.Rng.new(99), shake: 0.0 } }
+
+/// The colour of each champion's blade trails and spells.
+pub fn hero_glow(id: u64) -> V3 {
+    match id {
+        0 => v3(0.25, 0.85, 1.0), 1 => v3(1.0, 0.28, 0.55), 2 => v3(1.0, 0.62, 0.22)
+        3 => v3(0.50, 0.58, 1.0), 4 => v3(0.95, 0.95, 0.80), _ => v3(1.0, 0.36, 0.10)
+    }
+}
+
+priv fn Effects.add(mut e: Effects, s: Spark) { if e.sparks.len() < 1400 { e.sparks.push(s) } }
+
+priv fn Effects.burst(mut e: Effects, pos: V3, n: u64, speed: f32, col: V3, size: f32, life: f32) {
+    for _ in 0..n {
+        let a = e.rng.span(0.0, sim.TAU)
+        let up = e.rng.span(0.2, 1.0)
+        let s = speed * e.rng.span(0.4, 1.0)
+        let l = life * e.rng.span(0.6, 1.2)
+        e.add(Spark { shape: STREAK, pos, vel: v3(std.f32.cos(a) * s, up * s, std.f32.sin(a) * s), fall: 16.0, life: l, size, col })
+    }
+}
+
+priv fn Effects.dust(mut e: Effects, pos: V3, n: u64, r: f32, col: V3) {
+    for k in 0..n {
+        let a = k.to_f32() / n.to_f32() * sim.TAU + e.rng.span(0.0 - 0.3, 0.3)
+        let s = r * e.rng.span(1.0, 2.2)
+        let l = e.rng.span(0.45, 0.95)
+        let q = e.rng.unit()
+        e.add(Spark { shape: PUFF, pos: pos.add(v3(std.f32.cos(a) * r * 0.4, 0.15, std.f32.sin(a) * r * 0.4)), vel: v3(std.f32.cos(a) * s, e.rng.span(0.3, 1.4), std.f32.sin(a) * s), life: l, size: 0.35 + r * 0.10, grow: 0.9, col, a: 0.45, p1: q })
+    }
+}
+
+/// Turns this step's events into sparks. `mine` is the hero whose numbers pop up.
+pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
+    for ev in w.events {
+        let at = lift(ev.pos, g.at(ev.pos) + ev.z)
+        let floor_at = lift(ev.pos, g.at(ev.pos) + 0.08)
+        let glow = if ev.hero != sim.NO_HERO { hero_glow(w.heroes[ev.hero.to_u64()].id.to_u64()) } else { v3(1.0, 0.75, 0.4) }
+        let own = ev.hero == mine && mine != sim.NO_HERO
+        match ev.what {
+            .Hit | .Crit => {
+                let crit = ev.what is .Crit
+                let hero = ev.hero != sim.NO_HERO
+                if hero || e.sparks.len() < 500 {
+                    e.add(Spark { shape: SOFT, pos: at, life: 0.13, size: if crit { 1.5 } else if hero { 0.85 } else { 0.35 }, col: glow.mix(v3(1.0, 0.95, 0.85), 0.6), a: 0.9 })
+                    e.burst(at, if crit { 12 } else if hero { 5 } else { 2 }, if crit { 10.0 } else { 6.5 }, glow.mix(v3(1.0, 0.8, 0.5), 0.5), 0.26, 0.28)
+                }
+                if own {
+                    let j = v3(e.rng.span(0.0 - 0.4, 0.4), 0.5, e.rng.span(0.0 - 0.4, 0.4))
+                    if e.popups.len() < 48 { e.popups.push(Popup { pos: at.add(j), t: 0.0, value: ev.value.to_u64(), crit }) }
+                    if ev.size > 2.0 { e.shake = sim.fmax(e.shake, sim.fmin(ev.size * 0.045, 0.28)) }
+                }
+            }
+            .Block => { e.burst(at, 8, 8.0, v3(1.0, 0.9, 0.6), 0.22, 0.22) }
+            .Death => {
+                if ev.ix == 0 { e.dust(floor_at, 5, 0.7 * ev.size, v3(0.20, 0.17, 0.13)) } else {
+                    e.dust(floor_at, 26, 4.0, v3(0.26, 0.23, 0.20))
+                    e.burst(at, 40, 15.0, v3(1.0, 0.55, 0.2), 0.5, 0.9)
+                    e.shake = sim.fmax(e.shake, 0.3)
+                }
+            }
+            .Swing => {
+                let id = w.heroes[ev.hero.to_u64()].id.to_u64()
+                if id != 3 && id != 4 && ev.value < 7.0 {
+                    let heavy = ev.ix >= 10
+                    let step = (ev.ix % 10).to_f32()
+                    let sgn: f32 = if ev.ix % 2 == 0 { 1.0 } else { 0.0 - 1.0 }
+                    let full = heavy && ev.ix >= 13
+                    let r = ev.value + 0.5
+                    e.add(Spark { shape: SLASH, pos: lift(ev.pos, g.at(ev.pos) + 1.05), life: if heavy { 0.42 } else { 0.28 }, size: r, col: glow, turn: ev.dir, tilt: if full { 0.0 } else if heavy { 1.15 * sgn } else { sgn * (0.16 + step * 0.05) }, flat: true, p1: if full { sim.PI } else { 1.45 }, p2: sgn })
+                }
+            }
+            .Land => {
+                if ev.size >= 2.0 && ev.hero != sim.NO_HERO {
+                    e.add(Spark { shape: RING, pos: floor_at, life: 0.42, size: ev.value * 0.35, grow: ev.value * 1.9, col: glow, flat: true })
+                    e.dust(floor_at, 10, ev.value * 0.45, v3(0.24, 0.20, 0.15))
+                } else if ev.hero == sim.NO_HERO {
+                    e.add(Spark { shape: RING, pos: floor_at, life: 0.5, size: 1.5, grow: ev.value * 2.0, col: v3(0.6, 0.8, 1.0), flat: true })
+                    e.dust(floor_at, 14, ev.value * 0.5, v3(0.22, 0.20, 0.18))
+                } else if ev.value > 4.0 {
+                    e.add(Spark { shape: SLASH, pos: floor_at.add(v3(0.0, 1.0, 0.0)), life: 0.34, size: ev.value, col: glow, turn: ev.dir + e.rng.span(0.0 - 1.5, 1.5), tilt: e.rng.span(0.0 - 0.25, 0.25), flat: true, p1: 2.6, p2: 1.0 })
+                }
+            }
+            .Cast => {
+                e.add(Spark { shape: SOFT, pos: floor_at.add(v3(0.0, 1.0, 0.0)), life: 0.35, size: 2.2, col: glow, a: 0.7 })
+                if ev.ix == 3 {
+                    e.add(Spark { shape: RING, pos: floor_at, life: 0.7, size: 1.0, grow: 14.0, col: glow, flat: true })
+                    for k in 0..18u64 {
+                        let a = k.to_f32() / 18.0 * sim.TAU
+                        e.add(Spark { shape: STREAK, pos: floor_at.add(v3(std.f32.cos(a) * 1.6, 0.0, std.f32.sin(a) * 1.6)), vel: v3(0.0, e.rng.span(5.0, 11.0), 0.0), life: 0.7, size: 0.5, col: glow })
+                    }
+                    if own { e.shake = 0.25 }
+                }
+            }
+            .Shot => { e.add(Spark { shape: SOFT, pos: at, life: 0.14, size: if ev.ix == 1 { 1.8 } else { 0.7 }, col: glow, a: 0.8 }) }
+            .LevelUp | .Bought => {
+                e.add(Spark { shape: RING, pos: floor_at, life: 0.8, size: 0.6, grow: 4.0, col: v3(1.0, 0.82, 0.35), flat: true })
+                e.burst(at, 16, 6.0, v3(1.0, 0.82, 0.35), 0.3, 0.7)
+            }
+            .Shrine | .Warp | .Secret => {
+                e.add(Spark { shape: RING, pos: floor_at, life: 0.9, size: 0.8, grow: 7.0, col: v3(0.45, 0.72, 1.0), flat: true })
+                e.burst(at, 30, 8.0, v3(0.45, 0.72, 1.0), 0.35, 0.9)
+            }
+            .HeroDown | .TowerDown | .BossDown | .SealBroken | .TombOpen => {
+                e.add(Spark { shape: RING, pos: floor_at, life: 1.0, size: 1.0, grow: 12.0, col: v3(1.0, 0.7, 0.35), flat: true })
+            }
+            _ => {}
+        }
+    }
+    // Ground spells keep raining for as long as they last.
+    for z in w.zones {
+        let col = hero_glow(z.kind.to_u64())
+        let n: u64 = if w.tick % 3 == 0 { 1 } else { 0 }
+        for _ in 0..n {
+            let a = e.rng.span(0.0, sim.TAU)
+            let r = z.radius * std.f32.sqrt(e.rng.unit())
+            let p = z.pos.add(sim.from_angle(a).mul(r))
+            let at = lift(p, g.at(p))
+            let q = e.rng.unit()
+            if z.kind == 3 {
+                if w.tick % 6 == 0 {
+                    e.add(Spark { shape: BOLT, pos: at.add(v3(0.0, 4.5, 0.0)), life: 0.2, size: 4.5, col, p1: q })
+                    e.add(Spark { shape: SOFT, pos: at.add(v3(0.0, 0.3, 0.0)), life: 0.2, size: 1.6, col })
+                }
+            } else if z.kind == 4 {
+                e.add(Spark { shape: STREAK, pos: at.add(v3(0.0 - 1.5, 9.0, 0.0)), vel: v3(5.0, 0.0 - 32.0, 0.0), life: 0.28, size: 0.85, col })
+            } else {
+                e.add(Spark { shape: SOFT, pos: at, vel: v3(0.0, e.rng.span(1.0, 3.0), 0.0), life: 1.0, size: 0.28, col })
+            }
+        }
+    }
+}
+
+pub fn Effects.step(mut e: Effects, dt: f32) {
+    let k: u64 = 0
+    while k < e.sparks.len() {
+        let s = e.sparks[k]
+        if s.t + dt >= s.life {
+            let _ = try e.sparks.swap_remove(k)
+            continue
+        }
+        e.sparks[k].t = s.t + dt
+        e.sparks[k].vel.y = s.vel.y - s.fall * dt
+        e.sparks[k].pos = s.pos.add(s.vel.mul(dt))
+        e.sparks[k].size = s.size + s.grow * dt
+        k += 1
+    }
+    k = 0
+    while k < e.popups.len() {
+        e.popups[k].t += dt
+        e.popups[k].pos.y += dt * 1.6
+        if e.popups[k].t > 0.7 { let _ = try e.popups.swap_remove(k) } else { k += 1 }
+    }
+    e.shake = sim.fmax(e.shake - dt * 1.1, 0.0)
+}
+
+/// A square facing the camera.
+pub fn board(c: Camera, p: V3, w: f32, h: f32) -> Mat { Mat { x: c.right.mul(w), y: c.up.mul(h), z: c.fwd.mul(0.0 - 1.0), t: p } }
+
+/// A square lying on the ground with its x axis along `turn`, rolled by `tilt`.
+pub fn mark(p: V3, turn: f32, tilt: f32, r: f32) -> Mat { Mat.at(p).rot_y(turn).rot_x(0.0 - sim.PI * 0.5 + tilt).scale(r, r, 1.0) }
+
+pub fn Effects.draw(e: Effects, mut f: Frame, c: Camera) {
+    for s in e.sparks {
+        if !c.sees(s.pos, s.size + 1.0, 90.0) { continue }
+        let age = s.t / s.life
+        let a: f32 = if s.shape == SOFT { s.a * (1.0 - age) } else { s.a }
+        let m = if s.flat { mark(s.pos, s.turn, s.tilt, s.size) } else if s.shape == STREAK {
+            // Stretch along the way it's going, as seen from here.
+            let v = s.vel.norm()
+            let side = v.cross(c.fwd).norm()
+            Mat { x: v.mul(s.size * 1.7), y: side.mul(s.size * 0.16), z: c.fwd, t: s.pos }
+        } else if s.shape == BOLT { board(c, s.pos, s.size * 0.32, s.size) } else { board(c, s.pos, s.size, s.size) }
+        f.fx.push(inst(m, s.col, a, [s.shape, age, s.p1, s.p2]))
+    }
+}
+
+/// Arrows, bolts and spell circles come straight from the match.
+pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32) {
+    for s in w.shots {
+        let p = s.pos.add(s.dir.mul(s.speed * sim.DT * alpha))
+        let high: f32 = if s.seek.ix != 0xffffffff && s.kind is .Ember { 1.2 + sim.fmin(s.life * 2.0, 7.0) } else { 1.15 }
+        let at = lift(p, g.at(p) + high)
+        if !c.sees(at, 2.0, 90.0) { continue }
+        let m = Mat.at(at).rot_y(s.dir.angle())
+        match s.kind {
+            .Arrow => {
+                f.put(M_ARROW, m.scale(1.1, 1.1, 1.1), v3(1.0, 1.0, 1.0), 0.0, 0.0)
+            }
+            .Lance => {
+                f.put(M_ARROW, m.scale(2.2, 2.4, 2.4), v3(1.0, 1.0, 1.0), 0.3, 0.0)
+                let d = lift(s.dir, 0.0)
+                f.fx.push(inst(Mat { x: d.mul(2.6), y: v3(0.0, 0.42, 0.0), z: c.fwd, t: at.sub(d.mul(1.4)) }, v3(1.0, 0.92, 0.6), 0.9, [STREAK, 0.0, 0.0, 0.0]))
+            }
+            .Bolt => {
+                let d = lift(s.dir, 0.0)
+                f.fx.push(inst(Mat { x: d.mul(1.5), y: d.cross(c.fwd).norm().mul(0.30), z: c.fwd, t: at }, v3(0.55, 0.65, 1.0), 1.0, [STREAK, 0.0, 0.0, 0.0]))
+                f.fx.push(inst(board(c, at, 0.6, 0.6), v3(0.5, 0.6, 1.0), 1.0, [SOFT, 0.0, 0.0, 0.0]))
+            }
+            .Ember => {
+                let col = if s.hero != sim.NO_HERO { v3(0.55, 0.65, 1.0) } else if s.team is .Jade { v3(0.25, 1.0, 0.60) } else { v3(1.0, 0.40, 0.12) }
+                f.fx.push(inst(board(c, at, 1.0, 1.0), col, 1.0, [SOFT, 0.0, 0.0, 0.0]))
+                f.fx.push(inst(board(c, at, 0.4, 0.4), v3(1.0, 1.0, 0.9), 1.0, [SOFT, 0.0, 0.0, 0.0]))
+            }
+        }
+    }
+    for z in w.zones {
+        let at = lift(z.pos, g.at(z.pos) + 0.14)
+        if c.sees(at, z.radius, 90.0) { f.fx.push(inst(mark(at, 0.0, 0.0, z.radius), hero_glow(z.kind.to_u64()), 0.9, [RUNE, sim.fmin(z.life * 2.0, 1.0), 0.0, 0.0])) }
+    }
+}
+
+/// The ring under a champion's feet, and soft light round lamps and shrines.
+pub fn foot_ring(mut f: Frame, p: V3, r: f32, col: V3, a: f32) { f.fx.push(inst(mark(p, 0.0, 0.0, r), col, a, [FOOT, 0.0, 0.0, 0.0])) }
+pub fn halo(mut f: Frame, c: Camera, p: V3, r: f32, col: V3, a: f32) { f.fx.push(inst(board(c, p, r, r), col, a, [SOFT, 0.0, 0.0, 0.0])) }
+pub fn shade(mut f: Frame, p: V3, r: f32) { f.fx.push(inst(mark(p, 0.0, 0.0, r), v3(0.0, 0.0, 0.0), 1.0, [BLOB, 0.0, 0.0, 0.0])) }

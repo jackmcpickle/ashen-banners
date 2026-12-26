@@ -1,0 +1,283 @@
+/// Ashen Banners. `blood run --release game.main` to play.
+///
+/// Environment, for captures and tests:
+///   ASHEN_SHOT=file   draw one frame to a file, then exit
+///   ASHEN_SCREEN      select, play (default), board, pause or end
+///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then
+///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..3 casts that skill just before
+///   ASHEN_SMOKE=secs  open the window, start a match, play itself for that long, then exit
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Select, Play, Pause, End }
+
+pub struct NoWindow { code: i32 }
+
+priv fn env_num(name: str, or: f64) -> f64 needs { std.sys.Env } {
+    match std.sys.Env.var(name) { .Some(v) => std.num.parse_f64(v) ?? or, .None => or }
+}
+
+/// Seats the player's champion on their side and deals the other five round the table.
+priv fn deal(id: u64, side: sim.Team, seed: u64) -> ([u8; 6], u64) {
+    let seat: u64 = if side is .Jade { 1 } else { 4 }
+    let rest: Vec<u8> = []
+    for k in 0..6u64 { if k != id { rest.push(k.to_u8()) } }
+    let r = sim.Rng.new(seed)
+    for k in 0..4u64 {
+        let j = k + r.next() % (5 - k)
+        let t = rest[k]
+        rest[k] = rest[j]
+        rest[j] = t
+    }
+    let picks: [u8; 6] = [0, 0, 0, 0, 0, 0]
+    let n: u64 = 0
+    for s in 0..6u64 {
+        if s == seat { picks[s] = id.to_u8() } else {
+            picks[s] = rest[n]
+            n += 1
+        }
+    }
+    (picks, seat)
+}
+
+priv fn load_fonts() -> scene.Fonts needs { std.sys.Fs, Host } fails { std.sys.IoError, std.Malformed } {
+    let fonts = scene.Fonts.parse(std.sys.Fs.read_text("assets/font.txt")?)?
+    let atlas = std.sys.Fs.read("assets/font.r8")?
+    Host.texture(0, fonts.w.to_u32(), fonts.h.to_u32(), 1, atlas)
+    move fonts
+}
+
+priv fn upload_map(w: sim.World, team: sim.Team) needs { Host } {
+    let px = scene.map_picture(w.map, w.found[team.ix()])
+    Host.texture(1, sim.SIZE.to_u32(), sim.SIZE.to_u32(), 4, px)
+}
+
+/// Turns keys and mouse into the same orders the bots give.
+priv fn orders_from(i: Input, yaw: f32) -> sim.Orders {
+    let f = (if i.on(KEY_W) { 1.0 } else { 0.0 }) - (if i.on(KEY_S) { 1.0 } else { 0.0f32 })
+    let r = (if i.on(KEY_D) { 1.0 } else { 0.0 }) - (if i.on(KEY_A) { 1.0 } else { 0.0f32 })
+    let ahead = sim.from_angle(yaw)
+    let walk = ahead.mul(f).add(sim.v2(ahead.y, 0.0 - ahead.x).mul(r)).norm()
+    sim.Orders {
+        walk, aim: if walk.len2() > 0.01 { walk.angle() } else { yaw },
+        light: i.hit(KEY_LEFT_CLICK), heavy: i.hit(KEY_RIGHT_CLICK), guard: i.on(KEY_SHIFT), dash: i.hit(KEY_SPACE),
+        skill: if i.hit(KEY_R) { 3 } else if i.hit(KEY_E) { 2 } else if i.hit(KEY_Q) { 1 } else { 0 },
+        buy: if i.hit(KEY_1) { 1 } else if i.hit(KEY_2) { 2 } else if i.hit(KEY_3) { 3 } else { 0 },
+    }
+}
+
+priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, NoWindow } {
+    let shot = std.sys.Env.var("ASHEN_SHOT")
+    let shooting = shot is .Some(_)
+    let code = Host.open(1280, 720, if shooting { 1 } else { 0 })
+    if code != 0 { fail NoWindow { code } }
+    let fonts = load_fonts()?
+    let id = env_num("ASHEN_HERO", 0.0).to_u64() % 6
+    let side: sim.Team = if (std.sys.Env.var("ASHEN_SIDE") ?? "jade") == "cinder" { .Cinder } else { .Jade }
+    let seed = env_num("ASHEN_SEED", 0.0).to_u64()
+    if seed == 0 { seed = if shooting { 5 } else { std.perf.now_ns() } }
+
+    let (picks, seat) = deal(id, side, seed)
+    let w = sim.World.new(seed, picks, 6)
+    let (ground, land) = scene.build_ground(w.map)
+    for k in 0..scene.MESHES {
+        if k == scene.M_TERRAIN { continue }
+        let m = scene.build_mesh(k)
+        Host.mesh(k.to_u32(), m.verts, m.idx)
+    }
+    Host.mesh(scene.M_TERRAIN.to_u32(), land.verts, land.idx)
+    let stage = scene.Stage.new(move ground, move fonts)
+    upload_map(w, side)
+
+    if shot is .Some(path) {
+        capture(path, mut stage, mut w, id, side, seat)?
+        return
+    }
+    let screen: Screen = .Select
+    let yaw: f32 = 0.785
+    let pitch: f32 = 0.40
+    let dist: f32 = 10.5
+    let debt: f32 = 0.0
+    let held = sim.Orders {}
+    let known: u32 = 0
+    let end_t: f32 = 0.0
+    let input = Input {}
+    let smoke = env_num("ASHEN_SMOKE", 0.0).to_f32()
+    let frames: u64 = 0
+    while input.quit == 0 {
+        Host.poll(mut input)
+        if smoke > 0.0 {
+            if screen is .Select && stage.time > 1.0 { input.pressed |= KEY_RETURN }
+            if screen is .Play { w.heroes[seat].bot = true }
+            if stage.time > smoke {
+                std.sys.Stdio.write_out("$frames frames shown in ${stage.time.to_u64()} s, match at ${w.time.to_u64()} s\n")?
+                if frames == 0 { fail NoWindow { code: 9 } }
+                return
+            }
+        }
+        let dt = sim.fmin(input.dt.to_f32(), 0.1)
+        let sw = sim.fmax(input.width, 320.0)
+        let sh = sim.fmax(input.height, 200.0)
+        let k = sim.fmin(sh / 720.0, sw / 1180.0)
+        stage.time += dt
+        stage.frame.clear()
+        let alpha: f32 = 1.0
+        match screen {
+            .Select => {
+                if input.hit(KEY_D) { id = (id + 1) % 6 }
+                if input.hit(KEY_A) { id = (id + 5) % 6 }
+                if input.hit(KEY_T) { side = side.foe() }
+                if input.hit(KEY_ESC) { return }
+                stage.showcase(w, id, side)
+                scene.draw_select(mut stage.frame, stage.fonts, id, side, sw, sh, k)
+                if input.hit(KEY_RETURN) || input.hit(KEY_LEFT_CLICK) || input.hit(KEY_SPACE) {
+                    seed = std.perf.now_ns()
+                    let dealt = deal(id, side, seed)
+                    seat = dealt.1
+                    w = sim.World.new(seed, dealt.0, seat)
+                    stage.fx = scene.Effects.new()
+                    stage.notes.clear()
+                    upload_map(w, side)
+                    known = 0
+                    yaw = if side is .Jade { 0.785 } else { 0.785 - sim.PI }
+                    pitch = 0.40
+                    debt = 0.0
+                    end_t = 0.0
+                    screen = .Play
+                    Host.grab(1)
+                }
+            }
+            .Play | .End => {
+                yaw = sim.wrap_angle(yaw - input.mouse_dx * 0.0032)
+                pitch = sim.clampf(pitch + input.mouse_dy * 0.0024, 0.10, 1.15)
+                dist = sim.clampf(dist - input.wheel * 0.5, 6.0, 17.0)
+                // Presses wait for the next step; keys that are down speak for themselves.
+                let now = orders_from(input, yaw)
+                held = sim.Orders {
+                    light: held.light || now.light, heavy: held.heavy || now.heavy, dash: held.dash || now.dash,
+                    skill: std.num.max(held.skill, now.skill), buy: std.num.max(held.buy, now.buy), ..now
+                }
+                debt = sim.fmin(debt + dt, 0.1)
+                while debt >= sim.DT {
+                    debt -= sim.DT
+                    w.heroes[seat].orders = held
+                    held = sim.Orders { walk: held.walk, aim: held.aim, guard: held.guard }
+                    w.step()
+                    stage.after_step(w, seat.to_u8())
+                }
+                alpha = debt / sim.DT
+                if w.found[side.ix()] != known {
+                    known = w.found[side.ix()]
+                    upload_map(w, side)
+                }
+                stage.follow(w, seat, yaw, pitch, dist, alpha, false)
+                stage.world(w, seat, alpha)
+                stage.labels(w, seat, alpha, sw, sh, k)
+                if screen is .Play {
+                    scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, k)
+                    scene.draw_minimap(mut stage.frame, w, seat, sw, sh, k, yaw)
+                    scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, k)
+                    if input.down & KEY_TAB != 0 { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, k) }
+                    if input.hit(KEY_ESC) {
+                        screen = .Pause
+                        Host.grab(0)
+                    }
+                    if w.winner is .Some(_) {
+                        end_t += dt
+                        if end_t > 3.0 {
+                            screen = .End
+                            Host.grab(0)
+                        }
+                    }
+                } else {
+                    scene.draw_end(mut stage.frame, stage.fonts, w, seat, sw, sh, k)
+                    if input.hit(KEY_RETURN) || input.hit(KEY_ESC) { screen = .Select }
+                }
+            }
+            .Pause => {
+                stage.follow(w, seat, yaw, pitch, dist, 1.0, false)
+                stage.world(w, seat, 1.0)
+                scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, k)
+                if input.hit(KEY_ESC) || input.hit(KEY_LEFT_CLICK) {
+                    screen = .Play
+                    Host.grab(1)
+                }
+                if input.hit(KEY_BACK) { screen = .Select }
+            }
+        }
+        if present(mut stage, sw, sh) == 0 { frames += 1 }
+    }
+}
+
+priv fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } {
+    stage.frame.seal()
+    let g = scene.globals(stage.cam, stage.time, sw, sh, stage.focus, 1.0)
+    Host.present(g, stage.frame.insts, stage.frame.ranges, stage.frame.quads)
+}
+
+/// Plays quickly to the wanted moment and draws it.
+priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, side: sim.Team, seat: u64) needs { Host, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let what = std.sys.Env.var("ASHEN_SCREEN") ?? "play"
+    let at = env_num("ASHEN_AT", 60.0).to_f32()
+    let cast = env_num("ASHEN_FURY", 0.0).to_u64().to_u8()
+    let sw: f32 = 1280.0
+    let sh: f32 = 720.0
+    stage.time = 3.0
+    if what == "select" {
+        stage.showcase(w, id, side)
+        scene.draw_select(mut stage.frame, stage.fonts, id, side, sw, sh, 1.0)
+    } else {
+        while (w.time < at || what == "end") && w.winner is .None {
+            let i = w.heroes[seat].unit.ix.to_u64()
+            if cast > 0 && w.time > at - 0.75 && w.heroes[seat].bot {
+                w.heroes[seat].bot = false
+                w.heroes[seat].fury = 100.0
+                w.heroes[seat].cool = [0.0, 0.0, 0.0]
+                w.act(i, .Idle, 0, 0.0)
+                w.heroes[seat].orders = sim.Orders { aim: w.units[i].facing, skill: cast }
+            }
+            w.step()
+            stage.after_step(w, seat.to_u8())
+            stage.time = w.time
+        }
+        let u = w.units[w.heroes[seat].unit.ix.to_u64()]
+        let yaw = env_num("ASHEN_YAW", u.facing.to_f64()).to_f32()
+        upload_map(w, side)
+        stage.follow(w, seat, yaw, env_num("ASHEN_PITCH", 0.42).to_f32(), env_num("ASHEN_DIST", 10.5).to_f32(), 1.0, true)
+        stage.world(w, seat, 1.0)
+        if what == "end" { scene.draw_end(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
+        else if what == "pause" { scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, 1.0) }
+        else {
+            stage.labels(w, seat, 1.0, sw, sh, 1.0)
+            scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0)
+            scene.draw_minimap(mut stage.frame, w, seat, sw, sh, 1.0, yaw)
+            scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, 1.0)
+            if what == "board" { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
+        }
+    }
+    let _ = Host.capture(path)
+    let r = present(mut stage, sw, sh)
+    std.sys.Stdio.write_out(if r == 1 { "wrote $path\n" } else { "could not write $path\n" })?
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    provide { Host } {
+        try {
+            run()?
+            0
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("Ashen Banners couldn't read its files. Run it from the project folder, or open the built app.")
+                1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("assets/font.txt is damaged.")
+                1
+            }
+            NoWindow { code } => {
+                std.sys.Stdio.eprintln("Couldn't start Metal (code $code).")
+                1
+            }
+        }
+    }
+}

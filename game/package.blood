@@ -1,0 +1,21 @@
+/// `game`: the program. Reads input, steps the match, and hands frames to the native host.
+Package {
+    name: "game"
+    entry: "game.main"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+    deps: [Dep { name: "sim" }, Dep { name: "scene" }]
+    ffi: Ffi {
+        symbols: ["ab_*"]
+        common: Link { include_dirs: ["native"] }
+        macos: Link {
+            c_sources: ["native/metal_host.m"]
+            c_flags: ["-std=gnu11", "-fobjc-arc"]
+            frameworks: ["AppKit", "Metal", "QuartzCore", "ImageIO", "CoreGraphics", "UniformTypeIdentifiers"]
+        }
+        linux: Link {
+            c_sources: ["native/soft_host.c"]
+            c_flags: ["-std=gnu11", "-O2"]
+            libs: ["m"]
+        }
+    }
+}

@@ -1,0 +1,172 @@
+/// Owns everything needed to draw a match, and turns a match into a frame.
+namespace scene
+
+pub struct Stage {
+    ground: Ground
+    fonts: Fonts
+    frame: Frame
+    fx: Effects
+    notes: Vec<Note>
+    cam: Camera
+    /// Camera focus, eased toward the hero.
+    focus: V3
+    time: f32
+}
+
+pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
+    Stage {
+        ground: move ground, fonts: move fonts, frame: Frame.new(), fx: Effects.new(), notes: [],
+        cam: Camera.look(v3(0.0, 10.0, 0.0), v3(1.0, 9.0, 0.0), 1.0), focus: v3(0.0, 0.0, 0.0), time: 0.0,
+    }
+}
+
+/// Call once after every sim step, while its events are still there.
+pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
+    s.fx.listen(w, s.ground, seat)
+    s.fx.step(sim.DT)
+    listen_news(mut s.notes, w, w.heroes[seat.to_u64()].team, seat)
+    for n in mut s.notes { n.t += sim.DT }
+    while s.notes.len() > 0 && s.notes[0].t > 4.2 { let _ = try s.notes.remove(0) }
+}
+
+priv fn Stage.height(s: Stage, w: sim.World, p: sim.V2) -> f32 { s.ground.at(p) + (if w.map.tile_at(p) is .Water { 0.12 } else { 0.0 }) }
+
+/// Follows `seat` from behind, `yaw` and `pitch` set by the mouse.
+pub fn Stage.follow(mut s: Stage, w: sim.World, seat: u64, yaw: f32, pitch: f32, dist: f32, alpha: f32, snap: bool) {
+    let u = w.units[w.heroes[seat].unit.ix.to_u64()]
+    let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
+    let want = lift(p, s.height(w, p) + 1.7 + u.z * 0.4)
+    s.focus = if snap || want.sub(s.focus).length() > 12.0 { want } else { s.focus.mix(want, 0.28) }
+    let back = lift(sim.from_angle(yaw), 0.0)
+    let eye = s.focus.sub(back.mul(std.f32.cos(pitch) * dist)).add(v3(0.0, std.f32.sin(pitch) * dist, 0.0))
+    // Stay above the hills and treetops behind you.
+    let floor_h = s.ground.at(sim.v2(eye.x, 0.0 - eye.z)) + 0.7
+    eye.y = sim.fmax(eye.y, floor_h)
+    let k = s.fx.shake
+    let jolt = v3(std.f32.sin(s.time * 71.0) * k, std.f32.sin(s.time * 83.0) * k, 0.0)
+    s.cam = Camera.look(eye.add(jolt), s.focus.add(back.mul(2.2)).add(jolt), 0.98)
+}
+
+/// Fills the frame with the world as seen by the current camera.
+pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
+    let c = s.cam
+    let water = Mat.at(v3(0.0, 0.0 - 0.28, 0.0))
+    s.frame.put(M_TERRAIN, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
+    s.frame.put(M_WATER, water, v3(1.0, 1.0, 1.0), 0.0, 0.0)
+    let focus = v3(s.focus.x, 0.0, s.focus.z)
+    for p in s.ground.props {
+        // Keep casters just out of view so that their shadows don't pop.
+        let near = p.m.t.sub(focus).length() < 26.0
+        if near || c.sees(p.m.t, p.r, 105.0) {
+            // Nothing leafy may stand between the camera and the hero.
+            let to = p.m.t.sub(c.eye)
+            let ahead = to.dot(c.fwd)
+            let span = s.focus.sub(c.eye).length()
+            let tall = p.mesh == M_PINE || p.mesh == M_MAPLE || p.mesh == M_BAMBOO || p.mesh == M_GATE || p.mesh == M_BUSH || p.mesh == M_BANNER
+            if tall && ahead < span - 1.0 {
+                let flat = v3(c.fwd.x, 0.0, c.fwd.z).norm()
+                let side = sim.fabs(v3(to.x, 0.0, to.z).dot(v3(0.0 - flat.z, 0.0, flat.x)))
+                if side < p.r * 0.75 + 0.5 || ahead < p.r + 3.5 { continue }
+            }
+            s.frame.put(p.mesh, p.m, p.col, p.glow, 0.0)
+            if p.mesh == M_LANTERN && ahead < 60.0 { halo(mut s.frame, c, p.m.point(v3(0.0, 1.45, 0.0)), 1.5, p.col, 0.42) }
+            if p.mesh == M_WELL && ahead < 70.0 { halo(mut s.frame, c, p.m.point(v3(0.0, 0.8, 0.0)), 3.6, p.col, 0.35) }
+        }
+    }
+    for i in 0..sim.MAX_UNITS {
+        let u = w.units[i]
+        if !u.alive { continue }
+        let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
+        let h = s.height(w, p)
+        let at = lift(p, h + u.z)
+        let big: f32 = if u.kind is .Citadel { 15.0 } else if u.kind is .Tower { 9.0 } else if u.kind.boss() { 6.0 } else { 1.8 }
+        if !c.sees(at, big, 120.0) && at.sub(focus).length() > 24.0 { continue }
+        if u.kind is .Tower | .Citadel {
+            // A building between the camera and the hero steps aside.
+            let to = at.sub(c.eye)
+            let flat = v3(c.fwd.x, 0.0, c.fwd.z).norm()
+            let side = sim.fabs(v3(to.x, 0.0, to.z).dot(v3(0.0 - flat.z, 0.0, flat.x)))
+            if to.dot(flat) < s.focus.sub(c.eye).dot(flat) + 1.0 && side < (if u.kind is .Tower { 3.4 } else { 6.5 }) { continue }
+        }
+        let sink: f32 = if u.act is .Dead && !u.kind.fixed() && !(u.kind is .Hero) { sim.fmax(u.dead_t - 1.1, 0.0) * 0.8 } else { 0.0 }
+        draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time)
+        let ground_at = lift(p, h + 0.07)
+        if !u.kind.fixed() && !(u.act is .Dead) { shade(mut s.frame, ground_at, u.radius * 1.9) }
+        if u.kind is .Hero && !(u.act is .Dead) {
+            let mine = u.hero.to_u64() == seat
+            foot_ring(mut s.frame, ground_at, 1.05, if mine { v3(1.0, 0.85, 0.45) } else { team_ui(u.team) }, if mine { 0.6 } else { 0.9 })
+            if u.shield_t > 0.0 && u.shield > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 1.0, 0.0)), 1.9, v3(0.6, 0.75, 1.0), 0.45) }
+            if u.bless_t > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 0.8, 0.0)), 1.8, v3(1.0, 0.8, 0.35), 0.22) }
+        }
+        if u.kind is .Tower && !(u.act is .Dead) {
+            halo(mut s.frame, c, at.add(v3(0.0, 9.0, 0.0)), 2.2, team_ui(u.team), 0.75)
+            // Show the reach of a tower you're about to walk under.
+            let me = w.units[w.heroes[seat].unit.ix.to_u64()]
+            if u.team != me.team && me.pos.dist(u.pos) < u.reach + 7.0 { foot_ring(mut s.frame, lift(p, h + 0.35), (u.reach + 2.2) / 0.86, v3(0.9, 0.13, 0.05), 0.5) }
+        }
+        if u.kind is .Citadel && !(u.act is .Dead) { halo(mut s.frame, c, at.add(v3(0.0, 14.7, 0.0)), 3.0, team_ui(u.team), 0.8) }
+        if u.burn_t > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 0.9, 0.0)), 0.9, v3(1.0, 0.35, 0.08), 0.5) }
+    }
+    draw_shots(mut s.frame, w, s.ground, c, alpha)
+    s.fx.draw(mut s.frame, c)
+}
+
+/// Health bars and jumping numbers.
+pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, sh: f32, k: f32) {
+    let me = w.heroes[seat]
+    for u in w.units {
+        if !u.alive || u.act is .Dead { continue }
+        let hurt = u.hp < u.max_hp - 1.0
+        let hero = u.kind is .Hero
+        if !hero && !hurt { continue }
+        if u.kind is .Wall | .Seal && u.since_hit > 6.0 { continue }
+        let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
+        let top: f32 = match u.kind { .Hero => 2.55, .Captain => 2.75, .Clay => 3.2, .Sleeper => 6.4, .Serpent => 5.2, .Tower => 10.2, .Citadel => 16.0, .Wall => 3.6, .Seal => 3.0, _ => 2.15 }
+        let at = lift(p, s.ground.at(p) + u.z + top)
+        if at.sub(s.cam.eye).length() > (if hero || u.kind.fixed() { 62.0 } else { 34.0 }) { continue }
+        if s.cam.project(at, sw, sh) is .Some(q) {
+            let bw: f32 = if hero { 74.0 } else if u.kind.boss() { 150.0 } else if u.kind.fixed() { 96.0 } else if u.kind is .Captain | .Clay { 46.0 } else { 26.0 }
+            let col = if hero && u.hero.to_u64() == seat { v3(0.95, 0.72, 0.25) } else { team_ui(u.team) }
+            draw_bar(mut s.frame, q, bw * k, (if hero { 7.0 } else { 4.0 }) * k, u.hp / u.max_hp, if u.shield_t > 0.0 { u.shield / u.max_hp } else { 0.0 }, col)
+            if hero && u.hero.to_u64() != seat {
+                let h = w.heroes[u.hero.to_u64()]
+                s.frame.text_mid(s.fonts, BODY, "${sim.hero_name(h.id.to_u64())}  ${h.level}", q.x, q.y - 20.0 * k, 16.0 * k, ink(0.82, 0.76, 0.64))
+            }
+        }
+    }
+    let glow = hero_glow(me.id.to_u64())
+    for p in s.fx.popups {
+        if s.cam.project(p.pos, sw, sh) is .Some(q) {
+            let a = sim.clampf((0.7 - p.t) * 4.0, 0.0, 1.0)
+            let px: f32 = (if p.crit { 34.0 } else { 21.0 }) * k * (1.0 + sim.fmax(0.12 - p.t, 0.0) * 4.0)
+            s.frame.text_mid(s.fonts, BODY, "${p.value}", q.x, q.y - px * 0.5, px, Ink { col: if p.crit { v3(1.0, 0.62, 0.15) } else { v3(0.95, 0.92, 0.85).mix(glow, 0.2) }, a, edge: 0.9 })
+        }
+    }
+}
+
+/// The champion on show on the title screen, standing at the fountain of the side they fight for.
+pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
+    let jade = team is .Jade
+    let spot = if jade { sim.v2(27.0, 27.0) } else { sim.mirror(sim.v2(27.0, 27.0)) }
+    let h = s.ground.at(spot)
+    let face: f32 = if jade { 0.785 } else { 0.785 - sim.PI }
+    let at = lift(spot, h)
+    // Look back at the keep past the champion's shoulder, with the champion right of centre.
+    let fwd = lift(sim.from_angle(face), 0.0)
+    let side = v3(0.0 - fwd.z, 0.0, fwd.x)
+    let eye = at.add(fwd.mul(4.9)).add(side.mul(0.9)).add(v3(0.0, 1.75, 0.0))
+    s.focus = at
+    s.cam = Camera.look(eye, at.add(side.mul(0.0 - 0.55)).add(v3(0.0, 1.35, 0.0)), 0.80)
+    // Units other than buildings stay out of the picture.
+    let c = s.cam
+    s.frame.put(M_TERRAIN, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
+    for p in s.ground.props { if c.sees(p.m.t, p.r, 105.0) { s.frame.put(p.mesh, p.m, p.col, p.glow, 0.0) } }
+    for u in w.units { if u.alive && u.kind is .Tower | .Citadel { draw_unit(mut s.frame, w, u, Mat.at(lift(u.pos, s.ground.at(u.pos))).rot_y(u.facing), s.time) } }
+    let team_c = team_color(team)
+    let k = hero_look(id, team_c)
+    let sway = std.f32.sin(s.time * 1.7) * 0.05 + 0.08
+    let p = Pose { lean: 0.0 - 0.02 + std.f32.sin(s.time * 1.8) * 0.02, ra: 0.75, ry: 0.35, re: 0.55, wp: if id == 1 { 0.0 - 0.2 } else { 0.55 }, la: 0.15, ly: 0.25, le: 0.35, rl: 0.14, ll: 0.0 - 0.12, twist: 0.12 }
+    let r = draw_body(mut s.frame, Mat.at(at).rot_y(face + 0.12), p, k, 0.0)
+    dress_hero(mut s.frame, id, r, k, sway, s.time, 0.0)
+    foot_ring(mut s.frame, at.add(v3(0.0, 0.05, 0.0)), 1.2, hero_glow(id), 0.7)
+}

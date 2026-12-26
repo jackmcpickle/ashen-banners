@@ -1,0 +1,7 @@
+/// `scene`: turns the state of a match into meshes, instances, effects and screen text.
+/// Still pure Blood: it never touches a window or a GPU.
+Package {
+    name: "scene"
+    caps: []
+    deps: [Dep { name: "sim" }]
+}

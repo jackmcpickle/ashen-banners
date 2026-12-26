@@ -1,0 +1,71 @@
+/// 3D maths. Right-handed, +Y up. The sim's (x, y) becomes (x, height, -y), so the map reads
+/// the same way on screen as on paper. Models face +X with +Z at their right hand.
+namespace scene
+
+@derive(Copy)
+pub struct V3 { x: f32, y: f32, z: f32 }
+
+pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+pub fn V3.add(a: V3, b: V3) -> V3 { V3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+pub fn V3.sub(a: V3, b: V3) -> V3 { V3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+pub fn V3.mul(a: V3, k: f32) -> V3 { V3 { x: a.x * k, y: a.y * k, z: a.z * k } }
+pub fn V3.dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+pub fn V3.cross(a: V3, b: V3) -> V3 {
+    V3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+pub fn V3.length(a: V3) -> f32 { std.f32.sqrt(a.dot(a)) }
+pub fn V3.norm(a: V3) -> V3 { a.mul(1.0 / sim.fmax(a.length(), 0.000001)) }
+pub fn V3.mix(a: V3, b: V3, t: f32) -> V3 { a.add(b.sub(a).mul(t)) }
+
+pub fn lift(p: sim.V2, h: f32) -> V3 { V3 { x: p.x, y: h, z: 0.0 - p.y } }
+
+/// An affine transform: three axes and a place.
+@derive(Copy)
+pub struct Mat { x: V3, y: V3, z: V3, t: V3 }
+
+pub fn Mat.id() -> Mat { Mat { x: v3(1.0, 0.0, 0.0), y: v3(0.0, 1.0, 0.0), z: v3(0.0, 0.0, 1.0), t: v3(0.0, 0.0, 0.0) } }
+pub fn Mat.at(p: V3) -> Mat { Mat { t: p, ..Mat.id() } }
+pub fn Mat.dir(m: Mat, v: V3) -> V3 { m.x.mul(v.x).add(m.y.mul(v.y)).add(m.z.mul(v.z)) }
+pub fn Mat.point(m: Mat, v: V3) -> V3 { m.dir(v).add(m.t) }
+pub fn Mat.move_by(m: Mat, x: f32, y: f32, z: f32) -> Mat { Mat { t: m.point(v3(x, y, z)), ..m } }
+pub fn Mat.scale(m: Mat, x: f32, y: f32, z: f32) -> Mat { Mat { x: m.x.mul(x), y: m.y.mul(y), z: m.z.mul(z), t: m.t } }
+
+pub fn Mat.rot_x(m: Mat, a: f32) -> Mat {
+    let (s, c) = std.f32.sin_cos(a)
+    Mat { y: m.y.mul(c).add(m.z.mul(s)), z: m.z.mul(c).sub(m.y.mul(s)), ..m }
+}
+pub fn Mat.rot_y(m: Mat, a: f32) -> Mat {
+    let (s, c) = std.f32.sin_cos(a)
+    Mat { x: m.x.mul(c).sub(m.z.mul(s)), z: m.z.mul(c).add(m.x.mul(s)), ..m }
+}
+pub fn Mat.rot_z(m: Mat, a: f32) -> Mat {
+    let (s, c) = std.f32.sin_cos(a)
+    Mat { x: m.x.mul(c).add(m.y.mul(s)), y: m.y.mul(c).sub(m.x.mul(s)), ..m }
+}
+
+/// Column-major view-projection with clip z in 0..1, as Metal wants it.
+pub fn view_proj(eye: V3, right: V3, up: V3, fwd: V3, sx: f32, sy: f32, near: f32, far: f32) -> [f32; 16] {
+    let tx = 0.0 - right.dot(eye)
+    let ty = 0.0 - up.dot(eye)
+    let tz = 0.0 - fwd.dot(eye)
+    let a = far / (far - near)
+    let b = 0.0 - near * far / (far - near)
+    [
+        right.x * sx, up.x * sy, fwd.x * a, fwd.x,
+        right.y * sx, up.y * sy, fwd.y * a, fwd.y,
+        right.z * sx, up.z * sy, fwd.z * a, fwd.z,
+        tx * sx, ty * sy, tz * a + b, tz,
+    ]
+}
+
+/// Orthographic box `half` metres to each side, `depth` metres deep, centred on `c`.
+pub fn ortho(c: V3, right: V3, up: V3, fwd: V3, half: f32, depth: f32) -> [f32; 16] {
+    let s = 1.0 / half
+    let d = 1.0 / depth
+    [
+        right.x * s, up.x * s, fwd.x * d, 0.0,
+        right.y * s, up.y * s, fwd.y * d, 0.0,
+        right.z * s, up.z * s, fwd.z * d, 0.0,
+        0.0 - right.dot(c) * s, 0.0 - up.dot(c) * s, 0.5 - fwd.dot(c) * d, 1.0,
+    ]
+}

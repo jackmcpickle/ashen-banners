@@ -150,8 +150,7 @@ priv fn World.obey(mut w: World, h: u64) {
 }
 
 /// The move a unit is in the middle of.
-pub fn World.current_move(w: World, i: u64) -> Move {
-    let u = w.units[i]
+pub fn World.move_of(w: World, u: Unit) -> Move {
     if u.hero != NO_HERO {
         let id = w.heroes[u.hero.to_u64()].id.to_u64()
         return match u.act {
@@ -173,7 +172,7 @@ priv fn World.run_action(mut w: World, i: u64) {
         if u.act_t >= u.act_dur { w.act(i, .Idle, 0, 0.0) }
         return
     }
-    let m = w.current_move(i)
+    let m = w.move_of(u)
     let every = if m.hits > 1 { (m.dur * 0.9 - m.at) / (m.hits - 1).to_f32() } else { 1.0 }
     // Long spins can be steered.
     if u.hero != NO_HERO && m.dur > 1.2 && m.shape is .Ring | .Arc {

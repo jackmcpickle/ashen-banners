@@ -44,12 +44,12 @@ pub fn skill_name(id: u64, n: u64) -> str {
 
 pub fn hero_def(id: u64) -> HeroDef {
     match id {
-        0 => HeroDef { hp: 1150.0, regen: 4.0, armor: 34.0, ward: 28.0, power: 62.0, spirit: 44.0, speed: 7.2, poise: 26.0 }
-        1 => HeroDef { hp: 1080.0, regen: 5.0, armor: 32.0, ward: 30.0, power: 64.0, spirit: 48.0, speed: 8.2, poise: 16.0 }
+        0 => HeroDef { hp: 1200.0, regen: 4.5, armor: 34.0, ward: 28.0, power: 62.0, spirit: 44.0, speed: 7.2, poise: 26.0 }
+        1 => HeroDef { hp: 1180.0, regen: 6.0, armor: 36.0, ward: 30.0, power: 64.0, spirit: 48.0, speed: 8.2, poise: 16.0 }
         2 => HeroDef { hp: 1480.0, regen: 5.5, armor: 46.0, ward: 30.0, power: 72.0, spirit: 40.0, speed: 6.5, poise: 42.0 }
-        3 => HeroDef { hp: 820.0, regen: 3.0, armor: 18.0, ward: 34.0, power: 44.0, spirit: 66.0, speed: 7.0, poise: 14.0 }
+        3 => HeroDef { hp: 790.0, regen: 3.0, armor: 18.0, ward: 34.0, power: 44.0, spirit: 62.0, speed: 7.0, poise: 14.0 }
         4 => HeroDef { hp: 880.0, regen: 3.0, armor: 20.0, ward: 24.0, power: 58.0, spirit: 46.0, speed: 7.4, poise: 14.0 }
-        _ => HeroDef { hp: 1080.0, regen: 3.0, armor: 26.0, ward: 34.0, power: 54.0, spirit: 60.0, speed: 7.1, poise: 20.0 }
+        _ => HeroDef { hp: 1140.0, regen: 3.8, armor: 26.0, ward: 34.0, power: 54.0, spirit: 60.0, speed: 7.1, poise: 20.0 }
     }
 }
 
@@ -112,9 +112,9 @@ pub fn light_move(id: u64, step: u8) -> Move {
     let shove: f32 = if last { 8.0 } else { 2.0 }
     match id {
         0 => Move { dur: 0.42, at: 0.15, range: 3.7, arc: 1.25, mult: 1.0 * k, lift, shove, impact: 7.0 * k }
-        1 => Move { dur: 0.27, at: 0.09, range: 2.7, arc: 1.1, mult: 0.8 * k, lift, shove, impact: 5.5 * k, lunge: 5.0, leech: 0.05 }
+        1 => Move { dur: 0.27, at: 0.09, range: 2.7, arc: 1.1, mult: 0.86 * k, lift, shove, impact: 5.5 * k, lunge: 5.0, leech: 0.07 }
         2 => Move { dur: 0.62, at: 0.28, range: 3.4, arc: 1.4, mult: 1.35 * k, lift, shove: shove + 3.0, impact: 14.0 * k, lunge: 2.4 }
-        3 => Move { shape: .Shots, dur: 0.40, at: 0.16, range: 14.0, arc: 0.12, mult: 0.85 * k, school: .Spirit, count: if last { 3 } else { 1 }, pierce: 1, shot: .Bolt, lunge: 0.0, impact: 5.0 }
+        3 => Move { shape: .Shots, dur: 0.44, at: 0.18, range: 12.5, arc: 0.12, mult: 0.78 * k, school: .Spirit, count: if last { 3 } else { 1 }, pierce: 1, shot: .Bolt, lunge: 0.0, impact: 5.0 }
         4 => Move { shape: .Shots, dur: 0.36, at: 0.14, range: 17.0, arc: 0.16, mult: 0.92 * k, count: if last { 3 } else { 1 }, pierce: 1, shot: .Arrow, lunge: 0.0, impact: 5.0 }
         _ => Move { dur: 0.46, at: 0.18, range: 4.1, arc: 1.5, mult: 0.95 * k, lift, shove: 0.0 - 1.5, impact: 6.0 * k, leech: 0.04 }
     }
@@ -162,7 +162,7 @@ pub fn skill_move(id: u64, n: u8) -> Move {
         9 => Move { shape: .Ring, dur: 1.7, at: 0.75, hits: 3, range: 10.0, mult: 3.4, impact: 80.0, lift: 13.0, shove: 7.0, stun: 1.2, lunge: 3.0 }
         // Shen Yu: writes in lightning.
         10 => Move { shape: .Shots, dur: 0.5, at: 0.2, range: 20.0, arc: 0.55, count: 5, pierce: 3, mult: 1.2, school: .Spirit, impact: 14.0, lunge: 0.0, shot: .Bolt, cooldown: 6.0 }
-        11 => Move { shape: .Zone, dur: 0.5, at: 0.2, range: 5.5, lead: 6.0, life: 5.0, mult: 0.55, school: .Spirit, slow: 0.5, lunge: 0.0, cooldown: 11.0 }
+        11 => Move { shape: .Zone, dur: 0.5, at: 0.2, range: 5.5, lead: 6.0, life: 5.0, mult: 0.45, school: .Spirit, slow: 0.4, lunge: 0.0, cooldown: 11.0 }
         12 => Move { shape: .Zone, dur: 1.1, at: 0.4, range: 10.0, lead: 7.0, life: 5.0, mult: 1.5, school: .Spirit, stun: 0.3, slow: 0.3, lunge: 0.0 }
         // Han Lian: distance is armour.
         13 => Move { shape: .Shots, dur: 0.5, at: 0.2, range: 18.0, arc: 0.7, count: 9, pierce: 3, mult: 1.15, impact: 9.0, lunge: 0.0, shot: .Arrow, cooldown: 6.0 }

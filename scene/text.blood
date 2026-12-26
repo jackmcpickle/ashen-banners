@@ -1,0 +1,81 @@
+/// Screen text from the baked distance-field atlas (assets/font.txt + assets/font.r8).
+namespace scene
+
+@derive(Copy)
+pub struct Glyph { x: f32 = 0.0, y: f32 = 0.0, w: f32 = 0.0, h: f32 = 0.0, ox: f32 = 0.0, oy: f32 = 0.0, adv: f32 = 0.0 }
+
+pub struct Fonts { glyphs: Vec<Glyph>, size: [f32; 2], asc: [f32; 2], w: f32, h: f32, spread: f32 }
+
+/// Body text, condensed and quick to read; and the carved capitals used for names.
+pub const BODY: u64 = 0
+pub const TITLE: u64 = 1
+
+pub fn Fonts.parse(text: str) -> Fonts fails { std.Malformed } {
+    let f = Fonts { glyphs: Vec.filled<Glyph>(256, Glyph {}), size: [1.0, 1.0], asc: [1.0, 1.0], w: 1.0, h: 1.0, spread: 1.0 }
+    for line in text.lines() {
+        let p = line.split(" ")
+        if p.len() < 4 { continue }
+        let n: Vec<f32> = []
+        for k in 1..p.len() { n.push(std.num.parse_f64(p[k])?.to_f32()) }
+        if p[0] == "atlas" {
+            f.w = n[0]
+            f.h = n[1]
+            f.spread = n[2]
+        } else if p[0] == "font" {
+            f.size[n[0].to_u64()] = n[1]
+            f.asc[n[0].to_u64()] = n[2]
+        } else if p[0] == "g" && n.len() == 9 {
+            f.glyphs[n[0].to_u64() * 128 + n[1].to_u64() % 128] = Glyph { x: n[2], y: n[3], w: n[4], h: n[5], ox: n[6], oy: n[7], adv: n[8] }
+        }
+    }
+    move f
+}
+
+pub fn Fonts.measure(f: Fonts, font: u64, s: str, px: f32) -> f32 {
+    let k = px / f.size[font]
+    let w: f32 = 0.0
+    for c in s.chars() { w += f.glyphs[font * 128 + (c % 128).to_u64()].adv * k }
+    w
+}
+
+@derive(Copy)
+pub struct Ink { col: V3, a: f32 = 1.0, edge: f32 = 0.75 }
+
+pub fn ink(r: f32, g: f32, b: f32) -> Ink { Ink { col: v3(r, g, b) } }
+
+/// Writes `s` with its top left corner at (x, y). Returns the x where it ended.
+pub fn Frame.text(mut fr: Frame, f: Fonts, font: u64, s: str, x: f32, y: f32, px: f32, i: Ink) -> f32 {
+    let k = px / f.size[font]
+    let at = x
+    for c in s.chars() {
+        let g = f.glyphs[font * 128 + (c % 128).to_u64()]
+        if g.w > 0.0 {
+            fr.quads.push(Quad {
+                rect: [at + g.ox * k, y + g.oy * k, g.w * k, g.h * k],
+                uv: [g.x / f.w, g.y / f.h, (g.x + g.w) / f.w, (g.y + g.h) / f.h],
+                color: [i.col.x, i.col.y, i.col.z, i.a],
+                misc: [1.0, k * f.spread * 2.0, 0.22, i.edge],
+            })
+        }
+        at += g.adv * k
+    }
+    at
+}
+
+pub fn Frame.text_mid(mut fr: Frame, f: Fonts, font: u64, s: str, x: f32, y: f32, px: f32, i: Ink) {
+    let _ = fr.text(f, font, s, x - f.measure(font, s, px) * 0.5, y, px, i)
+}
+
+pub fn Frame.text_right(mut fr: Frame, f: Fonts, font: u64, s: str, x: f32, y: f32, px: f32, i: Ink) {
+    let _ = fr.text(f, font, s, x - f.measure(font, s, px), y, px, i)
+}
+
+/// A panel. `line` over zero draws only an outline that thick; `sheen` lights the top edge.
+pub fn Frame.panel(mut fr: Frame, x: f32, y: f32, w: f32, h: f32, col: V3, a: f32, round: f32, line: f32, sheen: f32) {
+    fr.quads.push(Quad { rect: [x, y, w, h], uv: [0.0, 0.0, 0.0, 0.0], color: [col.x, col.y, col.z, a], misc: [0.0, round, line, sheen] })
+}
+
+/// A pie (inner 0) or ring filled clockwise from the top by `part`.
+pub fn Frame.dial(mut fr: Frame, cx: f32, cy: f32, r: f32, part: f32, inner: f32, col: V3, a: f32) {
+    fr.quads.push(Quad { rect: [cx - r, cy - r, r * 2.0, r * 2.0], uv: [0.0, 0.0, 0.0, 0.0], color: [col.x, col.y, col.z, a], misc: [2.0, part, inner, 0.0] })
+}

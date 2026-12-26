@@ -1,4 +1,4 @@
 Workspace {
-    members: ["sim", "headless"]
+    members: ["sim", "headless", "scene", "game"]
     toolchain: "0.0.23"
 }

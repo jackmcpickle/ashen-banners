@@ -1,0 +1,46 @@
+# Builds and plays the game on a real Mac: tests, a bot match, Metal captures and a live window.
+name: mac
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  play:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh --version 0.0.23
+          rm install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood check
+      - run: blood test sim
+      - name: One bot match
+        run: blood build --release headless.main -o build/headless && ./build/headless 1 1
+      - run: sh tools/app.sh
+      - name: Metal captures
+        run: |
+          mkdir -p shots
+          app="build/Ashen Banners.app/Contents/MacOS/ashen"
+          out="$PWD/shots"
+          ASHEN_SCREEN=select ASHEN_SHOT="$out/select.png" "$app"
+          ASHEN_AT=75 ASHEN_FURY=3 ASHEN_SHOT="$out/fury.png" "$app"
+          ASHEN_HERO=3 ASHEN_AT=400 ASHEN_FURY=3 ASHEN_SHOT="$out/storm.png" "$app"
+          ASHEN_AT=640 ASHEN_SHOT="$out/battle.png" "$app"
+          ls -l shots; test "$(ls shots | wc -l)" -eq 4
+      - name: Live window for 20 seconds
+        run: ASHEN_SMOKE=20 "build/Ashen Banners.app/Contents/MacOS/ashen"
+      - name: Pack the app
+        run: ditto -c -k --keepParent "build/Ashen Banners.app" ashen-banners-mac.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ashen-banners
+          path: |
+            shots
+            ashen-banners-mac.zip

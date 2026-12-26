@@ -44,6 +44,8 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     let resist = if b.school is .Spirit { t.ward } else { t.armor }
     let dmg = after_armor(b.damage * bite(b.school, t.hide), resist, b.school)
     if w.live(b.from) is .Some(f) { if w.units[f].bless_t > 0.0 { dmg *= 1.2 } }
+    // From the 25th minute walls weaken, so that no match drags on for ever.
+    if t.kind is .Tower | .Citadel { dmg *= 1.0 + fmax(w.time - 1500.0, 0.0) / 240.0 }
     let crit = b.hero != NO_HERO && w.rng.unit() < 0.08 && !t.kind.fixed()
     if crit { dmg *= 1.75 }
     // Raised guard covers the front half.

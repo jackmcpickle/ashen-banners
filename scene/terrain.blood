@@ -1,0 +1,268 @@
+/// The ground: heights and colours from the tile map, and everything that grows or stands on it.
+namespace scene
+
+pub const GRID: u64 = 321
+
+/// Something planted once and drawn every frame it's in sight.
+@derive(Copy)
+pub struct Prop { mesh: u64, m: Mat, col: V3, glow: f32 = 0.0, r: f32 = 2.0 }
+
+pub struct Ground { h: Vec<f32>, props: Vec<Prop> }
+
+@overflow(wrap)
+priv fn lattice(x: i64, y: i64) -> f32 {
+    let h = (x * 374761393 + y * 668265263).to_u64()
+    h = (h ^ (h >> 13)) * 1274126177
+    ((h ^ (h >> 16)) & 0xffff).to_f32() / 65535.0
+}
+
+/// Value noise in 0..1.
+pub fn noise(x: f32, y: f32) -> f32 {
+    let xi = std.f32.floor(x)
+    let yi = std.f32.floor(y)
+    let u = std.f32.smoothstep(0.0, 1.0, x - xi)
+    let v = std.f32.smoothstep(0.0, 1.0, y - yi)
+    let i = xi.to_i64()
+    let j = yi.to_i64()
+    sim.mix(sim.mix(lattice(i, j), lattice(i + 1, j), u), sim.mix(lattice(i, j + 1), lattice(i + 1, j + 1), u), v)
+}
+
+priv fn tile_height(t: sim.Tile, x: f32, y: f32) -> f32 {
+    let n = noise(x * 0.21, y * 0.21)
+    match t {
+        .Cliff => 5.0 + n * 8.0 + noise(x * 0.7, y * 0.7) * 2.5
+        .Forest => 0.55 + n * 1.5
+        .Water => 0.0 - 0.75
+        .Cave => 0.0 - 0.10
+        .Court => 0.12
+        .Thicket => 0.15 + n * 0.2
+        .Cracked | .Sealed => 0.1
+        .Road => 0.02 + n * 0.05
+        .Grass => 0.05 + n * 0.22
+    }
+}
+
+/// Linear colours, one per kind of ground.
+priv fn tile_color(t: sim.Tile, east: bool) -> V3 {
+    match t {
+        .Cliff => v3(0.155, 0.135, 0.120)
+        .Forest => if east { v3(0.085, 0.070, 0.030) } else { v3(0.040, 0.078, 0.032) }
+        .Grass => if east { v3(0.170, 0.130, 0.045) } else { v3(0.095, 0.150, 0.045) }
+        .Road => v3(0.255, 0.195, 0.120)
+        .Water => v3(0.085, 0.095, 0.070)
+        .Court => if east { v3(0.225, 0.185, 0.170) } else { v3(0.215, 0.225, 0.205) }
+        .Thicket => v3(0.060, 0.105, 0.040)
+        .Cave => v3(0.105, 0.110, 0.150)
+        .Cracked | .Sealed => v3(0.12, 0.12, 0.14)
+    }
+}
+
+priv fn soft_tile(m: sim.Map, x: f32, y: f32) -> sim.Tile {
+    // Wobble the lookup so that tile edges read as natural banks.
+    let p = sim.v2(x + (noise(x * 0.9, y * 0.9 + 40.0) - 0.5) * 1.1, y + (noise(x * 0.9 + 80.0, y * 0.9) - 0.5) * 1.1)
+    m.tile_at(p)
+}
+
+pub fn Ground.at(g: Ground, p: sim.V2) -> f32 {
+    let x = sim.clampf(p.x * 2.0, 0.0, 319.0)
+    let y = sim.clampf(p.y * 2.0, 0.0, 319.0)
+    let i = x.to_u64()
+    let j = y.to_u64()
+    let u = x - i.to_f32()
+    let v = y - j.to_f32()
+    let a = sim.mix(g.h[j * GRID + i], g.h[j * GRID + i + 1], u)
+    let b = sim.mix(g.h[(j + 1) * GRID + i], g.h[(j + 1) * GRID + i + 1], u)
+    sim.mix(a, b, v)
+}
+
+/// Builds the ground mesh and scatters the scenery.
+pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
+    let raw: Vec<f32> = Vec.with_capacity<f32>(GRID * GRID)
+    let tint: Vec<V3> = Vec.with_capacity<V3>(GRID * GRID)
+    for j in 0..GRID {
+        for i in 0..GRID {
+            let x = i.to_f32() * 0.5
+            let y = j.to_f32() * 0.5
+            let t = soft_tile(map, x, y)
+            raw.push(tile_height(t, x, y))
+            // Jade's half is green summer, Cinder's is burnt autumn, blending along the river.
+            let e = std.f32.smoothstep(140.0, 180.0, x + y + (noise(x * 0.12, y * 0.12) - 0.5) * 24.0)
+            tint.push(tile_color(t, false).mix(tile_color(t, true), e))
+        }
+    }
+    let g = Ground { h: Vec.with_capacity<f32>(GRID * GRID), props: [] }
+    let col: Vec<V3> = Vec.with_capacity<V3>(GRID * GRID)
+    let top = (GRID - 1).to_i64()
+    for j in 0..GRID.to_i64() {
+        for i in 0..GRID.to_i64() {
+            let s: f32 = 0.0
+            let c = v3(0.0, 0.0, 0.0)
+            for b in 0..3i64 {
+                for a in 0..3i64 {
+                    let k = (std.num.clamp(j + b - 1, 0, top) * GRID.to_i64() + std.num.clamp(i + a - 1, 0, top)).to_u64()
+                    s += raw[k]
+                    c = c.add(tint[k])
+                }
+            }
+            g.h.push(s / 9.0)
+            col.push(c.mul(1.0 / 9.0))
+        }
+    }
+    let m = Mesh.new()
+    m.mat = PAINT
+    for j in 0..GRID {
+        for i in 0..GRID {
+            let x = i.to_f32() * 0.5
+            let y = j.to_f32() * 0.5
+            let k = j * GRID + i
+            let l = g.h[if i > 0 { k - 1 } else { k }]
+            let r = g.h[if i + 1 < GRID { k + 1 } else { k }]
+            let d = g.h[if j > 0 { k - GRID } else { k }]
+            let u = g.h[if j + 1 < GRID { k + GRID } else { k }]
+            let n = v3(l - r, 1.0, u - d).norm()
+            // Steep ground shows rock.
+            let steep = std.f32.smoothstep(0.80, 0.55, n.y)
+            m.col = col[k].mix(v3(0.150, 0.128, 0.110), steep).mul(0.82 + noise(x * 0.5, y * 0.5) * 0.36)
+            let _ = m.vert(v3(x, g.h[k], 0.0 - y), n)
+        }
+    }
+    for j in 0..GRID - 1 {
+        for i in 0..GRID - 1 {
+            let a = (j * GRID + i).to_u32()
+            let w = GRID.to_u32()
+            for k in [a, a + 1, a + w + 1, a, a + w + 1, a + w] { m.idx.push(k) }
+        }
+    }
+    scatter(map, mut g)
+    (move g, move m)
+}
+
+priv fn scatter(map: sim.Map, mut g: Ground) {
+    let r = sim.Rng.new(4242)
+    for c in 0..sim.SIZE * sim.SIZE {
+        let p = sim.cell_center(c).add(sim.v2(r.span(0.0 - 0.4, 0.4), r.span(0.0 - 0.4, 0.4)))
+        let roll = r.unit()
+        let size = r.span(0.8, 1.35)
+        let turn = r.span(0.0, sim.TAU)
+        let shade = r.span(0.75, 1.25)
+        let east = p.x + p.y + (noise(p.x * 0.12, p.y * 0.12) - 0.5) * 24.0 > 160.0
+        let base = Mat.at(lift(p, g.at(p) - 0.12)).rot_y(turn)
+        match map.tiles[c] {
+            .Forest => {
+                if roll < 0.20 {
+                    let col = if east { v3(0.085, 0.085, 0.035) } else { v3(0.028, 0.085, 0.040) }
+                    g.props.push(Prop { mesh: M_PINE, m: base.scale(size, size * 1.15, size), col: col.mul(shade), r: 5.0 })
+                } else if roll < 0.36 {
+                    let col = if east { if shade > 1.05 { v3(0.36, 0.10, 0.02) } else { v3(0.30, 0.17, 0.03) } } else { v3(0.075, 0.165, 0.040) }
+                    g.props.push(Prop { mesh: M_MAPLE, m: base.scale(size, size, size), col: col.mul(shade), r: 4.0 })
+                } else if roll < 0.44 {
+                    g.props.push(Prop { mesh: M_BAMBOO, m: base.scale(size, size, size), col: v3(0.10, 0.20, 0.05).mul(shade), r: 5.0 })
+                } else if roll < 0.60 {
+                    g.props.push(Prop { mesh: M_BUSH, m: base.scale(size, size, size), col: (if east { v3(0.16, 0.10, 0.03) } else { v3(0.05, 0.11, 0.035) }).mul(shade), r: 1.5 })
+                } else if roll < 0.66 {
+                    g.props.push(Prop { mesh: M_ROCK, m: base.scale(size, size, size), col: v3(0.17, 0.16, 0.15).mul(shade), r: 1.5 })
+                }
+            }
+            // Thicket looks like undergrowth but lets you through: the only clue to a hidden way.
+            .Thicket => {
+                if roll < 0.75 { g.props.push(Prop { mesh: M_BUSH, m: base.scale(size * 1.05, size * 1.3, size * 1.05), col: v3(0.055, 0.14, 0.045).mul(shade), r: 1.6 }) }
+                else { g.props.push(Prop { mesh: M_BAMBOO, m: base.scale(size, size, size), col: v3(0.10, 0.22, 0.06).mul(shade), r: 5.0 }) }
+            }
+            .Cliff => {
+                if roll < 0.05 { g.props.push(Prop { mesh: M_PINE, m: base.scale(size, size * 1.2, size), col: v3(0.030, 0.070, 0.038).mul(shade), r: 5.0 }) }
+                else if roll < 0.10 { g.props.push(Prop { mesh: M_ROCK, m: base.scale(size * 2.2, size * 2.4, size * 2.0), col: v3(0.16, 0.14, 0.125).mul(shade), r: 3.5 }) }
+            }
+            .Grass => {
+                let edge = map.lanes[c] == 0
+                if edge && roll < 0.05 { g.props.push(Prop { mesh: M_BUSH, m: base.scale(size * 0.5, size * 0.5, size * 0.5), col: (if east { v3(0.20, 0.12, 0.03) } else { v3(0.07, 0.15, 0.04) }).mul(shade), r: 1.0 }) }
+            }
+            .Water => {
+                if roll < 0.02 { g.props.push(Prop { mesh: M_ROCK, m: Mat.at(lift(p, 0.0 - 0.75)).rot_y(turn).scale(size * 0.7, size * 0.9, size * 0.7), col: v3(0.12, 0.13, 0.13).mul(shade), r: 1.5 }) }
+            }
+            .Cave => {
+                if roll < 0.02 { g.props.push(Prop { mesh: M_ROCK, m: base.scale(size * 0.4, size * 0.4, size * 0.4), col: v3(0.13, 0.13, 0.17).mul(shade), r: 1.0 }) }
+            }
+            _ => {}
+        }
+    }
+    // Lanterns along the roads burn in the colour of whoever's half they stand in.
+    for lane in 0..sim.LANES {
+        let pts = sim.lane_points(lane)
+        let run: f32 = 0.0
+        for k in 1..pts.len() {
+            let d = pts[k].sub(pts[k - 1])
+            let n = d.norm()
+            let l = d.length()
+            let at: f32 = 6.0
+            while at < l {
+                run += 1.0
+                let side: f32 = if (run.to_u64()) % 2 == 0 { 4.6 } else { 0.0 - 4.6 }
+                let p = pts[k - 1].add(n.mul(at)).add(sim.v2(0.0 - n.y, n.x).mul(side))
+                let jade = p.x + p.y < 160.0
+                let t = map.tile_at(p)
+                if !(t is .Court | .Road | .Water) && !t.solid() {
+                    g.props.push(Prop { mesh: M_LANTERN, m: Mat.at(lift(p, g.at(p))).rot_y(n.angle()), col: if jade { v3(0.35, 1.0, 0.62) } else { v3(1.0, 0.42, 0.14) }, r: 2.0 })
+                }
+                at += 11.0
+            }
+        }
+    }
+    for t in 0..2u64 {
+        let jade = t == 0
+        let col = team_color(if jade { .Jade } else { .Cinder })
+        for lane in 0..sim.LANES {
+            let pts = sim.lane_points(lane)
+            let a = if jade { pts[0] } else { pts[pts.len() - 1] }
+            let b = if jade { pts[1] } else { pts[pts.len() - 2] }
+            let n = b.sub(a).norm()
+            let p = a.add(n.mul(16.5))
+            g.props.push(Prop { mesh: M_GATE, m: Mat.at(lift(p, g.at(p))).rot_y(n.angle()), col, r: 8.0 })
+            for s in 0..2u64 {
+                let side: f32 = if s == 0 { 6.6 } else { 0.0 - 6.6 }
+                let q = a.add(n.mul(14.0)).add(sim.v2(0.0 - n.y, n.x).mul(side))
+                g.props.push(Prop { mesh: M_BANNER, m: Mat.at(lift(q, g.at(q))).rot_y(n.angle()), col, r: 5.0 })
+            }
+        }
+        let f = sim.fountain(if jade { .Jade } else { .Cinder })
+        g.props.push(Prop { mesh: M_WELL, m: Mat.at(lift(f, g.at(f))), col: col.mul(1.3), glow: 0.4, r: 3.0 })
+        let well = if jade { sim.MOONWELL } else { sim.mirror(sim.MOONWELL) }
+        g.props.push(Prop { mesh: M_WELL, m: Mat.at(lift(well, g.at(well))), col: v3(0.45, 0.72, 1.25), glow: 0.5, r: 3.0 })
+        ruins(mut g, well, 3.6, 6)
+        let gate = if jade { sim.PASSAGE } else { sim.mirror(sim.PASSAGE) }
+        ruins(mut g, gate, 2.7, 4)
+    }
+    ruins(mut g, sim.TOMB, 7.0, 10)
+}
+
+priv fn ruins(mut g: Ground, c: sim.V2, r: f32, n: u64) {
+    for k in 0..n {
+        let a = (k.to_f32() + 0.5) / n.to_f32() * sim.TAU
+        let p = c.add(sim.from_angle(a).mul(r))
+        let s: f32 = 0.55 + noise(k.to_f32() * 3.7, c.x) * 0.55
+        g.props.push(Prop { mesh: M_RUIN, m: Mat.at(lift(p, g.at(p) - 0.1)).rot_y(a * 3.1).scale(0.8, s, 0.8), col: v3(1.0, 1.0, 1.0), r: 3.0 })
+    }
+}
+
+pub fn team_color(t: sim.Team) -> V3 {
+    match t { .Jade => v3(0.045, 0.30, 0.19), .Cinder => v3(0.46, 0.075, 0.030), .Wild => v3(0.35, 0.30, 0.18) }
+}
+
+/// The battlefield as a picture for the minimap. Hidden places stay dark until found.
+pub fn map_picture(map: sim.Map, found: u32) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(sim.SIZE * sim.SIZE * 4)
+    for row in 0..sim.SIZE {
+        for x in 0..sim.SIZE {
+            let c = sim.cell(x, sim.SIZE - 1 - row)
+            let s = map.secret[c].to_u32()
+            let t = map.tiles[c]
+            let hidden = (s > 0 && found & (1u32 << s) == 0) || (s == 0 && t is .Cave | .Thicket | .Cracked | .Sealed)
+            let east = x + sim.SIZE - 1 - row > 160
+            let k = if hidden { tile_color(.Forest, east) } else { tile_color(t, east) }
+            if t is .Water && !hidden { k = v3(0.03, 0.12, 0.16) }
+            if t is .Cliff { k = v3(0.035, 0.033, 0.035) }
+            for v in [k.x, k.y, k.z] { out.push(sim.clampf(v * 255.0 * 1.2, 0.0, 255.0).to_u8()) }
+            out.push(255)
+        }
+    }
+    move out
+}
