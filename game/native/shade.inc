@@ -40,7 +40,7 @@ FN float screen_door(float2 px) { return bayer2(px * 0.5f) * 0.25f + bayer2(px) 
 
 // What a vertex is made of. Its mat value is the surface, plus 20 when its colour is painted rather
 // than tinted by the instance: 1 glow, 3 cloth, 4 skin, 5 metal, 6 stone, 7 wood, 8 leaf, 9 ground,
-// 10 flag, 11 plain, 12 roof. The older 0 (tinted) and 2 (painted) name no surface, so the guess that
+// 10 flag, 11 plain, 12 roof, 13 falling water. The older 0 (tinted) and 2 (painted) name no surface, so the guess that
 // scene/frame.blood makes for the whole mesh stands in; 0 is no guess.
 FN bool is_painted(float mat) { return mat > 19.5f || (mat > 1.5f && mat < 2.5f); }
 FN int surface_of(float mat, float guess, float3 color) {
@@ -74,17 +74,14 @@ FN float3 sway(int kind, float3 q, float3 p, float time) {
 }
 
 typedef struct {
-    float3 albedo;
     float wrap, gloss, shine, mirror, through, sheen;
 } Look;
 
 FN float brightness(float3 c) { return dot(c, V3(0.2126f, 0.7152f, 0.0722f)); }
 
-// Detail comes from the place in the model (`q`), so that it doesn't swim when a body moves, and
-// fades with distance (`near` runs from 1 to 0) before it can shimmer.
-FN Look look_of(int kind, float3 albedo, float3 n, float3 q, float3 p, float near, WORLD) {
+// How light plays on each surface.
+FN Look look_of(int kind) {
     Look k;
-    k.albedo = albedo;
     k.wrap = 0.22f;
     k.gloss = 28.0f;
     k.shine = 0.10f;
@@ -92,8 +89,6 @@ FN Look look_of(int kind, float3 albedo, float3 n, float3 q, float3 p, float nea
     k.through = 0.0f;
     k.sheen = 0.25f;
     if (kind == 3 || kind == 10) {
-        float weave = sin(q.y * 190.0f) * sin((q.x + q.z) * 190.0f) * clamp(near * 3.0f - 2.0f, 0.0f, 1.0f);
-        k.albedo = albedo * (0.90f + 0.20f * vnoise3(q * 5.0f, AIR) + 0.10f * weave);
         k.wrap = 0.35f;
         k.shine = 0.02f;
         k.sheen = 0.60f;
@@ -105,35 +100,69 @@ FN Look look_of(int kind, float3 albedo, float3 n, float3 q, float3 p, float nea
         k.shine = 0.08f;
     }
     else if (kind == 5) {
-        k.albedo = albedo * (0.86f + 0.24f * vnoise3(q * 9.0f, AIR));
         k.wrap = 0.08f;
         k.gloss = 60.0f;
         k.shine = 1.4f;
         k.mirror = 0.75f;
     }
     else if (kind == 6) {
-        float mottle = vnoise3(q * 1.7f, AIR) * 0.6f + vnoise3(q * 6.5f, AIR) * 0.4f;
-        float pit = smoothstep(0.62f, 0.80f, vnoise3(q * 14.0f, AIR)) * near;
-        k.albedo = albedo * (0.72f + 0.56f * mottle - 0.16f * pit);
         k.shine = 0.05f;
     }
     else if (kind == 7) {
-        float fibre = vnoise(V2((q.x + q.z) * 22.0f, q.y * 1.6f), AIR) * near + 0.5f * (1.0f - near);
-        k.albedo = albedo * (0.80f + 0.40f * fibre);
         k.gloss = 22.0f;
         k.shine = 0.14f;
+    }
+    else if (kind == 8) {
+        k.wrap = 0.40f;
+        k.shine = 0.03f;
+        k.through = 0.55f;
+        k.sheen = 0.15f;
+    }
+    else if (kind == 9) {
+        k.shine = 0.03f;
+        k.sheen = 0.10f;
+    }
+    else if (kind == 12) {
+        k.gloss = 40.0f;
+        k.shine = 0.35f;
+        k.mirror = 0.12f;
+    }
+    else if (kind == 13) {
+        k.wrap = 0.6f;
+        k.shine = 0.05f;
+        k.through = 0.3f;
+    }
+    return k;
+}
+
+// Colour with the detail of its surface. It comes from the place in the model (`q`), so that it doesn't
+// swim when a body moves, and fades with distance (`near` runs from 1 to 0) before it can shimmer.
+FN float3 detail_of(int kind, float3 albedo, float3 n, float3 q, float3 p, float near, WORLD) {
+    float3 c = albedo;
+    if (near <= 0.0f && kind < 9) { return c; }
+    if (kind == 3 || kind == 10) {
+        float weave = sin(q.y * 190.0f) * sin((q.x + q.z) * 190.0f) * clamp(near * 3.0f - 2.0f, 0.0f, 1.0f);
+        c = albedo * (0.90f + 0.20f * vnoise3(q * 5.0f, AIR) + 0.10f * weave);
+    }
+    else if (kind == 5) {
+        c = albedo * (0.86f + 0.24f * vnoise3(q * 9.0f, AIR));
+    }
+    else if (kind == 6) {
+        float mottle = vnoise3(q * 1.7f, AIR) * 0.6f + vnoise3(q * 6.5f, AIR) * 0.4f;
+        float pit = smoothstep(0.62f, 0.80f, vnoise3(q * 14.0f, AIR)) * near;
+        c = albedo * (0.72f + 0.56f * mottle - 0.16f * pit);
+    }
+    else if (kind == 7) {
+        float fibre = vnoise(V2((q.x + q.z) * 22.0f, q.y * 1.6f), AIR) * near + 0.5f * (1.0f - near);
+        c = albedo * (0.80f + 0.40f * fibre);
     }
     else if (kind == 8) {
         // Clumps of leaves: light tips over dark gaps.
         float big = vnoise3(q * 2.1f, AIR);
         float small = vnoise3(q * V3(6.0f, 9.0f, 6.0f) + p * 0.7f, AIR);
         float clump = big * 0.45f + small * 0.55f * near + 0.275f * (1.0f - near);
-        k.albedo = albedo * (0.74f + 0.52f * smoothstep(0.15f, 0.85f, clump));
-        k.albedo = k.albedo * mix(V3(0.92f, 1.0f, 1.06f), V3(1.14f, 1.04f, 0.78f), clump);
-        k.wrap = 0.40f;
-        k.shine = 0.03f;
-        k.through = 0.55f;
-        k.sheen = 0.15f;
+        c = albedo * (0.74f + 0.52f * smoothstep(0.15f, 0.85f, clump));
+        c = c * mix(V3(0.92f, 1.0f, 1.06f), V3(1.14f, 1.04f, 0.78f), clump);
     }
     else if (kind == 9) {
         float steep = smoothstep(0.86f, 0.62f, n.y);
@@ -146,10 +175,8 @@ FN Look look_of(int kind, float3 albedo, float3 n, float3 q, float3 p, float nea
         float3 grass = albedo * (0.68f + 0.50f * tuft + 0.24f * broad) * mix(V3(0.90f, 1.0f, 1.0f), V3(1.14f, 1.05f, 0.82f), tuft * broad);
         float pebble = smoothstep(0.76f, 0.86f, vnoise(g * 6.3f + 40.0f, AIR)) * near;
         float3 earth = albedo * (0.86f + 0.18f * broad + 0.16f * fine + 0.22f * pebble);
-        k.albedo = mix(earth, grass, green);
-        k.shine = 0.03f;
-        k.sheen = 0.10f;
-        if (steep <= 0.0f) { return k; }
+        c = mix(earth, grass, green);
+        if (steep <= 0.0f) { return c; }
         // Cliffs show beds of rock, warped a little, with dark seams between them.
         float bend = vnoise3(p * 0.35f, AIR) * 2.2f + vnoise3(p * 1.3f, AIR) * 0.5f;
         float bed = p.y * 1.15f + bend;
@@ -157,7 +184,7 @@ FN Look look_of(int kind, float3 albedo, float3 n, float3 q, float3 p, float nea
         float seam = smoothstep(0.0f, 0.12f, fract(bed)) * smoothstep(1.0f, 0.93f, fract(bed));
         float chips = vnoise3(p * V3(2.6f, 1.1f, 2.6f), AIR);
         float3 rock = albedo * (0.62f + 0.42f * layer + 0.36f * chips) * mix(0.82f, 1.0f, seam);
-        k.albedo = mix(k.albedo, rock, steep);
+        c = mix(c, rock, steep);
     }
     else if (kind == 12) {
         // Courses run round the roof by height, and ribs run up it.
@@ -165,12 +192,17 @@ FN Look look_of(int kind, float3 albedo, float3 n, float3 q, float3 p, float nea
         float course = fract(q.y * 5.5f);
         float rib = fabs(fract(side * 2.6f) - 0.5f) * 2.0f;
         float tile = mix(0.80f, 0.62f + 0.34f * smoothstep(0.0f, 0.35f, course) + 0.22f * smoothstep(0.1f, 0.9f, rib), near);
-        k.albedo = albedo * tile * (0.92f + 0.22f * vnoise3(q * 1.9f, AIR));
-        k.gloss = 40.0f;
-        k.shine = 0.35f;
-        k.mirror = 0.12f;
+        c = albedo * tile * (0.92f + 0.22f * vnoise3(q * 1.9f, AIR));
     }
-    return k;
+    else if (kind == 13) {
+        // Threads of water racing down from the lip, breaking to white at the foot (local y 0).
+        float side = q.x + q.z;
+        float t = G.eye.w;
+        float strand = vnoise(V2(side * 2.6f, q.y * 0.22f + t * 1.5f), AIR) * 0.55f + vnoise(V2(side * 7.0f, q.y * 0.45f + t * 2.6f), AIR) * 0.45f;
+        float foot = smoothstep(2.6f, 0.0f, q.y + vnoise(V2(side * 1.5f, t * 0.9f), AIR) * 1.2f);
+        c = mix(albedo * V3(0.45f, 0.68f, 0.78f), V3(0.92f, 0.96f, 1.0f), clamp(smoothstep(0.30f, 0.72f, strand) + foot, 0.0f, 1.0f));
+    }
+    return c;
 }
 
 FN float4 project(float4 a, float4 b, float4 c, float4 d, float3 p) { return a * p.x + b * p.y + c * p.z + d; }
@@ -182,6 +214,20 @@ FN float3 tonemap(float3 c) {
     float3 hue = c * (shoulder(l) / l);
     float3 film = V3(shoulder(c.x), shoulder(c.y), shoulder(c.z));
     return clamp(mix(film, hue, 0.35f), 0.0f, 1.0f);
+}
+
+// Turns a normal by a normal map's tilt. The map's directions come from how the place and the
+// texture coordinate change across the triangle, so meshes needn't store any.
+FN float3 tilted(float3 n, float2 tilt, float3 dp1, float3 dp2, float2 duv1, float2 duv2) {
+    float3 a = cross(dp2, n);
+    float3 b = cross(n, dp1);
+    float hand = dot(cross(dp1, dp2), n) < 0.0f ? -1.0f : 1.0f;
+    float3 t = (a * duv1.x + b * duv2.x) * hand;
+    float3 u = (a * duv1.y + b * duv2.y) * hand;
+    float size = max(dot(t, t), dot(u, u));
+    if (size < 1e-20f) { return n; }
+    size = 1.0f / sqrt(size);
+    return normalize(t * (size * tilt.x) + u * (size * tilt.y) + n * sqrt(max(1.0f - dot(tilt, tilt), 0.04f)));
 }
 
 FN float3 view_ray(float2 uv, WORLD) {
@@ -273,13 +319,15 @@ FN float3 lamp_light(float3 p, float3 n, WORLD) {
 
 // Colour in linear light, with no upper limit. The alpha is the share of it that is ambient light,
 // which is what shade_final darkens in corners.
-// `finish` is baked occlusion, gloss (0.5 is usual) and glow.
-FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, float3 misc, float3 finish, float shadow, WORLD) {
+// `finish` is baked occlusion, gloss (0.5 is usual) and glow. A picture that covers a model holds its
+// detail already, so `bare` is 0 for those and 1 for the rest.
+FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, float3 misc, float3 finish, float bare, float shadow, WORLD) {
     float far = length(G.eye.xyz - p);
     float3 v = (G.eye.xyz - p) / max(far, 0.001f);
     float3 sun = G.sun.xyz;
     float fog = fog_at(p, AIR);
-    Look k = look_of(kind, albedo, n, q, p, smoothstep(55.0f, 12.0f, far), AIR);
+    if (bare > 0.5f) { albedo = detail_of(kind, albedo, n, q, p, smoothstep(55.0f, 12.0f, far), AIR); }
+    Look k = look_of(kind);
     k.gloss = k.gloss * exp((finish.y - 0.5f) * 2.8f);
     k.shine = k.shine * finish.y * 2.0f;
     k.mirror = min(k.mirror * (0.5f + finish.y), 1.0f);
@@ -292,12 +340,12 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     // Shade is lit by the sky above, by sunny ground below, and a little from the sun's side.
     float3 amb = mix(G.ground.xyz, G.sky.xyz, n.y * 0.5f + 0.5f) + G.sun_color.xyz * (0.035f * (1.0f + dot(n, V3(sun.x, 0.0f, sun.z))));
     amb = amb * finish.x;
-    float3 body = k.albedo * (1.0f - 0.6f * k.mirror);
+    float3 body = albedo * (1.0f - 0.6f * k.mirror);
     float3 shade = body * amb;
     float3 c = shade + body * (light + lamp_light(p, n, AIR));
     // Leaves and flags glow when the sun is behind them.
     float behind = pow(max(0.0f - dot(v, sun), 0.0f), 3.0f);
-    c = c + k.albedo * V3(1.15f, 1.05f, 0.55f) * G.sun_color.xyz * (k.through * clamp(0.15f - ndl, 0.0f, 1.0f) * mix(0.35f, 1.0f, behind) * shadow);
+    c = c + albedo * V3(1.15f, 1.05f, 0.55f) * G.sun_color.xyz * (k.through * clamp(0.15f - ndl, 0.0f, 1.0f) * mix(0.35f, 1.0f, behind) * shadow);
     float nv = max(dot(n, v), 0.0f);
     float spec = pow(max(dot(n, normalize(sun + v)), 0.0f), k.gloss) * lit;
     c = c + mix(V3(1.0f, 1.0f, 1.0f), albedo * 1.8f, k.mirror) * G.sun_color.xyz * (spec * k.shine);
@@ -308,7 +356,7 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     int side = (int)(misc.z + 0.5f);
     if (side > 0) {
         float3 edge = side == 1 ? V3(0.25f, 1.0f, 0.70f) : (side == 2 ? V3(1.0f, 0.30f, 0.12f) : V3(1.0f, 0.80f, 0.42f));
-        c = c + k.albedo * V3(0.12f, 0.12f, 0.14f) + edge * (pow(1.0f - nv, 3.2f) * (0.6f + 0.4f * n.y) * 0.9f);
+        c = c + albedo * V3(0.12f, 0.12f, 0.14f) + edge * (pow(1.0f - nv, 3.2f) * (0.6f + 0.4f * n.y) * 0.9f);
     }
     if (kind == 1) { c = albedo * 2.6f; }
     c = c + albedo * (misc.x + finish.z * 4.0f);
@@ -317,8 +365,18 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     return V4(mix(c, haze_color(V3(0.0f, 0.0f, 0.0f) - v, AIR), fog), share * (1.0f - fog));
 }
 
-// `depth` is how far the river bed lies below the surface here.
-FN float4 shade_water(float3 p, float shadow, float depth, WORLD) {
+// Bright lines that ripples focus on the bed.
+FN float caustics(float2 q, WORLD) {
+    float t = G.eye.w;
+    float2 bend = V2(vnoise(q * 0.9f + V2(t * 0.35f, 0.0f), AIR), vnoise(q * 0.9f + V2(7.0f, t * 0.30f), AIR)) * 1.3f;
+    float a = fabs(vnoise(q * 2.3f + bend + V2(0.0f, t * 0.25f), AIR) - 0.5f);
+    float b = fabs(vnoise(q * 3.1f - bend + V2(t * 0.22f, 5.0f), AIR) - 0.5f);
+    return smoothstep(0.11f, 0.0f, a) * 0.7f + smoothstep(0.10f, 0.0f, b) * 0.5f;
+}
+
+// Lays the river over what has been drawn there: `under` is that colour with its ambient share, and
+// `bed` the place in the world it shows. `depth` is how far the river bed lies below `p`.
+FN float4 shade_water(float3 p, float4 under, float3 bed, float depth, float shadow, WORLD) {
     float t = G.eye.w;
     float2 q = V2(p.x, p.z);
     float2 a = q * 0.55f + V2(t * 0.30f, t * 0.24f);
@@ -330,21 +388,31 @@ FN float4 shade_water(float3 p, float shadow, float depth, WORLD) {
     float3 n = normalize(V3((h0 - hx) * 0.9f, 1.0f, (h0 - hz) * 0.9f));
     float3 v = normalize(G.eye.xyz - p);
     float fres = 0.03f + 0.62f * pow(1.0f - max(dot(n, v), 0.0f), 4.0f);
-    float thick = 1.0f - exp(-max(depth, 0.0f) * 4.0f);
+    // Red goes first, then the rest: pale turquoise in the shallows, teal past knee height.
+    float below = clamp(p.y - bed.y, 0.0f, 3.0f);
+    float path = below * mix(1.0f, 1.0f / max(v.y, 0.25f), 0.5f);
+    float3 clear = V3(exp(path * -2.3f), exp(path * -0.62f), exp(path * -0.70f));
     float3 light = G.sky.xyz * 0.9f + G.sun_color.xyz * (0.38f * shadow) + lamp_light(p, n, AIR);
-    float3 body = mix(V3(0.105f, 0.330f, 0.285f), V3(0.018f, 0.135f, 0.180f), thick) * light;
+    float murk = 1.0f - exp(-path * path * 2.2f - path * 0.25f);
+    float shine = caustics(V2(bed.x, bed.z), AIR) * shadow * smoothstep(0.03f, 0.25f, below) * exp(-below * 1.2f);
+    float3 c = under.xyz * clear * (1.0f + shine * 1.1f) * (1.0f - 0.7f * murk) + mix(V3(0.050f, 0.290f, 0.260f), V3(0.012f, 0.155f, 0.185f), clamp(below * 1.3f, 0.0f, 1.0f)) * light * murk;
     float3 r = n * (2.0f * dot(n, v)) - v;
-    float3 c = mix(body, sky_color(normalize(V3(r.x, max(r.y, 0.02f), r.z)), 0.0f, AIR), fres);
+    c = mix(c, sky_color(normalize(V3(r.x, max(r.y, 0.02f), r.z)), 0.0f, AIR), fres);
     float s = pow(max(dot(n, normalize(G.sun.xyz + v)), 0.0f), 260.0f);
     c = c + G.sun_color.xyz * (s * 3.0f * shadow);
-    // Foam laps at the shore in bands, and flecks the crests.
+    // Foam laps at the shore in bands, rings whatever stands in the water, and flecks the crests.
     float ragged = vnoise(q * 2.6f + V2(t * 0.25f, t * -0.2f), AIR);
-    float lap = 0.5f + 0.5f * sin(depth * 42.0f + t * 1.5f + ragged * 5.0f);
-    float shore = smoothstep(0.17f, 0.02f, depth + ragged * 0.05f - 0.02f) * (0.35f + 0.65f * lap);
-    float foam = clamp(shore + smoothstep(1.13f, 1.27f, h0) * 0.45f, 0.0f, 1.0f);
-    c = mix(c, light * 0.62f, foam * 0.85f);
-    float cover = clamp(0.30f + 0.66f * thick + fres * 0.5f + foam * 0.6f, 0.0f, 0.97f) * smoothstep(-0.03f, 0.03f, depth);
-    return V4(add_fog(c, p, AIR), cover);
+    float lace = vnoise(q * 7.0f + V2(t * -0.3f, t * 0.35f), AIR);
+    float edge = min(depth, below);
+    float lap = 0.5f + 0.5f * sin(edge * 34.0f + t * 1.5f + ragged * 5.0f);
+    float shore = smoothstep(0.20f, 0.02f, edge + ragged * 0.07f - 0.02f) * (0.30f + 0.70f * lap) * smoothstep(0.15f, 0.55f, lace + 0.25f * lap);
+    float foam = clamp(shore + smoothstep(1.13f, 1.27f, h0) * 0.40f * smoothstep(0.30f, 0.65f, lace), 0.0f, 1.0f);
+    c = mix(c, light * 0.66f, foam * 0.85f);
+    float fog = fog_at(p, AIR);
+    c = mix(c, haze_color(V3(0.0f, 0.0f, 0.0f) - v, AIR), fog);
+    // The bed already has its fog, so far water fades back in only as much as it hides.
+    float cover = smoothstep(0.0f, 0.04f, edge);
+    return V4(mix(under.xyz, c, cover), under.w * (1.0f - cover * (murk + (1.0f - murk) * max(foam, fres))));
 }
 
 // The bed's height from slot 2, which scene/frame.blood packs as -1.5 to 1.5 m, two samples a metre.
@@ -356,7 +424,8 @@ FN float bed_depth(TEX heights, float3 p) {
 FN float ring_band(float r, float at, float w) { return smoothstep(w, 0.0f, fabs(r - at)); }
 
 // Effects return premultiplied colour, so a small alpha means light is added rather than covering.
-FN float4 shade_fx(float2 uv, float4 color, float4 misc, WORLD) {
+// `gap` is how far the scene lies behind the effect, in metres.
+FN float4 shade_fx(float2 uv, float4 color, float4 misc, float gap, WORLD) {
     float time = G.eye.w;
     int kind = (int)(misc.x + 0.5f);
     float age = misc.y;
@@ -393,6 +462,8 @@ FN float4 shade_fx(float2 uv, float4 color, float4 misc, WORLD) {
     }
     else if (kind == 7) { a = ring_band(r, 0.86f, 0.10f) * 0.9f + 0.10f * step(r, 0.86f); }
     else { a = smoothstep(1.0f, 0.2f, r) * 0.45f; cover = 1.0f; }
+    // Glows and dust melt into what they touch.
+    if (kind == 0 || kind == 4) { a = a * smoothstep(0.0f, 0.55f, gap); }
     a = clamp(a * color.w, 0.0f, 1.0f);
     return V4(color.xyz * (a * mix(1.35f, 0.9f, cover)), a * mix(0.12f, 1.0f, cover));
 }

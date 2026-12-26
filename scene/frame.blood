@@ -69,6 +69,8 @@ pub const FLAG: f32 = 10.0
 pub const PLAIN: f32 = 11.0
 /// Glazed tiles in courses.
 pub const ROOF: f32 = 12.0
+/// Falling water: threads run down by local y, and turn white at the foot, y 0.
+pub const FALLS: f32 = 13.0
 pub const PAINTED: f32 = 20.0
 
 /// The surface of vertices that are only TINT or PAINT. Any mesh number is safe; 0 is no guess.
@@ -112,6 +114,17 @@ pub fn point(p: V3, n: V3, c: Coat, bones: [u8; 4], weights: [f32; 4]) -> Point 
     }
 }
 
+/// Packs a vertex of a textured model. `u` and `v` run from 0 to 1 over the model's span, and the coat's
+/// colour goes unused, as the texture has it.
+pub fn textured_point(p: V3, n: V3, u: f32, v: f32, c: Coat, bones: [u8; 4], weights: [f32; 4]) -> Point {
+    let q = point(p, n, c, bones, weights)
+    let (a, b) = (short(u), short(v))
+    q.normal[3] = signed(sim.fmax(c.open, 0.0))
+    q.color = [(a & 255).to_u8(), (a >> 8).to_u8(), (b & 255).to_u8(), (b >> 8).to_u8()]
+    q
+}
+
+priv fn short(x: f32) -> u32 { (sim.clampf(x, 0.0, 1.0) * 65535.0 + 0.5).to_u32() }
 priv fn byte(x: f32) -> u8 { (sim.clampf(x, 0.0, 1.0) * 255.0 + 0.5).to_u8() }
 priv fn signed(x: f32) -> i8 { std.f32.round(sim.clampf(x, 0.0 - 1.0, 1.0) * 127.0).to_i8() }
 
