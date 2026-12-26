@@ -24,7 +24,7 @@ priv const OWN: f32 = 20.0
 /// Whether the shaders know those surfaces. While they don't, everything is plain tint or paint.
 priv const SURFACES: bool = false
 
-priv fn surface(mat: f32) -> f32 { if SURFACES || mat < 2.5 { mat } else if mat >= OWN { PAINT } else { TINT } }
+priv fn surface(mat: f32) -> f32 { if SURFACES || mat < 2.5 { mat } else if mat == GLOW + OWN { GLOW } else if mat >= OWN { PAINT } else { TINT } }
 
 @repr(C) @derive(Copy)
 pub struct Vert { px: f32, py: f32, pz: f32, nx: f32, ny: f32, nz: f32, r: f32, g: f32, b: f32, mat: f32 }
@@ -38,7 +38,8 @@ pub fn Mesh.paint(mut m: Mesh, r: f32, g: f32, b: f32, mat: f32) {
     m.mat = mat
 }
 
-pub fn Mesh.vert(mut m: Mesh, p: V3, n: V3) -> u32 {
+pub fn Mesh.vert(mut m: Mesh, p: V3, facing: V3) -> u32 {
+    let n = if facing.length() < 0.0001 { v3(0.0, 1.0, 0.0) } else { facing.norm() }
     m.verts.push(Vert { px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, r: m.col.x, g: m.col.y, b: m.col.z, mat: surface(m.mat) })
     (m.verts.len() - 1).to_u32()
 }
@@ -359,4 +360,4 @@ pub fn Mesh.tint(mut m: Mesh, k: f32, mat: f32) { m.paint(k, k, k, mat) }
 /// In a colour of its own.
 pub fn Mesh.own(mut m: Mesh, c: V3, mat: f32) { m.paint(c.x, c.y, c.z, mat + OWN) }
 /// Self-lit, in a colour of its own.
-pub fn Mesh.lamp(mut m: Mesh, c: V3) { m.paint(c.x, c.y, c.z, GLOW) }
+pub fn Mesh.lamp(mut m: Mesh, c: V3) { m.paint(c.x, c.y, c.z, GLOW + OWN) }

@@ -132,6 +132,9 @@ test "a match in full swing always makes a drawable frame" {
         draw_notes(mut s.frame, s.fonts, s.notes, SW, 1.0)
         s.frame.seal()
         assert s.frame.insts.len() > 100
+        // The land, and the whole body of the champion being followed, whatever else is in view.
+        let id = w.heroes[(t / 300) % 6].id.to_u64()
+        assert s.frame.solid[M_TERRAIN].len() == 1 && s.frame.solid[M_HERO + id * PARTS + CHEST].len() > 0
         assert drawable(s.frame)
     }
 }
@@ -154,4 +157,75 @@ test "every champion can be shown, and every screen laid out" {
     draw_end(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
     assert paused > 0 && s.frame.quads.len() > paused
     assert drawable(s.frame)
+}
+
+test "the hero stays in sight: what stands in the way thins out, and comes back" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    // Seat 1's own watchtower, between the camera and the hero.
+    let t = sim.tower_pos(.Jade, 1)
+    let i = w.heroes[1].unit.ix.to_u64()
+    let place = t.add(sim.v2(3.0, 2.6))
+    w.units[i].pos = place
+    w.units[i].prev = place
+    let slot = w.units.find_index(|u| u.kind is .Tower && u.pos.dist(t) < 0.1) ?? 0
+    s.time = 1.0
+    s.follow(w, 1, 0.75, 0.42, 10.5, 1.0, true)
+    s.world(w, 1, 1.0)
+    assert s.bodies[slot] == 0.0
+    // Seen from the other side it's solid again, but only after a moment.
+    s.time = 1.016
+    s.follow(w, 1, 0.75 + sim.PI, 0.42, 10.5, 1.0, false)
+    s.world(w, 1, 1.0)
+    assert s.bodies[slot] > 0.0 && s.bodies[slot] < 1.0
+    for k in 0..90u64 {
+        s.time = 1.05 + k.to_f32() * 0.016
+        s.follow(w, 1, 0.75 + sim.PI, 0.42, 10.5, 1.0, false)
+        s.world(w, 1, 1.0)
+    }
+    assert s.bodies[slot] == 1.0
+}
+
+test "the camera never sinks into the ground, wherever a hero stands" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let i = w.heroes[0].unit.ix.to_u64()
+    for c in 0..sim.SIZE * sim.SIZE {
+        if c % 97 != 0 || w.map.tiles[c].solid() { continue }
+        w.units[i].pos = sim.cell_center(c)
+        w.units[i].prev = w.units[i].pos
+        for k in 0..6u64 {
+            s.follow(w, 0, k.to_f32() * 1.05, 0.10, 17.0, 1.0, true)
+            assert s.cam.eye.y >= s.ground.at(sim.v2(s.cam.eye.x, -s.cam.eye.z)) + 0.5
+        }
+    }
+}
+
+test "what looks solid stands on solid ground, so no prop invents a wall" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let walls: u64 = 0
+    let stray: u64 = 0
+    for p in g.props {
+        let wall = p.mesh == M_PINE || p.mesh == M_MAPLE || p.mesh == M_WILLOW || p.mesh == M_SNAG || p.mesh == M_CRAG || p.mesh == M_CRAG + 1 || p.mesh == M_STAKES || p.mesh == M_GUARDIAN || p.mesh == M_SHRINE || p.mesh == M_CART || p.mesh == M_RICK
+        if !wall { continue }
+        walls += 1
+        if map.open_at(sim.v2(p.m.t.x, -p.m.t.z)) { stray += 1 }
+    }
+    assert walls > 500 && stray == 0
+}
+
+test "joints ease from one action to the next, and settle at once when told to" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let u = w.units[w.heroes[0].unit.ix.to_u64()]
+    let m = Motion {}
+    m.follow(w, u, 1.0, 0.0)
+    let stand = m.pose.lean
+    u.act = .Run
+    u.stride = 0.9
+    m.follow(w, u, 1.016, 0.016)
+    let run = pose_of(w, u, 1.016).lean
+    assert m.pose.lean < stand && m.pose.lean > run
+    m.follow(w, u, 1.016, 0.0)
+    assert close(m.pose.lean, run)
 }

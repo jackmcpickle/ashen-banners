@@ -420,7 +420,7 @@ pub fn dress_hero(mut f: Frame, id: u64, r: Rig, k: Kit, w: Wind, fl: f32) {
     let calm = Wind { drag: w.drag.mul(0.35), ..w }
     match id {
         0 => {
-            trail(mut f, r.chest.move_by(-0.150, 0.500, 0.0), 6, 0.170, 0.42, k.team, w, 0.0, fl)
+            trail(mut f, r.chest.move_by(-0.150, 0.500, 0.0), 6, 0.165, 0.32, k.team, w, 0.0, fl)
             trail(mut f, front.move_by(-0.165, 0.0, 0.0), 3, 0.190, 0.190, k.team, calm, 1.0, fl)
         }
         1 => {
@@ -459,7 +459,7 @@ pub fn dress_hero(mut f: Frame, id: u64, r: Rig, k: Kit, w: Wind, fl: f32) {
             }
         }
         _ => {
-            trail(mut f, r.chest.move_by(-0.170, 0.470, 0.0), 6, 0.175, 0.44, v3(0.070, 0.062, 0.064), w, 0.0, fl)
+            trail(mut f, r.chest.move_by(-0.170, 0.470, 0.0), 6, 0.170, 0.34, v3(0.070, 0.062, 0.064), w, 0.0, fl)
             trail(mut f, front.move_by(-0.155, 0.02, 0.0), 4, 0.180, 0.170, k.team, calm, 1.0, fl)
             for s in 0..2u64 {
                 let z: f32 = if s == 0 { 1.0 } else { -1.0 }

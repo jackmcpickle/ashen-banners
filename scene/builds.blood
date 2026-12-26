@@ -66,8 +66,20 @@ priv fn battered(mut m: Mesh, at: Mat, w0: f32, w1: f32, y0: f32, y1: f32, rows:
 
 /// A window of lit paper behind a lattice, in the frame's +x face.
 priv fn window(mut m: Mesh, at: Mat, hw: f32, y0: f32, y1: f32, bars: u64) {
-    m.lamp(v3(0.90, 0.66, 0.36))
-    m.block(at, 0.020, hw, y0, y1, 1.0, 1.0)
+    let mid = at.point(v3(0.022, (y0 + y1) * 0.5, 0.0))
+    let edge: [V3; 4] = [at.point(v3(0.020, y0, -hw)), at.point(v3(0.020, y0, hw)), at.point(v3(0.020, y1, hw)), at.point(v3(0.020, y1, -hw))]
+    let out = at.dir(v3(1.0, 0.0, 0.0)).norm()
+    // Lamplight on paper: bright in the middle, dim at the frame.
+    m.lamp(v3(0.62, 0.36, 0.12))
+    let heart = m.vert(mid, out)
+    m.lamp(v3(0.20, 0.085, 0.022))
+    let rim: Vec<u32> = []
+    for p in edge { rim.push(m.vert(p, out)) }
+    for k in 0..4u64 {
+        m.idx.push(heart)
+        m.idx.push(rim[(k + 1) % 4])
+        m.idx.push(rim[k])
+    }
     m.own(TIMBER.mul(0.6), AS_WOOD)
     for k in 0..bars + 1 { m.block(at.move_by(0.030, 0.0, -hw + 2.0 * hw * k.to_f32() / bars.to_f32()), 0.022, 0.022, y0, y1, 1.0, 1.0) }
     for y in [y0, (y0 + y1) * 0.5, y1] { m.block(at.move_by(0.034, y, 0.0), 0.026, hw + 0.03, -0.030, 0.030, 1.0, 1.0) }
