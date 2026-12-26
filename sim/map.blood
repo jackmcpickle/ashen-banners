@@ -85,6 +85,10 @@ pub fn polyline_dist(p: V2, pts: Vec<V2>) -> f32 {
     best
 }
 
+/// Half the width of the gate where a lane enters a base, and how thick the wall is that it passes.
+pub const GATE_HALF: f32 = 4.0
+pub const GATE_DEEP: f32 = 3.0
+
 priv fn Map.disc(mut m: Map, c: V2, r: f32, t: Tile, secret: u8) {
     m.capsule(c, c, r, t, secret)
 }
@@ -189,6 +193,17 @@ pub fn Map.new() -> Map {
                 m.lanes[c] = 7
             }
         }
+    }
+    // Each base has three gates and solid rock between them, `GATE_DEEP` metres thick.
+    for c in 0..n {
+        let p = cell_center(c)
+        let jade = p.x + p.y < SIZEF
+        let deep = p.dist(if jade { v2(22.0, 22.0) } else { mirror(v2(22.0, 22.0)) }) - 17.5
+        if deep < 0.0 || deep >= GATE_DEEP { continue }
+        let near: f32 = 1000.0
+        // Both sides measure from Jade's roads, so the walls match cell for cell.
+        for lane in 0..LANES { near = fmin(near, polyline_dist(if jade { p } else { mirror(p) }, lane_points(lane))) }
+        if near > GATE_HALF { m.tiles[c] = .Cliff }
     }
     // Pads so that a tower beside the road never stands in trees.
     for i in 0..8u64 {
