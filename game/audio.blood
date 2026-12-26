@@ -1,0 +1,106 @@
+/// Plays what the `sound` package mixes, on a thread of its own: the recordings are made there too,
+/// so the first frame never waits for them. See `native/audio_host.h`.
+namespace game
+
+shareable extern service Speaker {
+    fn wait() -> i32 = "ab_audio_wait"
+    fn push(lr: [f32]) = "ab_audio_push"
+    fn close() = "ab_audio_close"
+}
+
+/// The game's end of the wire to the mixing thread.
+pub linear struct Wire { sink: std.sync.Sink<sound.Say>, thread: Option<std.sys.Thread<()>> }
+
+/// Starts the sound. When `quiet`, or if no thread can be had, everything sent is dropped.
+pub fn Wire.open(quiet: bool) -> Wire needs { std.sys.Threads, Speaker } {
+    let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(1024)
+    let sink = ch.sink()
+    if quiet {
+        std.sync.Channel.release(move ch)
+        return Wire { sink: move sink, thread: .None }
+    }
+    match std.sys.Thread.spawn(move ch, std.sys.Thread.Options {}, { move c => desk_thread(move c) }) {
+        .Ok(t) => Wire { sink: move sink, thread: .Some(move t) }
+        .Err(e) => {
+            std.sync.Channel.release(move e.arg)
+            Wire { sink: move sink, thread: .None }
+        }
+    }
+}
+
+/// Sends what the director decided. A full or closed wire drops it: the game never waits for sound.
+pub fn Wire.send(w: Wire, mut says: Vec<sound.Say>) {
+    for s in says { let _ = w.sink.try_send(s) }
+    says.clear()
+}
+
+/// Hangs up, and waits for the thread to stop the device.
+pub fn Wire.close(move w: Wire) {
+    let Wire { sink, thread } = move w
+    std.sync.Sink.close(sink)
+    std.sync.Sink.release(move sink)
+    if move thread is .Some(t) { std.sys.Thread.join(move t) }
+}
+
+priv fn desk_thread(move ch: std.sync.Channel<sound.Say>) needs { Speaker } {
+    // The first call only asks whether there is anything to play on.
+    if Speaker.wait() >= 0 {
+        let desk = sound.Desk.new(sound.Bank.new(), 11)
+        let block = Vec.filled<f32>(sound.BLOCK * 2, 0.0)
+        loop {
+            let open = true
+            loop {
+                match ch.try_recv() {
+                    .Ok(say) => desk.hear(say)
+                    .Err(.Closed) => {
+                        open = false
+                        break
+                    }
+                    .Err(.Empty) => break
+                }
+            }
+            if !open { break }
+            let want = Speaker.wait()
+            while want > 0 {
+                desk.render(mut block)
+                Speaker.push(block)
+                want -= sound.BLOCK.to_i32()
+            }
+        }
+    }
+    Speaker.close()
+    std.sync.Channel.release(move ch)
+}
+
+/// What the player has set, from 0 to 10.
+@derive(Copy)
+pub struct Volumes { music: u32 = 7, effects: u32 = 8, muted: bool = false }
+
+pub fn Volumes.tell(v: Volumes, mut d: sound.Director) {
+    let on: f32 = if v.muted { 0.0 } else { 0.1 }
+    d.out.push(.Levels { music: v.music.to_f32() * on, effects: v.effects.to_f32() * on })
+}
+
+/// M mutes at any time. While paused, left and right set the music and up and down the effects.
+pub fn Volumes.keys(mut v: Volumes, i: Input, paused: bool, mut d: sound.Director) {
+    if i.hit(KEY_M) { v.muted = !v.muted } else if paused && i.hit(KEY_D | KEY_A | KEY_W | KEY_S) {
+        if i.hit(KEY_D) { v.music = std.num.min(v.music + 1, 10) }
+        if i.hit(KEY_A) && v.music > 0 { v.music -= 1 }
+        if i.hit(KEY_W) { v.effects = std.num.min(v.effects + 1, 10) }
+        if i.hit(KEY_S) && v.effects > 0 { v.effects -= 1 }
+        v.muted = false
+    } else { return }
+    v.tell(mut d)
+    d.ui(sound.UI_MOVE)
+}
+
+/// The line under the pause screen.
+pub fn Volumes.draw(v: Volumes, mut s: scene.Stage, sw: f32, sh: f32, k: f32) {
+    let line = if v.muted { "Sound off        M turns it on" } else { "A D  music ${v.music * 10}%        W S  effects ${v.effects * 10}%        M mutes" }
+    s.frame.text_mid(s.fonts, scene.BODY, line, sw * 0.5, sh * 0.865, 21.0 * k, scene.ink(0.82, 0.76, 0.64))
+}
+
+/// The camera as a pair of ears on the map.
+pub fn ears(c: scene.Camera) -> sound.Ears {
+    sound.Ears { pos: sim.v2(c.eye.x, 0.0 - c.eye.z), right: sim.v2(c.right.x, 0.0 - c.right.z) }
+}

@@ -1,0 +1,207 @@
+/// The rules around items: buying, selling, and using the one that has a key.
+namespace sim
+
+/// How near the fountain you must be to trade, and to be healed by it.
+pub const FOUNTAIN_R: f32 = 9.0
+
+/// The answer to "may I buy this?".
+@derive(Copy, Eq)
+pub enum Deal { Fine, Far, Twin, SecondActive, Full, Poor }
+
+/// Trade happens at your own fountain, or while you wait to come back to it.
+pub fn World.can_trade(w: World, h: u64) -> bool {
+    let u = w.units[w.heroes[h].unit.ix.to_u64()]
+    u.act is .Dead || u.pos.dist(fountain(u.team)) < FOUNTAIN_R
+}
+
+pub fn World.deal(w: World, h: u64, id: u64) -> Deal {
+    if !w.can_trade(h) { return .Far }
+    let d = item_def(id)
+    let room = false
+    for s in w.heroes[h].items {
+        if s == NO_ITEM {
+            room = true
+            continue
+        }
+        if s.to_u64() == id && !d.stacks() { return .Twin }
+        if d.effect.active() && item_def(s.to_u64()).effect.active() { return .SecondActive }
+    }
+    if !room { return .Full }
+    if w.heroes[h].gold < d.price { .Poor } else { .Fine }
+}
+
+pub fn World.buy(mut w: World, h: u64, id: u64) {
+    if id >= ITEMS || !(w.deal(h, id) is .Fine) { return }
+    for k in 0..SLOTS {
+        if w.heroes[h].items[k] != NO_ITEM { continue }
+        w.heroes[h].items[k] = id.to_u8()
+        w.heroes[h].gold -= item_def(id).price
+        w.refresh_hero(h)
+        w.emit(Event { what: .Bought, pos: w.units[w.heroes[h].unit.ix.to_u64()].pos, hero: h.to_u8(), ix: id.to_u8(), team: w.heroes[h].team })
+        return
+    }
+}
+
+pub fn World.sell(mut w: World, h: u64, slot: u64) {
+    if slot >= SLOTS || !w.can_trade(h) { return }
+    let id = w.heroes[h].items[slot]
+    if id == NO_ITEM { return }
+    w.heroes[h].items[slot] = NO_ITEM
+    w.heroes[h].gold += item_def(id.to_u64()).resale()
+    w.refresh_hero(h)
+    w.emit(Event { what: .Sold, pos: w.units[w.heroes[h].unit.ix.to_u64()].pos, hero: h.to_u8(), ix: id, team: w.heroes[h].team })
+}
+
+/// The carried item that has this effect.
+priv fn World.bearer(w: World, h: u64, e: Effect) -> Option<u64> {
+    for s in w.heroes[h].items { if s != NO_ITEM && item_def(s.to_u64()).effect == e { return .Some(s.to_u64()) } }
+    .None
+}
+
+/// How strongly an effect works for a champion: zero when they carry nothing that has it.
+pub fn World.effect(w: World, h: u64, e: Effect) -> f32 {
+    match w.bearer(h, e) { .Some(id) => item_def(id).amount, .None => 0.0 }
+}
+
+/// The item that answers to the item key.
+pub fn World.active_item(w: World, h: u64) -> Option<u64> {
+    for s in w.heroes[h].items { if s != NO_ITEM && item_def(s.to_u64()).effect.active() { return .Some(s.to_u64()) } }
+    .None
+}
+
+/// Seconds until this item can act again. The wait belongs to the champion, so selling an item and
+/// buying it back doesn't end it.
+pub fn World.item_wait(w: World, h: u64, id: u64) -> f32 {
+    match item_def(id).effect {
+        .Blink | .Toll | .Bloom => w.heroes[h].item_cool
+        .Stand => w.heroes[h].stand_cool
+        .Surge => w.heroes[h].surge_cool
+        _ => 0.0
+    }
+}
+
+/// Tells the picture and the sound that an item did its work.
+priv fn World.show_item(mut w: World, h: u64, id: u64, pos: V2) {
+    w.emit(Event { what: .ItemUsed, pos, hero: h.to_u8(), ix: id.to_u8(), team: w.heroes[h].team })
+}
+
+pub fn World.use_item(mut w: World, h: u64, i: u64, aim: f32) {
+    let u = w.units[i]
+    if w.heroes[h].item_cool > 0.0 || u.act is .Stagger | .Launched | .Down { return }
+    let .Some(id) = w.active_item(h) else { return }
+    let d = item_def(id)
+    match d.effect {
+        .Blink => {
+            // Through bodies, never through walls: stop at the last open ground.
+            let dir = from_angle(aim)
+            let to = u.pos
+            let far: f32 = 0.5
+            while far <= d.amount {
+                let p = u.pos.add(dir.mul(far))
+                if !w.map.fits(p, 0.45) { break }
+                to = p
+                far += 0.5
+            }
+            // A blink into a wall goes nowhere and costs nothing.
+            if to.dist(u.pos) < 1.0 { return }
+            w.units[i].pos = to
+            w.units[i].prev = to
+            w.units[i].facing = aim
+            w.heroes[h].path_t = 0.0
+        }
+        .Toll => {
+            let found: Vec<u64> = []
+            w.near(u.pos, TOLL_R, mut found)
+            let blow = Blow { from: w.ref_of(i), team: u.team, hero: h.to_u8(), origin: u.pos, damage: 40.0 + w.spirit_of(h), school: .Spirit, impact: 12.0, stun: d.amount, via: .Item }
+            for t in found { let _ = w.strike(t, blow) }
+        }
+        _ => {
+            for o in 0..w.heroes.len() {
+                let .Some(a) = w.live(w.heroes[o].unit) else { continue }
+                if w.heroes[o].team == u.team && w.units[a].pos.dist(u.pos) <= BLOOM_R { w.heal(a, w.units[a].max_hp * d.amount) }
+            }
+        }
+    }
+    w.heroes[h].item_cool = d.cooldown
+    w.show_item(h, id, w.units[i].pos)
+}
+
+pub fn World.heal(mut w: World, i: u64, n: f32) { w.units[i].hp = fmin(w.units[i].hp + n, w.units[i].max_hp) }
+
+/// Readies the next attack when a skill is cast.
+pub fn World.charge(mut w: World, h: u64) {
+    if w.heroes[h].surge_cool > 0.0 { return }
+    let .Some(id) = w.bearer(h, .Surge) else { return }
+    w.heroes[h].surge_t = 4.0
+    w.heroes[h].surge_cool = item_def(id).cooldown
+}
+
+/// Lightning on `i` and everyone beside it, if a skill has charged this champion's next attack.
+pub fn World.surge(mut w: World, h: u64, i: u64, b: Blow) {
+    if w.heroes[h].surge_t <= 0.0 { return }
+    let .Some(id) = w.bearer(h, .Surge) else { return }
+    w.heroes[h].surge_t = 0.0
+    let at = w.units[i].pos
+    let found: Vec<u64> = []
+    w.near(at, SURGE_R, mut found)
+    let bolt = Blow { from: b.from, team: b.team, hero: b.hero, origin: b.origin, damage: w.spirit_of(h) * item_def(id).amount, school: .Spirit, impact: 14.0, via: .Item }
+    w.show_item(h, id, at)
+    for t in found { let _ = w.strike(t, bolt) }
+}
+
+/// Keeps a champion on their feet through a blow that should have felled them, once in a while.
+pub fn World.stand(mut w: World, h: u64, i: u64) -> bool {
+    if w.heroes[h].stand_cool > 0.0 { return false }
+    let .Some(id) = w.bearer(h, .Stand) else { return false }
+    let d = item_def(id)
+    w.heroes[h].stand_cool = d.cooldown
+    w.units[i].hp = 1.0
+    w.units[i].shield = w.units[i].max_hp * d.amount
+    w.units[i].shield_t = 5.0
+    w.show_item(h, id, w.units[i].pos)
+    true
+}
+
+/// A bot's next errand at the fountain: the next thing on its list, or room for it.
+pub fn World.errand(mut w: World, h: u64) -> Orders {
+    let at = w.heroes[h].build_at.to_u64()
+    if at >= BUILD { return Orders {} }
+    let id = build_of(w.heroes[h].id.to_u64())[at].to_u64()
+    match w.deal(h, id) {
+        .Fine => {
+            w.heroes[h].build_at += 1
+            Orders { buy: id.to_u8() + 1 }
+        }
+        // Someone else shopped for this seat before the bot took it.
+        .Twin | .SecondActive => {
+            w.heroes[h].build_at += 1
+            Orders {}
+        }
+        .Full => {
+            let k = w.spare_slot(h)
+            if w.heroes[h].gold + w.slot_resale(h, k) >= item_def(id).price { Orders { sell: k.to_u8() + 1 } } else { Orders {} }
+        }
+        _ => Orders {}
+    }
+}
+
+/// The cheapest thing carried, which is the first to go.
+priv fn World.spare_slot(w: World, h: u64) -> u64 {
+    let best: u64 = 0
+    for k in 1..SLOTS { if w.slot_resale(h, k) < w.slot_resale(h, best) { best = k } }
+    best
+}
+
+/// What a slot would fetch; nothing for an empty one.
+priv fn World.slot_resale(w: World, h: u64, k: u64) -> f32 {
+    let id = w.heroes[h].items[k]
+    if id == NO_ITEM { 0.0 } else { item_def(id.to_u64()).resale() }
+}
+
+/// Whether a bot has the gold to make the walk home worth it.
+pub fn World.errand_ready(w: World, h: u64) -> bool {
+    let at = w.heroes[h].build_at.to_u64()
+    if at >= BUILD { return false }
+    let price = item_def(build_of(w.heroes[h].id.to_u64())[at].to_u64()).price
+    w.heroes[h].gold + w.slot_resale(h, w.spare_slot(h)) >= fmax(price, 700.0)
+}

@@ -32,12 +32,19 @@ pub const KEY_SHIFT: u64 = 512
 pub const KEY_TAB: u64 = 1024
 pub const KEY_ESC: u64 = 2048
 pub const KEY_RETURN: u64 = 4096
-pub const KEY_1: u64 = 8192
-pub const KEY_2: u64 = 16384
-pub const KEY_3: u64 = 32768
 pub const KEY_LEFT_CLICK: u64 = 65536
 pub const KEY_RIGHT_CLICK: u64 = 131072
 pub const KEY_BACK: u64 = 262144
+pub const KEY_B: u64 = 524288
+pub const KEY_F: u64 = 1048576
+pub const KEY_UP: u64 = 2097152
+pub const KEY_LEFT: u64 = 4194304
+pub const KEY_DOWN: u64 = 8388608
+pub const KEY_RIGHT: u64 = 16777216
+/// The number keys 1 to 6 are six bits from here up.
+pub const KEY_1: u64 = 33554432
+/// High up, clear of keys added in between.
+pub const KEY_M: u64 = 1099511627776
 
 pub extern service Host {
     fn open(w: u32, h: u32, shot: u32) -> i32 = "ab_open"

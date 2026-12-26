@@ -1,0 +1,196 @@
+/// The twenty things the quartermaster sells. Every item is a row of data; `trade.blood` and
+/// `combat.blood` run them.
+namespace sim
+
+pub const ITEMS: u64 = 20
+pub const SLOTS: u64 = 6
+/// An empty slot.
+pub const NO_ITEM: u8 = 255
+
+/// How the shop groups its goods. Basics carry no effect, crafted goods and great works carry one each.
+@derive(Copy, Eq)
+pub enum Tier { Basic, Crafted, Great }
+
+/// The one special thing an item does. `ItemDef.amount` says how much.
+@derive(Copy, Eq)
+pub enum Effect {
+    Plain
+    /// Part of the damage of attacks and skills comes back as health.
+    Leech
+    /// Added to the chance of a critical blow.
+    Crit
+    /// Light and heavy attacks reach further by this part.
+    Reach
+    /// Skills cool faster by this part.
+    Haste
+    /// Skills set bodies alight, for this part of your spirit every second.
+    Burn
+    /// This part of a blow goes back to whoever struck it.
+    Thorns
+    /// Champions of your side near you regain this part of their health every second.
+    Mend
+    /// The dash comes back sooner by this part.
+    Dash
+    /// Extra damage against bodies below `FALTER` of their health.
+    Execute
+    /// After a skill, your next attack calls lightning worth this many times your spirit.
+    Surge
+    /// A blow that would fell you leaves you standing behind a shield of this part of your health.
+    Stand
+    // The rest are used with a key.
+    /// Step this many metres in a blink.
+    Blink
+    /// Stun everyone near for this long.
+    Toll
+    /// Give champions of your side this part of their health.
+    Bloom
+}
+
+pub const FALTER: f32 = 0.35
+pub const MEND_R: f32 = 10.0
+pub const SURGE_R: f32 = 4.5
+pub const TOLL_R: f32 = 7.0
+pub const BLOOM_R: f32 = 12.0
+
+/// Whether the item does its work when its key is pressed. A champion carries at most one of these.
+pub fn Effect.active(e: Effect) -> bool { e is .Blink | .Toll | .Bloom }
+
+@derive(Copy)
+pub struct ItemDef {
+    tier: Tier = Tier.Basic
+    price: f32
+    power: f32 = 0.0
+    spirit: f32 = 0.0
+    hp: f32 = 0.0
+    armor: f32 = 0.0
+    ward: f32 = 0.0
+    /// Health a second.
+    regen: f32 = 0.0
+    speed: f32 = 0.0
+    effect: Effect = Effect.Plain
+    amount: f32 = 0.0
+    /// Seconds before the effect can happen again.
+    cooldown: f32 = 0.0
+}
+
+/// Plain goods stack. Footwear and anything with an effect is one to a champion.
+pub fn ItemDef.stacks(d: ItemDef) -> bool { d.effect is .Plain && d.speed == 0.0 }
+pub fn ItemDef.resale(d: ItemDef) -> f32 { d.price * 0.5 }
+
+pub fn item_def(id: u64) -> ItemDef {
+    match id {
+        0 => ItemDef { price: 325.0, power: 10.0 }
+        1 => ItemDef { price: 300.0, hp: 190.0 }
+        2 => ItemDef { price: 350.0, armor: 15.0, ward: 13.0 }
+        3 => ItemDef { price: 325.0, spirit: 13.0 }
+        4 => ItemDef { price: 300.0, speed: 0.55 }
+        5 => ItemDef { price: 275.0, regen: 6.0 }
+
+        6 => ItemDef { tier: .Crafted, price: 1300.0, power: 12.0, hp: 110.0, effect: .Leech, amount: 0.04 }
+        7 => ItemDef { tier: .Crafted, price: 1350.0, power: 18.0, effect: .Crit, amount: 0.12 }
+        8 => ItemDef { tier: .Crafted, price: 1200.0, power: 11.0, spirit: 11.0, effect: .Reach, amount: 0.2 }
+        9 => ItemDef { tier: .Crafted, price: 1250.0, spirit: 18.0, effect: .Haste, amount: 0.18 }
+        10 => ItemDef { tier: .Crafted, price: 1350.0, spirit: 18.0, hp: 120.0, effect: .Burn, amount: 0.18 }
+        11 => ItemDef { tier: .Crafted, price: 1350.0, armor: 18.0, hp: 170.0, effect: .Thorns, amount: 0.2 }
+        12 => ItemDef { tier: .Crafted, price: 1150.0, spirit: 12.0, hp: 150.0, effect: .Mend, amount: 0.01 }
+        13 => ItemDef { tier: .Crafted, price: 1100.0, power: 8.0, speed: 0.8, effect: .Dash, amount: 0.35 }
+
+        14 => ItemDef { tier: .Great, price: 3800.0, power: 36.0, effect: .Execute, amount: 0.25 }
+        15 => ItemDef { tier: .Great, price: 3700.0, spirit: 38.0, hp: 120.0, effect: .Surge, amount: 1.2, cooldown: 4.0 }
+        16 => ItemDef { tier: .Great, price: 3600.0, hp: 480.0, armor: 16.0, ward: 16.0, effect: .Stand, amount: 0.25, cooldown: 90.0 }
+        17 => ItemDef { tier: .Great, price: 3100.0, power: 18.0, spirit: 18.0, speed: 0.3, effect: .Blink, amount: 9.0, cooldown: 14.0 }
+        18 => ItemDef { tier: .Great, price: 3500.0, spirit: 18.0, hp: 300.0, armor: 12.0, effect: .Toll, amount: 1.0, cooldown: 30.0 }
+        _ => ItemDef { tier: .Great, price: 3300.0, spirit: 26.0, hp: 250.0, regen: 5.0, effect: .Bloom, amount: 0.3, cooldown: 28.0 }
+    }
+}
+
+pub fn item_name(id: u64) -> str {
+    match id {
+        0 => "Whetstone Charm", 1 => "Quilted Coat", 2 => "Lamellar Vest", 3 => "Prayer Slip", 4 => "Straw Sandals", 5 => "Ginseng Root"
+        6 => "Leech-Silk Wraps", 7 => "Fox-Tooth Knife", 8 => "Kestrel Cord", 9 => "Cicada Husk"
+        10 => "Ember Censer", 11 => "Bramble Mail", 12 => "Lotus Bowl", 13 => "Swallow Boots"
+        14 => "Widow's Moon", 15 => "Thunderhead Seal", 16 => "Mountain's Oath"
+        17 => "Crane-Step Fan", 18 => "Drowned Gong", _ => "Kindred Lantern"
+    }
+}
+
+pub fn item_blurb(id: u64) -> str {
+    match id {
+        0 => "A river stone on a red cord. Every soldier swears by theirs."
+        1 => "Nine layers of cotton and one of somebody's luck."
+        2 => "Lacquered scales, laced by hand and patched by many."
+        3 => "Ink, ash and a name you have to say under your breath."
+        4 => "Woven the night before a march and worn out the day after."
+        5 => "Bitter, stringy, and shaped a little too much like a man."
+        6 => "It drinks what your blade spills and passes on your share."
+        7 => "Small, crooked and always pointed at something soft."
+        8 => "Spun from a hawk's moult. What it is tied to flies true."
+        9 => "The singer has left it. The song has not."
+        10 => "It burns without coal. Do not ask the monks what it burns."
+        11 => "The smith hated being hugged."
+        12 => "Rain gathers in it even when there has been no rain."
+        13 => "They have never once touched a puddle."
+        14 => "A thin bright curve for those already kneeling."
+        15 => "Pressed into a storm's own wax before it had set."
+        16 => "It was asked to stand here, and it said yes."
+        17 => "Open it in one place. Close it in another."
+        18 => "They hauled it from the river still ringing."
+        _ => "Lit from the hearth of a house that is no longer there."
+    }
+}
+
+priv fn percent(part: f32) -> str { "${(part * 100.0 + 0.5).to_u64()}%" }
+
+/// Tenths, for numbers too small to round.
+priv fn tenths(v: f32) -> str {
+    let n = (v * 10.0 + 0.5).to_u64()
+    if n % 10 == 0 { "${n / 10}" } else { "${n / 10}.${n % 10}" }
+}
+
+/// What the effect does, in the item's own numbers.
+pub fn effect_text(d: ItemDef) -> str {
+    match d.effect {
+        .Plain => ""
+        .Leech => "Attacks and skills give back ${percent(d.amount)} of their damage as health."
+        .Crit => "Critical blows come ${percent(d.amount)} more often."
+        .Reach => "Light and heavy attacks reach ${percent(d.amount)} further."
+        .Haste => "Skills cool ${percent(d.amount)} sooner."
+        .Burn => "Skills set enemies alight: ${percent(d.amount)} of your spirit a second, for three seconds."
+        .Thorns => "Whoever strikes you takes back ${percent(d.amount)} of the blow."
+        .Mend => "You and champions near you regain ${tenths(d.amount * 100.0)}% of their health a second."
+        .Dash => "Your dash is ready ${percent(d.amount)} sooner."
+        .Execute => "${percent(d.amount)} more damage to enemies below ${percent(FALTER)} health."
+        .Surge => "After a skill, your next attack calls lightning on the target and everyone beside it. Every ${tenths(d.cooldown)} s at most."
+        .Stand => "A blow that would fell you leaves you standing, shielded for ${percent(d.amount)} of your health. Every ${tenths(d.cooldown)} s at most."
+        .Blink => "Vanish, and appear ${tenths(d.amount)} metres the way you are heading. Ready again after ${tenths(d.cooldown)} s."
+        .Toll => "Stun everyone within ${tenths(TOLL_R)} metres for ${tenths(d.amount)} s. Ready again after ${tenths(d.cooldown)} s."
+        .Bloom => "Heal yourself and champions within ${tenths(BLOOM_R)} metres by ${percent(d.amount)} of their health. Ready again after ${tenths(d.cooldown)} s."
+    }
+}
+
+/// The item's stats, one line each.
+pub fn stat_lines(d: ItemDef) -> Vec<str> {
+    let out: Vec<str> = []
+    if d.power > 0.0 { out.push("+${tenths(d.power)} attack") }
+    if d.spirit > 0.0 { out.push("+${tenths(d.spirit)} spirit") }
+    if d.hp > 0.0 { out.push("+${tenths(d.hp)} health") }
+    if d.armor > 0.0 { out.push("+${tenths(d.armor)} armour") }
+    if d.ward > 0.0 { out.push("+${tenths(d.ward)} ward") }
+    if d.regen > 0.0 { out.push("+${tenths(d.regen)} health a second") }
+    if d.speed > 0.0 { out.push("+${percent(d.speed / 7.0)} speed") }
+    move out
+}
+
+pub const BUILD: u64 = 8
+
+/// What a bot buys, in order. The basics at the front make room for the rest.
+pub fn build_of(id: u64) -> [u8; 8] {
+    match id {
+        0 => [1, 0, 6, 11, 18, 14, 16, 8]
+        1 => [0, 1, 6, 11, 16, 14, 7, 17]
+        2 => [2, 5, 11, 6, 16, 18, 14, 13]
+        3 => [3, 3, 9, 10, 15, 17, 16, 12]
+        4 => [0, 4, 7, 8, 17, 14, 6, 13]
+        _ => [3, 1, 9, 11, 19, 16, 12, 15]
+    }
+}

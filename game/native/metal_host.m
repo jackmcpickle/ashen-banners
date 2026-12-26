@@ -391,10 +391,10 @@ static uint64_t key_bit(unsigned short code) {
         case 0: return 2;         // A
         case 1: return 4;         // S
         case 2: return 8;         // D
-        case 126: return 1;       // arrows walk too
-        case 123: return 2;
-        case 125: return 4;
-        case 124: return 8;
+        case 126: return 1 << 21; // up
+        case 123: return 1 << 22; // left
+        case 125: return 1 << 23; // down
+        case 124: return 1 << 24; // right
         case 12: return 16;       // Q
         case 14: return 32;       // E
         case 15: return 64;       // R
@@ -403,10 +403,16 @@ static uint64_t key_bit(unsigned short code) {
         case 48: return 1024;     // tab
         case 53: return 2048;     // escape
         case 36: case 76: return 4096;  // return, enter
-        case 18: return 8192;     // 1
-        case 19: return 16384;    // 2
-        case 20: return 32768;    // 3
+        case 11: return 1 << 19;  // B
+        case 3: return 1 << 20;   // F
+        case 18: return 1 << 25;  // 1
+        case 19: return 1 << 26;  // 2
+        case 20: return 1 << 27;  // 3
+        case 21: return 1 << 28;  // 4
+        case 23: return 1 << 29;  // 5
+        case 22: return 1 << 30;  // 6
         case 51: return 262144;   // backspace
+        case 46: return 1ull << 40;  // M
         default: return 0;
     }
 }

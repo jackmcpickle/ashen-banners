@@ -147,9 +147,37 @@ priv fn World.front(w: World, team: Team, lane: u8) -> V2 {
     at
 }
 
+/// Whether the item key would blink right now.
+priv fn World.can_blink(w: World, h: u64) -> bool {
+    if w.heroes[h].item_cool > 0.0 { return false }
+    match w.active_item(h) { .Some(id) => item_def(id).effect is .Blink, .None => false }
+}
+
+/// Whether now is a good moment for a gong or a lantern. A blink depends on where the bot is going.
+priv fn World.item_helps(w: World, h: u64, i: u64, foe_near: f32, crowd: u64) -> bool {
+    if w.heroes[h].item_cool > 0.0 { return false }
+    let .Some(id) = w.active_item(h) else { return false }
+    match item_def(id).effect {
+        .Toll => foe_near < TOLL_R - 1.0 || crowd >= 6
+        .Bloom => {
+            for o in w.heroes {
+                let .Some(a) = w.live(o.unit) else { continue }
+                let v = w.units[a]
+                if o.team == w.heroes[h].team && v.pos.dist(w.units[i].pos) <= BLOOM_R && v.hp < v.max_hp * 0.55 && v.since_hit < 4.0 { return true }
+            }
+            false
+        }
+        _ => false
+    }
+}
+
 /// Bots choose a plan a few times a second and steer every step in between.
 pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
-    let .Some(i) = w.live(w.heroes[h].unit) else { return }
+    let .Some(i) = w.live(w.heroes[h].unit) else {
+        // Spend the wait at the shop.
+        w.heroes[h].orders = w.errand(h)
+        return
+    }
     w.heroes[h].think -= DT
     if w.heroes[h].think > 0.0 {
         // Presses last one step; walking and aim carry over.
@@ -161,19 +189,14 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let team = u.team
     let id = w.heroes[h].id.to_u64()
     let life = u.hp / u.max_hp
-    let o = Orders { aim: w.heroes[h].orders.aim }
+    let o = Orders { aim: w.heroes[h].orders.aim, ..w.errand(h) }
     let ranged = id == 3 || id == 4
     let base = fountain(team)
-
-    // Spend while standing at the forge.
-    if u.pos.dist(base) < 9.0 {
-        let want: u8 = ((w.heroes[h].forged[0] + w.heroes[h].forged[1] + w.heroes[h].forged[2]).to_u64() % 3).to_u8() + 1
-        o.buy = want
-    }
 
     w.near(u.pos, 13.0, mut found)
     let foes: u64 = 0
     let foe_heroes: u64 = 0
+    let foe_near: f32 = 100.0
     let friends: u64 = 0
     let tower: Option<u64> = .None
     let mark: Option<u64> = .None
@@ -194,6 +217,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
         if v.kind.fixed() { d += 6.0 } else { foes += 1 }
         if v.kind is .Hero {
             foe_heroes += 1
+            foe_near = fmin(foe_near, d)
             d -= if v.hp / v.max_hp < 0.4 { 5.0 } else { 1.5 }
         }
         if d < md {
@@ -212,6 +236,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
         o.walk = w.route(h, i, base)
         o.aim = o.walk.angle()
         if foes > 0 && w.heroes[h].dash_cool <= 0.0 { o.dash = true }
+        o.use_item = w.item_helps(h, i, foe_near, crowd) || (foes > 0 && w.can_blink(h))
         if crowd > 0 && w.heroes[h].cool[1] <= 0.0 && id != 4 { o.skill = 2 }
         w.heroes[h].orders = o
         return
@@ -240,6 +265,13 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
             o.light = false
             o.heavy = false
         }
+        o.use_item = w.item_helps(h, i, foe_near, crowd)
+        if v.kind is .Hero && !danger && w.can_blink(h) {
+            if ranged && d < 3.5 {
+                // Too close for a bow: be somewhere else.
+                o = Orders { aim: wrap_angle(o.aim + PI), use_item: true, buy: o.buy, sell: o.sell }
+            } else if !ranged && d > 4.0 && d < 10.0 && v.hp / v.max_hp < 0.45 { o.use_item = true }
+        }
         if danger && d > want { o.walk = w.route(h, i, base) }
         w.heroes[h].plan = if w.heroes[h].plan is .Hunt { .Hunt } else { .Fight }
         w.heroes[h].orders = o
@@ -267,8 +299,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     w.heroes[h].plan = if hunting { .Hunt } else { .March }
     if danger { goal = citadel_pos(team) }
     // Go home to spend a fat purse when nothing is happening.
-    let rank = (w.heroes[h].forged[0] + w.heroes[h].forged[1] + w.heroes[h].forged[2]).to_u64()
-    if rank < 18 && w.heroes[h].gold > forge_cost((rank / 3).to_u8()) * 1.8 && foe_heroes == 0 { goal = base }
+    if w.errand_ready(h) && foe_heroes == 0 { goal = base }
     let hold: f32 = if hunting || goal.dist(base) < 1.0 { 1.0 } else { 2.5 }
     if u.pos.dist(goal) > hold {
         o.walk = w.route(h, i, goal)

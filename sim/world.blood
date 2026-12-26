@@ -16,7 +16,7 @@ pub struct Hero {
     bot: bool
     level: u32 = 1
     xp: f32 = 0.0
-    gold: f32 = 300.0
+    gold: f32 = 350.0
     fury: f32 = 0.0
     cool: [f32; 3]
     dash_cool: f32 = 0.0
@@ -33,8 +33,16 @@ pub struct Hero {
     streak: u32 = 0
     streak_t: f32 = 0.0
     respawn: f32 = 0.0
-    /// Ranks of edge, plate and spirit.
-    forged: [u8; 3]
+    /// Item ids, or `NO_ITEM`.
+    items: [u8; 6]
+    /// Seconds until the item with a key, a last stand and a surge can happen again.
+    item_cool: f32 = 0.0
+    stand_cool: f32 = 0.0
+    surge_cool: f32 = 0.0
+    /// Seconds left to land the attack that a skill has charged.
+    surge_t: f32 = 0.0
+    /// How far a bot has come through its shopping list.
+    build_at: u8 = 0
     think: f32 = 0.0
     plan: Plan
     path: Vec<V2>
@@ -181,7 +189,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         let pos = hero_spawn(team, seat % 3)
         w.heroes.push(Hero {
             id, unit: NOBODY, team, lane, bot: seat != player,
-            cool: [0.0, 0.0, 0.0], forged: [0, 0, 0], plan: .March,
+            cool: [0.0, 0.0, 0.0], items: [NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM], plan: .March,
             path: [], path_goal: pos, orders: Orders {},
         })
         if w.spawn(Unit { kind: .Hero, team, hide: .Hero, hero: seat.to_u8(), lane, pos, radius: 0.5 }) is .Some(i) {
@@ -233,29 +241,45 @@ pub fn hero_spawn(team: Team, k: u64) -> V2 {
 pub fn fountain(team: Team) -> V2 { if team is .Jade { FOUNTAIN } else { mirror(FOUNTAIN) } }
 pub fn citadel_pos(team: Team) -> V2 { if team is .Jade { CITADEL } else { mirror(CITADEL) } }
 
-/// Works out a champion's numbers from level and forge ranks. Keeps missing health missing.
+/// Works out a champion's numbers from level and items. Keeps missing health missing.
 pub fn World.refresh_hero(mut w: World, h: u64) {
     let d = hero_def(w.heroes[h].id.to_u64())
     let lv = (w.heroes[h].level - 1).to_f32()
-    let edge = w.heroes[h].forged[0].to_f32()
-    let plate = w.heroes[h].forged[1].to_f32()
     let i = w.heroes[h].unit.ix.to_u64()
-    let hp = d.hp * (1.0 + lv * 0.085) + plate * 170.0
-    w.units[i].hp += hp - w.units[i].max_hp
+    let kit = w.kit(h)
+    let hp = d.hp * (1.0 + lv * 0.085) + kit.hp
+    if !(w.units[i].act is .Dead) { w.units[i].hp = fmax(w.units[i].hp + hp - w.units[i].max_hp, 1.0) }
     w.units[i].max_hp = hp
-    w.units[i].armor = d.armor + lv * 2.2 + plate * 9.0
-    w.units[i].ward = d.ward + lv * 1.8 + plate * 7.0
-    w.units[i].power = d.power * (1.0 + lv * 0.075) + edge * 11.0
-    w.units[i].speed = d.speed
+    w.units[i].armor = d.armor + lv * 2.2 + kit.armor
+    w.units[i].ward = d.ward + lv * 1.8 + kit.ward
+    w.units[i].power = d.power * (1.0 + lv * 0.075) + kit.power
+    w.units[i].speed = d.speed + kit.speed
     w.units[i].max_poise = d.poise * (1.0 + lv * 0.03)
+}
+
+/// The stats of everything a champion carries, added up.
+pub fn World.kit(w: World, h: u64) -> ItemDef {
+    let sum = ItemDef { price: 0.0 }
+    for s in w.heroes[h].items {
+        if s == NO_ITEM { continue }
+        let d = item_def(s.to_u64())
+        sum.price += d.price
+        sum.power += d.power
+        sum.spirit += d.spirit
+        sum.hp += d.hp
+        sum.armor += d.armor
+        sum.ward += d.ward
+        sum.regen += d.regen
+        sum.speed += d.speed
+    }
+    sum
 }
 
 pub fn World.spirit_of(w: World, h: u64) -> f32 {
     let d = hero_def(w.heroes[h].id.to_u64())
-    d.spirit * (1.0 + (w.heroes[h].level - 1).to_f32() * 0.08) + w.heroes[h].forged[2].to_f32() * 14.0
+    d.spirit * (1.0 + (w.heroes[h].level - 1).to_f32() * 0.08) + w.kit(h).spirit
 }
 
-pub fn forge_cost(rank: u8) -> f32 { 350.0 + rank.to_f32() * 275.0 }
 pub fn xp_need(level: u32) -> f32 { 130.0 + (level - 1).to_f32() * 95.0 }
 
 /// Rebuilds the bucket grid that every neighbour search uses.
