@@ -1,0 +1,441 @@
+/// From shapes to triangles.
+///
+///   let m = solid(Room { lo: v(-0.2, -0.2, -0.2), hi: v(0.2, 0.2, 0.2), cell: 0.004 }, { p => ball(p, 0.15) })
+///   m.paint({ s => Paint { col: v(0.1, 0.1, 0.1), mat: scene.STONE } })
+///   m.bind(0)
+///
+/// `solid` meshes a distance by dual contouring, which keeps edges and corners sharp. `cloth` and
+/// `strokes` make sheets and the embroidery on them, and `stud` places rivets. Give a bake (bake.blood)
+/// a list of such meshes. It thins them, so choose cells by the finest detail and not by the count.
+namespace tools.sculpt
+
+/// The box to look for the surface in, and how finely.
+@derive(Copy)
+pub struct Room {
+    lo: scene.V3
+    hi: scene.V3
+    cell: f32
+    /// How many times faster than true distance the function may change.
+    slack: f32 = 1.4
+}
+
+/// How the surface looks at a place, as `scene.Coat`. Colours are linear light.
+@derive(Copy)
+pub struct Paint {
+    col: scene.V3
+    /// One of the surfaces in scene/frame.blood, without PAINTED.
+    mat: f32 = 3.0
+    /// How far the team's colour tints it. Paint such places in a neutral light grey.
+    dye: f32 = 0.0
+    gloss: f32 = 0.5
+    glow: f32 = 0.0
+}
+
+/// Up to four bones and how much each pulls.
+@derive(Copy)
+pub struct Skin { bone: [u8; 4] = [0, 0, 0, 0], pull: [f32; 4] = [1.0, 0.0, 0.0, 0.0] }
+
+/// What a painter knows about a place on the surface.
+@derive(Copy)
+pub struct Spot {
+    p: scene.V3
+    n: scene.V3
+    /// 0 on a flat surface to 1 deep in a groove, and to 1 out on a sharp edge.
+    dent: f32 = 0.0
+    edge: f32 = 0.0
+    /// The place on a sheet, and whether this is its front (1), rim (0) or back (-1).
+    u: f32 = 0.0
+    v: f32 = 0.0
+    face: f32 = 1.0
+}
+
+/// A mesh before thinning, with a normal for every triangle.
+pub struct Raw {
+    spot: Vec<Spot>
+    coat: Vec<Paint>
+    skin: Vec<Skin>
+    tri: Vec<u32>
+    norm: Vec<scene.V3>
+    /// How much finer than the rest to keep it, for faces and hands.
+    care: f32 = 1.0
+    /// The last level of detail that has it. Rivets aren't worth drawing from afar.
+    last: u64 = 9
+    /// How far coarse levels push it out, in errors: thin cloth would else let its back show through.
+    puff: f32 = 0.0
+}
+
+pub fn Raw.new() -> Raw { Raw { spot: [], coat: [], skin: [], tri: [], norm: [] } }
+
+const NONE: u32 = 0xffffffff
+const SIDE: u64 = 8
+const EDGE: u64 = 9
+
+/// The way out from the surface at `p`, felt for over `h` metres.
+priv fn slope(p: scene.V3, h: f32, f: scene.V3 -> f32) -> scene.V3 {
+    let a = f(v(p.x + h, p.y - h, p.z - h))
+    let b = f(v(p.x - h, p.y - h, p.z + h))
+    let c = f(v(p.x - h, p.y + h, p.z - h))
+    let d = f(v(p.x + h, p.y + h, p.z + h))
+    v(a - b - c + d, c + d - a - b, b + d - a - c).norm()
+}
+
+/// The blocks of cells that the surface may pass through.
+struct Grid { room: Room, nb: [u64; 3], slot: Vec<u32>, val: Vec<f32>, cross: Vec<u32>, vert: Vec<u32> }
+
+priv fn Grid.at(g: Grid, i: u64, j: u64, k: u64) -> scene.V3 {
+    let r = g.room
+    v(r.lo.x + i.to_f32() * r.cell, r.lo.y + j.to_f32() * r.cell, r.lo.z + k.to_f32() * r.cell)
+}
+/// Finds the block of a cell and the cell's number in it.
+priv fn Grid.find(g: Grid, i: u64, j: u64, k: u64) -> (u32, u64) {
+    let (a, b, c) = (i / SIDE, j / SIDE, k / SIDE)
+    if a >= g.nb[0] || b >= g.nb[1] || c >= g.nb[2] { return (NONE, 0) }
+    (g.slot[(c * g.nb[1] + b) * g.nb[0] + a], (k % SIDE * SIDE + j % SIDE) * SIDE + i % SIDE)
+}
+priv fn Grid.crossing(g: Grid, i: u64, j: u64, k: u64, axis: u64) -> u32 {
+    let (s, c) = g.find(i, j, k)
+    if s == NONE { NONE } else { g.cross[(s.to_u64() * 512 + c) * 3 + axis] }
+}
+
+/// Meshes the surface where `f` is 0. Traps if the room is too small to hold it.
+pub fn solid(room: Room, f: scene.V3 -> f32) -> Raw {
+    let size = room.hi.sub(room.lo)
+    let n: [u64; 3] = [0, 0, 0]
+    let span = [size.x, size.y, size.z]
+    for a in 0..3u64 { n[a] = std.num.max((std.f32.ceil(span[a] / room.cell / 8.0)).to_u64(), 1) }
+    let g = Grid { room, nb: n, slot: Vec.filled<u32>(n[0] * n[1] * n[2], NONE), val: [], cross: [], vert: [] }
+    let home: Vec<[u64; 3]> = []
+    // Skip blocks whose middle is farther from the surface than their corners are from their middle.
+    let reach = room.cell * 4.0 * 1.7321 * room.slack
+    for c in 0..n[2] {
+        for b in 0..n[1] {
+            for a in 0..n[0] {
+                if ab(f(g.at(a * SIDE + 4, b * SIDE + 4, c * SIDE + 4))) > reach { continue }
+                let first = g.val.len()
+                let (low, high) = (false, false)
+                for k in 0..EDGE {
+                    for j in 0..EDGE {
+                        for i in 0..EDGE {
+                            let d = f(g.at(a * SIDE + i, b * SIDE + j, c * SIDE + k))
+                            if d < 0.0 { low = true } else { high = true }
+                            g.val.push(d)
+                        }
+                    }
+                }
+                if !(low && high) {
+                    g.val.truncate(first)
+                    continue
+                }
+                g.slot[(c * n[1] + b) * n[0] + a] = home.len().to_u32()
+                home.push([a * SIDE, b * SIDE, c * SIDE])
+            }
+        }
+    }
+    let count = home.len() * 512
+    g.cross = Vec.filled<u32>(count * 3, NONE)
+    g.vert = Vec.filled<u32>(count, NONE)
+    let feel = room.cell * 0.2
+    // Where the surface cuts each edge of the grid, and which way it faces there.
+    let cp: Vec<scene.V3> = []
+    let cn: Vec<scene.V3> = []
+    let step_: [u64; 3] = [1, EDGE, EDGE * EDGE]
+    for s in 0..home.len() {
+        for c in 0..512u64 {
+            let (i, j, k) = (c % SIDE, c / SIDE % SIDE, c / 64)
+            let at = s * 729 + (k * EDGE + j) * EDGE + i
+            let d0 = g.val[at]
+            for axis in 0..3u64 {
+                let d1 = g.val[at + step_[axis]]
+                if (d0 < 0.0) == (d1 < 0.0) { continue }
+                let p = g.at(home[s][0] + i, home[s][1] + j, home[s][2] + k)
+                let way = v(if axis == 0 { room.cell } else { 0.0 }, if axis == 1 { room.cell } else { 0.0 }, if axis == 2 { room.cell } else { 0.0 })
+                let (ta, tb, da, db) = (0.0f32, 1.0f32, d0, d1)
+                let t: f32 = 0.5
+                for turn in 0..4u64 {
+                    t = ta + (tb - ta) * sat(da / (da - db))
+                    if turn == 3 { break }
+                    // Halving now and then stops one end from sticking.
+                    if turn == 1 { t = (ta + tb) * 0.5 }
+                    let d = f(p.add(way.mul(t)))
+                    if (d < 0.0) == (da < 0.0) {
+                        ta = t
+                        da = d
+                    } else {
+                        tb = t
+                        db = d
+                    }
+                }
+                g.cross[(s * 512 + c) * 3 + axis] = cp.len().to_u32()
+                let hit = p.add(way.mul(t))
+                cp.push(hit)
+                cn.push(slope(hit, feel, f))
+            }
+        }
+    }
+    // One vertex in every cell that the surface cuts, where the planes it was cut along come closest to meeting.
+    let out = Raw.new()
+    for s in 0..home.len() {
+        for c in 0..512u64 {
+            let (i, j, k) = (home[s][0] + c % SIDE, home[s][1] + c / SIDE % SIDE, home[s][2] + c / 64)
+            let at = s * 729 + (c / 64 * EDGE + c / SIDE % SIDE) * EDGE + c % SIDE
+            let inside: u64 = 0
+            for z in 0..2u64 { for y in 0..2u64 { for x in 0..2u64 { if g.val[at + z * 81 + y * EDGE + x] < 0.0 { inside += 1 } } } }
+            if inside == 0 || inside == 8 { continue }
+            let found: [u32; 12] = [NONE; 12]
+            let m: u64 = 0
+            let mid = v(0.0, 0.0, 0.0)
+            for e in 0..12u64 {
+                let (axis, a, b) = (e / 4, e % 2, e / 2 % 2)
+                let x = match axis {
+                    0 => g.crossing(i, j + a, k + b, 0)
+                    1 => g.crossing(i + a, j, k + b, 1)
+                    _ => g.crossing(i + a, j + b, k, 2)
+                }
+                if x == NONE { continue }
+                found[m] = x
+                m += 1
+                mid = mid.add(cp[x.to_u64()])
+            }
+            if m == 0 { continue }
+            mid = mid.mul(1.0 / m.to_f32())
+            let (xx, xy, xz, yy, yz, zz) = (0.03f32, 0.0f32, 0.0f32, 0.03f32, 0.0f32, 0.03f32)
+            let b = v(0.0, 0.0, 0.0)
+            for e in 0..m {
+                let q = cn[found[e].to_u64()]
+                let d = q.dot(cp[found[e].to_u64()].sub(mid))
+                xx += q.x * q.x
+                xy += q.x * q.y
+                xz += q.x * q.z
+                yy += q.y * q.y
+                yz += q.y * q.z
+                zz += q.z * q.z
+                b = b.add(q.mul(d))
+            }
+            let (c0, c1, c2) = (yy * zz - yz * yz, xz * yz - xy * zz, xy * yz - xz * yy)
+            let det = xx * c0 + xy * c1 + xz * c2
+            let w = v(
+                b.x * c0 + b.y * c1 + b.z * c2
+                b.x * c1 + b.y * (xx * zz - xz * xz) + b.z * (xy * xz - xx * yz)
+                b.x * c2 + b.y * (xy * xz - xx * yz) + b.z * (xx * yy - xy * xy)
+            ).mul(1.0 / det)
+            let corner = g.at(i, j, k)
+            let p = mid.add(w)
+            p = v(lo(hi(p.x, corner.x), corner.x + room.cell), lo(hi(p.y, corner.y), corner.y + room.cell), lo(hi(p.z, corner.z), corner.z + room.cell))
+            let normal = slope(p, feel, f)
+            let h = room.cell * 2.5
+            g.vert[s * 512 + c] = out.spot.len().to_u32()
+            out.spot.push(Spot { p, n: normal, dent: sat(1.0 - f(p.add(normal.mul(h))) / h), edge: sat(1.0 + f(p.sub(normal.mul(h))) / h) })
+        }
+    }
+    // Every cut edge of the grid joins the four cells round it.
+    for s in 0..home.len() {
+        for c in 0..512u64 {
+            for axis in 0..3u64 {
+                if g.cross[(s * 512 + c) * 3 + axis] == NONE { continue }
+                let (i, j, k) = (home[s][0] + c % SIDE, home[s][1] + c / SIDE % SIDE, home[s][2] + c / 64)
+                let q: [u32; 4] = [NONE; 4]
+                let whole = true
+                for e in 0..4u64 {
+                    // Round the edge in the order of a right-handed turn.
+                    let (a, b): (u64, u64) = match e { 0 => (1, 1), 1 => (0, 1), 2 => (0, 0), _ => (1, 0) }
+                    let (x, y, z) = match axis { 0 => (0u64, a, b), 1 => (b, 0u64, a), _ => (a, b, 0u64) }
+                    if i < x || j < y || k < z {
+                        whole = false
+                        break
+                    }
+                    let (t, l) = g.find(i - x, j - y, k - z)
+                    q[e] = if t == NONE { NONE } else { g.vert[t.to_u64() * 512 + l] }
+                    if q[e] == NONE { whole = false }
+                }
+                // A hole: the room is too small, or the distance grows faster than `slack` allows.
+                if !whole {
+                    out.care = 0.0 - ab(out.care)
+                    continue
+                }
+                let at = s * 729 + (c / 64 * EDGE + c / SIDE % SIDE) * EDGE + c % SIDE
+                if g.val[at] >= 0.0 { q = [q[3], q[2], q[1], q[0]] }
+                out.quad(q)
+            }
+        }
+    }
+    for t in 0..out.tri.len() / 3 {
+        let (a, b, c) = (out.spot[out.tri[t * 3].to_u64()], out.spot[out.tri[t * 3 + 1].to_u64()], out.spot[out.tri[t * 3 + 2].to_u64()])
+        out.norm.push(slope(a.p.add(b.p).add(c.p).mul(1.0 / 3.0), feel, f))
+    }
+    move out
+}
+
+/// Splits four corners into two triangles, along the diagonal that bends them to suit the normals best.
+priv fn Raw.quad(mut m: Raw, q: [u32; 4]) {
+    let (a, b, c, d) = (m.spot[q[0].to_u64()], m.spot[q[1].to_u64()], m.spot[q[2].to_u64()], m.spot[q[3].to_u64()])
+    let one = lo(fits(a, b, c), fits(a, c, d))
+    let two = lo(fits(a, b, d), fits(b, c, d))
+    if one >= two { for k in [0u64, 1, 2, 0, 2, 3] { m.tri.push(q[k]) } } else { for k in [0u64, 1, 3, 1, 2, 3] { m.tri.push(q[k]) } }
+}
+priv fn fits(a: Spot, b: Spot, c: Spot) -> f32 { b.p.sub(a.p).cross(c.p.sub(a.p)).norm().dot(a.n.add(b.n).add(c.n).norm()) }
+
+pub fn Raw.paint(mut m: Raw, f: Spot -> Paint) {
+    m.coat.clear()
+    for s in m.spot { m.coat.push(f(s)) }
+}
+pub fn Raw.weigh(mut m: Raw, f: Spot -> Skin) {
+    m.skin.clear()
+    for s in m.spot { m.skin.push(f(s)) }
+}
+/// Hangs all of it on one bone.
+pub fn Raw.bind(mut m: Raw, bone: u64) { m.weigh({ _ => Skin { bone: [bone.to_u8(), 0, 0, 0] } }) }
+
+/// Moves and turns the mesh. `at` may have scale, but not a mirror.
+pub fn Raw.place(mut m: Raw, at: scene.Mat) {
+    let turn = scene.Mat { x: at.x.mul(1.0 / at.x.dot(at.x)), y: at.y.mul(1.0 / at.y.dot(at.y)), z: at.z.mul(1.0 / at.z.dot(at.z)), t: at.t }
+    for s in mut m.spot {
+        s.p = at.point(s.p)
+        s.n = turn.dir(s.n).norm()
+    }
+    for n in mut m.norm { n = turn.dir(n).norm() }
+}
+/// Its reflection in the plane Z = 0. `other` gives the bone on the far side of each bone.
+pub fn Raw.mirrored(m: Raw, other: u64 -> u64) -> Raw {
+    let o = m.clone()
+    for s in mut o.spot {
+        s.p.z = 0.0 - s.p.z
+        s.n.z = 0.0 - s.n.z
+    }
+    for n in mut o.norm { n.z = 0.0 - n.z }
+    for t in 0..o.tri.len() / 3 { o.tri.swap(t * 3 + 1, t * 3 + 2) }
+    for s in mut o.skin { for k in 0..4u64 { s.bone[k] = other(s.bone[k].to_u64()).to_u8() } }
+    move o
+}
+pub fn Raw.add(mut m: Raw, move o: Raw) {
+    let first = m.spot.len().to_u32()
+    for s in o.spot { m.spot.push(s) }
+    for s in o.coat { m.coat.push(s) }
+    for s in o.skin { m.skin.push(s) }
+    for t in o.tri { m.tri.push(t + first) }
+    for n in o.norm { m.norm.push(n) }
+}
+
+/// `n` + 1 even steps from 0 to 1, and a pair of lines close either side of each place in `hems`, so
+/// that a change of colour there comes out sharp.
+pub fn steps(n: u64, hems: [f32]) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..n + 1 {
+        let t = i.to_f32() / n.to_f32()
+        let near = false
+        for h in hems { if ab(h - t) < 0.3 / n.to_f32() && i > 0 && i < n { near = true } }
+        if !near { out.push(t) }
+    }
+    for h in hems {
+        out.push(h - 0.0015)
+        out.push(h + 0.0015)
+    }
+    out.sort_by({ (a: f32, b: f32) -> Ordering => a.cmp(b) })
+    move out
+}
+
+/// A sheet `thick` metres thick: `at` gives the place for each of `us` and `vs`. Its front faces the
+/// way of u turned towards v by the right hand.
+pub fn cloth(us: [f32], vs: [f32], thick: f32, at: (f32, f32) -> scene.V3) -> Raw {
+    let m = Raw.new()
+    let (nu, nv) = (us.len(), vs.len())
+    for face in [1.0f32, -1.0] {
+        for b in vs {
+            for a in us {
+                let n = sheet_way(a, b, at)
+                m.spot.push(Spot { p: at(a, b).add(n.mul(thick * 0.5 * face)), n: n.mul(face), u: a, v: b, face })
+            }
+        }
+    }
+    let back = (nu * nv).to_u32()
+    for j in 0..nv - 1 {
+        for i in 0..nu - 1 {
+            let a = (j * nu + i).to_u32()
+            let (b, c, d) = (a + 1, a + 1 + nu.to_u32(), a + nu.to_u32())
+            m.quad([a, b, c, d])
+            m.quad([a + back, d + back, c + back, b + back])
+        }
+    }
+    // The rim has corners of its own, so that it can be painted as an edge.
+    let round: Vec<u32> = []
+    for i in 0..nu - 1 { round.push(i.to_u32()) }
+    for j in 0..nv - 1 { round.push((j * nu + nu - 1).to_u32()) }
+    for i in 0..nu - 1 { round.push((nv * nu - 1 - i).to_u32()) }
+    for j in 0..nv - 1 { round.push(((nv - 1 - j) * nu).to_u32()) }
+    let first = m.spot.len().to_u32()
+    for k in 0..round.len() {
+        let s = m.spot[round[k].to_u64()]
+        let o = m.spot[(round[k] + back).to_u64()]
+        let way = m.spot[round[(k + 1) % round.len()].to_u64()].p.sub(m.spot[round[(k + round.len() - 1) % round.len()].to_u64()].p)
+        let n = way.cross(s.n).norm()
+        m.spot.push(Spot { face: 0.0, n, ..s })
+        m.spot.push(Spot { face: 0.0, n, ..o })
+    }
+    let r = round.len().to_u32()
+    for k in 0..r {
+        let (a, b) = (first + k * 2, first + (k + 1) % r * 2)
+        m.quad([a, a + 1, b + 1, b])
+    }
+    m.face_normals()
+    m.puff = 0.8
+    move m
+}
+priv fn sheet_way(a: f32, b: f32, at: (f32, f32) -> scene.V3) -> scene.V3 {
+    let h: f32 = 0.002
+    at(a + h, b).sub(at(a - h, b)).cross(at(a, b + h).sub(at(a, b - h))).norm()
+}
+priv fn Raw.face_normals(mut m: Raw) {
+    m.norm.clear()
+    for t in 0..m.tri.len() / 3 {
+        let (a, b, c) = (m.spot[m.tri[t * 3].to_u64()], m.spot[m.tri[t * 3 + 1].to_u64()], m.spot[m.tri[t * 3 + 2].to_u64()])
+        m.norm.push(a.n.add(b.n).add(c.n).norm())
+    }
+}
+
+/// Embroidery: draws `line`, whose X and Y are places in the sheet and whose `r` is a half width in
+/// metres, `lift` above the sheet that `at` makes. The front of the sheet is the side it lies on, or
+/// the back if `lift` is negative.
+pub fn strokes(line: [Knot], lift: f32, at: (f32, f32) -> scene.V3) -> Raw {
+    let m = Raw.new()
+    let n = line.len()
+    let spots: Vec<(scene.V3, scene.V3)> = []
+    for k in line {
+        let up = sheet_way(k.p.x, k.p.y, at)
+        spots.push((at(k.p.x, k.p.y).add(up.mul(lift)), if lift < 0.0 { up.mul(-1.0) } else { up }))
+    }
+    for i in 0..n {
+        let way = spots[std.num.min(i + 1, n - 1)].0.sub(spots[if i == 0 { 0 } else { i - 1 }].0)
+        let side = spots[i].1.cross(way).norm().mul(line[i].r)
+        let t = i.to_f32() / (n - 1).to_f32()
+        m.spot.push(Spot { p: spots[i].0.add(side), n: spots[i].1, u: line[i].p.x, v: line[i].p.y, edge: t })
+        m.spot.push(Spot { p: spots[i].0.sub(side), n: spots[i].1, u: line[i].p.x, v: line[i].p.y, edge: t })
+    }
+    for i in 0..(n - 1).to_u32() { m.quad([i * 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]) }
+    m.face_normals()
+    m.last = 1
+    m.puff = 2.0
+    move m
+}
+
+/// A rivet: a dome of radius `r` and height `h` on the surface at `p`, facing `n`.
+pub fn Raw.stud(mut m: Raw, p: scene.V3, n: scene.V3, r: f32, h: f32, sides: u64) {
+    let at = frame(p, n, if ab(n.y) < 0.8 { v(0.0, 1.0, 0.0) } else { v(1.0, 0.0, 0.0) })
+    let first = m.spot.len().to_u32()
+    for ring_ in 0..2u64 {
+        let (wide, high): (f32, f32) = if ring_ == 0 { (r, 0.0) } else { (r * 0.68, h * 0.75) }
+        for k in 0..sides {
+            let (s, c) = std.f32.sin_cos(k.to_f32() / sides.to_f32() * sim.TAU)
+            m.spot.push(Spot { p: at.point(v(c * wide, high, s * wide)), n: at.dir(v(c, if ring_ == 0 { 0.25 } else { 0.9 }, s)).norm() })
+        }
+    }
+    m.spot.push(Spot { p: at.point(v(0.0, h, 0.0)), n: at.y })
+    let s = sides.to_u32()
+    let from = m.tri.len() / 3
+    for k in 0..s {
+        let j = (k + 1) % s
+        for i in [k, s + k, j, j, s + k, s + j, s + k, s * 2, s + j] { m.tri.push(first + i) }
+    }
+    for t in from..m.tri.len() / 3 {
+        let (a, b, c) = (m.spot[m.tri[t * 3].to_u64()], m.spot[m.tri[t * 3 + 1].to_u64()], m.spot[m.tri[t * 3 + 2].to_u64()])
+        m.norm.push(a.n.add(b.n).add(c.n).norm())
+    }
+}

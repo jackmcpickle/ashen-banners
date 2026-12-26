@@ -1,0 +1,335 @@
+/// Sculpting. A sculpture is made of parts; each is a function from a place to its signed distance
+/// from the surface (negative inside), or a sheet of cloth. This file has the shapes to build those
+/// functions from; mesher.blood turns them into triangles. See `Room` there for how to start.
+///
+/// Metres, +Y up. Distances may be a little wrong, but must never grow faster than a metre per metre
+/// times the part's `slack`, or the mesher will miss pieces.
+namespace tools.sculpt
+
+pub fn v(x: f32, y: f32, z: f32) -> scene.V3 { scene.V3 { x, y, z } }
+pub fn ab(x: f32) -> f32 { std.f32.abs(x) }
+pub fn lo(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+pub fn hi(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+pub fn sat(x: f32) -> f32 { if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+/// 0 below `a`, 1 above `b`, eased between them. `a` may be the larger.
+pub fn step(a: f32, b: f32, x: f32) -> f32 {
+    let t = sat((x - a) / (b - a))
+    t * t * (3.0 - 2.0 * t)
+}
+/// A smooth bump: 1 at `at`, 0 from `half` away.
+pub fn bump(at: f32, half: f32, x: f32) -> f32 {
+    let t = sat(1.0 - ab(x - at) / half)
+    t * t * (3.0 - 2.0 * t)
+}
+priv fn len2(x: f32, y: f32) -> f32 { std.f32.sqrt(x * x + y * y) }
+
+// Joining shapes. `k` is how far from the seam the blend reaches.
+
+pub fn join(a: f32, b: f32) -> f32 { lo(a, b) }
+pub fn meet(a: f32, b: f32) -> f32 { hi(a, b) }
+pub fn cut(a: f32, b: f32) -> f32 { hi(a, -b) }
+pub fn blend(a: f32, b: f32, k: f32) -> f32 {
+    let h = hi(k - ab(a - b), 0.0) / k
+    lo(a, b) - h * h * k * 0.25
+}
+pub fn blend_meet(a: f32, b: f32, k: f32) -> f32 { -blend(-a, -b, k) }
+pub fn carve(a: f32, b: f32, k: f32) -> f32 { -blend(-a, b, k) }
+/// Joins with a rolled groove of radius `r` along the seam, as where muscle meets muscle.
+pub fn crease(a: f32, b: f32, r: f32) -> f32 { hi(lo(a, b), r - len2(a, b)) }
+/// A skin of thickness `t` either side of the surface.
+pub fn shell(d: f32, t: f32) -> f32 { ab(d) - t }
+
+// Solids round the origin. Move and turn them with `into`.
+
+pub fn ball(p: scene.V3, r: f32) -> f32 { p.length() - r }
+pub fn egg(p: scene.V3, r: scene.V3) -> f32 {
+    let a = v(p.x / r.x, p.y / r.y, p.z / r.z).length()
+    let b = v(p.x / (r.x * r.x), p.y / (r.y * r.y), p.z / (r.z * r.z)).length()
+    if b < 0.0001 { 0.0 - lo(r.x, lo(r.y, r.z)) } else { a * (a - 1.0) / b }
+}
+/// Half sizes `h`, with edges rounded by `r`.
+pub fn block(p: scene.V3, h: scene.V3, r: f32) -> f32 {
+    let q = v(ab(p.x) - h.x + r, ab(p.y) - h.y + r, ab(p.z) - h.z + r)
+    v(hi(q.x, 0.0), hi(q.y, 0.0), hi(q.z, 0.0)).length() + lo(hi(q.x, hi(q.y, q.z)), 0.0) - r
+}
+/// A round bar along Y of radius `r`, `h` to each end.
+pub fn drum(p: scene.V3, r: f32, h: f32, round: f32) -> f32 { rim(len2(p.x, p.z) - r, ab(p.y) - h, round) }
+/// Two distances at right angles, meeting in a rounded edge.
+pub fn rim(a: f32, b: f32, round: f32) -> f32 {
+    let (x, y) = (a + round, b + round)
+    len2(hi(x, 0.0), hi(y, 0.0)) + lo(hi(x, y), 0.0) - round
+}
+/// A ring round Y.
+pub fn ring(p: scene.V3, big: f32, small: f32) -> f32 { len2(len2(p.x, p.z) - big, p.y) - small }
+/// From `a` to `b`, `ra` wide at one end and `rb` at the other.
+pub fn limb(p: scene.V3, a: scene.V3, b: scene.V3, ra: f32, rb: f32) -> f32 {
+    let ab_ = b.sub(a)
+    let t = sat(p.sub(a).dot(ab_) / ab_.dot(ab_))
+    p.sub(a.add(ab_.mul(t))).length() - mix(ra, rb, t)
+}
+/// The place `p` as seen from inside the frame `m`, whose axes must be square and of length 1.
+pub fn into(m: scene.Mat, p: scene.V3) -> scene.V3 {
+    let q = p.sub(m.t)
+    v(q.dot(m.x), q.dot(m.y), q.dot(m.z))
+}
+/// A frame at `at` whose Y runs along `up` and whose X leans toward `front`.
+pub fn frame(at: scene.V3, up: scene.V3, front: scene.V3) -> scene.Mat {
+    let y = up.norm()
+    let z = front.cross(y).norm()
+    scene.Mat { x: y.cross(z), y, z, t: at }
+}
+
+// Repeated detail.
+
+/// The nearest of a row of places `gap` apart: its number, and how far from its middle `x` is.
+pub fn every(x: f32, gap: f32) -> (f32, f32) {
+    let k = std.f32.round(x / gap)
+    (k, x - k * gap)
+}
+/// Turns a place round Y into the nearest of `n` sectors: the sector's number and the place in it, facing +X.
+pub fn sector(p: scene.V3, n: f32) -> (f32, scene.V3) {
+    let wide = sim.TAU / n
+    let k = std.f32.round(std.f32.atan2(p.z, p.x) / wide)
+    let (s, c) = std.f32.sin_cos(k * wide)
+    (k, v(p.x * c + p.z * s, p.y, p.z * c - p.x * s))
+}
+
+// Chance, the same every time.
+
+@overflow(wrap)
+pub fn dice(x: i32, y: i32, z: i32) -> f32 {
+    let h = x.to_u32() * 374761393u32 + y.to_u32() * 668265263u32 + z.to_u32() * 2147483647u32
+    h = (h ^ (h >> 13)) * 1274126177u32
+    h = (h ^ (h >> 16)) * 2246822519u32
+    ((h ^ (h >> 15)) & 0xffffffu32).to_f32() / 16777216.0
+}
+/// Smooth noise in 0..1 with lumps a metre across.
+pub fn noise(p: scene.V3) -> f32 {
+    let (fx, fy, fz) = (std.f32.floor(p.x), std.f32.floor(p.y), std.f32.floor(p.z))
+    let (i, j, k) = (fx.to_i32(), fy.to_i32(), fz.to_i32())
+    let (a, b, c) = (p.x - fx, p.y - fy, p.z - fz)
+    let (u, s, t) = (a * a * (3.0 - 2.0 * a), b * b * (3.0 - 2.0 * b), c * c * (3.0 - 2.0 * c))
+    let y0 = mix(mix(dice(i, j, k), dice(i + 1, j, k), u), mix(dice(i, j + 1, k), dice(i + 1, j + 1, k), u), s)
+    let y1 = mix(mix(dice(i, j, k + 1), dice(i + 1, j, k + 1), u), mix(dice(i, j + 1, k + 1), dice(i + 1, j + 1, k + 1), u), s)
+    mix(y0, y1, t)
+}
+/// Noise with finer noise on it, in 0..1.
+pub fn rough(p: scene.V3, layers: u64) -> f32 {
+    let (sum, size, all, q) = (0.0f32, 1.0f32, 0.0f32, p)
+    for _ in 0..layers {
+        sum += noise(q) * size
+        all += size
+        size *= 0.5
+        q = q.mul(2.03).add(v(17.1, 5.3, 9.7))
+    }
+    sum / all
+}
+/// Broken cells about a metre across, for cracks and boulders: the distance to the nearest seam
+/// between two cells, and a number in 0..1 that belongs to the cell.
+pub fn cells(p: scene.V3) -> (f32, f32) {
+    let (i, j, k) = (std.f32.floor(p.x).to_i32(), std.f32.floor(p.y).to_i32(), std.f32.floor(p.z).to_i32())
+    let (best, next, id) = (9.0f32, 9.0f32, 0.0f32)
+    for n in 0..27i32 {
+        let (a, b, c) = (i + n % 3 - 1, j + n / 3 % 3 - 1, k + n / 9 - 1)
+        let q = v(a.to_f32() + dice(a, b, c), b.to_f32() + dice(b, c, a + 71), c.to_f32() + dice(c, a + 37, b))
+        let d = q.sub(p).length()
+        if d < best {
+            next = best
+            best = d
+            id = dice(a + 5, b, c)
+        } else if d < next { next = d }
+    }
+    ((next - best) * 0.5, id)
+}
+
+// Sweeps along a curve: tubes, sashes, locks of hair, horns, scrollwork.
+
+/// A place on a curve: `r` is the half width across, `q` the half thickness along `up`.
+@derive(Copy)
+pub struct Knot { p: scene.V3, r: f32, q: f32, up: scene.V3 = scene.V3 { x: 0.0, y: 1.0, z: 0.0 } }
+
+pub struct Curve { k: Vec<Knot>, reach: f32, mid: scene.V3 }
+
+/// Where a place lies against a curve.
+@derive(Copy)
+pub struct Near {
+    /// 0 at the start of the curve, 1 at its end.
+    t: f32
+    /// Offset from the curve: across it, along `up`, and beyond its ends.
+    side: f32
+    rise: f32
+    past: f32
+    r: f32
+    q: f32
+    far: f32
+}
+
+/// A smooth curve through `knots`, in `n` straight pieces between each two.
+pub fn curve(knots: [Knot], n: u64) -> Curve {
+    let out: Vec<Knot> = []
+    let last = knots.len() - 1
+    for i in 0..last {
+        let (a, b, c, d) = (knots[if i == 0 { 0 } else { i - 1 }], knots[i], knots[i + 1], knots[std.num.min(i + 2, last)])
+        for j in 0..n {
+            let t = j.to_f32() / n.to_f32()
+            let (t2, t3) = (t * t, t * t * t)
+            let (wa, wb, wc, wd) = ((2.0 * t2 - t3 - t) * 0.5, (3.0 * t3 - 5.0 * t2 + 2.0) * 0.5, (4.0 * t2 - 3.0 * t3 + t) * 0.5, (t3 - t2) * 0.5)
+            out.push(Knot {
+                p: a.p.mul(wa).add(b.p.mul(wb)).add(c.p.mul(wc)).add(d.p.mul(wd))
+                r: hi(a.r * wa + b.r * wb + c.r * wc + d.r * wd, 0.0002), q: hi(a.q * wa + b.q * wb + c.q * wc + d.q * wd, 0.0002)
+                up: b.up.mix(c.up, t).norm()
+            })
+        }
+    }
+    out.push(knots[last])
+    polyline(move out)
+}
+
+/// The curve made of straight pieces between `k`.
+pub fn polyline(move k: Vec<Knot>) -> Curve {
+    let mid = v(0.0, 0.0, 0.0)
+    for a in k { mid = mid.add(a.p.mul(1.0 / k.len().to_f32())) }
+    let reach: f32 = 0.0
+    for a in k { reach = hi(reach, a.p.sub(mid).length() + hi(a.r, a.q)) }
+    Curve { k: move k, reach, mid }
+}
+
+/// A flat scroll in the XY plane that winds from radius `r0` in to `r1` over `turns`, starting at
+/// angle `a0`; negative turns wind clockwise. It starts `w0` wide and ends `w1` wide.
+pub fn scroll(at: scene.V3, r0: f32, r1: f32, a0: f32, turns: f32, w0: f32, w1: f32, thick: f32) -> Vec<Knot> {
+    let n: u64 = 8 + (ab(turns) * 16.0).to_u64()
+    let out: Vec<Knot> = []
+    for i in 0..n + 1 {
+        let t = i.to_f32() / n.to_f32()
+        let (s, c) = std.f32.sin_cos(a0 + turns * sim.TAU * t)
+        let r = mix(r0, r1, t * (2.0 - t) * 0.5 + t * 0.5)
+        out.push(Knot { p: at.add(v(c * r, s * r, 0.0)), r: mix(w0, w1, t), q: thick, up: v(0.0, 0.0, 1.0) })
+    }
+    move out
+}
+
+pub fn Curve.near(c: Curve, p: scene.V3) -> Near {
+    let best = Near { t: 0.0, side: 0.0, rise: 0.0, past: 0.0, r: 0.001, q: 0.001, far: 1.0e9 }
+    let at: u64 = 0
+    let bt: f32 = 0.0
+    let n = c.k.len() - 1
+    for i in 0..n {
+        let a = c.k[i].p
+        let d = c.k[i + 1].p.sub(a)
+        let t = sat(p.sub(a).dot(d) / hi(d.dot(d), 1.0e-12))
+        let q = p.sub(a.add(d.mul(t)))
+        let far = q.dot(q)
+        if far < best.far {
+            best.far = far
+            at = i
+            bt = t
+        }
+    }
+    let (a, b) = (c.k[at], c.k[at + 1])
+    let way = b.p.sub(a.p).norm()
+    let q = p.sub(a.p.add(b.p.sub(a.p).mul(bt)))
+    let side = way.cross(a.up.mix(b.up, bt)).norm()
+    Near {
+        t: (at.to_f32() + bt) / n.to_f32(), side: q.dot(side), rise: q.dot(side.cross(way)), past: q.dot(way)
+        r: mix(a.r, b.r, bt), q: mix(a.q, b.q, bt), far: std.f32.sqrt(best.far)
+    }
+}
+
+/// How far `p` is from the curve at least. Far away that will do for the distance.
+priv fn Curve.about(c: Curve, p: scene.V3) -> f32 { p.sub(c.mid).length() - c.reach }
+
+/// A rounded rope as wide as the curve's `r`.
+pub fn Curve.tube(c: Curve, p: scene.V3) -> f32 {
+    let far = c.about(p)
+    if far > c.reach * 0.5 + 0.02 { return far }
+    let n = c.near(p)
+    n.far - n.r
+}
+/// An oval rope, `r` across and `q` thick: hair, horns, sashes, scrollwork.
+pub fn Curve.oval(c: Curve, p: scene.V3) -> f32 {
+    let far = c.about(p)
+    if far > c.reach * 0.5 + 0.02 { return far }
+    let n = c.near(p)
+    let (x, y) = (n.side / n.r, n.rise / n.q)
+    let a = std.f32.sqrt(x * x + y * y)
+    let g = len2(x / n.r, y / n.q)
+    let d = if g < 0.0001 { 0.0 - lo(n.r, n.q) } else { a * (a - 1.0) / g }
+    // Close the ends, where the oval would run on.
+    if ab(n.past) < 0.00001 { d } else { len2(hi(d, 0.0), n.past) }
+}
+/// A flat band with edges rounded by `round`.
+pub fn Curve.band(c: Curve, p: scene.V3, round: f32) -> f32 {
+    let far = c.about(p)
+    if far > c.reach * 0.5 + 0.02 { return far }
+    let n = c.near(p)
+    let k = lo(round, lo(n.r, n.q))
+    let d = rim(ab(n.side) - n.r, ab(n.rise) - n.q, k)
+    if ab(n.past) < 0.00001 { d } else { len2(hi(d, 0.0), n.past) }
+}
+
+/// Moves and turns a curve by `m`.
+pub fn Curve.placed(c: Curve, m: scene.Mat) -> Curve {
+    polyline([Knot { p: m.point(k.p), up: m.dir(k.up), ..k } for k in c.k])
+}
+
+// Flat outlines: blades, plates, emblems.
+
+/// A closed outline in the XY plane.
+pub struct Outline { p: Vec<sim.V2>, mid: sim.V2, reach: f32 }
+
+/// A corner of an outline. `Corner` keeps it sharp; `Bend` lets the line curve through it.
+@derive(Copy)
+pub enum Turn { Corner { x: f32, y: f32 }, Bend { x: f32, y: f32 } }
+priv fn Turn.at(t: Turn) -> sim.V2 { match t { .Corner { x, y } => sim.v2(x, y), .Bend { x, y } => sim.v2(x, y) } }
+
+pub fn outline(turns: [Turn], n: u64) -> Outline {
+    let out: Vec<sim.V2> = []
+    let m = turns.len()
+    for i in 0..m {
+        let (b, c) = (turns[i].at(), turns[(i + 1) % m].at())
+        // A corner gives the line on either side of it no say in the other's direction.
+        let a = if turns[i] is .Corner { .. } { b } else { turns[(i + m - 1) % m].at() }
+        let d = if turns[(i + 1) % m] is .Corner { .. } { c } else { turns[(i + 2) % m].at() }
+        for j in 0..n {
+            let t = j.to_f32() / n.to_f32()
+            let (t2, t3) = (t * t, t * t * t)
+            let (wa, wb, wc, wd) = ((2.0 * t2 - t3 - t) * 0.5, (3.0 * t3 - 5.0 * t2 + 2.0) * 0.5, (4.0 * t2 - 3.0 * t3 + t) * 0.5, (t3 - t2) * 0.5)
+            out.push(a.mul(wa).add(b.mul(wb)).add(c.mul(wc)).add(d.mul(wd)))
+        }
+    }
+    let mid = sim.v2(0.0, 0.0)
+    for q in out { mid = mid.add(q.mul(1.0 / out.len().to_f32())) }
+    let reach: f32 = 0.0
+    for q in out { reach = hi(reach, q.dist(mid)) }
+    Outline { p: move out, mid, reach }
+}
+
+/// Distance in the plane, negative inside.
+pub fn Outline.edge(o: Outline, x: f32, y: f32) -> f32 {
+    let p = sim.v2(x, y)
+    let far = p.dist(o.mid) - o.reach
+    if far > o.reach * 0.3 { return far }
+    let best: f32 = 1.0e9
+    let inside = false
+    let n = o.p.len()
+    let a = o.p[n - 1]
+    for i in 0..n {
+        let b = o.p[i]
+        let e = b.sub(a)
+        let w = p.sub(a)
+        let q = w.sub(e.mul(sat(w.dot(e) / hi(e.len2(), 1.0e-12))))
+        best = lo(best, q.len2())
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { inside = !inside }
+        a = b
+    }
+    if inside { 0.0 - std.f32.sqrt(best) } else { std.f32.sqrt(best) }
+}
+/// The outline as a plate `thick` to each side in Z, whose rim slopes in over `bevel`.
+pub fn Outline.plate(o: Outline, p: scene.V3, thick: f32, bevel: f32) -> f32 {
+    let d = o.edge(p.x, p.y)
+    let slope = thick / bevel
+    let face = ab(p.z) - thick
+    let ground = (ab(p.z) + d * slope) / std.f32.sqrt(1.0 + slope * slope)
+    hi(hi(face, ground), d)
+}
