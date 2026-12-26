@@ -23,7 +23,8 @@ priv fn World.pick(w: World, i: u64, r: f32, mut found: Vec<u64>) -> Ref {
     best
 }
 
-priv fn World.gap(w: World, i: u64, t: u64) -> f32 {
+/// The bare ground between two bodies; negative when they overlap.
+fn World.gap(w: World, i: u64, t: u64) -> f32 {
     w.units[i].pos.dist(w.units[t].pos) - w.units[i].radius - w.units[t].radius
 }
 
@@ -84,7 +85,6 @@ pub fn World.think_beast(mut w: World, i: u64, mut found: Vec<u64>) {
 pub fn World.think_tower(mut w: World, i: u64, mut found: Vec<u64>) {
     let u = w.units[i]
     w.units[i].act_t += DT
-    if !(u.kind is .Citadel) && !w.exposed(i) && u.act_t < 0.0 { return }
     if (w.tick + i) % 10 == 0 {
         let keep = match w.live(u.target) { .Some(t) => w.gap(i, t) < u.reach, .None => false }
         if !keep { w.units[i].target = w.pick(i, u.reach, mut found) }

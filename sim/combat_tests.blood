@@ -144,3 +144,78 @@ test "the same seed plays the same match" {
     assert a.digest() == b.digest()
     assert a.digest() != c.digest()
 }
+
+test "seeds that differ only in the lowest bit play different matches" {
+    let r = Rng.new(10)
+    let s = Rng.new(11)
+    assert r.next() != s.next()
+    let a = World.new(10, PICKS, 6)
+    let b = World.new(11, PICKS, 6)
+    for _ in 0..1800u64 {
+        a.step()
+        b.step()
+    }
+    assert a.digest() != b.digest()
+}
+
+test "no seed leaves the generator stuck at zero" {
+    // The one seed that would cancel the constant out: a zero state only ever gives zeros.
+    let r = Rng.new(0x9E3779B97F4A7C14)
+    assert r.next() != 0
+    assert r.next() != r.next()
+}
+
+/// Sends one shot east at two sturdy spears standing abreast in front of seat 0, and counts the blows.
+priv fn blows_on_two(pierce: u32) -> [u64; 2] {
+    let w = arena(0)
+    let _ = put_hero(mut w, v2(70.0, 80.0))
+    let two = [put_spear(mut w, v2(80.0, 80.5)), put_spear(mut w, v2(80.0, 79.5))]
+    for i in two {
+        w.units[i].hp = 100000.0
+        w.units[i].max_hp = 100000.0
+        w.units[i].max_poise = 1.0e9
+    }
+    w.shots.push(Shot { pos: v2(77.0, 80.0), dir: v2(1.0, 0.0), speed: 36.0, life: 1.0, team: .Jade, from: NOBODY, damage: 10.0, school: .True, pierce })
+    let n: [u64; 2] = [0, 0]
+    for _ in 0..30u64 {
+        w.step()
+        for k in 0..2u64 { if w.units[two[k]].flash == 0.12 { n[k] += 1 } }
+    }
+    n
+}
+
+test "a piercing shot strikes each body once" {
+    let n = blows_on_two(5)
+    assert n[0] == 1 && n[1] == 1
+}
+
+test "a shot that can't pierce stops at the first body" {
+    let n = blows_on_two(0)
+    assert n[0] + n[1] == 1
+}
+
+test "a shot strikes a newcomer in the slot of a body it already struck" {
+    let w = arena(0)
+    let _ = put_hero(mut w, v2(70.0, 80.0))
+    let a = put_spear(mut w, v2(80.0, 80.0))
+    w.shots.push(Shot { pos: v2(79.9, 80.0), dir: v2(1.0, 0.0), speed: 1.0, life: 1.0, team: .Jade, from: NOBODY, damage: 1.0, school: .True, pierce: 2 })
+    w.step()
+    assert w.units[a].hp < w.units[a].max_hp
+    w.units[a].alive = false
+    w.free_from = a
+    assert put_spear(mut w, v2(80.0, 80.0)) == a
+    w.step()
+    assert w.units[a].hp < w.units[a].max_hp
+}
+
+test "no move pierces further than a shot can remember" {
+    let shot = Shot { pos: v2(0.0, 0.0), dir: v2(1.0, 0.0), speed: 1.0, life: 1.0, team: .Jade, from: NOBODY, damage: 1.0, school: .True }
+    let most = shot.struck.len()
+    for id in 0..6u64 {
+        for step in 0..6u8 {
+            assert light_move(id, step).pierce.to_u64() <= most
+            assert heavy_move(id, step).pierce.to_u64() <= most
+        }
+        for n in 1..4u8 { assert skill_move(id, n).pierce.to_u64() <= most }
+    }
+}

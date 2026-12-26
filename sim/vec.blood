@@ -55,7 +55,11 @@ pub fn seg_dist(p: V2, a: V2, b: V2) -> f32 {
 /// xorshift64*. Every random choice in a match comes from one of these, so a seed replays a match.
 pub struct Rng { s: u64 }
 
-pub fn Rng.new(seed: u64) -> Rng { Rng { s: (seed ^ 0x9E3779B97F4A7C15) | 1 } }
+/// Every seed starts its own stream, except that the state must not be zero, where it would stay.
+pub fn Rng.new(seed: u64) -> Rng {
+    let s = seed ^ 0x9E3779B97F4A7C14
+    Rng { s: if s == 0 { 0x9E3779B97F4A7C15 } else { s } }
+}
 
 @overflow(wrap)
 pub fn Rng.next(mut r: Rng) -> u64 {
