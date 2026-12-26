@@ -37,7 +37,7 @@ needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 | R | fury art, once the fury bar is full |
 | F | use the item that has a key |
 | B | the shop: browse anywhere, trade at your fountain or while fallen |
-| Tab / Esc | scores / pause |
+| Tab / Esc | scores / pause; Backspace there leaves the match |
 | M | sound off and on; the pause screen sets music and effects |
 
 In the shop, point at things to read about them; click to choose and click again to trade. Arrows, 1 to 6
@@ -73,7 +73,23 @@ everything else is one to a champion, only one item with a key can be carried, a
 | `scene/` | turns a match into meshes, animation, effects and HUD |
 | `sound/` | makes every effect and all the music as samples, and decides what a match should sound like |
 | `game/` | the program, and the native host in `game/native` (Metal on macOS, a software renderer for captures on Linux) |
-| `tools/` | the picture gate, contact sheets, the font baker, and build and test scripts |
+| `tools/` | the sculptor of every model, the picture gate, contact sheets, the font baker, and build and test scripts |
+| `assets/` | what the sculptor and the font baker made. The game only loads it |
+
+### Assets
+
+Everything is made by the project's own code. After changing a sculpture, make its file again and commit it:
+
+| Files | Made by |
+|---|---|
+| `assets/ford`, `pass`, `temple`, `tiles` | `blood run --release tools.sculpt.ford.main`, or `pass`, `temple` or `tiles` in place of `ford` |
+| a champion, such as `wei.abm` | `blood run --release tools.sculpt.wei.main -- bake assets/wei.abm 1024`; the others are `luo`, `bao`, `shen`, `han` and `gu` |
+| `spear`, `archer`, `captain` | `blood run --release tools.sculpt.troop.main -- bake spear assets/spear.abm` |
+| `wolf`, `bandit`, `clay`, `serpent` | `blood run --release tools.sculpt.beast.main -- bake wolf assets/wolf.abm` |
+| `sleeper.abm` | `blood run --release tools.sculpt.sleeper.main -- bake assets/sleeper.abm` |
+| `font.r8`, `font.txt` | `blood run --release tools.font.main -- assets`, after changing a font or the character set |
+
+A champion takes some minutes. `tools/sculpt/README.md` tells how to sculpt one.
 
 ## Releases
 
@@ -89,14 +105,19 @@ publishes the disk image. `mise run dmg` builds an image without releasing it.
 | `blood test` | rules, map, maths, meshes, whole frames, and the struct layouts shared with C |
 | `sh tools/bots.sh 10` | 40 bot matches: no stalemates, a fair map, and a fast enough step |
 | `sh tools/golden.sh "$PWD/build/ashen" "$PWD/shots"`, then `blood run tools.golden.main -- shots` | six pictures against `tests/golden`. Build first with `blood build game.main -o build/ashen` |
+| `sh tools/fallback.sh "$PWD/build/ashen" shots/river` | the river drawn as Apple's GPUs do and as others must: the two must match |
 | `sh tools/timing.sh NEW [OLD]` | GPU time of six fixed views at two sizes, one build against another. It says when the Mac is too busy to trust |
 | `ASHEN_SMOKE=20 build/ashen` | a live window that plays itself |
 | `blood run --release tools.listen.main -- OUTDIR` | writes every sound, each piece of music and a whole bot match to WAV, and prints their levels |
 
-The `mac` workflow runs all of them on every pull request and again before a release. When a change of look is meant, regenerate the
-references with the Linux software renderer: take the pictures there with `sh tools/golden.sh BINARY DIR ppm`,
-then `blood run tools.refs.main -- DIR`.
+The `mac` workflow runs the tests, the bots, the pictures, the river and the window on every pull request and again before a release.
 
-`game/main.blood` lists the other capture settings. Fonts: Barlow Condensed and Marcellus SC, both
-under the SIL Open Font License (`assets/OFL-*.txt`). After changing a font or the
-character set, rebake with `blood run --release tools.font.main -- assets`.
+The references come from the software renderer on Linux, so that Metal is never compared with itself. When a change of
+look is meant, `sh tools/refs.sh build/refs --write` takes them again in a throwaway container and replaces
+`tests/golden`. It needs Docker. Without `--write` it only takes the pictures.
+
+`ASHEN_SHOT=file` draws one frame offscreen and exits. With it, `ASHEN_SCREEN` picks a screen, `ASHEN_AT` a moment of the
+match, `ASHEN_HERO` and `ASHEN_SIDE` who you are, and `ASHEN_X`, `ASHEN_Y`, `ASHEN_YAW` and `ASHEN_DIST` the view.
+`game/main.blood` lists them all.
+
+Fonts: Barlow Condensed and Marcellus SC, both under the SIL Open Font License (`assets/OFL-*.txt`).
