@@ -161,20 +161,20 @@ vertex Solid solid_v(uint id [[vertex_id]], uint n [[instance_id]], const device
 constant bool FOR_PERSON [[function_constant(0)]];
 constant bool FOR_PLACE [[function_constant(1)]];
 
-static inline float4 lit(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, WORLD) {
+static inline float3 lit(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, WORLD) {
     float3 n = normalize(v.normal);
     return shade_surface(v.kind, v.color, n, v.local, v.world, v.misc, v.finish, 1.0f, FOR_PERSON, FOR_PLACE, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, cells, ways, AIR);
 }
 
-fragment float4 solid_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) { return lit(v, a, b, cells, ways, AIR); }
+fragment float4 solid_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) { return float4(lit(v, a, b, cells, ways, AIR), 1.0f); }
 
 // On its own because a shader that can discard costs the GPU its hidden surface removal.
 fragment float4 fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) {
     if (v.opacity < screen_door(v.clip.xy)) { discard_fragment(); }
-    return lit(v, a, b, cells, ways, AIR);
+    return float4(lit(v, a, b, cells, ways, AIR), 1.0f);
 }
 
-static inline float4 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, TEX paint, TEX bumps, TEX open, WORLD) {
+static inline float3 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, TEX paint, TEX bumps, TEX open, WORLD) {
     constexpr sampler s(coord::normalized, filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
     float3 n = normalize(v.normal);
     float2 tilt = bumps.sample(s, v.uv).xy * 2.0f - 1.0f;
@@ -184,12 +184,12 @@ static inline float4 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS c
 }
 
 fragment float4 dressed_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
-                          TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) { return dressed(v, a, b, cells, ways, paint, bumps, open, AIR); }
+                          TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) { return float4(dressed(v, a, b, cells, ways, paint, bumps, open, AIR), 1.0f); }
 
 fragment float4 dressed_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
                                TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) {
     if (v.opacity < screen_door(v.clip.xy)) { discard_fragment(); }
-    return dressed(v, a, b, cells, ways, paint, bumps, open, AIR);
+    return float4(dressed(v, a, b, cells, ways, paint, bumps, open, AIR), 1.0f);
 }
 
 // Water and effects go over the finished solids, so they can see how far behind them those lie, and
@@ -200,7 +200,7 @@ fragment float4 water_f(Solid v [[stage_in]], float4 under [[color(0)]], constan
     float z = view_depth(d, uv, AIR);
     if (dot(v.world - G.eye.xyz, G.fwd.xyz) > z) { return under; }
     float s = sun_at(a, b, v.world, float3(0.0f, 1.0f, 0.0f), false, AIR);
-    return shade_water(v.world, under, G.eye.xyz + view_ray(uv, AIR) * z, bed_depth(heights, v.world), s, cells, ways, AIR);
+    return float4(shade_water(v.world, under.xyz, G.eye.xyz + view_ray(uv, AIR) * z, bed_depth(heights, v.world), s, cells, ways, AIR), 1.0f);
 }
 
 vertex Fx fx_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vert *vs [[buffer(0)]],

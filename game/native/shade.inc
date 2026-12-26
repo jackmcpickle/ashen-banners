@@ -420,12 +420,11 @@ FN Glow lamp_light(CELLS light, CELLS ways, float3 p, float3 n, float3 look, flo
     return g;
 }
 
-// Colour in linear light, with no upper limit. The alpha is the share of it that is ambient light,
-// which is what shade_final darkens in corners.
+// Colour in linear light, with no upper limit.
 // `finish` is baked occlusion, gloss (0.5 is usual) and glow. A picture that covers a model holds its
 // detail already, so `bare` is 0 for those and 1 for the rest. `person` and `place` say which it may be;
 // Metal builds a shader for each, without what the other needs, as even idle branches cost time.
-FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, float3 misc, float3 finish, float bare, bool person, bool place, float shadow, CELLS cells, CELLS ways, WORLD) {
+FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, float3 misc, float3 finish, float bare, bool person, bool place, float shadow, CELLS cells, CELLS ways, WORLD) {
     float far = length(G.eye.xyz - p);
     float3 v = (G.eye.xyz - p) / max(far, 0.001f);
     float3 sun = G.sun.xyz;
@@ -511,8 +510,7 @@ FN float4 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     if (kind == 1) { c = albedo * 2.6f; }
     c = c + albedo * (misc.x + finish.z * 4.0f);
     c = mix(c, V3(1.7f, 1.45f, 1.15f), clamp(misc.y, 0.0f, 1.0f) * 0.42f);
-    float share = kind == 1 ? 0.0f : clamp(brightness(shade) / max(brightness(c), 0.0001f), 0.0f, 1.0f);
-    return V4(mix(c, haze_color(V3(0.0f, 0.0f, 0.0f) - v, AIR), fog), share * (1.0f - fog));
+    return mix(c, haze_color(V3(0.0f, 0.0f, 0.0f) - v, AIR), fog);
 }
 
 // Bright lines that ripples focus on the bed.
@@ -524,9 +522,9 @@ FN float caustics(float2 q, WORLD) {
     return smoothstep(0.11f, 0.0f, a) * 0.7f + smoothstep(0.10f, 0.0f, b) * 0.5f;
 }
 
-// Lays the river over what has been drawn there: `under` is that colour with its ambient share, and
+// Lays the river over what has been drawn there: `under` is that colour, and
 // `bed` the place in the world it shows. `depth` is how far the river bed lies below `p`.
-FN float4 shade_water(float3 p, float4 under, float3 bed, float depth, float shadow, CELLS cells, CELLS ways, WORLD) {
+FN float3 shade_water(float3 p, float3 under, float3 bed, float depth, float shadow, CELLS cells, CELLS ways, WORLD) {
     float t = G.eye.w;
     float2 q = V2(p.x, p.z);
     float2 a = q * 0.55f + V2(t * 0.30f, t * 0.24f);
@@ -548,7 +546,7 @@ FN float4 shade_water(float3 p, float4 under, float3 bed, float depth, float sha
     float murk = 1.0f - exp(-path * path * 2.2f - path * 0.25f);
     float shine = shadow * smoothstep(0.03f, 0.25f, below) * exp(-below * 1.2f) * smoothstep(45.0f, 25.0f, length(G.eye.xyz - p));
     if (shine > 0.02f) { shine = shine * caustics(V2(bed.x, bed.z), AIR); }
-    float3 c = under.xyz * clear * (1.0f + shine * 1.1f) * (1.0f - 0.7f * murk) + mix(V3(0.050f, 0.290f, 0.260f), V3(0.012f, 0.155f, 0.185f), clamp(below * 1.3f, 0.0f, 1.0f)) * light * murk;
+    float3 c = under * clear * (1.0f + shine * 1.1f) * (1.0f - 0.7f * murk) + mix(V3(0.050f, 0.290f, 0.260f), V3(0.012f, 0.155f, 0.185f), clamp(below * 1.3f, 0.0f, 1.0f)) * light * murk;
     c = mix(c, sky_color(normalize(V3(r.x, max(r.y, 0.02f), r.z)), 0.0f, AIR), fres);
     float s = pow(max(dot(n, normalize(G.sun.xyz + v)), 0.0f), 260.0f);
     c = c + G.sun_color.xyz * (s * 3.0f * shadow) + glow.shine * 0.5f;
@@ -564,7 +562,7 @@ FN float4 shade_water(float3 p, float4 under, float3 bed, float depth, float sha
     c = mix(c, haze_color(V3(0.0f, 0.0f, 0.0f) - v, AIR), fog);
     // The bed already has its fog, so far water fades back in only as much as it hides.
     float cover = smoothstep(0.0f, 0.04f, edge);
-    return V4(mix(under.xyz, c, cover), under.w * (1.0f - cover * (murk + (1.0f - murk) * max(foam, fres))));
+    return mix(under, c, cover);
 }
 
 // The bed's height from slot 2, which scene/frame.blood packs as -1.5 to 1.5 m, two samples a metre.
@@ -717,7 +715,7 @@ FN float4 shade_spread(TEX low, TEX own, float2 uv, float2 pixel) {
 // Full size: puts the passes together, then exposes and grades. The result is linear, 0 to 1.
 // `pixel` is half a pixel of `air`.
 FN float3 shade_final(TEX scene, TEX air, TEX glow, DEPTH d, float2 uv, float2 pixel, WORLD) {
-    float4 c = tex(scene, uv);
+    float3 c = tex(scene, uv).xyz;
     float z = view_depth(d, uv, AIR);
     // Of the four pixels of air round this one, trust those at the same distance.
     float2 sum = V2(0.0f, 0.0f);
@@ -730,7 +728,10 @@ FN float3 shade_final(TEX scene, TEX air, TEX glow, DEPTH d, float2 uv, float2 p
         all = all + w;
     }
     sum = sum / all;
-    float3 r = c.xyz * (1.0f - (1.0f - sum.x) * mix(0.22f, 1.0f, c.w) * smoothstep(0.0f, 0.02f, c.w));
+    // Corners lose the sky's light and not the sun's, and haze lies in front of them.
+    float sunny = smoothstep(0.05f, 0.45f, brightness(c) / max(brightness(G.sun_color.xyz), 0.01f));
+    float bare = exp(-max(z - 6.0f, 0.0f) * G.fog.w);
+    float3 r = c * (1.0f - (1.0f - sum.x) * mix(1.0f, 0.25f, sunny) * bare);
     float toward = max(dot(normalize(view_ray(uv, AIR)), G.sun.xyz), 0.0f);
     r = r + G.sun_color.xyz * (sum.y * (0.012f + 0.16f * pow(toward, 4.0f)));
     r = r + tex(glow, uv).xyz * 0.24f;

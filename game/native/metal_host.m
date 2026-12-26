@@ -147,16 +147,15 @@ static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSSt
     if (kind <= SCENE) d.depthAttachmentPixelFormat = kind == WIDE_DEPTH_ONLY ? MTLPixelFormatDepth16Unorm : MTLPixelFormatDepth32Float;
     if (kind == SCENE) {
         d.rasterSampleCount = SAMPLES;
-        c.pixelFormat = MTLPixelFormatRGBA16Float;
-    } else if (kind == AIR_PASS || kind == SCENE_BLEND || kind == SCENE_OVER) c.pixelFormat = MTLPixelFormatRGBA16Float;
-    else if (kind == GLOW_PASS) c.pixelFormat = MTLPixelFormatRG11B10Float;
+        c.pixelFormat = MTLPixelFormatRG11B10Float;
+    } else if (kind == AIR_PASS) c.pixelFormat = MTLPixelFormatRGBA16Float;
+    else if (kind == GLOW_PASS || kind == SCENE_BLEND || kind == SCENE_OVER) c.pixelFormat = MTLPixelFormatRG11B10Float;
     else if (kind > WIDE_DEPTH_ONLY) c.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
     if (kind == SCENE_BLEND || kind == SCREEN_BLEND) {
-        // Colours arrive premultiplied, so effects can add light with little cover. The scene's alpha
-        // isn't cover but the share of ambient light, which a covering layer hides.
+        // Colours arrive premultiplied, so effects can add light with little cover.
         c.blendingEnabled = YES;
         c.sourceRGBBlendFactor = MTLBlendFactorOne;
-        c.sourceAlphaBlendFactor = kind == SCENE_BLEND ? MTLBlendFactorZero : MTLBlendFactorOne;
+        c.sourceAlphaBlendFactor = MTLBlendFactorOne;
         c.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
         c.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
     }
@@ -614,9 +613,9 @@ static void size_targets(NSUInteger w, NSUInteger h) {
     w = MAX(1, (NSUInteger)(w * fit));
     h = MAX(1, (NSUInteger)(h * fit));
     if (t_scene && t_scene.width == w && t_scene.height == h) return;
-    t_color = target(MTLPixelFormatRGBA16Float, w, h, SAMPLES, MTLTextureUsageRenderTarget);
+    t_color = target(MTLPixelFormatRG11B10Float, w, h, SAMPLES, MTLTextureUsageRenderTarget);
     t_depth = target(MTLPixelFormatDepth32Float, w, h, SAMPLES, MTLTextureUsageRenderTarget);
-    t_scene = target(MTLPixelFormatRGBA16Float, w, h, 1, READ);
+    t_scene = target(MTLPixelFormatRG11B10Float, w, h, 1, READ);
     t_flat = target(MTLPixelFormatDepth32Float, w, h, 1, READ);
     // Occlusion and air are soft, so a third of a large picture's size is as good as half.
     NSUInteger part = h > 1000 ? 3 : 2;

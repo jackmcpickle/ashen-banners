@@ -127,7 +127,7 @@ priv fn Stage.ease_to(s: Stage, now: f32, want: f32) -> f32 {
     if sim.fabs(v - want) < 0.02 { want } else { v }
 }
 
-priv fn Stage.scenery(mut s: Stage) {
+pub fn Stage.scenery(mut s: Stage) {
     let c = s.cam
     for p in s.ground.vista { if c.sees(p.m.t, p.r, 245.0) { s.frame.put_prop(p.mesh, p.m, p.col, 1.0, 0.0) } }
     let focus = v3(s.focus.x, 0.0, s.focus.z)
