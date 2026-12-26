@@ -6,6 +6,7 @@
 ///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then
 ///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..3 casts that skill just before
 ///   ASHEN_SMOKE=secs  open the window, start a match, play itself for that long, then exit
+///   ASHEN_MUTE=1      start with the sound off
 namespace game
 
 @derive(Copy, Eq)
@@ -67,7 +68,7 @@ priv fn orders_from(i: Input, yaw: f32) -> sim.Orders {
     }
 }
 
-priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, NoWindow } {
+priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, NoWindow } {
     let shot = std.sys.Env.var("ASHEN_SHOT")
     let shooting = shot is .Some(_)
     let code = Host.open(1280, 720, if shooting { 1 } else { 0 })
@@ -95,6 +96,10 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         return
     }
     let screen: Screen = .Select
+    let director = sound.Director.new(seed)
+    let volumes = Volumes { muted: std.sys.Env.var("ASHEN_MUTE") is .Some(_) }
+    volumes.tell(mut director)
+    director.music(.Title)
     let yaw: f32 = 0.785
     let pitch: f32 = 0.40
     let dist: f32 = 10.5
@@ -123,11 +128,13 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         stage.time += dt
         stage.frame.clear()
         let alpha: f32 = 1.0
+        volumes.keys(input, screen is .Pause, mut director)
         match screen {
             .Select => {
                 if input.hit(KEY_D) { id = (id + 1) % 6 }
                 if input.hit(KEY_A) { id = (id + 5) % 6 }
                 if input.hit(KEY_T) { side = side.foe() }
+                if input.hit(KEY_D | KEY_A | KEY_T) { director.ui(sound.UI_MOVE) }
                 if input.hit(KEY_ESC) { return }
                 stage.showcase(w, id, side)
                 scene.draw_select(mut stage.frame, stage.fonts, id, side, sw, sh, k)
@@ -145,6 +152,8 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                     debt = 0.0
                     end_t = 0.0
                     screen = .Play
+                    director.begin()
+                    director.ui(sound.UI_OK)
                     Host.grab(1)
                 }
             }
@@ -165,6 +174,7 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                     held = sim.Orders { walk: held.walk, aim: held.aim, guard: held.guard }
                     w.step()
                     stage.after_step(w, seat.to_u8())
+                    director.listen(w, seat, ears(stage.cam))
                 }
                 alpha = debt / sim.DT
                 if w.found[side.ix()] != known {
@@ -181,6 +191,7 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                     if input.down & KEY_TAB != 0 { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, k) }
                     if input.hit(KEY_ESC) {
                         screen = .Pause
+                        director.pause(true)
                         Host.grab(0)
                     }
                     if w.winner is .Some(_) {
@@ -192,20 +203,29 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                     }
                 } else {
                     scene.draw_end(mut stage.frame, stage.fonts, w, seat, sw, sh, k)
-                    if input.hit(KEY_RETURN) || input.hit(KEY_ESC) { screen = .Select }
+                    if input.hit(KEY_RETURN) || input.hit(KEY_ESC) {
+                        screen = .Select
+                        director.leave()
+                    }
                 }
             }
             .Pause => {
                 stage.follow(w, seat, yaw, pitch, dist, 1.0, false)
                 stage.world(w, seat, 1.0)
                 scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, k)
+                volumes.draw(mut stage, sw, sh, k)
                 if input.hit(KEY_ESC) || input.hit(KEY_LEFT_CLICK) {
                     screen = .Play
+                    director.pause(false)
                     Host.grab(1)
                 }
-                if input.hit(KEY_BACK) { screen = .Select }
+                if input.hit(KEY_BACK) {
+                    screen = .Select
+                    director.leave()
+                }
             }
         }
+        wire.send(mut director.out)
         if present(mut stage, sw, sh) == 0 { frames += 1 }
     }
 }
@@ -247,7 +267,10 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         stage.follow(w, seat, yaw, env_num("ASHEN_PITCH", 0.42).to_f32(), env_num("ASHEN_DIST", 10.5).to_f32(), 1.0, true)
         stage.world(w, seat, 1.0)
         if what == "end" { scene.draw_end(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
-        else if what == "pause" { scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, 1.0) }
+        else if what == "pause" {
+            scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, 1.0)
+            Volumes {}.draw(mut stage, sw, sh, 1.0)
+        }
         else {
             stage.labels(w, seat, 1.0, sw, sh, 1.0)
             scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0)
@@ -261,10 +284,12 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
     std.sys.Stdio.write_out(if r == 1 { "wrote $path\n" } else { "could not write $path\n" })?
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
-    provide { Host } {
-        try {
-            run()?
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Threads } {
+    provide { Host, Speaker } {
+        // Captures are silent and never touch a sound device.
+        let wire = Wire.open(std.sys.Env.var("ASHEN_SHOT") is .Some(_))
+        let status: u8 = try {
+            run(wire)?
             0
         } catch {
             std.sys.IoError { .. } => {
@@ -280,5 +305,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
                 1
             }
         }
+        wire.close()
+        status
     }
 }

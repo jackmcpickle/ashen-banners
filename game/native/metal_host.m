@@ -247,6 +247,7 @@ static uint64_t key_bit(unsigned short code) {
         case 19: return 16384;    // 2
         case 20: return 32768;    // 3
         case 51: return 262144;   // backspace
+        case 46: return 1ull << 40;  // M
         default: return 0;
     }
 }

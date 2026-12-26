@@ -37,6 +37,7 @@ needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 | R | fury art, once the fury bar is full |
 | 1 2 3 | forge Edge, Plate or Spirit at your fountain |
 | Tab / Esc | scores / pause |
+| M | sound off and on; the pause screen sets music and effects |
 
 ## Champions
 
@@ -65,6 +66,7 @@ needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 | `sim/` | the game itself: map, pathing, damage, AI. Pure and deterministic; same seed, same match |
 | `headless/` | bot matches without graphics, for balance |
 | `scene/` | turns a match into meshes, animation, effects and HUD |
+| `sound/` | makes every effect and all the music as samples, and decides what a match should sound like |
 | `game/` | the program, and the native host in `game/native` (Metal on macOS, a software renderer for captures on Linux) |
 | `tools/` | the picture gate, contact sheets, the font baker, and build and test scripts |
 
@@ -83,6 +85,7 @@ publishes the disk image. `mise run dmg` builds an image without releasing it.
 | `sh tools/bots.sh 10` | 40 bot matches: no stalemates, a fair map, and a fast enough step |
 | `sh tools/golden.sh "$PWD/build/ashen" "$PWD/shots"`, then `blood run tools.golden.main -- shots` | six pictures against `tests/golden`. Build first with `blood build game.main -o build/ashen` |
 | `ASHEN_SMOKE=20 build/ashen` | a live window that plays itself |
+| `blood run --release tools.listen.main -- OUTDIR` | writes every sound, each piece of music and a whole bot match to WAV, and prints their levels |
 
 The `mac` workflow runs all of them on every pull request and again before a release. When a change of look is meant, regenerate the
 references with the Linux software renderer: take the pictures there with `sh tools/golden.sh BINARY DIR ppm`,
