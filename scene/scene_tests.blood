@@ -846,3 +846,32 @@ test "Gu Moran's forward blows point at the enemy as they land, with both hands 
         }
     }
 }
+
+test "a wolf's paws stay where they are set down while it runs over them" {
+    let (down, worst) = (0u64, 0.0f32)
+    for k in 0..40u64 {
+        let (s, t) = (k.to_f32() * 0.06, k.to_f32() * 0.06 + 0.03)
+        let a = wolf_pose(sim.Unit { act: .Run, act_t: 9.0, stride: s }, 0, 0.0, WolfPose {}, 0.0).solve()
+        let b = wolf_pose(sim.Unit { act: .Run, act_t: 9.0, stride: t }, 0, 0.0, WolfPose {}, 0.0).solve()
+        for leg in [B_ARM_R, B_ARM_L, B_LEG_R, B_LEG_L] {
+            let (p, q) = (a[leg + 3].point(wolf_joint(leg + 3)), b[leg + 3].point(wolf_joint(leg + 3)))
+            if p.y < 0.061 && q.y < 0.061 {
+                down += 1
+                worst = sim.fmax(worst, sim.fabs(p.x - q.x - 0.03))
+            }
+        }
+    }
+    assert down > 10
+    assert worst < 0.012
+}
+
+test "the jungle's blows reach their mark as the sim lands them, and clay flares first" {
+    let bite = wolf_pose(sim.Unit { act: .Light, act_t: 1.1 * 0.42, act_dur: 1.1 }, 0, 0.5, wolf_ready(0.5, 0.0), 0.0).solve()
+    assert bite[B_HEAD].point(v3(1.24, 0.80, 0.0)).x > 1.8
+    let u = sim.Unit { act: .Light, act_dur: 1.6 }
+    let calm = clay_light(sim.Unit { act: .Idle }, 0.5, 0.0)
+    u.act_t = 1.6 * 0.42 - 0.05
+    assert clay_light(u, 0.5, 0.0) > calm * 3.0
+    u.act_t = 1.5
+    assert clay_light(u, 0.5, 0.0) < calm * 1.05
+}

@@ -1,0 +1,279 @@
+/// Shen Yu, the Storm Reader: his head, his white hair and his hands.
+namespace tools.sculpt
+
+const SHEN_HEAD: scene.V3 = scene.V3 { x: 0.026, y: 1.818, z: 0.0 }
+const SHEN_SIZE: f32 = 1.13
+const SHEN_WHITE: scene.V3 = scene.V3 { x: 0.480, y: 0.470, z: 0.570 }
+
+fn shen_face() -> Face { Face { skin: v(0.420, 0.238, 0.165), lips: v(0.270, 0.125, 0.100), iris: v(0.090, 0.060, 0.190), hair: SHEN_WHITE, heavy: 0.05, scowl: 0.009, open: 0.80 } }
+
+/// White hair: violet in its hollows, and lit along its strands.
+fn shen_hair_paint(s: Spot, strand: f32) -> Paint {
+    let c = v(0.200, 0.185, 0.310).mix(SHEN_WHITE, sat(0.25 + 0.95 * strand)).mul(1.0 + 0.35 * s.edge)
+    Paint { col: c.mix(v(0.095, 0.080, 0.170), sat(s.dent * 0.9)), mat: scene.HAIR, gloss: 0.34 }
+}
+
+/// Long brows that sweep up past the temples.
+fn shen_brows() -> Raw {
+    let c = curve([
+        Knot { p: v(0.1010, 0.0120, 0.0080), r: 0.0032, q: 0.0026, up: v(1.0, 0.1, 0.0) }
+        Knot { p: v(0.0985, 0.0220, 0.0240), r: 0.0052, q: 0.0036, up: v(1.0, 0.1, 0.3) }
+        Knot { p: v(0.0880, 0.0350, 0.0430), r: 0.0046, q: 0.0034, up: v(0.8, 0.1, 0.6) }
+        Knot { p: v(0.0680, 0.0520, 0.0660), r: 0.0006, q: 0.0008, up: v(0.6, 0.1, 0.8) }
+    ], 7)
+    let m = solid(Room { lo: v(0.055, 0.0, -0.075), hi: v(0.115, 0.062, 0.075), cell: 0.0013 }, { p =>
+        let n = c.near(half(p))
+        c.oval(half(p)) + std.f32.sin(n.t * 24.0 + n.side * 1300.0) * 0.0004
+    })
+    m.paint({ s => Paint { mat: scene.PLAIN, gloss: 0.15, ..shen_hair_paint(s, 0.8) } })
+    m.fine = 2.0
+    m.care = 2.0
+    m.afar = 1.8
+    move m
+}
+
+/// `p` as one of his bones sees it, before anything moves.
+fn shen_on(b: u64, p: scene.V3) -> scene.V3 { into(scene.SHEN.place(b), p) }
+/// A spare, upright body, for his clothes to lie on.
+fn shen_trunk(p: scene.V3) -> f32 {
+    let q = half(p)
+    let d = egg(q.sub(v(-0.012, 1.415, 0.0)), v(0.128, 0.205, 0.174))
+    d = blend(d, egg(q.sub(v(0.002, 1.190, 0.0)), v(0.090, 0.180, 0.118)), 0.08)
+    d = blend(d, egg(q.sub(v(-0.006, 1.040, 0.0)), v(0.108, 0.110, 0.144)), 0.06)
+    d = blend(d, seg(q, v(-0.042, 1.655, 0.026), v(-0.022, 1.548, 0.172), 0.042, 0.050), 0.045)
+    blend(d, egg(q.sub(v(-0.066, 1.410, 0.090)), v(0.064, 0.150, 0.084)), 0.05)
+}
+
+const SHEN_KNOT: scene.V3 = scene.V3 { x: -0.030, y: 0.136, z: 0.0 }
+
+/// Below 0 where hair grows: a peak over the brow, back over the ears, and down to the nape.
+priv fn shen_hairline(q: scene.V3) -> f32 {
+    let front = 0.074 + 0.55 * q.z - 5.0 * q.z * q.z - 1.10 * hi(0.076 - q.x, 0.0)
+    let line = mix(front, 0.012, step(0.020, 0.004, q.x))
+    line = mix(line, -0.105, step(-0.016, -0.034, q.x))
+    (line - q.y) * 0.55
+}
+
+/// Drawn back tight to the knot, with a fan of hair standing out of the ring.
+fn shen_cap() -> Raw {
+    let k = shen_face()
+    let locks: Vec<Curve> = []
+    // The fan above the ring.
+    for i in 0..7u64 {
+        let a = i.to_f32() / 7.0 * sim.TAU
+        let (s, c) = std.f32.sin_cos(a)
+        let far: f32 = 0.026 + 0.006 * dice(i.to_i32(), 3, 1)
+        locks.push(curve([
+            Knot { p: SHEN_KNOT.add(v(c * 0.006, 0.016, s * 0.006)), r: 0.0110, q: 0.0085, up: v(c, 0.0, s) }
+            Knot { p: SHEN_KNOT.add(v(c * far * 0.85 - 0.004, 0.056, s * far)), r: 0.0185, q: 0.0120, up: v(c, 0.2, s) }
+            Knot { p: SHEN_KNOT.add(v(c * far - 0.008, 0.086, s * far * 1.10)), r: 0.0175, q: 0.0125, up: v(c, 0.5, s) }
+            Knot { p: SHEN_KNOT.add(v(c * 0.010 - 0.010, 0.106, s * 0.010)), r: 0.0070, q: 0.0060, up: v(0.0, 1.0, 0.1) }
+        ], 7))
+    }
+    // Wisps at the temples.
+    for side in [1.0f32, -1.0] {
+        for w in [[0.040f32, 0.040, 0.070, 0.030, 0.018, 0.090, 0.046, 0.030, 0.108], [0.030, 0.026, 0.074, 0.012, 0.000, 0.090, 0.010, 0.010, 0.112], [0.018, 0.010, 0.076, 0.000, -0.040, 0.082, 0.016, -0.100, 0.078]] {
+            locks.push(curve([
+                Knot { p: v(w[0], w[1], w[2] * side), r: 0.0068, q: 0.0044, up: v(0.3, 0.2, side) }
+                Knot { p: v(w[3], w[4], w[5] * side), r: 0.0056, q: 0.0040, up: v(0.3, 0.2, side) }
+                Knot { p: v(w[6], w[7], w[8] * side), r: 0.0007, q: 0.0007, up: v(0.3, 0.2, side) }
+            ], 6))
+        }
+    }
+    let m = solid(Room { lo: v(-0.170, -0.170, -0.135), hi: v(0.135, 0.285, 0.135), cell: 0.0021, slack: 1.9 }, { p =>
+        let grow = shen_hairline(half(p))
+        let w = p.sub(SHEN_KNOT)
+        let furrow = 1.0 - std.f32.pow(ab(std.f32.sin(std.f32.atan2(w.z, w.x) * 7.0 + 0.5 * std.f32.sin(p.y * 36.0))), 0.45)
+        let d = hi(skull(p, k) - (0.0150 - 0.0042 * furrow) * step(0.001, -0.018, grow), grow)
+        d = blend(d, seg(p, SHEN_KNOT.sub(v(0.0, 0.026, 0.0)), SHEN_KNOT.add(v(0.0, 0.020, 0.0)), 0.036, 0.020), 0.028)
+        for c in locks { d = blend(d, c.oval(p) + 0.0005 * std.f32.sin(c.near(p).side * 700.0), 0.004) }
+        d
+    })
+    m.paint({ s =>
+        let w = s.p.sub(SHEN_KNOT)
+        shen_hair_paint(s, noise(v(std.f32.atan2(w.z, w.x) * 26.0, w.length() * 11.0, 0.0)))
+    })
+    m.care = 1.3
+    m.fine = 1.2
+    move m
+}
+
+/// The ring round the knot, and the long pin through it.
+fn shen_pin() -> Raw {
+    let hook = curve([
+        Knot { p: v(0.0, 0.000, 0.118), r: 0.0052, q: 0.0050, up: v(1.0, 0.0, 0.0) }
+        Knot { p: v(0.0, 0.012, 0.136), r: 0.0074, q: 0.0056, up: v(1.0, 0.0, 0.0) }
+        Knot { p: v(0.0, 0.002, 0.152), r: 0.0070, q: 0.0056, up: v(1.0, 0.0, 0.0) }
+        Knot { p: v(0.0, -0.012, 0.142), r: 0.0060, q: 0.0050, up: v(1.0, 0.0, 0.0) }
+        Knot { p: v(0.0, -0.004, 0.130), r: 0.0030, q: 0.0040, up: v(1.0, 0.0, 0.0) }
+    ], 6)
+    let at = SHEN_KNOT.add(v(0.0, 0.016, 0.0))
+    let m = solid(Room { lo: at.sub(v(0.045, 0.030, 0.150)), hi: at.add(v(0.045, 0.045, 0.165)), cell: 0.0017, slack: 1.5 }, { p =>
+        let q = p.sub(at)
+        let r = shen_len(q.x, q.z)
+        let band = rim(ab(r - 0.0235) - 0.0042, ab(q.y) - 0.0150, 0.002)
+        for e in [-0.0150f32, 0.0150] { band = join(band, shen_len(r - 0.0255, q.y - e) - 0.0036) }
+        band = blend(band, egg(q.sub(v(0.0265, 0.0, 0.0)), v(0.0055, 0.0100, 0.0095)), 0.003)
+        join(join(band, limb(q, v(0.0, 0.0, -0.135), v(0.0, 0.0, 0.120), 0.0022, 0.0046)), hook.oval(q))
+    })
+    m.paint({ s => shen_gold(s) })
+    m.fine = 1.4
+    m.afar = 1.6
+    move m
+}
+fn shen_len(x: f32, y: f32) -> f32 { std.f32.sqrt(x * x + y * y) }
+
+/// One of his three long locks: many strands that part and curl at their tips.
+fn shen_mane(k: u64) -> Raw {
+    let locks: Vec<Curve> = []
+    let count: u64 = if k == 0 { 5 } else { 4 }
+    for i in 0..count {
+        let (a, b) = (dice(i.to_i32(), k.to_i32(), 4), dice(i.to_i32(), k.to_i32(), 9))
+        let across = (i.to_f32() / (count - 1).to_f32() - 0.5) * 2.0
+        let long = 0.70 + 0.30 * b
+        let line: Vec<Knot> = []
+        for j in 0..9u64 {
+            let t = j.to_f32() / 8.0
+            // It starts inside the hair on his head.
+            let root = step(0.14, 0.0, t)
+            let mid = scene.shen_lock(k, t * long).add(v(0.050, 0.050, 0.0).mul(root))
+            let open = 0.75 + 0.45 * bump(0.45, 0.50, t) - 0.35 * step(0.6, 1.0, t)
+            let curl = 0.050 * std.f32.sin(step(0.50, 1.0, t) * 2.6) * (0.5 + a)
+            let wave = 0.010 * std.f32.sin(t * 7.0 + a * 6.0)
+            line.push(Knot {
+                p: mid.add(v((a - 0.5) * 0.050 * open - curl * (0.4 + a), curl * 0.25, across * 0.050 * open * (1.0 - 0.45 * root) + wave + curl * across * 1.2))
+                r: hi(0.0390 * (0.55 + 0.60 * step(0.0, 0.25, t)) * (1.0 - 0.98 * std.f32.pow(step(0.45, 1.0, t), 1.7)), 0.0020), q: hi(0.0215 * (1.0 - 0.95 * std.f32.pow(step(0.45, 1.0, t), 1.7)), 0.0020), up: v(-1.0, 0.15, across * 0.6)
+            })
+        }
+        locks.push(curve(line, 3))
+    }
+    let m = solid(Room { lo: v(-0.520, 0.740, -0.400), hi: v(0.020, 1.970, 0.400), cell: 0.0036, slack: 1.9 }, { p =>
+        let d: f32 = 9.0
+        for c in locks {
+            let one = c.oval(p) + 0.0006 * std.f32.sin(c.near(p).side * 480.0)
+            d = if d > 8.0 { one } else { blend(d, one, 0.006) }
+        }
+        d
+    })
+    m.paint({ s =>
+        let (best, across, t) = (9.0f32, 0.0f32, 0.0f32)
+        for i in 0..locks.len() {
+            let n = locks[i].near(s.p)
+            if n.far < best {
+                best = n.far
+                across = n.side + i.to_f32()
+                t = n.t
+            }
+        }
+        shen_hair_paint(s, noise(v(across * 260.0, t * 5.0, 3.0)))
+    })
+    let first = (scene.SHEN_HAIR + k * 3).to_u8()
+    m.weigh({ s =>
+        let w = sat((1.835 - s.p.y) / 0.88)
+        let (a, b, top) = (step(0.24, 0.44, w), step(0.56, 0.78, w), step(0.10, 0.0, w))
+        Skin { bone: [first, first + 1, first + 2, scene.B_HEAD.to_u8()], pull: [(1.0 - a) * (1.0 - top), a * (1.0 - b), a * b, (1.0 - a) * top] }
+    })
+    m.care = 1.1
+    m.afar = 1.2
+    move m
+}
+
+/// A thin moustache that falls past his mouth, and a long narrow beard.
+fn shen_beard_part() -> Raw {
+    let c0 = SHEN_HEAD
+    let locks: Vec<Curve> = []
+    for side in [1.0f32, -1.0] {
+        locks.push(curve([
+            Knot { p: c0.add(v(0.1010, -0.0470, 0.0015 * side).mul(SHEN_SIZE)), r: 0.0036, q: 0.0030, up: v(1.0, 0.0, 0.0) }
+            Knot { p: c0.add(v(0.0990, -0.0520, 0.0170 * side).mul(SHEN_SIZE)), r: 0.0066, q: 0.0044, up: v(1.0, 0.1, 0.4 * side) }
+            Knot { p: c0.add(v(0.0890, -0.0700, 0.0330 * side).mul(SHEN_SIZE)), r: 0.0062, q: 0.0044, up: v(0.8, 0.0, 0.6 * side) }
+            Knot { p: c0.add(v(0.0900, -0.1080, 0.0350 * side).mul(SHEN_SIZE)), r: 0.0044, q: 0.0036, up: v(0.8, 0.0, 0.6 * side) }
+            Knot { p: c0.add(v(0.0960, -0.1480, 0.0300 * side).mul(SHEN_SIZE)), r: 0.0008, q: 0.0008, up: v(0.8, 0.0, 0.6 * side) }
+        ], 7))
+    }
+    for i in 0..5u64 {
+        let z = (i.to_f32() - 2.0) * 0.5
+        let long = 1.0 - 0.16 * ab(z) - 0.10 * dice(i.to_i32(), 2, 2)
+        locks.push(curve([
+            Knot { p: c0.add(v(0.0780, -0.0920, 0.0200 * z).mul(SHEN_SIZE)), r: 0.0115, q: 0.0090, up: v(1.0, 0.0, z * 0.4) }
+            Knot { p: scene.shen_beard(0.18 * long).add(v(0.0, 0.0, 0.0165 * z)), r: 0.0125, q: 0.0095, up: v(1.0, 0.0, z * 0.4) }
+            Knot { p: scene.shen_beard(0.55 * long).add(v(0.004 * std.f32.sin(z * 3.0), 0.0, 0.0110 * z)), r: 0.0085, q: 0.0070, up: v(1.0, 0.0, z * 0.4) }
+            Knot { p: scene.shen_beard(long).add(v(0.004, 0.0, 0.0030 * z)), r: 0.0008, q: 0.0008, up: v(1.0, 0.0, 0.0) }
+        ], 8))
+    }
+    let m = solid(Room { lo: v(0.075, 1.410, -0.060), hi: v(0.185, 1.800, 0.060), cell: 0.0019, slack: 1.8 }, { p =>
+        let d: f32 = 9.0
+        for c in locks {
+            let one = c.oval(p) + 0.0005 * std.f32.sin(c.near(p).side * 800.0)
+            d = if d > 8.0 { one } else { blend(d, one, 0.004) }
+        }
+        d
+    })
+    m.paint({ s => shen_hair_paint(s, noise(v(s.p.z * 380.0, s.p.y * 14.0, 2.0))) })
+    let b = scene.SHEN_BEARD.to_u8()
+    m.weigh({ s =>
+        let w = (1.705 - s.p.y) / 0.270
+        let chin = step(0.30, 0.02, w)
+        let lip = step(1.736, 1.748, s.p.y)
+        Skin { bone: [scene.B_HEAD.to_u8(), scene.B_JAW.to_u8(), b, 0], pull: [chin * lip, chin * (1.0 - lip), 1.0 - chin, 0.0] }
+    })
+    m.care = 1.4
+    m.afar = 1.8
+    m.fine = 1.3
+    move m
+}
+
+/// An open hand with its fingers spread, seen as a right one from the wrist.
+priv fn shen_open_hand() -> Fist {
+    let fingers: Vec<Curve> = []
+    for i in 0..4u64 {
+        let x = 0.0375 - i.to_f32() * 0.0250
+        let fan = (1.5 - i.to_f32()) * 0.0150
+        let long: f32 = [0.94f32, 1.04, 0.97, 0.78][i]
+        fingers.push(curve([
+            Knot { p: v(x * 0.94, -0.046, 0.006), r: 0.0114, q: 0.0110, up: v(0.0, 0.0, 1.0) }
+            Knot { p: v(x + fan * 0.3, -0.080, 0.008), r: 0.0108, q: 0.0102, up: v(0.0, 0.0, 1.0) }
+            Knot { p: v(x + fan * 1.1, -0.080 - 0.034 * long, 0.006), r: 0.0098, q: 0.0092, up: v(0.0, -0.1, 1.0) }
+            Knot { p: v(x + fan * 1.9, -0.080 - 0.064 * long, -0.003), r: 0.0088, q: 0.0082, up: v(0.0, -0.3, 1.0) }
+            Knot { p: v(x + fan * 2.4, -0.080 - 0.086 * long, -0.014), r: 0.0068, q: 0.0064, up: v(0.0, -0.5, 1.0) }
+        ], 4))
+    }
+    let thumb = curve([
+        Knot { p: v(0.014, -0.014, -0.004), r: 0.0180, q: 0.015 }
+        Knot { p: v(0.050, -0.034, -0.010), r: 0.0150, q: 0.013 }
+        Knot { p: v(0.076, -0.054, -0.016), r: 0.0118, q: 0.0105 }
+        Knot { p: v(0.094, -0.072, -0.020), r: 0.0082, q: 0.0076 }
+    ], 4)
+    Fist { fingers: move fingers, thumb: move thumb }
+}
+
+const SHEN_HAND: f32 = 1.34
+
+/// 0 is the right hand, closed round the staff, 1 the open left one and 2 the left when it holds the staff. All are
+/// made as right hands. Nothing but the hand follows a hand's bone, since the left ones shrink to nothing by turns.
+fn shen_hand(k: u64) -> Raw {
+    let f = if k == 1 { shen_open_hand() } else { Fist.new() }
+    let wrist = scene.SHEN.upper_arm + scene.SHEN.forearm
+    let m = solid(Room { lo: v(-0.150, -0.840, -0.110), hi: v(0.150, -0.460, 0.110), cell: 0.0022, slack: 1.6 }, { q => f.at(q.add(v(0.0, wrist, 0.0)).mul(1.0 / SHEN_HAND)) * SHEN_HAND })
+    m.paint({ s => Paint { col: shen_face().skin.mul(1.0 - 0.55 * s.dent + 0.10 * s.edge), mat: scene.SKIN } })
+    m.place(scene.SHEN.place(scene.B_ARM_R + 1))
+    m.bind(scene.B_ARM_R + 3)
+    m.care = 1.6
+    if k == 0 { return move m }
+    let o = m.mirrored({ b => if k == 1 { scene.other_side(b) } else { scene.SHEN_GRIP } })
+    if k == 2 { o.place(scene.Mat.at(scene.SHEN_APART)) }
+    move o
+}
+/// The tight dark sleeve under the wide one, on the right, creased where it is bound.
+fn shen_cuff() -> Raw {
+    let m = solid(Room { lo: v(-0.080, -0.600, -0.080), hi: v(0.080, -0.280, 0.080), cell: 0.0028 }, { q =>
+        let t = 0.0 - q.y
+        let a = std.f32.atan2(q.z, q.x)
+        rim(shen_len(q.x, q.z) - mix(0.056, 0.043, step(0.34, 0.545, t)) - 0.0016 * std.f32.sin(t * 190.0 + a * 1.5), ab(t - 0.450) - 0.125, 0.006)
+    })
+    m.paint({ s => shen_cloth(SHEN_NIGHT, s) })
+    m.place(scene.SHEN.place(scene.B_ARM_R + 1))
+    m.bind(scene.B_ARM_R + 2)
+    m.pair()
+    move m
+}

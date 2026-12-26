@@ -3,10 +3,10 @@
 namespace scene
 
 /// Whether champion `id` has a sculpted model yet. Its model and texture set have the same number.
-pub fn sculpted(id: u64) -> bool { id != 3 }
+pub fn sculpted(id: u64) -> bool { id < sim.HEROES }
 
 /// The file of its model.
-pub fn model_file(id: u64) -> str { match id { 1 => "assets/luo.abm", 2 => "assets/bao.abm", 4 => "assets/han.abm", 5 => "assets/gu.abm", _ => "assets/wei.abm" } }
+pub fn model_file(id: u64) -> str { match id { 1 => "assets/luo.abm", 2 => "assets/bao.abm", 3 => "assets/shen.abm", 4 => "assets/han.abm", 5 => "assets/gu.abm", _ => "assets/wei.abm" } }
 
 /// The smallest share of the picture's half height that each level of a champion serves.
 pub const HERO_UNTIL: [f32; 4] = [0.30, 0.10, 0.0, 0.0]
@@ -14,13 +14,13 @@ pub const HERO_UNTIL: [f32; 4] = [0.30, 0.10, 0.0, 0.0]
 // What a new champion adds: a line in each of these, and in `sculpted` and `model_file` above.
 
 /// How many bones a champion's model uses.
-priv fn hero_bones(id: u64) -> u64 { match id { 1 => LUO_BONES, 2 => BAO_BONES, 4 => HAN_BONES, 5 => 54, _ => 50 } }
+priv fn hero_bones(id: u64) -> u64 { match id { 1 => LUO_BONES, 2 => BAO_BONES, 3 => SHEN_BONES, 4 => HAN_BONES, 5 => 54, _ => 50 } }
 /// Their proportions.
-pub fn hero_build(id: u64) -> Build { match id { 1 => luo_build(), 2 => BAO, 4 => han_build(), _ => Build {} } }
+pub fn hero_build(id: u64) -> Build { match id { 1 => luo_build(), 2 => BAO, 3 => SHEN, 4 => han_build(), _ => Build {} } }
 /// What hangs from them.
-priv fn hero_strands(id: u64) -> Vec<Strand> { match id { 0 => wei_strands(), 1 => luo_strands(), 2 => bao_strands(), 4 => han_strands(), 5 => gu_strands(), _ => [] } }
+priv fn hero_strands(id: u64) -> Vec<Strand> { match id { 0 => wei_strands(), 1 => luo_strands(), 2 => bao_strands(), 3 => shen_strands(), 4 => han_strands(), 5 => gu_strands(), _ => [] } }
 /// How they stand at this moment of what they are doing. `from` is how they stood when it began.
-pub fn hero_stance(id: u64, u: sim.Unit, m: sim.Move, from: Stance, time: f32) -> Stance { match id { 1 => luo_stance(u, m, from, time), 2 => bao_stance(u, m, from, time), 4 => han_stance(u, m, from, time), 5 => gu_stance(u, m, from, time), _ => wei_stance(u, m, from, time) } }
+pub fn hero_stance(id: u64, u: sim.Unit, m: sim.Move, from: Stance, time: f32) -> Stance { match id { 1 => luo_stance(u, m, from, time), 2 => bao_stance(u, m, from, time), 3 => shen_stance(u, m, from, time), 4 => han_stance(u, m, from, time), 5 => gu_stance(u, m, from, time), _ => wei_stance(u, m, from, time) } }
 
 /// One champion's body: how it stands now and stood a step ago, how it stood when the present act began,
 /// and what that act is.
@@ -41,7 +41,7 @@ pub fn Cast.new() -> Cast {
 pub struct Doing { act: sim.Act = sim.Act.Idle, ix: u8 = 0, t: f32 = 0.0, m: sim.Move = sim.Move {} }
 
 /// Sets bones that neither the skeleton nor springs move, such as a bow's, once the body stands.
-priv fn hero_extras(id: u64, now: Doing, mut bones: [Mat; 60]) { match id { 4 => han_bow(now, mut bones), _ => {} } }
+priv fn hero_extras(id: u64, now: Doing, mut bones: [Mat; 60]) { match id { 3 => shen_hands(now, mut bones), 4 => han_bow(now, mut bones), _ => {} } }
 
 /// Every bone's way from its first place to its place in the world, but for the ones on springs.
 fn stand(s: Stance, build: Build, base: Mat) -> [Mat; 60] {

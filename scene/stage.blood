@@ -26,7 +26,7 @@ pub struct Stage {
     /// has to keep its own time.
     fell: f32 = -1.0
     cast: Cast
-    /// What each soldier is doing, by slot.
+    /// What each soldier and beast is doing, by slot.
     troops: Vec<TroopMark>
 }
 
@@ -47,7 +47,7 @@ pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
     listen_news(mut s.notes, w, w.heroes[seat.to_u64()].team, seat)
     for n in mut s.notes { n.t += sim.DT }
     s.notes.drop_front(s.notes.find_index(|n| n.t <= 4.2) ?? s.notes.len())
-    for i in 0..sim.MAX_UNITS { if w.units[i].alive && w.units[i].kind.troop() { s.troops[i].step(w.units[i], sim.DT) } }
+    for i in 0..sim.MAX_UNITS { if w.units[i].alive && (w.units[i].kind.troop() || beast_kind_of(w.units[i].kind) is .Some(_)) { s.troops[i].step(w.units[i], sim.DT) } }
     for k in 0..sim.HEROES {
         if !sculpted(w.heroes[k].id.to_u64()) { continue }
         let u = w.units[w.heroes[k].unit.ix.to_u64()]
@@ -225,7 +225,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         let h = s.height(w, p)
         let at = lift(p, h + u.z)
         let big: f32 = if u.kind is .Citadel { 10.5 } else if u.kind is .Tower { 9.0 } else if u.kind.boss() { 6.0 } else { 1.8 }
-        if !u.kind.fixed() && !u.kind.troop() {
+        if !u.kind.fixed() && !u.kind.troop() && beast_kind_of(u.kind) is .None {
             let o = s.motions[i]
             o.follow(w, u, s.time, s.dt)
             s.motions[i] = o
@@ -259,6 +259,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         if u.kind is .Hero && sculpted(w.heroes[seat_of].id.to_u64()) {
             s.cast.draw(mut s.frame, seat_of, w.heroes[seat_of].id.to_u64(), Mat.at(at).rot_y(u.facing), team_color(u.team), alpha, show, if u.flash > 0.0 { 0.30 } else { 0.0 })
         } else if u.kind.troop() { draw_troop(mut s.frame, s.troops[i], u, i, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, alpha, sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.30) }
+        else if beast_kind_of(u.kind) is .Some(kind) { draw_beast(mut s.frame, c, kind, s.troops[i], u, i, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, alpha, sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.30) }
         else { draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, s.motions[i]) }
         s.frame.rim = 0.0
         if show < 1.0 { thin(mut s.frame, marks, show) }

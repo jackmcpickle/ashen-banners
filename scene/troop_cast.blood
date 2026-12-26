@@ -52,34 +52,32 @@ pub fn troop_luck(slot: u64, gen: u32) -> f32 {
     (n % 233).to_f32() / 233.0
 }
 
+/// The unit as its own act has it `alpha` of the way through the last step, and as it was when it left off what it
+/// did before. The sim's clock runs on between standing and running, and ours starts again.
+pub fn TroopMark.clocks(m: TroopMark, u: sim.Unit, alpha: f32) -> (sim.Unit, sim.Unit) {
+    let now = u
+    now.act_t = sim.fmax(m.since - (1.0 - alpha) * sim.DT, 0.0)
+    now.stride = u.stride - u.pos.sub(u.prev).length() * (1.0 - alpha)
+    let old = now
+    old.act = m.was
+    old.act_t = if m.was is .Run | .Idle { 9.0 } else { m.was_t }
+    old.act_dur = m.was_dur
+    old.since_hit = 9.0
+    (now, old)
+}
+/// Death and falls start from the pose they broke off; the rest only ease out of it.
+pub fn TroopMark.eases(m: TroopMark, now: sim.Unit) -> bool { now.act_t < 0.26 || now.act is .Dead | .Stagger | .Launched | .Down }
+/// Which turn the act before this one was.
+pub fn TroopMark.turn_before(m: TroopMark) -> u64 { if m.act is .Idle | .Run { m.turn.to_u64() } else { (m.turn.to_u64() + 127) % 128 } }
+
 /// His pose, `alpha` of the way from the step before to the last one.
 pub fn TroopMark.pose(m: TroopMark, u: sim.Unit, slot: u64, time: f32, alpha: f32) -> TroopPose {
     let kind = troop_kind_of(u.kind)
     let luck = troop_luck(slot, u.gen)
-    let late = (1.0 - alpha) * sim.DT
-    let now = u
-    // The sim's clock runs on between standing and running, and ours starts again.
-    now.act_t = sim.fmax(m.since - late, 0.0)
-    now.stride = u.stride - u.pos.sub(u.prev).length() * (1.0 - alpha)
-    let from = TroopPose { s: Stance {} }
-    // Death and falls start from the pose they broke off; the rest only ease out of it.
-    if now.act_t < 0.20 || u.act is .Dead | .Stagger | .Launched | .Down {
-        let old = now
-        old.act = m.was
-        old.act_t = m.was_t
-        old.act_dur = m.was_dur
-        old.since_hit = 9.0
-        from = if m.was is .Dead | .Stagger | .Launched | .Down | .Run { troop_settled(kind, m.was, old, luck, time) } else { troop_pose(kind, old, if u.act is .Idle | .Run { m.turn.to_u64() } else { (m.turn.to_u64() + 127) % 128 }, luck, troop_ready(kind, luck, time), time) }
-    }
+    let (now, old) = m.clocks(u, alpha)
+    let from = if m.eases(now) { troop_pose(kind, old, m.turn_before(), luck, troop_ready(kind, luck, time), time) } else { TroopPose { s: Stance {} } }
     troop_pose(kind, now, m.turn.to_u64(), luck, from, time)
 }
-/// How he stood in an act that itself depends on the one before it: as if that had been standing.
-priv fn troop_settled(kind: u64, was: sim.Act, old: sim.Unit, luck: f32, time: f32) -> TroopPose {
-    let u = old
-    if was is .Run { u.act_t = 9.0 }
-    troop_pose(kind, u, 0, luck, troop_ready(kind, luck, time), time)
-}
-
 /// How large he is.
 pub fn troop_size(kind: u64, slot: u64, gen: u32) -> f32 {
     let k = troop_luck(slot * 7 + 3, gen) * 2.0 - 1.0

@@ -1,0 +1,217 @@
+/// Sculpts the jungle's inhabitants.
+///   blood run --release tools.sculpt.beast.main -- bake KIND OUT.abm [quick]     KIND is wolf, bandit or clay
+///   ... -- show KIND IN.abm OUT.png VIEW LEVEL    VIEW holds body, face or levels, and grey or gaps
+///   ... -- check KIND IN.abm, or strip KIND IN.abm DIR run light light2 stagger launched death death2
+///   blood run --release tools.sculpt.beast.main -- sheet OUT.png    all of them in grey beside Wei Shan, to scale
+namespace tools.sculpt
+
+fn beast_part_count(kind: u64) -> u64 { match kind { scene.BEAST_WOLF => 7, scene.BEAST_BANDIT => 21, scene.BEAST_CLAY => 11, scene.BEAST_SLEEPER => 9, _ => 26 } }
+
+fn beast_part(kind: u64, k: u64) -> Raw {
+    match kind {
+        scene.BEAST_WOLF => match k { 0 => wolf_body(), 1 => wolf_head(), 2 => wolf_jaw(), 3 => troop_both(wolf_front_leg()), 4 => troop_both(wolf_hind_leg()), 5 => wolf_tail(), _ => wolf_eyes() }
+        scene.BEAST_CLAY => match k {
+            0 => clay_trunk(), 1 => clay_skirt(), 2 => clay_arm(false), 3 => beast_left(clay_arm(true)), 4 => clay_shoulder(false), 5 => beast_left(clay_shoulder(true)), 6 => troop_both(clay_leg()), 7 => clay_head(), _ => clay_embers(k - 8)
+        }
+        scene.BEAST_SLEEPER => match k {
+            0 => sleeper_trunk(), 1 => troop_both(sleeper_shoulder()), 2 => troop_both(sleeper_arm()), 3 => sleeper_skirt(false), 4 => sleeper_skirt(true), 5 => troop_both(sleeper_leg()), 6 => sleeper_head(), 7 => sleeper_shroud(), _ => sleeper_maul()
+        }
+        scene.BEAST_SERPENT => if k < 5 { serpent_body(k, 5) } else if k == 5 { serpent_head() } else if k == 6 { serpent_jaw() } else if k == 7 { troop_both(serpent_whisker()) } else { serpent_fin(k - 8) }
+        _ => match k {
+            0 => troop_on_head(face(bandit_face_of())), 1 => troop_on_head(eyes(bandit_face_of())), 2 => bandit_scarf(), 3 => bandit_hair(), 4 => troop_tunic(0.255, true), 5 => troop_both(troop_hand(0.205)), 6 => troop_trousers()
+            7 => troop_boot(true), 8 => troop_sash(), 9 => troop_ends(), 10 => troop_hem(0.330), 11 => bandit_pelt(), 12 => bandit_blade(), 13 => troop_both(troop_bracer(0.400, 0.545)), 14 => troop_strap(), 15 => beast_left(troop_boot(false)), 16 => troop_flap_of(1, false), 17 => troop_jerkin(), 18 => bandit_hide(), 19 => bandit_plate(), _ => bandit_sack()
+        }
+    }
+}
+/// The mirror image alone, for a side that isn't the same as the other.
+fn beast_left(move m: Raw) -> Raw { m.mirrored({ b => scene.other_side(b) }) }
+
+fn beast_draft(kind: u64) -> scene.Level needs { std.tasks.Tasks } {
+    let which: Vec<u64> = [k for k in 0..beast_part_count(kind)]
+    let parts = std.tasks.par_map_dynamic(which, 1, { k =>
+        let m = beast_part(kind, k)
+        if m.coat.is_empty() { m.paint({ _ => Paint { col: v(0.3, 0.3, 0.3), mat: scene.PLAIN } }) }
+        if m.skin.is_empty() { m.bind(0) }
+        m
+    })
+    draft(parts, 24)
+}
+
+/// Standing at rest, as large as in the game.
+fn beast_posed(kind: u64) -> Vec<scene.Mat> {
+    let m = match kind {
+        scene.BEAST_WOLF => [scene.Mat.id(); 60]
+        scene.BEAST_SERPENT => scene.serpent_reared()
+        _ => scene.beast_rest(kind).solve_as(scene.beast_build(kind))
+    }
+    let k = scene.beast_scale(kind)
+    [scene.Mat.id().scale(k, k, k).after(q) for q in m]
+}
+
+/// Poses that between them bend one every way it bends.
+fn beast_samples(kind: u64) -> Vec<Vec<scene.Mat>> {
+    let out: Vec<Vec<scene.Mat>> = []
+    let unit = sim.Unit { gen: 0, kind: beast_sim_kind(kind) }
+    let dur: f32 = if kind == scene.BEAST_CLAY { 1.6 } else { 1.1 }
+    for slot in [3u64, 40] {
+        for (act, t, long) in [(sim.Act.Idle, 1.0f32, 0.0f32), (.Light, 0.24, dur), (.Light, 0.42, dur), (.Light, 0.55, dur), (.Stagger, 0.12, 0.5), (.Launched, 0.3, 0.0), (.Down, 0.3, 0.8), (.Dead, 0.3, 0.0), (.Dead, 1.0, 0.0)] {
+            let u = sim.Unit { act, act_t: if long > 0.0 && act is .Light { t * long } else { t }, act_dur: long, ..unit }
+            out.push(troop_list(scene.beast_bones(kind, scene.TroopMark { gen: 0, act, since: u.act_t, turn: if slot == 3 { 0 } else { 1 } }, u, slot, 1.0, 1.0)))
+        }
+        for k in 0..4u64 { out.push(troop_list(scene.beast_bones(kind, scene.TroopMark { gen: 0, act: .Run, since: 5.0 }, sim.Unit { act: .Run, stride: 0.6 * k.to_f32(), ..unit }, slot, 1.0, 1.0))) }
+    }
+    move out
+}
+fn beast_sim_kind(kind: u64) -> sim.Kind { match kind { scene.BEAST_WOLF => .Wolf, scene.BEAST_BANDIT => .Bandit, _ => .Clay } }
+fn beast_kind(name: str) -> u64 { match name { "wolf" => scene.BEAST_WOLF, "bandit" => scene.BEAST_BANDIT, "clay" => scene.BEAST_CLAY, "sleeper" => scene.BEAST_SLEEPER, _ => scene.BEAST_SERPENT } }
+/// What the game dyes each with, for pictures.
+fn beast_dye(kind: u64) -> scene.V3 { if kind == scene.BEAST_CLAY { v(0.55, 0.20, 0.040) } else { v(0.560, 0.420, 0.270) } }
+
+fn beast_bake(kind: u64, path: str, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..beast_part_count(kind)]
+    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(beast_part(kind, k), 1.0) })
+    let poses = if quick { [] } else { beast_samples(kind) }
+    let a = dress("beast $kind", pieces, poses, Plan { counts: [7200, 1640, 620, 0], tell: true }, 512)?
+    let bytes = pack(a)
+    std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
+    std.sys.Fs.write(path, bytes)?
+}
+fn beast_show(kind: u64, model: str, path: str, what: str, level: u64) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let bones = troop_list(scene.beast_bones(kind, scene.TroopMark { gen: 0, since: 5.0 }, sim.Unit { gen: 0, kind: beast_sim_kind(kind) }, 3, 1.0, 1.0))
+    let mid = if kind == scene.BEAST_WOLF { v(0.0, 0.62, 0.0) } else { v(0.05, 0.98, 0.0) }
+    let look = View { eye: mid, at: mid, fov: 0.42, w: 800, h: 800, team: beast_dye(kind), clay: what.contains("grey"), gaps: what.contains("gaps") }
+    let pics: Vec<image.Image> = []
+    if what.contains("levels") { for l in a.levels { pics.push(picture(l, a.maps, bones, View { eye: mid.add(v(4.2, 1.2, 3.0)), ..look })) } }
+    else if what.contains("face") {
+        let at = if kind == scene.BEAST_WOLF { v(0.85, 0.74, 0.0) } else { v(0.12, 1.66, 0.0) }
+        for e in [v(1.7, 0.2, 0.0), v(1.2, 0.2, 1.2), v(0.0, 0.2, 1.7), v(-1.2, 0.5, 1.2)] { pics.push(picture(a.levels[level], a.maps, bones, View { eye: at.add(e), at, fov: 0.50, ..look })) }
+    } else { for e in [v(5.2, 0.7, 0.0), v(3.7, 0.7, 3.7), v(0.0, 0.7, 5.2), v(-3.7, 1.5, -3.7)] { pics.push(picture(a.levels[level], a.maps, bones, View { eye: mid.add(e), ..look })) } }
+    std.sys.Fs.write(path, image.png_encode(strip(pics, if pics.len() == 3 { 3 } else { 2 }))?)?
+}
+fn beast_check(kind: u64, path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let a = scene.Asset.parse(std.sys.Fs.read(path)?)?
+    for l in 0..a.levels.len() {
+        let f = faults(a.levels[l])
+        std.sys.Stdio.write_out("level $l: ${f.turned} turned, ${f.needles} needles; pixels that see inside, per thousand:")?
+        for p in beast_samples(kind) {
+            let (all, bad) = peeks(a.levels[l], p)
+            std.sys.Stdio.write_out(" ${tools.hundredths(bad.to_f64() * 1000.0 / all.to_f64())}")?
+        }
+        std.sys.Stdio.write_out("\n")?
+    }
+}
+
+/// Ten frames of a move, as the sim plays it, and how true it is: how far paws or feet slide in a run, and how far
+/// ahead the teeth, blade or fist is as the blow lands.
+fn beast_strip(kind: u64, model: str, path: str, what: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let act = troop_act(what)
+    let (blow, pace): (f32, f32) = match kind { scene.BEAST_WOLF => (1.1, 6.2), scene.BEAST_BANDIT => (1.1, 5.0), _ => (1.6, 3.6) }
+    let long: f32 = match what { "run" => if kind == scene.BEAST_CLAY { 0.62 } else if kind == scene.BEAST_WOLF { 0.36 } else { 0.68 }, "stagger" => 0.55, "launched" => 1.60, "death" | "death2" => 1.10, _ => blow }
+    let second = what.contains("2")
+    let slot: u64 = 0
+    while (scene.troop_luck(slot, 0) < 0.45) != second { slot += 1 }
+    let u = sim.Unit { gen: 0, kind: beast_sim_kind(kind) }
+    let k = scene.beast_scale(kind)
+    let mark = scene.TroopMark {}
+    let pics: Vec<image.Image> = []
+    let (warm, next, slide, down) = (30u64, 0.0f32, 0.0f32, 0u64)
+    let ends: [u64; 4] = [scene.B_ARM_R + 3, scene.B_ARM_L + 3, scene.B_LEG_R + 3, scene.B_LEG_L + 3]
+    let old: [scene.V3; 4] = [v(0.0, 9.0, 0.0); 4]
+    for n in 0..warm + (long / sim.DT).to_u64() + 1 {
+        if n == warm || (act is .Run && n == 0) {
+            u.act = act
+            u.act_t = 0.0
+            u.act_dur = if act is .Light { blow } else if act is .Stagger { 0.5 } else { 0.0 }
+            if act is .Launched {
+                u.vz = 6.6
+                u.z = 0.05
+            }
+            if second { mark.turn = 1 }
+        } else { u.act_t += sim.DT }
+        if act is .Run { u.stride += pace * sim.DT }
+        if u.act is .Launched {
+            u.vz -= 30.0 * sim.DT
+            u.z = hi(u.z + u.vz * sim.DT, 0.0)
+            if u.z <= 0.0 && u.act_t > 0.1 {
+                u.act = .Down
+                u.act_t = 0.0
+                u.act_dur = 0.8
+            }
+        }
+        mark.step(u, sim.DT)
+        if n < warm { continue }
+        let t = (n - warm).to_f32() * sim.DT
+        let bones = scene.beast_bones(kind, mark, u, slot, t, 1.0)
+        for e in (if kind == scene.BEAST_WOLF { 0u64 } else { 2 })..4 {
+            let j = if kind == scene.BEAST_WOLF { scene.wolf_joint(ends[e]) } else { scene.beast_build(kind).place(ends[e]).t }
+            let p = bones[ends[e]].point(j).mul(k)
+            let floor_: f32 = if kind == scene.BEAST_WOLF { 0.066 } else { 0.045 * k }
+            if act is .Run && p.y < floor_ && old[e].y < floor_ {
+                slide += ab(p.x - old[e].x + pace * sim.DT) / sim.DT
+                down += 1
+            }
+            old[e] = p
+        }
+        if act is .Light && t <= blow * 0.42 && t + sim.DT > blow * 0.42 {
+            let tip = match kind {
+                scene.BEAST_WOLF => bones[scene.B_HEAD].point(v(1.24, 0.80, 0.0))
+                scene.BEAST_BANDIT => bones[scene.B_WEAPON].point(scene.first_place(scene.B_WEAPON).point(v(0.80, 0.0, 0.0)))
+                _ => bones[scene.B_ARM_R + 3].point(scene.beast_build(kind).place(scene.B_ARM_R + 3).point(v(0.0, -0.20, 0.0)))
+            }
+            std.sys.Stdio.write_out("$what: as the blow lands its end is ${tools.hundredths((tip.x * k).to_f64())} m ahead, ${tools.hundredths((tip.y * k).to_f64())} m up\n")?
+        }
+        if t + 0.001 >= next && pics.len() < 10 {
+            next += long / 9.0
+            let up = scene.Mat.at(v(0.0, u.z, 0.0)).scale(k, k, k)
+            let light = beast_dye(kind).mul(if kind == scene.BEAST_CLAY { scene.clay_light(u, 0.3, t) / 0.34 } else { 1.0 })
+            let pose: Vec<scene.Mat> = [up.after(m) for m in troop_list(bones)]
+            let at = v(0.35, if kind == scene.BEAST_WOLF { 0.72 } else { 1.05 * k }, 0.0)
+            pics.push(picture(a.levels[0], a.maps, pose, View { eye: v(3.0 * k, 1.9 * k, 4.8 * k), at, fov: if kind == scene.BEAST_WOLF { 0.50 } else { 0.56 }, w: 400, h: 400, team: light }))
+        }
+    }
+    if down > 0 { std.sys.Stdio.write_out("$what: feet slide ${tools.hundredths((slide / down.to_f32()).to_f64())} m/s\n")? }
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 5))?)?
+}
+
+/// Everyone in one row at one scale, seen from the front and a little to the side, then from the side.
+fn beast_sheet(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let wei = scene.Asset.parse(std.sys.Fs.read("assets/wei.abm")?)?
+    // Pixels to a metre, and how wide each one's panel is, in metres.
+    let (dense, tall): (f32, f32) = (92.0, 6.2)
+    let order: [u64; 6] = [9, scene.BEAST_BANDIT, scene.BEAST_WOLF, scene.BEAST_CLAY, scene.BEAST_SLEEPER, scene.BEAST_SERPENT]
+    let wide: [f32; 6] = [2.4, 2.2, 3.0, 3.0, 5.0, 7.6]
+    let all: f32 = 23.2
+    let (w, h) = ((all * dense).to_u64(), (tall * dense).to_u64())
+    let out = image.Image { w: w.to_u32(), h: (h * 2).to_u32(), pixels: Vec.filled<u8>(w * h * 8, 255) }
+    let left: u64 = 0
+    for n in 0..6u64 {
+        let l = if order[n] == 9 { scene.Level { verts: wei.levels[0].verts.clone(), idx: wei.levels[0].idx.clone() } } else { beast_draft(order[n]) }
+        std.sys.Stdio.write_out("$n: ${l.idx.len() / 3} triangles\n")?
+        let pose = if order[n] == 9 { settled(scene.wei_manner(0.0).idle, v(0.0, 0.0, 0.0)) } else { beast_posed(order[n]) }
+        let pw = (wide[n] * dense).to_u64()
+        for row in 0..2u64 {
+            let mid = v(if order[n] == scene.BEAST_SERPENT { -0.4 } else { 0.0 }, tall * 0.5 - 0.35, 0.0)
+            let way = if row == 0 { v(0.80, 0.16, 0.58).norm() } else { v(0.05, 0.10, 1.0).norm() }
+            let far: f32 = 34.0
+            let pic = picture(l, [], pose, View { eye: mid.add(way.mul(far)), at: mid, fov: 2.0 * std.f32.atan2(tall * 0.5, far), w: pw, h, clay: true })
+            for y in 0..h { for x in 0..pw { if left + x < w { for c in 0..4u64 { out.pixels[(((row * h + y) * w) + left + x) * 4 + c] = pic.pixels[(y * pw + x) * 4 + c] } } } }
+        }
+        left += pw
+    }
+    std.sys.Fs.write(path, image.png_encode(out)?)?
+}
+
+namespace tools.sculpt.beast
+
+pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args[0] == "bake" { tools.sculpt.beast_bake(tools.sculpt.beast_kind(args[1]), args[2], args.len() > 3 && args[3] == "quick")? }
+        if args[0] == "check" { tools.sculpt.beast_check(tools.sculpt.beast_kind(args[1]), args[2])? }
+        if args[0] == "show" { tools.sculpt.beast_show(tools.sculpt.beast_kind(args[1]), args[2], args[3], args[4], std.num.parse_u64(args[5])?)? }
+        if args[0] == "strip" { for k in 4..args.len() { tools.sculpt.beast_strip(tools.sculpt.beast_kind(args[1]), args[2], "${args[3]}/${args[1]}-${args[k]}.png", args[k])? } }
+        if args[0] == "sheet" { tools.sculpt.beast_sheet(args[1])? }
+    }
+}

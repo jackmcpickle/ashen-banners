@@ -1,0 +1,109 @@
+/// The skeletons of the jungle's inhabitants. Bandits, clay guardians and the sleeper stand on the skeleton
+/// that people share, each with proportions of his own. The wolf and the serpent have their own.
+namespace scene
+
+pub const BEAST_WOLF: u64 = 0
+pub const BEAST_BANDIT: u64 = 1
+pub const BEAST_CLAY: u64 = 2
+pub const BEAST_SLEEPER: u64 = 3
+pub const BEAST_SERPENT: u64 = 4
+
+/// How much larger than they are sculpted they stand in the game.
+pub fn beast_scale(kind: u64) -> f32 { match kind { BEAST_CLAY => 1.42, BEAST_SLEEPER => 2.55, _ => 1.0 } }
+
+/// The proportions of those who stand like people.
+pub fn beast_build(kind: u64) -> Build {
+    match kind {
+        BEAST_CLAY => Build { shoulder: v3(-0.010, 1.520, 0.345), collar: v3(0.0, 1.500, 0.110), hip: v3(0.0, 0.9625, 0.165), head: v3(0.010, 1.660, 0.0), foot_out: 0.3398, upper_arm: 0.345, forearm: 0.320, hand: 1.45 }
+        BEAST_SLEEPER => Build { shoulder: v3(-0.020, 1.540, 0.315), collar: v3(0.0, 1.520, 0.090), hip: v3(0.0, 0.9625, 0.135), foot_out: 0.3098, upper_arm: 0.325, forearm: 0.295, hand: 1.15 }
+        _ => Build {}
+    }
+}
+
+/// The serpent's bones: a chain from the tip of its tail to its neck, each at the start of its stretch of
+/// body, then its head and jaw. In the first pose it lies straight along X.
+pub const SERPENT_LINKS: u64 = 26
+pub const SERPENT_HEAD: u64 = 26
+pub const SERPENT_JAW: u64 = 27
+pub const SERPENT_LONG: f32 = 19.0
+pub fn serpent_link(k: u64) -> f32 { k.to_f32() / SERPENT_LINKS.to_f32() * SERPENT_LONG }
+
+/// The place on a line `s` metres back from its end, and the way up there. `left` is how much of the line is left
+/// at each of its places.
+priv fn serpent_place(line: [(V3, V3)], left: [f32], s: f32) -> (V3, V3) {
+    let k: u64 = 0
+    while k + 2 < line.len() && left[k + 1] > s { k += 1 }
+    let t = sim.clampf((left[k] - s) / sim.fmax(left[k] - left[k + 1], 0.0001), 0.0, 1.0)
+    (line[k].0.mix(line[k + 1].0, t), line[k].1.mix(line[k + 1].1, t))
+}
+
+/// Lays the serpent along a line, which runs from its tail to its head. Each place on the line has the way
+/// its back faces. Every bone comes out as the way from its first place.
+pub fn serpent_along(line: [(V3, V3)], look: Mat, gape: f32) -> [Mat; 60] {
+    // The line's length up to each place, measured back from the head.
+    let n = line.len()
+    let left = Vec.filled<f32>(n, 0.0)
+    for i in 1..n { left[n - 1 - i] = left[n - i] + line[n - i].0.sub(line[n - 1 - i].0).length() }
+    let out: [Mat; 60] = [Mat.id(); 60]
+    for k in 0..SERPENT_LINKS {
+        let (p, up) = serpent_place(line, left, SERPENT_LONG - serpent_link(k))
+        let (q, _) = serpent_place(line, left, SERPENT_LONG - serpent_link(k + 1))
+        let x = q.sub(p).norm()
+        let z = x.cross(up).norm()
+        out[k] = Mat { x, y: z.cross(x), z, t: p }.move_by(0.0 - serpent_link(k), 0.0, 0.0)
+    }
+    let neck = line[n - 1].0
+    let head = Mat { t: neck, ..look }
+    out[SERPENT_HEAD] = head.move_by(0.0 - SERPENT_LONG, 0.0, 0.0)
+    let hinge = v3(-0.10, -0.16, 0.0)
+    out[SERPENT_JAW] = head.move_by(hinge.x, hinge.y, 0.0).rot_z(0.0 - gape).move_by(0.0 - hinge.x - SERPENT_LONG, 0.0 - hinge.y, 0.0)
+    out
+}
+
+/// Coiled on the bank with its head reared, as it waits.
+pub fn serpent_reared() -> [Mat; 60] {
+    let line: Vec<(V3, V3)> = []
+    let up = v3(0.0, 1.0, 0.0)
+    // One and a half turns on the ground, winding in, then a neck that rises in an S.
+    for i in 0..61u64 {
+        let t = i.to_f32() / 60.0
+        let a = 1.5 + t * sim.TAU * 1.55
+        let r = 2.75 - 1.45 * t
+        line.push((v3(std.f32.cos(a) * r - 0.5, 0.10 + 0.32 * std.f32.smoothstep(0.0, 0.4, t) + 0.74 * std.f32.smoothstep(0.50, 1.0, t), 0.0 - std.f32.sin(a) * r), up))
+    }
+    let last = line[60].0
+    let knots: [V3; 5] = [last, v3(-0.95, 1.85, -0.55), v3(-1.05, 2.85, 0.05), v3(-0.35, 3.62, 0.10), v3(0.55, 3.55, 0.0)]
+    for i in 0..4u64 {
+        let (a, b, c, d) = (if i == 0 { line[56].0 } else { knots[i - 1] }, knots[i], knots[i + 1], knots[if i < 3 { i + 2 } else { 4 }])
+        for j in 1..9u64 {
+            let t = j.to_f32() / 8.0
+            let (t2, t3) = (t * t, t * t * t)
+            let p = a.mul((2.0 * t2 - t3 - t) * 0.5).add(b.mul((3.0 * t3 - 5.0 * t2 + 2.0) * 0.5)).add(c.mul((4.0 * t2 - 3.0 * t3 + t) * 0.5)).add(d.mul((t3 - t2) * 0.5))
+            let k = (i.to_f32() + t) / 4.0
+            // Its back is to the rear as the neck stands up, and on top again behind the head.
+            line.push((p, up.mix(v3(-1.0, 0.25, 0.0), std.f32.smoothstep(0.0, 0.4, k) * std.f32.smoothstep(1.05, 0.7, k)).norm()))
+        }
+    }
+    serpent_along(line, Mat.id().rot_z(-0.16), 0.32)
+}
+
+/// At rest: how each of those on two legs stands.
+pub fn beast_rest(kind: u64) -> Stance {
+    match kind {
+        BEAST_CLAY => Stance {
+            hips: v3(-0.02, 0.925, 0.0), turn: v3(-0.12, 0.05, 0.0), chest: v3(0.05, 0.14, 0.0), look: v3(0.0, 0.12, 0.0)
+            foot_r: v3(-0.12, 0.10, 0.36), foot_l: v3(0.16, 0.10, -0.33), step_r: sim.v2(-0.45, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.45, 0.35)
+            arms: v3(0.20, 0.86, 0.56), aim: v3(0.2, 0.3, 0.0), hold: sim.v2(0.0, 0.0), elbows: sim.v2(0.95, 0.95), free: 1.0, palm: v3(0.24, 0.84, -0.56), drop: 1.0, palm_r: v3(0.22, 0.84, 0.58)
+        }
+        BEAST_SLEEPER => Stance {
+            hips: v3(-0.02, 0.940, 0.0), turn: v3(-0.20, 0.03, 0.0), chest: v3(0.02, 0.12, 0.0), look: v3(0.0, 0.14, 0.0)
+            foot_r: v3(-0.16, 0.10, 0.33), foot_l: v3(0.17, 0.10, -0.28), step_r: sim.v2(-0.55, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.55, 0.35)
+            arms: v3(0.34, 1.225, 0.60), aim: v3(0.0, -1.52, 0.0), hold: sim.v2(-0.05, 0.3), elbows: sim.v2(1.05, 1.0), free: 1.0, palm: v3(0.20, 1.02, -0.46)
+        }
+        _ => Stance {
+            hips: v3(-0.06, 0.84, 0.0), turn: v3(-0.30, 0.14, 0.0), chest: v3(-0.10, 0.28, 0.05), look: v3(0.10, 0.10, 0.08)
+            foot_r: v3(-0.30, 0.10, 0.27), foot_l: v3(0.24, 0.10, -0.21), step_r: sim.v2(-0.80, 0.0), step_l: sim.v2(0.10, 0.0), knees: sim.v2(0.65, 0.35)
+            arms: v3(0.26, 1.02, 0.44), aim: v3(0.20, 0.65, 0.4), hold: sim.v2(0.0, 0.3), elbows: sim.v2(1.0, 0.9), free: 1.0, palm: v3(0.38, 1.10, -0.32)
+        }
+    }
+}

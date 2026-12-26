@@ -1,0 +1,285 @@
+/// Shen Yu: what hangs from him, and his stances.
+namespace scene
+
+/// His spring bones, from `B_LOOSE` on: three locks of hair, his beard, his sleeves, the four parts of his skirt, the
+/// cords and the ribbons at his belt, and on his staff the bell and a tassel. `SHEN_GRIP` hangs from nothing: it is
+/// his left hand when it is closed. That is every bone there is.
+pub const SHEN_HAIR: u64 = 25
+pub const SHEN_BEARD: u64 = 34
+pub const SHEN_SLEEVE: u64 = 35
+pub const SHEN_SKIRT: u64 = 43
+pub const SHEN_CORD: u64 = 51
+pub const SHEN_RIBBON: u64 = 53
+pub const SHEN_BELL: u64 = 57
+pub const SHEN_TASSEL: u64 = 58
+pub const SHEN_GRIP: u64 = 59
+pub const SHEN_BONES: u64 = 60
+
+/// Tall and spare: narrow in the shoulder and long in the leg.
+pub const SHEN: Build = Build {
+    shoulder: V3 { x: -0.014, y: 1.535, z: 0.196 }, collar: V3 { x: 0.0, y: 1.535, z: 0.060 }, hip: V3 { x: 0.0, y: 0.9918, z: 0.096 }
+    neck: V3 { x: -0.018, y: 1.615, z: 0.0 }, head: V3 { x: -0.008, y: 1.712, z: 0.0 }, jaw: V3 { x: 0.012, y: 1.748, z: 0.0 }
+    upper_arm: 0.298, forearm: 0.270, thigh: 0.465, shin: 0.445, foot_out: 0.2768, hand: 0.944
+}
+
+/// Where the middle of the bell's mouth is in the world, for `bones` that a frame draws. Lightning leaves from here.
+pub fn shen_mouth(bones: [Mat; 60]) -> V3 { bones[SHEN_BELL].point(SHEN.place(B_WEAPON).point(v3(0.914, 0.0, 0.0))) }
+
+/// Where the closed left hand is sculpted, from where it belongs: clear of the open one, which would shade it.
+pub const SHEN_APART: V3 = V3 { x: 0.0, y: 1.0, z: -0.60 }
+
+/// Shows whichever of his two left hands suits what he is doing: closed where both hold the staff, else open.
+pub fn shen_hands(now: Doing, mut bones: [Mat; 60]) {
+    let open = match now.act { .Run | .Guard | .Dash | .Light | .Heavy => false, .Skill => now.ix != 1, _ => true }
+    bones[SHEN_GRIP] = if open { BONE_HIDDEN } else { bones[B_ARM_L + 3].move_by(0.0 - SHEN_APART.x, 0.0 - SHEN_APART.y, 0.0 - SHEN_APART.z) }
+    if !open { bones[B_ARM_L + 3] = BONE_HIDDEN }
+}
+
+/// The middle line of a lock down his back, from 0 at the nape to 1: the middle one, the right and the left. Each
+/// ends in a curl of its own.
+pub fn shen_lock(k: u64, w: f32) -> V3 {
+    let side: f32 = match k { 0 => 0.0, 1 => 1.0, _ => -1.0 }
+    let curl = std.f32.smoothstep(0.35, 1.0, w)
+    let sway = (match k { 0 => 0.055, 1 => 0.085, _ => -0.075 }) * std.f32.sin((w - 0.35) * 6.6) * curl
+    v3(-0.098 - 0.120 * std.f32.smoothstep(0.10, 0.40, w) - 0.070 * w * w - 0.040 * curl * std.f32.sin(w * 7.0), 1.835 - (match k { 0 => 0.98, 1 => 0.90, _ => 0.84 }) * w, side * (0.045 + 0.075 * w) + sway)
+}
+pub fn shen_beard(w: f32) -> V3 { v3(0.118 + 0.030 * w, 1.705 - 0.270 * w, 0.0) }
+/// How long the bag of a sleeve is below the wrist, and the line down which it hangs on the right.
+pub const SHEN_BAG: f32 = 0.860
+pub fn shen_sleeve(w: f32) -> V3 {
+    let wrist = SHEN.place(B_ARM_R + 1).point(v3(0.0, -0.530, 0.0))
+    v3(wrist.x - 0.230 * w * w - 0.050 * std.f32.sin(w * sim.TAU), wrist.y - 0.020 - SHEN_BAG * w, wrist.z + 0.050 * w)
+}
+/// The parts of the skirt: the pale one in front, the coat's right and left, and its back. The middle of each, its
+/// width in radians, its length, and how far out it lies. The coat's sides reach nearly to the middle in front.
+pub fn shen_skirt(k: u64) -> (f32, f32, f32, f32) {
+    match k { 0 => (0.0, 1.06, 0.92, 0.018), 1 => (1.26, 2.02, 0.88, 0.040), 2 => (-1.26, 2.02, 0.88, 0.040), _ => (sim.PI, 1.90, 0.94, 0.030) }
+}
+/// The surface the skirts hang on: close at the hip, then full.
+pub fn shen_fall(a: f32, y: f32, out: f32) -> V3 {
+    let (s, c) = std.f32.sin_cos(a)
+    let drop = 1.110 - y
+    let flare = 0.220 * drop + 0.120 * drop * drop
+    v3(c * (0.118 + out + flare) - 0.004, y, s * (0.158 + out + flare * 0.95))
+}
+/// A cord from the buckle to its tassel, and a ribbon from the side of the belt.
+pub fn shen_cord(w: f32, side: f32) -> V3 { v3(0.185 + 0.165 * w, 1.105 - (if side > 0.0 { 0.52 } else { 0.41 }) * w, side * (0.028 + 0.105 * w)) }
+pub fn shen_ribbon(w: f32, side: f32) -> V3 { shen_fall(side * (0.62 + 0.10 * w), 1.105 - 0.78 * w, 0.078 - 0.010 * w) }
+
+pub fn shen_strands() -> Vec<Strand> {
+    let out: Vec<Strand> = []
+    let none = v3(0.0, 0.0, 0.0)
+    for k in 0..3u64 {
+        out.push(Strand { bone: SHEN_HAIR + k * 3, from: B_HEAD, n: 3, pace: 1.9 - 0.2 * k.to_f32(), hang: 0.72, air: 0.80, trunk: 0.185, calm: 7.0, joint: [shen_lock(k, 0.0), shen_lock(k, 0.333), shen_lock(k, 0.667), shen_lock(k, 1.0)] })
+    }
+    out.push(Strand { bone: SHEN_BEARD, from: B_HEAD, n: 1, pace: 2.4, hang: 0.55, air: 0.30, joint: [shen_beard(0.12), shen_beard(1.0), none, none] })
+    for k in 0..2u64 {
+        let j: [V3; 5] = [shen_sleeve(0.0), shen_sleeve(0.25), shen_sleeve(0.5), shen_sleeve(0.75), shen_sleeve(1.0)]
+        if k == 1 { for i in 0..5u64 { j[i].z = 0.0 - j[i].z } }
+        let first = SHEN_SLEEVE + k * 4
+        out.push(Strand { bone: first, from: (if k == 0 { B_ARM_R } else { B_ARM_L }) + 2, n: 3, pace: 1.9, hang: 0.94, air: 0.55, joint: [j[0], j[1], j[2], j[3]] })
+        out.push(Strand { bone: first + 3, from: first + 2, n: 1, pace: 1.3, hang: 0.85, air: 0.75, joint: [j[3], j[4], none, none] })
+    }
+    for k in 0..4u64 {
+        let (mid, wide, long, off) = shen_skirt(k)
+        out.push(Strand { bone: SHEN_SKIRT + k * 2, from: B_HIPS, n: 2, pace: 1.5 + 0.12 * k.to_f32(), hang: if k == 0 { 0.80 } else { 0.55 }, air: if k == 0 { 0.20 } else { 0.45 }, clear: if k == 0 { 0.004 } else { 0.020 }, wide: wide * (if k == 0 { 0.04 } else { 0.10 }), calm: if k == 0 { 3.5 } else { 6.0 }, joint: [shen_fall(mid, 1.080, off), shen_fall(mid, 1.080 - long * 0.48, off), shen_fall(mid, 1.080 - long, off), none] })
+    }
+    for k in 0..2u64 {
+        let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+        out.push(Strand { bone: SHEN_CORD + k, from: B_HIPS, n: 1, pace: 1.6, hang: 0.95, air: 0.20, clear: 0.060, joint: [shen_cord(0.0, side), shen_cord(1.0, side), none, none] })
+        out.push(Strand { bone: SHEN_RIBBON + k * 2, from: B_HIPS, n: 2, pace: 1.5, hang: 0.80, air: 0.80, clear: 0.075, wide: 0.03, joint: [shen_ribbon(0.0, side), shen_ribbon(0.5, side), shen_ribbon(1.0, side), none] })
+    }
+    let staff = SHEN.place(B_WEAPON)
+    out.push(Strand { bone: SHEN_BELL, from: B_WEAPON, n: 1, pace: 1.4, hang: 0.45, air: 0.0, joint: [staff.point(v3(1.130, 0.0, 0.0)), staff.point(v3(0.930, 0.0, 0.0)), none, none] })
+    out.push(Strand { bone: SHEN_TASSEL, from: B_WEAPON, n: 1, pace: 1.7, hang: 1.0, air: 0.35, joint: [staff.point(v3(0.800, 0.075, 0.0)), staff.point(v3(0.560, 0.075, 0.0)), none, none] })
+    move out
+}
+
+/// Forked Bolt: a long low lunge behind the staff, which he thrusts out with both hands.
+pub fn shen_bolt() -> Stance {
+    Stance {
+        hips: v3(-0.16, 0.72, 0.0), turn: v3(-0.60, 0.04, 0.0), chest: v3(-0.45, 0.04, 0.0), look: v3(0.0, 0.08, 0.0)
+        foot_r: v3(-0.62, 0.10, 0.24), foot_l: v3(0.50, 0.10, -0.20), step_r: sim.v2(-0.95, 0.0), step_l: sim.v2(0.05, 0.0), knees: sim.v2(0.70, 0.15)
+        arms: v3(0.44, 1.38, -0.04), aim: v3(0.06, 0.24, 0.0), hold: sim.v2(-0.74, -0.06), elbows: sim.v2(0.95, 0.75)
+    }
+}
+/// Static Field: down on his haunches, the staff planted at his right and his left hand spread over the ground.
+pub fn shen_field() -> Stance {
+    Stance {
+        hips: v3(-0.14, 0.47, 0.0), turn: v3(0.0, 0.40, 0.0), chest: v3(0.16, 0.66, 0.12), look: v3(0.0, 0.26, 0.0)
+        foot_r: v3(0.22, 0.10, 0.30), foot_l: v3(-0.44, 0.14, -0.30), step_r: sim.v2(-0.25, 0.0), step_l: sim.v2(0.45, 0.70), knees: sim.v2(0.45, 0.70)
+        arms: v3(0.44, 1.055, 0.40), aim: v3(0.0, 1.571, 1.571), hold: sim.v2(0.06, 0.30), elbows: sim.v2(1.05, 0.70)
+        free: 1.0, palm: v3(0.70, 1.34, -0.20), roll_l: 0.6
+    }
+}
+/// Toll of Heaven: risen off the ground, the staff held up to the storm and the other arm flung wide.
+pub fn shen_toll() -> Stance {
+    Stance {
+        hips: v3(0.0, 1.00, 0.0), turn: v3(0.12, -0.10, 0.0), chest: v3(0.10, -0.36, 0.05), look: v3(-0.10, -0.55, 0.0)
+        foot_r: v3(-0.10, 0.15, 0.09), foot_l: v3(0.06, 0.24, -0.06), step_r: sim.v2(-0.15, 1.10), step_l: sim.v2(0.10, 0.95), knees: sim.v2(0.20, 0.15)
+        arms: v3(0.10, 1.90, 0.66), aim: v3(1.35, 1.08, 0.0), hold: sim.v2(0.05, 0.30), elbows: sim.v2(1.00, 0.95)
+        free: 1.0, palm: v3(0.20, 1.78, -0.80), roll_l: -1.4, lift: 0.42
+    }
+}
+
+/// At rest: the staff upright at his right, his left hand before his belt.
+fn shen_idle(time: f32) -> Stance {
+    let b = std.f32.sin(time * 1.4)
+    Stance {
+        hips: v3(-0.02, 0.965 + b * 0.004, 0.0), turn: v3(-0.10, 0.0, 0.0), chest: v3(0.06, 0.0 + b * 0.012, 0.0), look: v3(0.0, 0.05 + b * 0.008, 0.0)
+        foot_r: v3(-0.08, 0.10, 0.17), foot_l: v3(0.10, 0.10, -0.14), step_r: sim.v2(-0.45, 0.0), step_l: sim.v2(0.20, 0.0), knees: sim.v2(0.35, 0.20)
+        arms: v3(0.24, 1.060, 0.46), aim: v3(0.0, 1.565, 1.571), hold: sim.v2(0.12, 0.30), elbows: sim.v2(0.80, 0.85)
+        free: 1.0, palm: v3(0.27, 1.17, -0.10)
+    }
+}
+
+const SHEN_HOLD: sim.V2 = sim.V2 { x: -0.52, y: 0.02 }
+
+pub fn shen_manner(time: f32) -> Manner {
+    Manner {
+        idle: shen_idle(time)
+        // Across him, its head up and ahead on the left.
+        run: Stance { arms: v3(0.26, 1.10, 0.06), aim: v3(0.75, 0.62, 1.571), hold: sim.v2(-0.36, 0.08), elbows: sim.v2(0.80, 0.75) }
+        guard: Stance { arms: v3(0.42, 1.20, 0.02), aim: v3(1.35, 0.85, 0.0), hold: sim.v2(-0.32, 0.26), elbows: sim.v2(0.85, 1.00) }
+        loose: Stance { arms: v3(0.08, 1.06, 0.50), aim: v3(-0.95, 0.45, 0.0), hold: sim.v2(0.05, 0.3), elbows: sim.v2(1.1, 1.0), free: 1.0, palm: v3(0.24, 1.42, -0.56) }
+        lying: Stance { arms: v3(0.04, 1.02, 0.50), aim: v3(0.0, 1.45, 1.571), hold: sim.v2(0.0, 0.3), elbows: sim.v2(0.9, 0.9), free: 1.0, palm: v3(0.06, 1.05, -0.52) }
+    }
+}
+
+/// A moment of a spell cast with the staff: where its middle is and points, and how he turns with it.
+priv fn shen_cast(arms: V3, aim: V3, twist: f32, low: f32, lean: f32) -> Stance {
+    Stance {
+        hips: v3(-0.03, low, 0.0), turn: v3(twist * 0.45, lean * 0.4, 0.0), chest: v3(twist * 0.65, lean * 0.6, 0.0), look: v3(twist * 0.08, 0.05, 0.0)
+        arms, aim, hold: SHEN_HOLD, elbows: sim.v2(0.95, 0.80), knees: sim.v2(0.35, 0.30)
+    }
+}
+
+/// The four light casts: a flick from the right, one back from the left, one up from below, and a thrust with
+/// all his weight that looses three bolts. The bell points at the enemy as each leaves it.
+priv fn shen_light(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    let (wind, hit, rest): (Stance, Stance, Stance) = match ix {
+        0 => (shen_cast(v3(0.14, 1.22, 0.24), v3(-1.10, 0.62, 0.0), -0.60, 0.90, -0.02), shen_cast(v3(0.44, 1.26, 0.06), v3(0.0, 0.14, 0.0), -0.10, 0.86, 0.12), shen_cast(v3(0.36, 1.24, -0.02), v3(0.40, 0.20, 0.0), 0.15, 0.88, 0.08))
+        1 => (shen_cast(v3(0.26, 1.24, -0.12), v3(1.15, 0.58, 0.0), 0.55, 0.90, -0.02), shen_cast(v3(0.44, 1.26, 0.04), v3(0.0, 0.14, 0.0), -0.05, 0.86, 0.12), shen_cast(v3(0.34, 1.22, 0.14), v3(-0.40, 0.18, 0.0), -0.30, 0.88, 0.08))
+        2 => (shen_cast(v3(0.20, 1.02, 0.16), v3(-0.35, -0.55, 0.0), -0.35, 0.82, 0.24), shen_cast(v3(0.44, 1.26, 0.05), v3(0.0, 0.18, 0.0), -0.05, 0.89, 0.02), shen_cast(v3(0.36, 1.38, 0.05), v3(0.05, 0.62, 0.0), 0.05, 0.91, -0.08))
+        _ => (shen_cast(v3(0.00, 1.26, 0.18), v3(-0.25, 0.42, 0.0), -0.80, 0.86, -0.12), shen_cast(v3(0.54, 1.28, 0.02), v3(0.0, 0.14, 0.0), -0.25, 0.78, 0.22), shen_cast(v3(0.48, 1.27, 0.02), v3(0.0, 0.18, 0.0), -0.20, 0.80, 0.18))
+    }
+    play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.58, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.09, s: hit }, Beat { t: m.dur, s: rest }], t).stepping(from, m, t, ix % 2 == 0)
+}
+
+priv fn shen_planted(s: Stance) -> Stance { Stance { foot_r: v3(-0.26, 0.10, 0.19), foot_l: v3(0.22, 0.10, -0.17), step_r: sim.v2(-0.6, 0.0), step_l: sim.v2(0.2, 0.0), ..s } }
+
+/// The heavies: three greater casts, the staff swept right round him, and one brought down out of the air.
+priv fn shen_heavy(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    match ix {
+        0 | 1 | 2 => {
+            let up = Stance { jaw: 0.10, ..shen_cast(v3(0.10, 1.62, 0.10), v3(-0.20, 1.25, 0.0), -0.45, 0.96, -0.16) }
+            let hit = Stance { jaw: 0.30, ..shen_cast(v3(0.54, 1.24, 0.02), v3(0.0, 0.10, 0.0), -0.20, 0.76, 0.26) }
+            play([Beat { t: 0.0, s: from.unwound(up) }, Beat { t: m.at * 0.62, s: up }, Beat { t: m.at, s: hit }, Beat { t: m.dur * 0.78, s: hit }, Beat { t: m.dur, s: shen_cast(v3(0.40, 1.22, 0.06), v3(0.0, 0.25, 0.0), -0.10, 0.86, 0.12) }], t).stepping(from, m, t, false)
+        }
+        3 => {
+            let wind = shen_cast(v3(0.12, 1.14, 0.30), v3(-1.80, 0.05, 0.0), -0.90, 0.82, 0.10)
+            let out = shen_cast(v3(0.38, 1.12, 0.18), v3(-0.60, 0.0, 0.0), -0.25, 0.84, 0.10)
+            let s = play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.48, s: wind }, Beat { t: m.at, s: out }, Beat { t: m.dur, s: out }], t)
+            s.whole.x = sim.TAU * std.f32.smoothstep(m.at * 0.42, m.dur * 0.93, t)
+            let feet = whirled_feet(s)
+            let k = eased(t / 0.09)
+            feet.foot_r = stepped(from.foot_r, feet.foot_r, k)
+            feet.foot_l = stepped(from.foot_l, feet.foot_l, k)
+            feet
+        }
+        _ => {
+            let dip = shen_planted(shen_cast(v3(0.22, 1.08, 0.20), v3(-0.40, 0.50, 0.0), -0.30, 0.70, 0.26))
+            let air = Stance { lift: 0.70, jaw: 0.25, foot_r: v3(-0.18, 0.28, 0.12), foot_l: v3(0.08, 0.36, -0.12), step_r: sim.v2(-0.2, 1.0), step_l: sim.v2(0.1, 0.8), ..shen_cast(v3(0.08, 1.72, 0.06), v3(0.0, 1.95, 0.0), -0.05, 0.98, -0.26) }
+            let hit = shen_planted(Stance { jaw: 0.35, ..shen_cast(v3(0.46, 0.92, 0.02), v3(0.0, -0.42, 0.0), 0.05, 0.66, 0.70) })
+            play([Beat { t: 0.0, s: from.unwound(dip) }, Beat { t: m.at * 0.28, s: dip }, Beat { t: m.at * 0.68, s: air }, Beat { t: m.at, s: hit }, Beat { t: m.dur * 0.80, s: hit }, Beat { t: m.dur, s: shen_planted(shen_cast(v3(0.40, 1.10, 0.06), v3(0.0, 0.05, 0.0), 0.0, 0.82, 0.24)) }], t)
+        }
+    }
+}
+
+priv fn shen_skill(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    let (wind, hit, last): (Stance, Stance, Stance) = match ix {
+        1 => {
+            let hit = shen_bolt()
+            // Drawn back over his rear foot before it is thrust out.
+            (Stance { hips: v3(-0.26, 0.80, 0.0), arms: v3(0.14, 1.34, 0.06), aim: v3(-0.12, 0.34, 0.0), ..hit }, hit, Stance { hips: v3(-0.20, 0.76, 0.0), ..hit })
+        }
+        2 => {
+            let hit = shen_field()
+            (Stance { hips: v3(-0.06, 0.86, 0.0), turn: v3(0.0, -0.02, 0.0), chest: v3(-0.10, -0.06, 0.0), look: v3(0.0, 0.0, 0.0), arms: v3(0.40, 1.28, 0.40), palm: v3(0.34, 1.78, -0.36), foot_l: v3(-0.40, 0.10, -0.28), step_l: sim.v2(0.45, 0.10), ..hit }, hit, hit)
+        }
+        _ => {
+            let hit = shen_toll()
+            // He gathers himself, and rises as if lifted.
+            (Stance { hips: v3(-0.04, 0.78, 0.0), turn: v3(0.0, 0.16, 0.0), chest: v3(0.0, 0.26, 0.0), look: v3(0.0, 0.10, 0.0), foot_r: v3(-0.16, 0.10, 0.18), foot_l: v3(0.10, 0.10, -0.16), step_r: sim.v2(-0.4, 0.0), step_l: sim.v2(0.2, 0.0), arms: v3(0.30, 1.16, 0.44), palm: v3(0.34, 1.16, -0.22), lift: 0.0, ..hit }, hit, Stance { lift: 0.0, foot_r: v3(-0.10, 0.10, 0.13), foot_l: v3(0.10, 0.10, -0.11), step_r: sim.v2(-0.3, 0.0), step_l: sim.v2(0.2, 0.0), hips: v3(0.0, 0.93, 0.0), arms: v3(0.18, 1.46, 0.46), ..hit })
+        }
+    }
+    let over = if ix == 3 { play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.45, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.dur * 0.76, s: Stance { lift: hit.lift + 0.06, ..hit } }, Beat { t: m.dur, s: last }], t) }
+        else { play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.55, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.dur, s: last }], t) }
+    if t < m.at * 0.45 {
+        let k = eased(t / (m.at * 0.45))
+        over.foot_r = stepped(from.foot_r, wind.foot_r, k)
+        over.foot_l = stepped(from.foot_l, wind.foot_l, k)
+    }
+    over
+}
+
+/// How Shen Yu stands at this moment of what he is doing. `from` is how he stood when it began.
+pub fn shen_stance(u: sim.Unit, m: sim.Move, from: Stance, time: f32) -> Stance {
+    if shen_manner(time).stance(u, from, time) is .Some(s) { return s }
+    match u.act {
+        .Light => shen_light(u.act_ix.to_u64(), m, from, u.act_t)
+        .Heavy => shen_heavy(u.act_ix.to_u64(), m, from, u.act_t)
+        _ => shen_skill(u.act_ix.to_u64(), m, from, u.act_t)
+    }
+}
+
+/// A sample of all his stances and what he is doing in them, for the sculptor to learn what can be seen of him.
+pub fn shen_stances() -> Vec<(Stance, Doing)> {
+    let idle = shen_idle(0.0)
+    let out: Vec<(Stance, Doing)> = [(idle, Doing {}), (shen_bolt(), Doing { act: .Skill, ix: 1 }), (shen_field(), Doing { act: .Skill, ix: 2 }), (shen_toll(), Doing { act: .Skill, ix: 3 })]
+    for a in [sim.Act.Guard, sim.Act.Stagger, sim.Act.Launched, sim.Act.Down, sim.Act.Dash, sim.Act.Dead] {
+        out.push((shen_stance(sim.Unit { act: a, act_t: 0.12, act_dur: 0.6 }, sim.Move {}, idle, 0.0), Doing { act: a }))
+    }
+    for k in 0..3u64 { out.push((shen_stance(sim.Unit { act: .Run, act_t: 1.0, stride: 0.3 + k.to_f32() * 0.9, vel: sim.v2(6.0, 0.0) }, sim.Move {}, idle, 0.0), Doing { act: .Run })) }
+    for k in 0..4u64 {
+        let m = sim.light_move(3, k.to_u8())
+        out.push((shen_light(k, m, idle, m.at * 0.58), Doing { act: .Light }))
+        out.push((shen_light(k, m, idle, m.at), Doing { act: .Light }))
+    }
+    let slam = sim.heavy_move(3, 4)
+    out.push((shen_heavy(4, slam, idle, slam.at * 0.68), Doing { act: .Heavy }))
+    out.push((shen_heavy(4, slam, idle, slam.at), Doing { act: .Heavy }))
+    move out
+}
+
+test "Shen Yu's casts leave a bell that points ahead, with the hands he shows on the staff" {
+    let idle = shen_stance(sim.Unit { act_t: 9.0 }, sim.Move {}, Stance {}, 0.0)
+    for k in 0..8u64 {
+        let (act, ix): (sim.Act, u8) = if k < 4 { (.Light, k.to_u8()) } else if k < 7 { (.Heavy, (k - 4).to_u8()) } else { (.Skill, 1) }
+        let m = if k < 4 { sim.light_move(3, ix) } else if k < 7 { sim.heavy_move(3, ix) } else { sim.skill_move(3, 1) }
+        let s = shen_stance(sim.Unit { act, act_ix: ix, act_t: m.at, act_dur: m.dur }, m, idle, 0.0)
+        let bones = s.solve_as(SHEN)
+        let tool = bones[B_WEAPON].after(SHEN.place(B_WEAPON))
+        assert tool.x.x > 0.9
+        let palm = bones[B_ARM_L + 3].point(SHEN.place(B_ARM_L + 3).point(v3(0.0, -0.133, 0.020).mul(SHEN.hand)))
+        assert palm.sub(tool.point(v3(s.hold.y, 0.0, 0.0))).length() < 0.012
+        shen_hands(Doing { act, ix, t: m.at, m }, mut bones)
+        // The open hand is gone, and the closed one is where it was.
+        assert bones[B_ARM_L + 3].x.length() == 0.0
+        assert bones[SHEN_GRIP].point(SHEN.place(B_ARM_L + 3).point(v3(0.0, -0.133, 0.020).mul(SHEN.hand)).add(SHEN_APART)).sub(palm).length() < 0.001
+    }
+}
+
+test "Shen Yu's bell hangs in its crescent, and its mouth is found there" {
+    for one in shen_stances() {
+        let strands = shen_strands()
+        let swing = Swing.new()
+        let bones = one.0.solve_as(SHEN)
+        for _ in 0..60u64 {
+            bones = one.0.solve_as(SHEN)
+            swing.step(strands, mut bones, SHEN, v3(-2.0, 0.0, 1.0), 0.0, sim.DT)
+        }
+        let hook = bones[B_WEAPON].after(SHEN.place(B_WEAPON)).point(v3(1.130, 0.0, 0.0))
+        assert sim.fabs(shen_mouth(bones).sub(hook).length() - 0.216) < 0.01
+    }
+}

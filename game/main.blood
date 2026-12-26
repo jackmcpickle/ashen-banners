@@ -74,6 +74,7 @@ priv fn load_model(id: u64, file: str, until: [f32; 4]) needs { std.sys.Fs, std.
 priv fn load_cast() needs { std.sys.Fs, std.sys.Env, Host } fails { std.sys.IoError, std.Malformed } {
     for id in 0..sim.HEROES { if scene.sculpted(id) { load_model(id, scene.model_file(id), scene.HERO_UNTIL)? } }
     for kind in 0..scene.TROOP_KINDS { load_model(scene.TROOP_MODEL + kind, scene.troop_file(kind), scene.TROOP_UNTIL)? }
+    for kind in 0..scene.BEASTS { load_model(scene.BEAST_MODEL + kind, scene.beast_file(kind), scene.TROOP_UNTIL)? }
 }
 
 priv fn upload_map(w: sim.World, team: sim.Team) needs { Host } {

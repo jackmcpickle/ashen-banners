@@ -1,0 +1,228 @@
+/// The clay guardian: a temple's fired soldier, taller than a man and as wide as two, broken at one shoulder.
+namespace tools.sculpt
+
+/// Follows an arm or a leg of a body with proportions of its own.
+fn beast_arm_skin(b: scene.Build, p: scene.V3) -> Skin {
+    let t = 0.0 - into(b.place(scene.B_ARM_R + 1), p).y
+    let e = step(b.upper_arm - 0.050, b.upper_arm + 0.050, t)
+    let w = step(b.upper_arm + b.forearm - 0.030, b.upper_arm + b.forearm + 0.012, t)
+    let f = scene.B_ARM_R.to_u8()
+    Skin { bone: [f + 1, f + 2, f + 3, 0], pull: [1.0 - e, e * (1.0 - w), e * w, 0.0] }
+}
+fn beast_leg_skin(b: scene.Build, p: scene.V3) -> Skin {
+    let t = 0.0 - into(b.place(scene.B_LEG_R), p).y
+    let k = step(b.thigh - 0.060, b.thigh + 0.060, t)
+    let w = step(b.thigh + b.shin - 0.070, b.thigh + b.shin - 0.010, t)
+    let f = scene.B_LEG_R.to_u8()
+    Skin { bone: [f, f + 1, f + 2, 0], pull: [1.0 - k, k * (1.0 - w), k * w, 0.0] }
+}
+/// A skirt goes with the thighs, more the lower it hangs.
+fn beast_skirt_skin(p: scene.V3, top: f32, foot: f32, most: f32) -> Skin {
+    let low = step(top, foot, p.y) * most
+    let right = step(-0.16, 0.16, p.z)
+    Skin { bone: [scene.B_HIPS.to_u8(), scene.B_LEG_R.to_u8(), scene.B_LEG_L.to_u8(), 0], pull: [1.0 - low, low * right, low * (1.0 - right), 0.0] }
+}
+/// Bands round something: how far each stands out at `y`, from 0 at its top to 1 at its foot, and which it is.
+fn beast_band(y: f32, tall: f32) -> (f32, f32) {
+    let k = std.f32.fract(y / tall)
+    // It falls back over a finger's breadth, not all at once.
+    (k * step(1.0, 1.0 - 0.012 / tall, k) , std.f32.floor(y / tall))
+}
+
+/// Cracks through fired clay, wide apart: 0 to 1.
+priv fn clay_crack(p: scene.V3) -> f32 {
+    let (d, _) = cells(p.mul(3.6).add(v(0.25 * noise(p.mul(11.0)), 0.25 * noise(p.mul(13.0)), 0.0)))
+    step(0.055, 0.012, d)
+}
+
+fn clay_trunk() -> Raw {
+    let rifts = clay_rifts()
+    let m = solid(Room { lo: v(-0.40, 0.93, -0.52), hi: v(0.42, 1.74, 0.52), cell: 0.0065, slack: 3.4 }, { p =>
+        let q = half(p)
+        let d = egg(q.sub(v(0.0, 1.400, 0.0)), v(0.265, 0.270, 0.385))
+        d = blend(d, block(q.sub(v(0.010, 1.330, 0.0)), v(0.215, 0.230, 0.290), 0.12), 0.08)
+        d = blend(d, egg(q.sub(v(0.045, 1.140, 0.0)), v(0.225, 0.170, 0.255)), 0.08)
+        d = blend(d, drum(q.sub(v(0.0, 1.620, 0.0)), 0.130, 0.060, 0.02), 0.05)
+        // Slabs of armour, moulded in one with him, each lapping the next.
+        let (k, row) = beast_band(1.62 - p.y, 0.118)
+        let a = std.f32.atan2(p.z, p.x)
+        let (_, side) = every(a * 0.30 + 0.065 * (row - 2.0 * std.f32.floor(row * 0.5)), 0.130)
+        let on = step(1.585, 1.560, p.y)
+        d -= on * (0.010 + 0.022 * k - 0.016 * step(0.0100, 0.0030, 0.065 - ab(side)))
+        for c in rifts { d = carve(d, c.oval(p) - 0.010, 0.010) }
+        d
+    })
+    m.paint({ s => clay_fired(s) })
+    m.weigh({ s => trunk_skin(s.p) })
+    move m
+}
+fn clay_skirt() -> Raw {
+    let m = solid(Room { lo: v(-0.50, 0.58, -0.60), hi: v(0.50, 1.12, 0.60), cell: 0.0070, slack: 2.6 }, { p =>
+        let t = 1.090 - p.y
+        let (rx, rz) = (0.235 + 0.26 * t, 0.290 + 0.27 * t)
+        let r = std.f32.sqrt(p.x * p.x / (rx * rx) + p.z * p.z / (rz * rz))
+        let (k, _) = beast_band(t, 0.115)
+        let base = (r - 1.0) * rx * 0.95 - 0.020 * k
+        let a = std.f32.atan2(p.z, p.x)
+        let (_, side) = every(a * 0.36, 0.1885)
+        let d = hi(hi(base, 0.0 - base - 0.045), hi(t - 0.420 + 0.018 * std.f32.sin(a * 6.0), 0.0 - t))
+        // A belt like a rope, and gaps between the flaps.
+        d = hi(d, (0.010 - ab(ab(side) - 0.094)) * step(0.05, 0.09, t))
+        join(d, rim(ab(r - 1.10) * rx - 0.035, ab(t - 0.020) - 0.036, 0.02))
+    })
+    m.paint({ s => clay_fired(s) })
+    m.weigh({ s => beast_skirt_skin(s.p, 1.00, 0.66, 0.70) })
+    move m
+}
+fn clay_arm(broken: bool) -> Raw {
+    let b = scene.beast_build(scene.BEAST_CLAY)
+    let long = b.upper_arm + b.forearm
+    let m = solid(Room { lo: v(-0.24, -0.97, -0.24), hi: v(0.24, 0.16, 0.24), cell: 0.0062, slack: 2.0 }, { q =>
+        let t = 0.0 - q.y
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let d = seg(q, v(0.0, 0.0, 0.0), v(0.0, 0.0 - b.upper_arm, 0.0), 0.125, 0.108)
+        d = blend(d, seg(q, v(0.0, 0.0 - b.upper_arm, 0.0), v(0.0, 0.0 - long, 0.0), 0.118, 0.110), 0.04)
+        // A great cuff on the forearm, in three rings.
+        let (k, _) = beast_band(t - 0.390, 0.085)
+        d = join(d, rim(r - 0.142 - 0.10 * (t - 0.39) - 0.014 * k, ab(t - 0.515) - 0.125, 0.012))
+        // Fists like boulders.
+        let f = q.add(v(0.0, long + 0.120, 0.010)).mul(1.0 / 1.45)
+        let fist = block(f, v(0.066, 0.060, 0.054), 0.026) - 0.0060 * std.f32.pow(ab(std.f32.cos(f.x / 0.033 * sim.PI * 0.5 + 0.8)), 0.4)
+        fist = blend(fist, seg(f, v(0.050, 0.030, -0.030), v(0.030, -0.030, -0.060), 0.024, 0.020), 0.006)
+        d = blend(d, fist * 1.45, 0.02)
+        d
+    })
+    m.paint({ s => clay_fired(s) })
+    m.place(b.place(scene.B_ARM_R + 1))
+    m.weigh({ s => beast_arm_skin(b, s.p) })
+    move m
+}
+/// The shoulder guard. On the left, half of it has gone, and what is inside shows.
+fn clay_shoulder(broken: bool) -> Raw {
+    let b = scene.beast_build(scene.BEAST_CLAY)
+    let m = solid(Room { lo: v(-0.28, -0.26, -0.14), hi: v(0.28, 0.28, 0.32), cell: 0.0065, slack: 2.2 }, { q =>
+        let e = egg(q.sub(v(0.0, 0.010, 0.030)), v(0.215, 0.235, 0.185))
+        let (k, _) = beast_band(0.200 - q.y, 0.125)
+        let d = hi(hi(e - 0.024 * k, 0.0 - e - 0.050), hi(-0.190 - q.y, 0.0 - q.z - 0.040))
+        if broken {
+            let (_, id) = cells(q.mul(7.0))
+            d = hi(d, 0.055 * id - 0.045 - (q.y + 0.02 + 0.6 * q.x))
+        }
+        d
+    })
+    m.paint({ s => clay_fired(s) })
+    m.place(b.place(scene.B_PAD_R))
+    m.bind(scene.B_PAD_R)
+    move m
+}
+fn clay_leg() -> Raw {
+    let b = scene.beast_build(scene.BEAST_CLAY)
+    let at = b.place(scene.B_LEG_R)
+    let m = solid(Room { lo: v(-0.24, -0.02, -0.02), hi: v(0.34, 1.02, 0.56), cell: 0.0066, slack: 2.0 }, { p =>
+        let q = into(at, p)
+        let t = 0.0 - q.y
+        let d = seg(q, v(0.0, 0.0, 0.0), v(0.0, 0.0 - b.thigh, 0.0), 0.150, 0.130)
+        d = blend(d, seg(q, v(0.0, 0.0 - b.thigh, 0.0), v(0.0, -0.86, 0.0), 0.128, 0.120), 0.03)
+        // Bandaged shins, thick as pillars.
+        let (k, _) = beast_band(t, 0.062)
+        d -= 0.010 * k * step(0.46, 0.50, t)
+        let f = p.sub(v(0.0, 0.0, b.foot_out))
+        d = blend(d, block(f.sub(v(0.060, 0.075, 0.0)), v(0.195, 0.078, 0.112), 0.045), 0.03)
+        hi(d, 0.0 - p.y)
+    })
+    m.paint({ s => clay_fired(s) })
+    m.weigh({ s => beast_leg_skin(b, s.p) })
+    move m
+}
+/// A stern moulded face under a cap of hair with its knot worn to one side, as the buried armies wear it.
+fn clay_head() -> Raw {
+    let k = Face { skin: v(0.3, 0.15, 0.08), lips: v(0.3, 0.15, 0.08), iris: v(0.0, 0.0, 0.0), hair: v(0.2, 0.1, 0.05), scowl: 0.010 }
+    let size: f32 = 1.66
+    let m = solid(Room { lo: v(-0.170, -0.150, -0.150), hi: v(0.150, 0.260, 0.150), cell: 0.0036, slack: 2.0 }, { p =>
+        let q = half(p)
+        let d = hi(skull(p, k) - 0.004, -0.140 - p.y)
+        // Hair combed back from a hard line.
+        let cap = hi(skull(p, k) - 0.020 - 0.0022 * std.f32.sin(p.z * 260.0), hi(0.050 - p.y - 0.75 * hi(0.030 - p.x, 0.0), 0.0))
+        d = join(d, cap)
+        let bun = p.sub(v(-0.030, 0.160, 0.038))
+        d = join(d, join(egg(bun, v(0.046, 0.052, 0.042)), ring(bun.add(v(0.0, 0.032, 0.0)), 0.034, 0.012)))
+        // Moustache and a beard like a wedge.
+        d = join(d, seg(q, v(0.104, -0.050, 0.004), v(0.082, -0.062, 0.046), 0.0085, 0.0040))
+        d = blend(d, seg(q, v(0.082, -0.090, 0.0), v(0.088, -0.128, 0.0), 0.020, 0.006), 0.008)
+        d
+    })
+    m.paint({ s => clay_fired(s) })
+    m.place(scene.Mat.at(v(0.070, 1.800, 0.0)).scale(size, size, size))
+    m.bind(scene.B_HEAD)
+    m.care = 1.6
+    m.fine = 1.6
+    m.afar = 1.3
+    move m
+}
+/// Fired clay: orange-brown, blackened in its depths, with scraps of the white ground and the paint it once wore,
+/// and moss where rain stands.
+priv fn clay_fired(s: Spot) -> Paint {
+    let kiln = rough(s.p.mul(5.0), 3)
+    let c = v(0.215, 0.078, 0.034).mix(v(0.108, 0.038, 0.021), step(0.38, 0.66, kiln))
+    let slip = step(0.63, 0.70, rough(s.p.mul(7.5).add(v(9.0, 3.0, 1.0)), 3)) * step(0.5, 0.2, s.dent)
+    c = c.mix(v(0.300, 0.230, 0.160), slip * 0.75)
+    c = c.mul((1.10 + 0.45 * noise(s.p.mul(70.0))) * (1.0 - 0.80 * s.dent) * (1.0 - 0.88 * clay_crack(s.p)) + 0.9 * s.edge)
+    let moss = step(0.56, 0.72, rough(s.p.mul(8.0).add(v(2.0, 7.0, 4.0)), 2) + 0.22 * s.n.y) * step(-0.1, 0.5, s.n.y + 1.2 * s.dent)
+    Paint { col: c.mix(v(0.034, 0.046, 0.012).mul(0.6 + 0.8 * noise(s.p.mul(60.0))), moss * 0.9), mat: scene.PLAIN, gloss: 0.10 * (1.0 - moss) }
+}
+/// Where he is broken right through: from the ruined shoulder down across the chest, with branches.
+priv fn clay_rifts() -> Vec<Curve> {
+    let lines: Vec<Vec<(f32, f32, f32)>> = [
+        [(-1.05, 1.560, 0.010), (-0.78, 1.480, 0.018), (-0.50, 1.440, 0.013), (-0.28, 1.350, 0.019), (0.04, 1.310, 0.012), (0.22, 1.215, 0.004)]
+        [(-0.50, 1.440, 0.012), (-0.60, 1.340, 0.013), (-0.46, 1.250, 0.010), (-0.55, 1.150, 0.003)]
+        [(-0.28, 1.350, 0.011), (-0.10, 1.450, 0.010), (0.10, 1.480, 0.003)]
+        [(-2.10, 1.540, 0.012), (-2.40, 1.430, 0.017), (-2.75, 1.380, 0.012), (-2.90, 1.270, 0.013), (-3.20, 1.210, 0.004)]
+    ]
+    let out: Vec<Curve> = []
+    for line in lines {
+        let knots: Vec<Knot> = []
+        for (a, y, r) in line {
+            let (s, c) = std.f32.sin_cos(a)
+            // In from outside until it meets his chest.
+            let far: f32 = 0.60
+            for _ in 0..40u64 {
+                let p = v(c * far, y, s * far)
+                let d = blend(egg(p.sub(v(0.0, 1.400, 0.0)), v(0.265, 0.270, 0.385)), block(p.sub(v(0.010, 1.330, 0.0)), v(0.215, 0.230, 0.290), 0.12), 0.08)
+                far -= d * 0.7
+            }
+            knots.push(Knot { p: v(c * (far + 0.006), y, s * (far + 0.006)), r, q: 0.016, up: v(c, 0.0, s) })
+        }
+        out.push(curve(knots, 6))
+    }
+    move out
+}
+/// The light in those cracks, in the broken shoulder, and behind the eyes. It is dyed, so that the game can make it
+/// brighter and darker.
+fn clay_embers(k: u64) -> Raw {
+    let rifts = clay_rifts()
+    let b = scene.beast_build(scene.BEAST_CLAY)
+    let left = b.place(scene.B_PAD_L)
+    let m = if k == 0 {
+        solid(Room { lo: v(-0.42, 1.08, -0.46), hi: v(0.42, 1.66, 0.30), cell: 0.0046, slack: 2.0 }, { p =>
+            let d: f32 = 9.0
+            for c in rifts { d = join(d, c.oval(p)) }
+            d
+        })
+    } else if k == 1 {
+        solid(Room { lo: v(-0.16, -0.16, -0.26), hi: v(0.16, 0.20, 0.06), cell: 0.0080, slack: 1.6 }, { p => egg(p.sub(v(-0.02, 0.020, -0.100)), v(0.120, 0.120, 0.105)) + 0.014 * std.f32.sin(p.x * 60.0) * std.f32.sin(p.y * 50.0) })
+    } else {
+        solid(Room { lo: v(0.065, -0.012, -0.052), hi: v(0.100, 0.018, 0.052), cell: 0.0019, slack: 1.6 }, { p => egg(half(p).sub(v(0.0800, 0.0010, 0.0310)), v(0.0080, 0.0042, 0.0135)) })
+    }
+    m.paint({ _ => Paint { col: v(1.0, 1.0, 1.0), mat: scene.PLAIN, gloss: 0.1, glow: 1.0, dye: 1.0 } })
+    if k == 0 { m.weigh({ s => trunk_skin(s.p) }) } else if k == 1 {
+        m.place(left)
+        m.bind(scene.B_PAD_L)
+    } else {
+        m.place(scene.Mat.at(v(0.070, 1.800, 0.0)).scale(1.66, 1.66, 1.66))
+        m.bind(scene.B_HEAD)
+        m.care = 2.0
+    }
+    m.fine = 0.4
+    m.afar = 1.4
+    move m
+}

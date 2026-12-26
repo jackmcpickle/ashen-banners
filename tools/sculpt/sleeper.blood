@@ -1,0 +1,190 @@
+/// The sleeper: a king buried in his armour, who gets up with the seal of his kingdom for a hammer.
+namespace tools.sculpt
+
+/// Rows of plaques sewn together, as burial suits are: how far they stand out.
+priv fn sleeper_plaques(x: f32, y: f32) -> f32 {
+    let (wide, tall): (f32, f32) = (0.074, 0.062)
+    let (_, a) = every(x, wide)
+    let (_, b) = every(y, tall)
+    0.0075 * step(0.0020, 0.0075, lo(wide * 0.5 - ab(a), tall * 0.5 - ab(b)))
+}
+fn sleeper_trunk() -> Raw {
+    let m = solid(Room { lo: v(-0.34, 0.98, -0.46), hi: v(0.36, 1.78, 0.46), cell: 0.0058, slack: 2.4 }, { p =>
+        let q = half(p)
+        let d = egg(q.sub(v(-0.010, 1.420, 0.0)), v(0.215, 0.235, 0.335))
+        d = blend(d, block(q.sub(v(0.0, 1.330, 0.0)), v(0.165, 0.220, 0.235), 0.10), 0.08)
+        d = blend(d, egg(q.sub(v(0.010, 1.100, 0.0)), v(0.170, 0.160, 0.215)), 0.07)
+        let a = std.f32.atan2(p.z, p.x)
+        d -= sleeper_plaques(a * 0.26, p.y) * step(1.56, 1.52, p.y)
+        // Breast plate in two great halves, with a mirror in the middle.
+        let plate = hi(d - 0.028, hi(1.255 - p.y - 0.35 * ab(p.z), hi(p.y - 1.545 + 0.45 * hi(ab(p.z) - 0.15, 0.0), 0.030 - p.x)))
+        d = join(d, plate)
+        let disc = v(p.y - 1.395, p.x - 0.242, p.z)
+        d = join(d, drum(disc, 0.078, 0.024, 0.010))
+        d = join(d, ring(disc.sub(v(0.0, 0.022, 0.0)), 0.066, 0.011))
+        // The collar stands up round his neck.
+        let r = std.f32.sqrt((p.x + 0.030) * (p.x + 0.030) + p.z * p.z)
+        join(d, hi(hi(ab(r - 0.165 - 0.35 * (p.y - 1.62)) - 0.014, ab(p.y - 1.640) - 0.085), p.x - 0.075))
+    })
+    m.weigh({ s => trunk_skin(s.p) })
+    move m
+}
+fn sleeper_shoulder() -> Raw {
+    let b = scene.beast_build(scene.BEAST_SLEEPER)
+    let horn = curve([
+        Knot { p: v(-0.020, 0.090, 0.130), r: 0.052, q: 0.045 }, Knot { p: v(-0.040, 0.200, 0.205), r: 0.042, q: 0.036 }
+        Knot { p: v(-0.060, 0.310, 0.200), r: 0.026, q: 0.022 }, Knot { p: v(-0.060, 0.400, 0.140), r: 0.003, q: 0.003 }
+    ], 7)
+    let m = solid(Room { lo: v(-0.27, -0.33, -0.12), hi: v(0.27, 0.42, 0.36), cell: 0.0060, slack: 2.2 }, { q =>
+        // Four lames, each wider than the last, and a horn that curls up from the top one.
+        let e = egg(q.sub(v(0.0, -0.020, 0.030)), v(0.205, 0.270, 0.190))
+        let (k, _) = beast_band(0.200 - q.y, 0.118)
+        let d = hi(hi(e - 0.026 * k, 0.0 - e - 0.085), hi(-0.268 - q.y, 0.0 - q.z - 0.030))
+        d = join(d, hi(ab(e - 0.024) - 0.016, ab(q.y + 0.262) - 0.018))
+        join(d, horn.oval(q))
+    })
+    m.place(b.place(scene.B_PAD_R))
+    m.bind(scene.B_PAD_R)
+    move m
+}
+fn sleeper_arm() -> Raw {
+    let b = scene.beast_build(scene.BEAST_SLEEPER)
+    let long = b.upper_arm + b.forearm
+    let f = Fist.new()
+    let m = solid(Room { lo: v(-0.19, -0.90, -0.19), hi: v(0.19, 0.10, 0.19), cell: 0.0052, slack: 2.2 }, { q =>
+        let t = 0.0 - q.y
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let a = std.f32.atan2(q.x, q.z)
+        let d = seg(q, v(0.0, 0.0, 0.0), v(0.0, 0.0 - b.upper_arm, 0.0), 0.098, 0.082) - sleeper_plaques(a * 0.095, t)
+        d = blend(d, seg(q, v(0.0, 0.0 - b.upper_arm, 0.0), v(0.0, 0.0 - long, 0.0), 0.084, 0.060), 0.03)
+        // A bracer flared at the elbow, and a point over it.
+        d = join(d, rim(r - 0.118 + 0.13 * (t - 0.33), ab(t - 0.465) - 0.115, 0.008))
+        d = join(d, hi(r - 0.150, hi(ab(t - 0.350) - 0.030 + 0.25 * hi(r - 0.10, 0.0), 0.0 - q.x * 0.0 - 1.0)))
+        let h = HAND * b.hand
+        blend(d, f.at(q.add(v(0.0, long, 0.0)).mul(1.0 / h)) * h, 0.010)
+    })
+    m.place(b.place(scene.B_ARM_R + 1))
+    m.weigh({ s => beast_arm_skin(b, s.p) })
+    move m
+}
+/// Skirts of plaques: long ones that part before and behind, under shorter armoured ones at the sides.
+fn sleeper_skirt(short: bool) -> Raw {
+    let (long, out): (f32, f32) = if short { (0.330, 0.050) } else { (0.760, 0.0) }
+    let m = solid(Room { lo: v(-0.60, 0.22, -0.64), hi: v(0.60, 1.14, 0.64), cell: 0.0070, slack: 2.8 }, { p =>
+        let t = 1.090 - p.y
+        let (rx, rz) = (0.185 + out + 0.33 * t, 0.240 + out + 0.32 * t)
+        let r = std.f32.sqrt(p.x * p.x / (rx * rx) + p.z * p.z / (rz * rz))
+        let a = std.f32.atan2(p.z, p.x)
+        let base = (r - 1.0) * rx * 0.92 - sleeper_plaques(a * (0.20 + 0.3 * t), t)
+        let gap = if short { lo(ab(ab(a) - 0.62), ab(ab(a) - 2.45)) } else { lo(ab(a), sim.PI - ab(a)) }
+        let ragged = 0.040 * noise(v(a * 7.0, 1.0, 2.0)) + (if short { 0.0 } else { 0.10 * noise(v(a * 2.4, 5.0, 2.0)) })
+        let d = hi(hi(base, 0.0 - base - 0.026), hi(t - long + ragged, 0.0 - t))
+        d = hi(d, (0.012 + 0.10 * t - gap * rx) * 0.8)
+        if short { join(d, rim(ab(r - 1.06) * rx - 0.034, ab(t - 0.015) - 0.044, 0.014)) } else { d }
+    })
+    m.weigh({ s => beast_skirt_skin(s.p, 1.02, 0.45, if short { 0.70 } else { 0.88 }) })
+    move m
+}
+fn sleeper_leg() -> Raw {
+    let b = scene.beast_build(scene.BEAST_SLEEPER)
+    let at = b.place(scene.B_LEG_R)
+    let m = solid(Room { lo: v(-0.21, -0.01, 0.05), hi: v(0.34, 1.02, 0.50), cell: 0.0060, slack: 2.0 }, { p =>
+        let q = into(at, p)
+        let t = 0.0 - q.y
+        let d = seg(q, v(0.0, 0.0, 0.0), v(0.0, 0.0 - b.thigh, 0.0), 0.125, 0.105)
+        d = blend(d, seg(q, v(0.0, 0.0 - b.thigh, 0.0), v(0.0, -0.86, 0.0), 0.104, 0.082), 0.03)
+        // Greaves with a ridge down the front and a cap at the knee.
+        d = join(d, hi(d - 0.022, hi(ab(t - 0.650) - 0.170, 0.0 - q.x - 0.02)))
+        d = join(d, egg(q.sub(v(0.085, 0.0 - b.thigh + 0.010, 0.0)), v(0.055, 0.085, 0.085)))
+        let f = p.sub(v(0.0, 0.0, b.foot_out))
+        d = blend(d, seg(f, v(-0.040, 0.075, 0.0), v(0.170, 0.055, 0.0), 0.078, 0.066), 0.03)
+        // Toes that turn up.
+        d = blend(d, seg(f, v(0.180, 0.060, 0.0), v(0.245, 0.105, 0.0), 0.052, 0.022), 0.03)
+        hi(d, 0.0 - p.y)
+    })
+    m.weigh({ s => beast_leg_skin(b, s.p) })
+    move m
+}
+/// A mask of plaques for a face, a beard in ringlets, and the crown of a king: a board with strings of beads
+/// before and behind.
+fn sleeper_head() -> Raw {
+    let k = Face { skin: v(0.3, 0.3, 0.3), lips: v(0.3, 0.3, 0.3), iris: v(0.0, 0.0, 0.0), hair: v(0.1, 0.1, 0.1), scowl: 0.012 }
+    let size: f32 = 1.34
+    let m = solid(Room { lo: v(-0.260, -0.340, -0.200), hi: v(0.260, 0.330, 0.200), cell: 0.0042, slack: 2.2 }, { p =>
+        let q = half(p)
+        let d = hi(skull(p, k) - 0.008, -0.130 - p.y)
+        // Deep sockets for the light in them.
+        d = carve(d, egg(q.sub(v(0.092, 0.004, 0.031)), v(0.026, 0.012, 0.021)), 0.005)
+        // The beard hangs in five ropes.
+        for i in 0..3u64 {
+            let z = i.to_f32() * 0.030
+            let low = 0.0 - 0.300 + i.to_f32() * 0.045
+            let rope = seg(q, v(0.082 - 0.012 * i.to_f32(), -0.085, z), v(0.120 - 0.020 * i.to_f32(), low, z * 1.05), 0.0195, 0.0120)
+            d = join(d, rope - 0.0035 * std.f32.sin(p.y * 210.0))
+        }
+        // A round cap with a band, and a pin through it.
+        let r = std.f32.sqrt((p.x + 0.010) * (p.x + 0.010) + p.z * p.z)
+        d = join(d, rim(r - 0.098 - 0.03 * (p.y - 0.10), ab(p.y - 0.125) - 0.085, 0.010))
+        d = join(d, rim(r - 0.110, ab(p.y - 0.060) - 0.020, 0.005))
+        d = join(d, seg(q, v(-0.010, 0.120, 0.0), v(-0.010, 0.120, 0.165), 0.010, 0.010))
+        d = join(d, ball(q.sub(v(-0.010, 0.120, 0.168)), 0.020))
+        // The board, tipped a little forward.
+        let c = into(scene.Mat.at(v(0.005, 0.226, 0.0)).rot_z(-0.10), p)
+        d = join(d, block(c, v(0.200, 0.0130, 0.108), 0.006))
+        for i in 0..4u64 {
+            let z = 0.013 + i.to_f32() * 0.0265
+            for end in [1.0f32, -1.0] {
+                let s = v(c.x - 0.188 * end, c.y, ab(c.z) - z)
+                let line = std.f32.sqrt(s.x * s.x + s.z * s.z)
+                let (_, y) = every(c.y, 0.024)
+                d = join(d, hi(lo(line - 0.0045, std.f32.sqrt(line * line + y * y) - 0.0098), hi(c.y, -0.115 - c.y)))
+            }
+        }
+        d
+    })
+    m.place(scene.Mat.at(v(0.030, 1.790, 0.0)).scale(size, size, size))
+    m.bind(scene.B_HEAD)
+    move m
+}
+/// What is left of his shroud, from the shoulders to the ground.
+fn sleeper_shroud() -> Raw {
+    let m = cloth(steps(60, []), steps(60, []), 0.010, { u, w =>
+        let x = (u - 0.5) * 2.0
+        let wide = 0.300 + 0.180 * w
+        let torn = 0.86 + 0.14 * noise(v(u * 9.0, 0.0, 4.0)) + 0.05 * std.f32.sin(u * 31.0)
+        let fold = 0.030 * std.f32.sin(u * 22.0 + 2.0 * w) * step(0.05, 0.6, w)
+        v(-0.215 - 0.030 * (1.0 - x * x) - 0.260 * w * w - 0.05 * w + fold, 1.600 - 1.480 * w * torn, 0.0 - x * wide)
+    })
+    m.weigh({ s =>
+        let low = step(1.30, 0.90, s.p.y)
+        Skin { bone: [scene.B_CHEST.to_u8(), scene.B_HIPS.to_u8(), 0, 0], pull: [1.0 - low, low, 0.0, 0.0] }
+    })
+    move m
+}
+/// The seal of state on a shaft: a cube of stone cut with characters below, and a beast crouched on top for a
+/// handle. The shaft goes in through the beast, so the seal's face strikes the ground.
+fn sleeper_maul() -> Raw {
+    let m = solid(Room { lo: v(-0.86, -0.25, -0.25), hi: v(1.32, 0.25, 0.25), cell: 0.0070, slack: 2.0 }, { p =>
+        let r = std.f32.sqrt(p.y * p.y + p.z * p.z)
+        let d = hi(r - SHAFT * HAND * 1.15, hi(p.x - 0.90, -0.80 - p.x))
+        d = join(d, egg(p.sub(v(-0.80, 0.0, 0.0)), v(0.050, 0.044, 0.044)))
+        for x in [-0.45f32, 0.28, 0.62] { d = join(d, rim(r - 0.040, ab(p.x - x) - 0.020, 0.006)) }
+        // The cube, stepped at its shoulders.
+        let c = block(p.sub(v(1.070, 0.0, 0.0)), v(0.150, 0.205, 0.205), 0.018)
+        c = join(c, block(p.sub(v(0.915, 0.0, 0.0)), v(0.040, 0.165, 0.165), 0.014))
+        // Bands of fret round it, and the characters on its face.
+        let (_, a) = every(p.y, 0.082)
+        let (_, b) = every(p.z, 0.082)
+        c = hi(c, 0.0 - hi(hi(ab(hi(ab(a), ab(b)) - 0.024) - 0.0070, 1.206 - p.x), hi(ab(p.y), ab(p.z)) - 0.170))
+        c = hi(c, 0.0 - hi(ab(p.x - 1.070) - 0.012, 0.193 - hi(ab(p.y), ab(p.z))))
+        d = join(d, c)
+        // The beast: a back, a head and four feet round the shaft.
+        d = blend(d, egg(p.sub(v(0.830, 0.0, 0.0)), v(0.075, 0.145, 0.100)), 0.02)
+        d = blend(d, egg(p.sub(v(0.790, -0.135, 0.0)), v(0.062, 0.060, 0.062)), 0.02)
+        let q = v(p.x, ab(p.y), ab(p.z))
+        blend(d, egg(q.sub(v(0.870, 0.105, 0.095)), v(0.045, 0.040, 0.034)), 0.012)
+    })
+    m.place(scene.beast_build(scene.BEAST_SLEEPER).place(scene.B_WEAPON))
+    m.bind(scene.B_WEAPON)
+    move m
+}
