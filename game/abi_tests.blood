@@ -1,0 +1,11 @@
+/// The other half of the size checks in native/host.h: both sides must describe the same bytes.
+namespace game
+
+test "structs shared with the host are the size host.h says" {
+    assert std.mem.size_of<scene.Vert>() == 40u64
+    assert std.mem.size_of<scene.Inst>() == 80u64
+    assert std.mem.size_of<scene.Range>() == 16u64
+    assert std.mem.size_of<scene.Quad>() == 64u64
+    assert std.mem.size_of<scene.Globals>() == 272u64
+    assert std.mem.size_of<Input>() == 56u64
+}

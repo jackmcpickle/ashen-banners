@@ -11,7 +11,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
@@ -19,25 +19,20 @@ jobs:
           rm install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: blood check
-      - run: blood test sim
-      - name: One bot match
-        run: blood build --release headless.main -o build/headless && ./build/headless 1 1
+      - run: blood test
+      - name: Bot matches, for stalemates, fairness and speed
+        run: sh tools/bots.sh 10
       - run: sh tools/app.sh
-      - name: Metal captures
+      - name: Metal pictures match the references
         run: |
-          mkdir -p shots
-          app="build/Ashen Banners.app/Contents/MacOS/ashen"
-          out="$PWD/shots"
-          ASHEN_SCREEN=select ASHEN_SHOT="$out/select.png" "$app"
-          ASHEN_AT=75 ASHEN_FURY=3 ASHEN_SHOT="$out/fury.png" "$app"
-          ASHEN_HERO=3 ASHEN_AT=400 ASHEN_FURY=3 ASHEN_SHOT="$out/storm.png" "$app"
-          ASHEN_AT=640 ASHEN_SHOT="$out/battle.png" "$app"
-          ls -l shots; test "$(ls shots | wc -l)" -eq 4
+          sh tools/golden.sh "$PWD/build/Ashen Banners.app/Contents/MacOS/ashen" "$PWD/shots"
+          python3 -m venv build/venv && build/venv/bin/pip -q install pillow
+          build/venv/bin/python tools/golden.py shots
       - name: Live window for 20 seconds
         run: ASHEN_SMOKE=20 "build/Ashen Banners.app/Contents/MacOS/ashen"
       - name: Pack the app
         run: ditto -c -k --keepParent "build/Ashen Banners.app" ashen-banners-mac.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: ashen-banners

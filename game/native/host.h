@@ -26,6 +26,14 @@ typedef struct {
     uint32_t quit;
 } AbInput;
 
+// game/abi_tests.blood checks the same sizes from the Blood side.
+_Static_assert(sizeof(AbVert) == 40, "AbVert");
+_Static_assert(sizeof(AbInst) == 80, "AbInst");
+_Static_assert(sizeof(AbRange) == 16, "AbRange");
+_Static_assert(sizeof(AbQuad) == 64, "AbQuad");
+_Static_assert(sizeof(AbGlobals) == 272, "AbGlobals");
+_Static_assert(sizeof(AbInput) == 56, "AbInput");
+
 int32_t ab_open(uint32_t width, uint32_t height, uint32_t shot);
 void ab_mesh(uint32_t id, const AbVert *v, size_t nv, const uint32_t *ix, size_t ni);
 void ab_texture(uint32_t slot, uint32_t w, uint32_t h, uint32_t channels, const uint8_t *data, size_t n);

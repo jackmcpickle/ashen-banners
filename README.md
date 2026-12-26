@@ -32,11 +32,11 @@ Or, from the project folder, `blood run --release game.main`.
 | | Fights with | Fury art |
 |---|---|---|
 | Wei Shan, the River Warden | tide glaive | Nine Bends |
-| Luo Qing, the Twin Swallow | twin sabres | Thousand Feathers |
+| Luo Qing, the Twin Swallow | paired sabres | Thousand Feathers |
 | Bao Tie, the Iron Ox | siege maul | Falling Mountain |
-| Shen Yu, the Storm Reader | staff | Toll of Heaven |
-| Han Lian, the Crane's Eye | bow | Black Rain |
-| Gu Moran, the Ash Oracle | scythe | Pyre Walk |
+| Shen Yu, the Storm Reader | bell staff | Toll of Heaven |
+| Han Lian, the Crane's Eye | great bow | Black Rain |
+| Gu Moran, the Ash Oracle | lantern scythe | Pyre Walk |
 
 <details><summary>Secrets of the map (spoilers)</summary>
 
@@ -56,11 +56,17 @@ Or, from the project folder, `blood run --release game.main`.
 | `scene/` | turns a match into meshes, animation, effects and HUD |
 | `game/` | the program, and the native host in `game/native` (Metal on macOS, a software renderer for captures on Linux) |
 
-```sh
-blood check && blood test sim
-blood build --release headless.main -o build/headless && ./build/headless 40 1   # 40 bot matches
-ASHEN_SHOT=shot.png ASHEN_AT=640 blood run --release game.main                   # one picture, no window
-```
+## Tests
+
+| Run | Checks |
+|---|---|
+| `blood test` | rules, map, maths, meshes, whole frames, and the struct layouts shared with C |
+| `sh tools/bots.sh 10` | 40 bot matches: no stalemates, a fair map, and a fast enough step |
+| `sh tools/golden.sh "$PWD/build/ashen" "$PWD/shots"`, then `python3 tools/golden.py shots` | six pictures against `tests/golden` (needs Pillow). Build first with `blood build game.main -o build/ashen` |
+| `ASHEN_SMOKE=20 build/ashen` | a live window that plays itself |
+
+The `mac` workflow runs all of them on every push. When a change of look is meant, regenerate the
+references with the Linux software renderer: 320x180 PNGs of the same six pictures.
 
 `game/main.blood` lists the other capture settings. Fonts: Barlow Condensed and Marcellus SC, both
 under the SIL Open Font License (`assets/OFL-*.txt`).

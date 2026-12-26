@@ -1,0 +1,157 @@
+/// The picture without a GPU: maths, meshes, text, and whole frames made from a real match.
+namespace scene
+
+const SW: f32 = 1280.0
+const SH: f32 = 720.0
+
+priv fn close(a: f32, b: f32) -> bool { sim.fabs(a - b) < 0.001 }
+
+/// Every character is 10 wide in body text at 20 points, so widths can be checked by hand.
+priv fn plain_fonts() -> Fonts {
+    let g = Glyph { w: 8.0, h: 16.0, adv: 10.0 }
+    Fonts { glyphs: Vec.filled<Glyph>(256, g), size: [20.0, 20.0], asc: [16.0, 16.0], w: 100.0, h: 100.0, spread: 4.0 }
+}
+
+priv fn stage_for(w: sim.World) -> Stage {
+    let (ground, _) = build_ground(w.map)
+    Stage.new(move ground, plain_fonts())
+}
+
+/// True when the draw list is something a GPU can take: ranges back to back, passes in order,
+/// known meshes, and no NaN or runaway number in any transform.
+priv fn drawable(f: Frame) -> bool {
+    let next: u32 = 0
+    let pass: u32 = 0
+    for r in f.ranges {
+        if r.first != next || r.count == 0 || r.mesh.to_u64() >= MESHES { return false }
+        if r.pass == 2 { pass = 2 } else if pass == 2 { return false }
+        next += r.count
+    }
+    if next.to_u64() != f.insts.len() { return false }
+    for i in f.insts {
+        for k in 0..4u64 {
+            // Written so that NaN fails.
+            if !(sim.fabs(i.row0[k]) < 2000.0 && sim.fabs(i.row1[k]) < 2000.0 && sim.fabs(i.row2[k]) < 2000.0) { return false }
+            if !(i.color[k] >= 0.0 && i.color[k] < 100.0) { return false }
+        }
+    }
+    for q in f.quads {
+        if !(q.rect[2] >= 0.0 && q.rect[3] >= 0.0 && sim.fabs(q.rect[0]) < SW * 2.0 && sim.fabs(q.rect[1]) < SW * 2.0) { return false }
+    }
+    true
+}
+
+priv fn view(mut s: Stage, w: sim.World, seat: u64) {
+    s.frame.clear()
+    s.follow(w, seat, w.units[w.heroes[seat].unit.ix.to_u64()].facing, 0.4, 10.5, 1.0, true)
+    s.world(w, seat, 1.0)
+    s.labels(w, seat, 1.0, SW, SH, 1.0)
+}
+
+test "turning by a quarter keeps lengths and handedness" {
+    let m = Mat.id().rot_x(0.7).rot_y(1.9).rot_z(0.0 - 0.4)
+    assert close(m.x.length(), 1.0) && close(m.y.length(), 1.0) && close(m.z.length(), 1.0)
+    let up = m.z.cross(m.x)
+    assert close(up.sub(m.y).length(), 0.0)
+}
+
+test "facing east on the map is +X in the world, and north is -Z" {
+    assert close(lift(sim.v2(1.0, 0.0), 0.0).x, 1.0)
+    let north = Mat.id().rot_y(sim.PI * 0.5).dir(v3(1.0, 0.0, 0.0))
+    assert close(north.sub(lift(sim.v2(0.0, 1.0), 0.0)).length(), 0.0)
+}
+
+test "the point you look at lands mid-screen, and what's behind lands nowhere" {
+    let c = Camera.look(v3(0.0, 5.0, 0.0), v3(10.0, 2.0, 3.0), 1.0)
+    let .Some(p) = c.project(v3(10.0, 2.0, 3.0), SW, SH) else { return assert false }
+    assert close(p.x, SW * 0.5) && close(p.y, SH * 0.5)
+    assert c.project(v3(0.0 - 10.0, 8.0, 0.0 - 3.0), SW, SH) is .None
+}
+
+test "the GPU matrix and the label projection agree" {
+    let c = Camera.look(v3(4.0, 9.0, 2.0), v3(20.0, 1.0, 0.0 - 6.0), 0.98)
+    let g = globals(c, 0.0, SW, SH, v3(20.0, 1.0, 0.0 - 6.0), 1.0)
+    // Well off the middle both ways, or a flipped axis would go unseen.
+    let p = v3(17.0, 6.0, 0.0 - 1.0)
+    let m = g.view_proj
+    let x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]
+    let y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]
+    let z = m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]
+    let w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15]
+    let .Some(q) = c.project(p, SW, SH) else { return assert false }
+    assert sim.fabs((x / w * 0.5 + 0.5) * SW - q.x) < 0.05
+    assert sim.fabs((0.5 - y / w * 0.5) * SH - q.y) < 0.05
+    assert z / w > 0.0 && z / w < 1.0
+}
+
+test "depth runs from 0 at the near plane to 1 at the far one" {
+    let m = view_proj(v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 1.0, 0.0), v3(1.0, 0.0, 0.0), 1.0, 1.0, 0.5, 200.0)
+    let near = m[2] * 0.5 + m[14]
+    let far = (m[2] * 200.0 + m[14]) / 200.0
+    assert close(near, 0.0) && close(far, 1.0)
+}
+
+test "every mesh is whole: triangles, real corners, unit normals" {
+    for id in 0..MESHES {
+        if id == M_TERRAIN { continue }
+        let m = build_mesh(id)
+        assert m.idx.len() > 0 && m.idx.len() % 3 == 0
+        for i in m.idx { assert i.to_u64() < m.verts.len() }
+        for v in m.verts { assert sim.fabs(v3(v.nx, v.ny, v.nz).length() - 1.0) < 0.01 }
+    }
+}
+
+test "text measures what it draws, and right-aligned text ends where asked" {
+    let f = plain_fonts()
+    let fr = Frame.new()
+    assert close(f.measure(BODY, "march", 20.0), 50.0)
+    assert close(f.measure(BODY, "march", 40.0), 100.0)
+    let end = fr.text(f, BODY, "march", 100.0, 0.0, 20.0, ink(1.0, 1.0, 1.0))
+    assert close(end, 150.0) && fr.quads.len() == 5
+    fr.quads.clear()
+    fr.text_right(f, BODY, "ab", 300.0, 0.0, 20.0, ink(1.0, 1.0, 1.0))
+    assert close(fr.quads[0].rect[0], 280.0)
+}
+
+test "clocks pad their seconds" {
+    assert clock(0.0) == "0:00"
+    assert clock(69.9) == "1:09"
+    assert clock(1510.0) == "25:10"
+}
+
+test "a match in full swing always makes a drawable frame" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    for t in 0..14400u64 {
+        w.step()
+        s.after_step(w, 0)
+        if t % 300 != 0 { continue }
+        view(mut s, w, (t / 300) % 6)
+        draw_hud(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
+        draw_minimap(mut s.frame, w, 0, SW, SH, 1.0, 0.0)
+        draw_notes(mut s.frame, s.fonts, s.notes, SW, 1.0)
+        s.frame.seal()
+        assert s.frame.insts.len() > 100
+        assert drawable(s.frame)
+    }
+}
+
+test "every champion can be shown, and every screen laid out" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    for id in 0..6u64 {
+        let team: sim.Team = if id % 2 == 0 { .Jade } else { .Cinder }
+        s.frame.clear()
+        s.showcase(w, id, team)
+        draw_select(mut s.frame, s.fonts, id, team, SW, SH, 1.0)
+        s.frame.seal()
+        assert drawable(s.frame) && s.frame.quads.len() > 50
+    }
+    w.winner = .Some(.Jade)
+    s.frame.clear()
+    draw_pause(mut s.frame, s.fonts, SW, SH, 1.0)
+    let paused = s.frame.quads.len()
+    draw_end(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
+    assert paused > 0 && s.frame.quads.len() > paused
+    assert drawable(s.frame)
+}

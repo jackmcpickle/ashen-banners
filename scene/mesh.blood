@@ -26,7 +26,10 @@ pub fn Mesh.vert(mut m: Mesh, p: V3, n: V3) -> u32 {
 
 /// A flat triangle facing away from `inside`.
 pub fn Mesh.tri(mut m: Mesh, a: V3, b: V3, c: V3, inside: V3) {
-    let n = b.sub(a).cross(c.sub(a)).norm()
+    let n = b.sub(a).cross(c.sub(a))
+    // The tip of a cone makes triangles with no area.
+    if n.length() < 0.0000001 { return }
+    n = n.norm()
     let out = n.dot(a.add(b).add(c).mul(0.33333).sub(inside)) >= 0.0
     let k = if out { n } else { n.mul(0.0 - 1.0) }
     let ia = m.vert(a, k)

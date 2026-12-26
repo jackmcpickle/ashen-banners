@@ -125,6 +125,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
         let at = lift(p, s.ground.at(p) + u.z + top)
         if at.sub(s.cam.eye).length() > (if hero || u.kind.fixed() { 62.0 } else { 34.0 }) { continue }
         if s.cam.project(at, sw, sh) is .Some(q) {
+            if q.x < 0.0 - 100.0 * k || q.x > sw + 100.0 * k || q.y < 0.0 - 40.0 * k || q.y > sh + 40.0 * k { continue }
             let bw: f32 = if hero { 74.0 } else if u.kind.boss() { 150.0 } else if u.kind.fixed() { 96.0 } else if u.kind is .Captain | .Clay { 46.0 } else { 26.0 }
             let col = if hero && u.hero.to_u64() == seat { v3(0.95, 0.72, 0.25) } else { team_ui(u.team) }
             draw_bar(mut s.frame, q, bw * k, (if hero { 7.0 } else { 4.0 }) * k, u.hp / u.max_hp, if u.shield_t > 0.0 { u.shield / u.max_hp } else { 0.0 }, col)
@@ -137,6 +138,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
     let glow = hero_glow(me.id.to_u64())
     for p in s.fx.popups {
         if s.cam.project(p.pos, sw, sh) is .Some(q) {
+            if q.x < 0.0 - 100.0 * k || q.x > sw + 100.0 * k || q.y < 0.0 - 40.0 * k || q.y > sh + 40.0 * k { continue }
             let a = sim.clampf((0.7 - p.t) * 4.0, 0.0, 1.0)
             let px: f32 = (if p.crit { 34.0 } else { 21.0 }) * k * (1.0 + sim.fmax(0.12 - p.t, 0.0) * 4.0)
             s.frame.text_mid(s.fonts, BODY, "${p.value}", q.x, q.y - px * 0.5, px, Ink { col: if p.crit { v3(1.0, 0.62, 0.15) } else { v3(0.95, 0.92, 0.85).mix(glow, 0.2) }, a, edge: 0.9 })

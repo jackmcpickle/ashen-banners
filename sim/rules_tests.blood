@@ -1,0 +1,188 @@
+/// The rules around the fighting: money, cooldowns, death, and how a match ends.
+/// `arena`, `put_hero` and `put_spear` live in combat_tests.blood.
+namespace sim
+
+const KILL: Blow = Blow { from: NOBODY, team: .Jade, origin: V2 { x: 80.0, y: 80.0 }, damage: 1.0e7, school: .True }
+
+priv fn steps(mut w: World, n: u64) { for _ in 0..n { w.step() } }
+
+/// Gives seat 0 one step of orders.
+priv fn order(mut w: World, o: Orders) {
+    w.heroes[0].orders = o
+    w.step()
+    w.heroes[0].orders = Orders {}
+}
+
+priv fn building(w: World, kind: Kind, team: Team, slot: u8) -> u64 {
+    for k in 0..MAX_UNITS { if w.units[k].alive && w.units[k].kind == kind && w.units[k].team == team && w.units[k].slot == slot { return k } }
+    MAX_UNITS
+}
+
+test "the forge takes its price and makes you stronger" {
+    let w = arena(0)
+    let i = put_hero(mut w, FOUNTAIN)
+    w.heroes[0].gold = 1000.0
+    let before = w.units[i].power
+    order(mut w, Orders { buy: 1 })
+    assert w.heroes[0].forged[0] == 1
+    assert w.units[i].power > before
+    assert w.heroes[0].gold < 1000.0 - forge_cost(0) + 1.0
+}
+
+test "the forge refuses the poor, the distant and the finished" {
+    let poor = arena(0)
+    let _ = put_hero(mut poor, FOUNTAIN)
+    poor.heroes[0].gold = forge_cost(0) - 5.0
+    order(mut poor, Orders { buy: 1 })
+    assert poor.heroes[0].forged[0] == 0
+
+    let far = arena(0)
+    let _ = put_hero(mut far, v2(80.0, 80.0))
+    far.heroes[0].gold = 5000.0
+    order(mut far, Orders { buy: 2 })
+    assert far.heroes[0].forged[1] == 0
+
+    let full = arena(0)
+    let _ = put_hero(mut full, FOUNTAIN)
+    full.heroes[0].forged = [0, 0, 6]
+    full.heroes[0].gold = 90000.0
+    order(mut full, Orders { buy: 3 })
+    assert full.heroes[0].forged[2] == 6 && full.heroes[0].gold >= 90000.0
+}
+
+test "a skill can't be cast again until it cools" {
+    let w = arena(0)
+    let _ = put_hero(mut w, v2(80.0, 80.0))
+    let casts: u64 = 0
+    let ticks = (skill_move(0, 1).cooldown / DT).to_u64()
+    for _ in 0..ticks - 5 {
+        w.heroes[0].orders = Orders { skill: 1 }
+        w.step()
+        for e in w.events { if e.what is .Cast { casts += 1 } }
+    }
+    assert casts == 1
+    for _ in 0..20u64 {
+        w.step()
+        for e in w.events { if e.what is .Cast { casts += 1 } }
+    }
+    assert casts == 2
+}
+
+test "a fury art needs a full bar and empties it" {
+    let w = arena(0)
+    let i = put_hero(mut w, v2(80.0, 80.0))
+    w.heroes[0].fury = 99.0
+    order(mut w, Orders { skill: 3 })
+    assert !(w.units[i].act is .Skill)
+    w.heroes[0].fury = 100.0
+    order(mut w, Orders { skill: 3 })
+    assert w.units[i].act is .Skill
+    assert w.heroes[0].fury == 0.0
+}
+
+test "a shield soaks damage before health does" {
+    let w = arena(0)
+    let i = put_hero(mut w, v2(80.0, 80.0))
+    let hp = w.units[i].hp
+    w.units[i].shield = 60.0
+    w.units[i].shield_t = 5.0
+    let blow = Blow { from: NOBODY, team: .Cinder, origin: v2(83.0, 80.0), damage: 50.0, school: .True }
+    let _ = w.strike(i, blow)
+    assert w.units[i].hp == hp
+    let _ = w.strike(i, blow)
+    assert fabs(w.units[i].hp - (hp - 40.0)) < 0.01
+}
+
+test "a dash slips a blow, and nobody hurts their own side" {
+    let w = arena(0)
+    let i = put_hero(mut w, v2(80.0, 80.0))
+    let blow = Blow { from: NOBODY, team: .Cinder, origin: v2(83.0, 80.0), damage: 50.0 }
+    order(mut w, Orders { dash: true })
+    assert w.units[i].act is .Dash
+    assert w.strike(i, blow) == 0.0
+    steps(mut w, 40)
+    assert w.strike(i, Blow { team: .Jade, ..blow }) == 0.0
+    assert w.strike(i, blow) > 0.0
+}
+
+test "killing a champion pays the killer and is counted on both sides" {
+    let w = arena(0)
+    let _ = put_hero(mut w, v2(80.0, 80.0))
+    let victim = w.heroes[3].unit.ix.to_u64()
+    w.units[victim].pos = v2(82.0, 80.0)
+    let gold = w.heroes[0].gold
+    let _ = w.strike(victim, Blow { hero: 0, ..KILL })
+    assert w.heroes[0].kills == 1 && w.heroes[3].deaths == 1
+    assert w.heroes[0].gold == gold + 240.0
+    assert w.heroes[0].level > 1 || w.heroes[0].xp > 0.0
+}
+
+test "the fallen come back whole at their own fountain" {
+    let w = arena(0)
+    let i = put_hero(mut w, v2(80.0, 80.0))
+    let _ = w.strike(i, Blow { team: .Cinder, ..KILL })
+    let wait = w.heroes[0].respawn
+    assert wait > 6.0
+    steps(mut w, (wait / DT).to_u64() - 5)
+    assert w.live(w.heroes[0].unit) is .None
+    steps(mut w, 15)
+    let .Some(u) = w.live(w.heroes[0].unit) else { return assert false }
+    assert w.units[u].hp == w.units[u].max_hp
+    assert w.units[u].pos.dist(fountain(.Jade)) < 9.0
+}
+
+test "levels stop at the cap, however much is learned" {
+    let w = arena(0)
+    w.give_xp(0, 1.0e6)
+    assert w.heroes[0].level == MAX_LEVEL
+    let hp = w.units[w.heroes[0].unit.ix.to_u64()].max_hp
+    w.give_xp(0, 1.0e6)
+    assert w.units[w.heroes[0].unit.ix.to_u64()].max_hp == hp
+}
+
+test "the match ends when a citadel falls, and only then" {
+    let w = arena(0)
+    for slot in 0..8u8 { let _ = w.strike(building(w, .Tower, .Cinder, slot), KILL) }
+    assert w.towers[1] == 0
+    assert w.winner is .None
+    let _ = w.strike(building(w, .Citadel, .Cinder, 0), KILL)
+    assert w.winner is .Some(.Jade)
+    let t = w.time
+    steps(mut w, 30)
+    assert w.time == t
+}
+
+test "walls weaken only after the twenty-fifth minute" {
+    let early = arena(0)
+    let late = arena(0)
+    let blow = Blow { damage: 100.0, ..KILL }
+    let k = building(early, .Tower, .Cinder, 0)
+    early.time = 1499.0
+    late.time = 1500.0 + 240.0
+    assert early.strike(k, blow) == 100.0
+    assert late.strike(k, blow) == 200.0
+}
+
+test "each wave sends the same troops down every lane for both sides" {
+    let w = arena(0)
+    w.next_wave = DT * 0.5
+    w.step()
+    let n: [[u64; 3]; 2] = [[0, 0, 0], [0, 0, 0]]
+    for u in w.units { if u.alive && u.kind.troop() { n[u.team.ix()][u.lane.to_u64()] += 1 } }
+    for t in 0..2u64 { for lane in 0..3u64 { assert n[t][lane] == 12 } }
+}
+
+test "bot matches keep every number sane" {
+    let w = World.new(21, PICKS, 6)
+    for t in 0..18000u64 {
+        w.step()
+        if t % 60 != 0 { continue }
+        for u in w.units {
+            if !u.alive { continue }
+            // NaN fails every one of these.
+            assert u.pos.x > 0.0 && u.pos.x < SIZEF && u.pos.y > 0.0 && u.pos.y < SIZEF
+            assert u.hp >= 0.0 && u.hp <= u.max_hp + 0.5
+        }
+        for h in w.heroes { assert h.gold >= 0.0 && h.fury >= 0.0 && h.fury <= 100.0 }
+    }
+}
