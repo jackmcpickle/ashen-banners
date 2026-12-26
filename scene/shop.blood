@@ -129,8 +129,8 @@ priv fn Frame.text_wrap(mut fr: Frame, f: Fonts, s: str, x: f32, y: f32, px: f32
 
 priv fn tier_name(t: sim.Tier) -> str { match t { .Basic => "Basics", .Crafted => "Crafted goods", .Great => "Great works" } }
 
-/// An item in its slot, darkened from the top while it waits.
-pub fn draw_slot(mut fr: Frame, f: Fonts, w: sim.World, h: u64, slot: u64, x: f32, y: f32, s: f32) {
+/// An item in its slot, darkened from the top while it waits if `waits` is set.
+pub fn draw_slot(mut fr: Frame, f: Fonts, w: sim.World, h: u64, slot: u64, x: f32, y: f32, s: f32, waits: bool) {
     let id = w.heroes[h].items[slot]
     if id == sim.NO_ITEM {
         fr.panel(x, y, s, s, v3(0.05, 0.045, 0.04), 0.85, s * 0.12, 0.0, 0.0)
@@ -140,7 +140,7 @@ pub fn draw_slot(mut fr: Frame, f: Fonts, w: sim.World, h: u64, slot: u64, x: f3
     let n = id.to_u64()
     fr.icon(n, x, y, s)
     let left = w.item_wait(h, n)
-    if left > 0.0 {
+    if waits && left > 0.0 {
         fr.panel(x, y, s, s * sim.clampf(left / sim.item_def(n).cooldown, 0.0, 1.0), HUE_INK, 0.78, s * 0.12, 0.0, 0.0)
         fr.text_mid(f, BODY, "${(left + 0.99).to_u64()}", x + s * 0.5, y + s * 0.18, s * 0.55, paint(BONE, 1.0))
     }
@@ -183,7 +183,7 @@ pub fn draw_shop(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, shop: Shop, s
     let _ = fr.text(f, BODY, "You carry", first.x, first.y - 26.0 * k, 19.0 * k, paint(BONE, 1.0))
     for n in 0..sim.SLOTS {
         let r = shop_spot(sim.ITEMS + n, sw, sh, k)
-        draw_slot(mut fr, f, w, seat, n, r.x, r.y, r.w)
+        draw_slot(mut fr, f, w, seat, n, r.x, r.y, r.w, true)
         if shown == sim.ITEMS + n && shown != shop.at { fr.panel(r.x - 2.0 * k, r.y - 2.0 * k, r.w + 4.0 * k, r.h + 4.0 * k, BONE, 0.5, 8.0 * k, 1.2 * k, 0.0) }
         if shop.at == sim.ITEMS + n { fr.panel(r.x - 2.0 * k, r.y - 2.0 * k, r.w + 4.0 * k, r.h + 4.0 * k, GOLD.mul(1.4), 1.0, 8.0 * k, 1.6 * k, 0.0) }
         fr.text_mid(f, BODY, "${n + 1}", r.x + r.w * 0.5, r.y + r.h + 3.0 * k, 15.0 * k, paint(DIM.mul(1.5), 1.0))

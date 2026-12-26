@@ -90,13 +90,13 @@ pub fn item_def(id: u64) -> ItemDef {
         7 => ItemDef { tier: .Crafted, price: 1350.0, power: 18.0, effect: .Crit, amount: 0.12 }
         8 => ItemDef { tier: .Crafted, price: 1200.0, power: 11.0, spirit: 11.0, effect: .Reach, amount: 0.2 }
         9 => ItemDef { tier: .Crafted, price: 1250.0, spirit: 18.0, effect: .Haste, amount: 0.18 }
-        10 => ItemDef { tier: .Crafted, price: 1350.0, spirit: 18.0, hp: 120.0, effect: .Burn, amount: 0.22 }
+        10 => ItemDef { tier: .Crafted, price: 1350.0, spirit: 18.0, hp: 120.0, effect: .Burn, amount: 0.18 }
         11 => ItemDef { tier: .Crafted, price: 1350.0, armor: 18.0, hp: 170.0, effect: .Thorns, amount: 0.2 }
         12 => ItemDef { tier: .Crafted, price: 1150.0, spirit: 12.0, hp: 150.0, effect: .Mend, amount: 0.01 }
         13 => ItemDef { tier: .Crafted, price: 1100.0, power: 8.0, speed: 0.8, effect: .Dash, amount: 0.35 }
 
         14 => ItemDef { tier: .Great, price: 3800.0, power: 36.0, effect: .Execute, amount: 0.25 }
-        15 => ItemDef { tier: .Great, price: 3700.0, spirit: 38.0, hp: 120.0, effect: .Surge, amount: 1.4, cooldown: 4.0 }
+        15 => ItemDef { tier: .Great, price: 3700.0, spirit: 38.0, hp: 120.0, effect: .Surge, amount: 1.2, cooldown: 4.0 }
         16 => ItemDef { tier: .Great, price: 3600.0, hp: 480.0, armor: 16.0, ward: 16.0, effect: .Stand, amount: 0.25, cooldown: 90.0 }
         17 => ItemDef { tier: .Great, price: 3100.0, power: 18.0, spirit: 18.0, speed: 0.3, effect: .Blink, amount: 9.0, cooldown: 14.0 }
         18 => ItemDef { tier: .Great, price: 3500.0, spirit: 18.0, hp: 300.0, armor: 12.0, effect: .Toll, amount: 1.0, cooldown: 30.0 }
@@ -186,11 +186,11 @@ pub const BUILD: u64 = 8
 /// What a bot buys, in order. The basics at the front make room for the rest.
 pub fn build_of(id: u64) -> [u8; 8] {
     match id {
-        0 => [1, 0, 6, 8, 14, 16, 18, 11]
+        0 => [1, 0, 6, 11, 18, 14, 16, 8]
         1 => [0, 1, 6, 11, 16, 14, 7, 17]
         2 => [2, 5, 11, 6, 16, 18, 14, 13]
         3 => [3, 3, 9, 10, 15, 17, 16, 12]
-        4 => [0, 4, 7, 8, 14, 17, 6, 13]
+        4 => [0, 4, 7, 8, 17, 14, 6, 13]
         _ => [3, 1, 9, 11, 19, 16, 12, 15]
     }
 }
