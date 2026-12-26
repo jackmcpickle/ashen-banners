@@ -544,3 +544,32 @@ test "a champion pressed against the lens thins out, sculpted or not" {
         if sculpted(id) { for b in s.frame.waiting[id] { assert b.color[3] == 0.0 } }
     }
 }
+
+test "every one of Wei Shan's forward blows points at the enemy as it lands, with both hands on the shaft" {
+    let idle = wei_stance(sim.Unit { act_t: 9.0 }, sim.Move {}, Stance {}, 0.0)
+    for k in 0..8u64 {
+        let heavy = k >= 5
+        let ix = if heavy { k - 5 } else { k }
+        let m = if heavy { sim.heavy_move(0, ix.to_u8()) } else { sim.light_move(0, ix.to_u8()) }
+        let u = sim.Unit { act: if heavy { .Heavy } else { .Light }, act_ix: ix.to_u8(), act_t: m.at, act_dur: m.dur }
+        let s = wei_stance(u, m, idle, 0.0)
+        let bones = s.solve()
+        let tool = bones[B_WEAPON].after(first_place(B_WEAPON))
+        assert tool.x.x > 0.95
+        for side in 0..2u64 {
+            let b = if side == 0 { B_ARM_R + 3 } else { B_ARM_L + 3 }
+            let z: f32 = if side == 0 { -0.020 } else { 0.020 }
+            let palm = bones[b].point(first_place(b).point(v3(0.0, -0.133, z)))
+            assert palm.sub(tool.point(v3(if side == 0 { s.hold.x } else { s.hold.y }, 0.0, 0.0))).length() < 0.015
+        }
+    }
+}
+
+test "a planted foot stays where it is while its owner runs over it" {
+    // Just after the right foot lands, until its heel begins to lift.
+    for k in 0..6u64 {
+        let a = 0.12 + k.to_f32() * 0.05
+        let (p, q) = (run_body(a), run_body(a + 0.05))
+        assert sim.fabs(p.foot_r.x - q.foot_r.x - 0.05) < 0.002
+    }
+}

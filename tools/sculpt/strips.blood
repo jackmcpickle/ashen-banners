@@ -64,14 +64,14 @@ fn wei_strip(model: str, path: str, what: str, clay: bool) needs { std.sys.Fs, s
         w.step()
         let u = w.units[i]
         let base = scene.Mat.at(scene.lift(u.pos, u.z)).rot_y(u.facing)
-        cast.step(seat, u, w.move_of(u), base, w.time, sim.DT)
+        cast.step(seat, 0, u, w.move_of(u), base, w.time, sim.DT)
         if !live { continue }
         let bones = cast.bones(seat, base, 1.0)
         for side in 0..2u64 {
             let b = if side == 0 { scene.B_LEG_R + 3 } else { scene.B_LEG_L + 3 }
             // The ball of the foot.
             let p = bones[b].point(scene.first_place(b).t)
-            if p.y < 0.062 && old[side].y < 0.062 && n > warm + 5 {
+            if p.y < 0.045 && old[side].y < 0.045 && n > warm + 5 {
                 let d = p.sub(old[side])
                 let far = std.f32.sqrt(d.x * d.x + d.z * d.z) / sim.DT
                 slide += far
@@ -82,7 +82,7 @@ fn wei_strip(model: str, path: str, what: str, clay: bool) needs { std.sys.Fs, s
         }
         let tool = bones[scene.B_WEAPON].after(scene.first_place(scene.B_WEAPON))
         for side in 0..2u64 {
-            if side == 1 && cast.actors[seat].now.free > 0.01 { continue }
+            if (if side == 0 { cast.actors[seat].now.drop } else { cast.actors[seat].now.free }) > 0.01 { continue }
             let b = if side == 0 { scene.B_ARM_R + 3 } else { scene.B_ARM_L + 3 }
             let hold = if side == 0 { cast.actors[seat].now.hold.x } else { cast.actors[seat].now.hold.y }
             let palm = bones[b].point(scene.first_place(b).point(v(0.0, 0.0 - 0.133, 0.0 - 0.020 * (if side == 0 { 1.0 } else { -1.0 }))))
@@ -108,4 +108,38 @@ fn wei_strip(model: str, path: str, what: str, clay: bool) needs { std.sys.Fs, s
     }
     std.sys.Stdio.write_out(" feet slide ${tools.hundredths((slide / hi(down.to_f32(), 1.0)).to_f64())} m/s, worst ${tools.hundredths(worst.to_f64())}; hands miss by ${(gap * 1000.0).to_u64()} mm\n")?
     std.sys.Fs.write(path, image.png_encode(strip(pics, if frames > 10 { 5 } else { frames / 2 }))?)?
+}
+
+/// What bodies cost the CPU: six champions with all their cloth, and 120 troops who only have a stance
+/// and a skeleton.
+fn cast_cost() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let cast = scene.Cast.new()
+    let frame = scene.Frame.new()
+    let base = scene.Mat.at(v(3.0, 0.0, 4.0)).rot_y(0.5)
+    let times: Vec<(u64, u64, u64)> = []
+    let kept: f32 = 0.0
+    for n in 0..400u64 {
+        let t = n.to_f32() * sim.DT
+        let u = sim.Unit { act: if n % 90 < 45 { .Run } else { .Light }, act_t: (n % 45).to_f32() * sim.DT, act_dur: 0.42, stride: t * 7.2, vel: sim.v2(6.0, 3.0) }
+        let m = sim.light_move(0, 0)
+        frame.clear()
+        let a = std.perf.now_ns()
+        for seat in 0..6u64 { cast.step(seat, 0, u, m, base, t, sim.DT) }
+        let b = std.perf.now_ns()
+        for seat in 0..6u64 { cast.draw(mut frame, seat, 0, base, v(1.0, 1.0, 1.0), 0.5, 1.0, 0.0) }
+        let c = std.perf.now_ns()
+        for k in 0..120u64 {
+            let s = scene.run_body(u.stride + k.to_f32() * 0.31).armed(scene.wei_manner(t).run)
+            let bones = scene.stand(s, base)
+            kept += bones[7].t.x
+        }
+        times.push((b - a, c - b, std.perf.now_ns() - c))
+    }
+    for part in 0..3u64 {
+        let all: Vec<u64> = [if part == 0 { t.0 } else if part == 1 { t.1 } else { t.2 } for t in times]
+        all.sort()
+        let name = ["champions, stepping six", "champions, drawing six", "troops, 120 stances and skeletons"][part]
+        std.sys.Stdio.write_out("$name: median ${all[all.len() / 2] / 1000} us, 95% ${all[all.len() * 95 / 100] / 1000} us\n")?
+    }
+    if kept.black_box() == 0.5 { std.sys.Stdio.write_out(" ")? }
 }
