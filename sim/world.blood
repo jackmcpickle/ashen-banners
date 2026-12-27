@@ -31,6 +31,10 @@ pub struct Hero {
     /// An attack pressed slightly early: 0 none, 1 light, 2 heavy.
     queued: u8 = 0
     queued_t: f32 = 0.0
+    /// A skill pressed before it could start, 0 for none, and how long it is still wanted. The same for a dash.
+    wish: u8 = 0
+    wish_t: f32 = 0.0
+    leap_t: f32 = 0.0
     aim: f32 = 0.0
     kills: u32 = 0
     deaths: u32 = 0

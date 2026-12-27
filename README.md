@@ -33,7 +33,7 @@ needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 | Left click | light attack; keep clicking to chain |
 | Right click | heavy attack; each chain length ends in a different finisher |
 | Shift / Space | guard / dash |
-| Q, E | skills |
+| Q, E | skills; pressed during an attack, they cut in as soon as its blow lands |
 | R | fury art, once the fury bar is full |
 | 1, 2, 3 | after a new level: raise Q, E or R by a rank |
 | 4, 5 | at levels 5, 10 and 15: take the left or the right talent |
