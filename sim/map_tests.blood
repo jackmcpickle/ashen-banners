@@ -192,3 +192,82 @@ test "both sides find the same camps beside a lane" {
         assert same == 1
     }
 }
+
+test "the room round a cell is what a search finds, and ground that opens later only adds to it" {
+    let m = Map.new()
+    for c in 0..SIZE * SIZE {
+        if c % 7 != 0 { continue }
+        let (x, y) = ((c % SIZE).to_i64(), (c / SIZE).to_i64())
+        let most: i64 = m.room[c].to_i64()
+        let all = true
+        let beyond = false
+        for j in 0 - most - 1..most + 2 { for i in 0 - most - 1..most + 2 {
+            let (a, b) = (x + i, y + j)
+            let shut = a < 0 || b < 0 || a >= SIZE.to_i64() || b >= SIZE.to_i64() || m.tiles[cell(a.to_u64(), b.to_u64())].solid()
+            if shut { if std.num.max(i.abs(), j.abs()) <= most { all = false } else { beyond = true } }
+        } }
+        // Shut cells say 0, and so do open ones that touch something shut.
+        assert most == 0 || all
+        assert beyond || most >= ROOM_MOST.to_i64() || x <= 1 || y <= 1 || x >= SIZE.to_i64() - 2 || y >= SIZE.to_i64() - 2 || m.tiles[c].solid()
+    }
+}
+
+/// `clear_line`, one short step at a time.
+priv fn clear_slowly(m: Map, a: V2, b: V2) -> bool {
+    let d = b.sub(a)
+    let n = (d.length() * 2.5).to_u64() + 1
+    for i in 0..n + 1 {
+        let p = a.add(d.mul(i.to_f32() / n.to_f32()))
+        for q in [p, v2(p.x - 0.45, p.y), v2(p.x + 0.45, p.y), v2(p.x, p.y - 0.45), v2(p.x, p.y + 0.45)] { if !m.open_at(q) { return false } }
+    }
+    true
+}
+
+test "striding over open ground sees what small steps see" {
+    let m = Map.new()
+    let r = Rng.new(3)
+    let clear: u64 = 0
+    for _ in 0..20000u64 {
+        let a = v2(r.span(6.0, 154.0), r.span(6.0, 154.0))
+        let b = a.add(from_angle(r.span(0.0, TAU)).mul(r.span(0.0, 14.0)))
+        let seen = clear_line(m, a, b)
+        assert seen == clear_slowly(m, a, b)
+        if seen { clear += 1 }
+    }
+    assert clear > 2000 && clear < 18000
+}
+
+/// `Field.dir` without any of its shortcuts.
+priv fn dir_slowly(f: Field, p: V2) -> V2 {
+    let c = cell_of(p)
+    let to = cell_center(c)
+    for _ in 0..4u64 {
+        c = f.next[c].to_u64()
+        let q = cell_center(c)
+        if to.dist(p) > 0.8 {
+            let d = q.sub(p)
+            let n = (d.length() * 2.0).to_u64() + 1
+            let sees = true
+            for i in 1..n + 1 {
+                let s = p.add(d.mul(i.to_f32() / n.to_f32()))
+                if !(f.reaches(v2(s.x - 0.4, s.y)) && f.reaches(v2(s.x + 0.4, s.y)) && f.reaches(v2(s.x, s.y - 0.4)) && f.reaches(v2(s.x, s.y + 0.4))) { sees = false }
+            }
+            if !sees { break }
+        }
+        to = q
+    }
+    to.sub(p).norm()
+}
+
+test "a marcher's shortcuts lead exactly where the long way does" {
+    let m = Map.new()
+    let r = Rng.new(4)
+    for lane in 0..LANES {
+        let f = Field.build(m, mirror(CITADEL), lane)
+        for _ in 0..20000u64 {
+            let p = v2(r.span(6.0, 154.0), r.span(6.0, 154.0))
+            let (quick, slow) = (f.dir(p), dir_slowly(f, p))
+            assert quick.x == slow.x && quick.y == slow.y
+        }
+    }
+}

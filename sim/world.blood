@@ -10,6 +10,7 @@ pub const SPEARS: u64 = 12
 pub const ARCHERS: u64 = 6
 const BUCKET: f32 = 4.0
 const BUCKETS: u64 = 40
+const NO_BUCKET: u32 = 0xffffffff
 
 pub struct Hero {
     id: u8
@@ -95,8 +96,11 @@ pub struct World {
     towers: [u32; 2]
     /// Seconds left of a boss blessing on a team's troops.
     warpath: [f32; 2]
-    head: Vec<u32>
-    link: Vec<u32>
+    /// The bucket grid: every living unit in the order of its bucket, and where each bucket starts. `spot` is each
+    /// unit's bucket.
+    start: Vec<u32>
+    order: Vec<u32>
+    spot: Vec<u32>
     free_from: u64
 }
 
@@ -187,8 +191,9 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         found: [0, 0], shrine: [0.0, 0.0], warp_cool: 0.0,
         seals_left: 2, tomb_open: false, winner: .None,
         towers: [0xff, 0xff], warpath: [0.0, 0.0],
-        head: Vec.filled<u32>(BUCKETS * BUCKETS, 0xffffffff),
-        link: Vec.filled<u32>(MAX_UNITS, 0xffffffff),
+        start: Vec.filled<u32>(BUCKETS * BUCKETS + 1, 0),
+        order: Vec.filled<u32>(MAX_UNITS, 0),
+        spot: Vec.filled<u32>(MAX_UNITS, NO_BUCKET),
         free_from: 0,
     }
 
@@ -297,12 +302,27 @@ pub fn xp_need(level: u32) -> f32 { 130.0 + (level - 1).to_f32() * 95.0 }
 
 /// Rebuilds the bucket grid that every neighbour search uses.
 pub fn World.index(mut w: World) {
-    for h in mut w.head { h = 0xffffffff }
+    for s in mut w.start { s = 0 }
     for i in 0..MAX_UNITS {
-        if !w.units[i].alive || w.units[i].act is .Dead { continue }
+        if !w.units[i].alive || w.units[i].act is .Dead {
+            w.spot[i] = NO_BUCKET
+            continue
+        }
         let b = bucket(w.units[i].pos)
-        w.link[i] = w.head[b]
-        w.head[b] = i.to_u32()
+        w.spot[i] = b.to_u32()
+        w.start[b] += 1
+    }
+    // From counts to the end of each bucket; filling backwards from there leaves its start.
+    let sum: u32 = 0
+    for s in mut w.start {
+        sum += s
+        s = sum
+    }
+    for i in 0..MAX_UNITS {
+        if w.spot[i] == NO_BUCKET { continue }
+        let b = w.spot[i].to_u64()
+        w.start[b] -= 1
+        w.order[w.start[b].to_u64()] = i.to_u32()
     }
 }
 
@@ -314,15 +334,14 @@ pub fn World.near(w: World, p: V2, r: f32, mut out: Vec<u64>) {
     out.clear()
     // The widest body is the citadel at 3.6.
     let reach = r + 3.6
+    let left = axis(p.x - reach)
+    let right = axis(p.x + reach)
     for by in axis(p.y - reach)..axis(p.y + reach) + 1 {
-        for bx in axis(p.x - reach)..axis(p.x + reach) + 1 {
-            let c = w.head[by * BUCKETS + bx]
-            while c != 0xffffffff {
-                let i = c.to_u64()
-                let rr = r + w.units[i].radius
-                if w.units[i].pos.sub(p).len2() <= rr * rr { out.push(i) }
-                c = w.link[i]
-            }
+        // The buckets of one row lie side by side.
+        for k in w.start[by * BUCKETS + left].to_u64()..w.start[by * BUCKETS + right + 1].to_u64() {
+            let i = w.order[k].to_u64()
+            let rr = r + w.units[i].radius
+            if w.units[i].pos.sub(p).len2() <= rr * rr { out.push(i) }
         }
     }
 }
