@@ -39,6 +39,7 @@ needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 | B | the shop: browse anywhere, trade at your fountain or while fallen |
 | Tab / Esc | scores / pause; Backspace there leaves the match |
 | M | sound off and on; the pause screen sets music and effects |
+| G | on the pause screen: show or hide what each kill earns you |
 
 In the shop, point at things to read about them; click to choose and click again to trade. Arrows, 1 to 6
 and Return do the same, and W A S D still walks. There are twenty items and six slots. Basics stack,

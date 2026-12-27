@@ -217,3 +217,62 @@ test "a beast and a tower turn on whoever is nearest, from either side" {
         for n in 1..found.len() { assert w.units[found[n - 1]].pos.dist(POOL) <= w.units[found[n]].pos.dist(POOL) }
     }
 }
+
+/// What seat `h` was told it gained: how often, the gold and the experience.
+priv fn told(w: World, h: u8) -> (u64, f32, f32) {
+    let (n, gold, xp): (u64, f32, f32) = (0, 0.0, 0.0)
+    for e in w.events {
+        if !(e.what is .Gain) || e.hero != h { continue }
+        n += 1
+        gold += e.value
+        xp += e.xp
+    }
+    (n, gold, xp)
+}
+
+test "a death tells each champion what they really gained" {
+    let w = arena(0)
+    let _ = put_hero(mut w, v2(80.0, 80.0))
+    // An ally close by shares the experience, and one far off gets nothing.
+    w.units[w.heroes[1].unit.ix.to_u64()].pos = v2(78.0, 80.0)
+    let a = put_spear(mut w, v2(82.0, 80.0))
+    w.events.clear()
+    let _ = w.strike(a, Blow { hero: 0, ..KILL })
+    let (n, gold, xp) = told(w, 0)
+    assert n == 1 && gold == 15.0 && fabs(xp - 15.0 * 1.35 / 2.0) < 0.01
+    let (m, none, shared) = told(w, 1)
+    assert m == 1 && none == 0.0 && shared == xp
+    assert told(w, 2).0 == 0 && told(w, 3).0 == 0
+}
+
+test "experience gained is counted across levels, and only up to the last" {
+    let w = arena(0)
+    let _ = put_hero(mut w, v2(80.0, 80.0))
+    let kill = Blow { hero: 0, ..KILL }
+    w.heroes[0].xp = xp_need(1) - 5.0
+    let a = put_spear(mut w, v2(82.0, 80.0))
+    w.events.clear()
+    let _ = w.strike(a, kill)
+    assert w.heroes[0].level == 2 && fabs(told(w, 0).2 - 15.0) < 0.01
+    // Four short of the last level, only four count.
+    w.heroes[0].level = MAX_LEVEL - 1
+    w.heroes[0].xp = xp_need(MAX_LEVEL - 1) - 4.0
+    let b = put_spear(mut w, v2(82.0, 80.0))
+    w.events.clear()
+    let _ = w.strike(b, kill)
+    assert w.heroes[0].level == MAX_LEVEL && fabs(told(w, 0).2 - 4.0) < 0.01
+    let c = put_spear(mut w, v2(82.0, 80.0))
+    w.events.clear()
+    let _ = w.strike(c, kill)
+    let (n, gold, xp) = told(w, 0)
+    assert n == 1 && gold == 15.0 && xp == 0.0
+}
+
+test "a fallen tower tells everyone on the side it pays" {
+    let w = arena(0)
+    w.events.clear()
+    let _ = w.strike(building(w, .Tower, .Cinder, 0), Blow { hero: 0, ..KILL })
+    assert told(w, 0).1 == 340.0
+    assert told(w, 1).1 == 120.0 && told(w, 2).1 == 120.0
+    assert told(w, 3).0 == 0
+}

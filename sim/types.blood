@@ -153,6 +153,8 @@ pub enum What {
     TowerDown, Secret, SealBroken, TombOpen, BossDown, Shrine, Warp, Wave, Bought, Win
     /// `ix` is the item.
     Sold, ItemUsed
+    /// What a death really paid `hero`: `value` in gold and `xp`. `ix` is 1 for a champion, a building or a boss.
+    Gain
 }
 
 /// Something the picture or the sound should react to. Cleared at the start of every step.
@@ -162,6 +164,7 @@ pub struct Event {
     pos: V2
     z: f32 = 1.0
     value: f32 = 0.0
+    xp: f32 = 0.0
     dir: f32 = 0.0
     ix: u8 = 0
     hero: u8 = 255
