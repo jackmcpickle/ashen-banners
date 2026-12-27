@@ -13,7 +13,7 @@ const ELSEWHERE: u64 = 3
 
 /// What is remembered of the troop in a unit slot.
 @derive(Copy)
-struct Trail { gen: u32 = 0, born: f32 = 0.0, at: sim.V2 = sim.V2 { x: 0.0, y: 0.0 }, still: u32 = 0, out: bool = false, over: bool = false }
+struct Trail { gen: u32 = 0, born: f32 = 0.0, at: sim.V2 = sim.V2 { x: 0.0, y: 0.0 }, still: u32 = 0, out: bool = false, over: bool = false, met: bool = false }
 
 /// Seconds, summed so that a mean and a worst case can be had.
 @derive(Copy)
@@ -30,7 +30,23 @@ priv fn tenths(v: f64) -> str {
 }
 priv fn Tally.show(t: Tally) -> str { "${t.n} ${tenths(if t.n > 0 { t.sum / t.n.to_f64() } else { 0.0 })} ${tenths(t.most.to_f64())}" }
 
+/// What is remembered of a champion from one second to the next. `from` is when they last set out from the
+/// fountain, or -1 once they have met somebody.
+@derive(Copy)
+struct Walk { at: sim.V2 = sim.V2 { x: 0.0, y: 0.0 }, was: bool = false, from: f32 = -1.0 }
+
 pub struct Watch {
+    walks: [Walk; 6]
+    /// Seconds of all champions: every one, those spent dead, and those spent walking with no enemy in sight.
+    spent: [u64; 3]
+    /// Seconds with an order to walk and nothing to stop them, but no way made: by seat, then by place.
+    jam_seat: [u64; 6]
+    jam_place: [u64; 4]
+    /// Steps in which a wave was due but had to wait for room.
+    held: u64
+    /// By lane: from the fountain until an enemy is in sight, for champions, and from birth to the first foe for troops.
+    champ_front: [Tally; 3]
+    troop_front: [Tally; 3]
     trails: Vec<Trail>
     /// Birth to leaving the home gate, and birth to the middle bridge on lane 1.
     leave: Tally
@@ -56,7 +72,10 @@ pub struct Watch {
 }
 
 pub fn Watch.new() -> Watch {
+    let none = Tally {}
     Watch {
+        walks: [Walk {}, Walk {}, Walk {}, Walk {}, Walk {}, Walk {}], spent: [0, 0, 0], jam_seat: [0, 0, 0, 0, 0, 0], jam_place: [0, 0, 0, 0], held: 0,
+        champ_front: [none, none, none], troop_front: [none, none, none],
         trails: Vec.filled<Trail>(sim.MAX_UNITS, Trail {}), leave: Tally {}, bridge: Tally {},
         idle: [0, 0, 0, 0], queued: [0, 0, 0, 0], stuck: [0, 0, 0, 0], crowd: [Tally {}, Tally {}],
         inner: [-1.0, -1.0], guard: [-1.0, -1.0], to_guard: Tally {}, to_bell: Tally {}, breaches: 0, lost: 0, soon: [0, 0], fallen: [0, 0],
@@ -85,8 +104,46 @@ priv fn place(p: sim.V2) -> u64 {
 /// Forgets the last match but keeps the totals.
 pub fn Watch.start(mut s: Watch) {
     for t in mut s.trails { t = Trail {} }
+    for k in mut s.walks { k = Walk {} }
     s.inner = [-1.0, -1.0]
     s.guard = [-1.0, -1.0]
+}
+
+/// How far off an enemy counts as met: about where a bot begins to mind them.
+const SIGHT: f32 = 14.0
+
+/// Once a second: how champions spend their time, and whether any of them is stuck.
+priv fn Watch.look_at_champions(mut s: Watch, w: sim.World) {
+    let found: Vec<u64> = []
+    for h in 0..sim.HEROES {
+        s.spent[0] += 1
+        let k = s.walks[h]
+        let .Some(i) = w.live(w.heroes[h].unit) else {
+            s.spent[1] += 1
+            s.walks[h] = Walk {}
+            continue
+        }
+        let u = w.units[i]
+        let home = u.pos.dist(sim.fountain(u.team)) < 9.0
+        w.near(u.pos, SIGHT, mut found)
+        // Beasts count only when it's a hunt; whoever passes a camp is still on the way.
+        let alone = !found.any(|t| w.units[t].team != u.team && w.hostile(u.team, t) && (!(w.units[t].team is .Wild) || w.heroes[h].plan is .Hunt))
+        let met = found.any(|t| w.units[t].team == u.team.foe() && w.hostile(u.team, t))
+        if home { k.from = w.time }
+        if met && k.from >= 0.0 {
+            s.champ_front[w.heroes[h].lane.to_u64()].add(w.time - k.from)
+            k.from = -1.0
+        }
+        let went = u.pos.dist(k.at)
+        if k.was && alone && went > 2.0 { s.spent[2] += 1 }
+        if k.was && u.act is .Idle | .Run && w.heroes[h].orders.walk.len2() > 0.01 && went < STILL {
+            s.jam_seat[h] += 1
+            s.jam_place[place(u.pos)] += 1
+        }
+        k.at = u.pos
+        k.was = true
+        s.walks[h] = k
+    }
 }
 
 /// Call after every step.
@@ -115,7 +172,9 @@ pub fn Watch.look(mut s: Watch, w: sim.World) {
             for side in 0..2u64 { if e.pos.dist(heart(side)) < GATE_R + 5.0 { s.fallen[if t == side { 0 } else { 1 }] += 1 } }
         }
     }
+    if w.next_wave <= 0.0 { s.held += 1 }
     if w.tick % 60 != 0 { return }
+    s.look_at_champions(w)
     let at: [u64; 7] = [0, 0, 0, 0, 0, 0, 0]
     for i in 0..sim.MAX_UNITS {
         let u = w.units[i]
@@ -134,6 +193,10 @@ pub fn Watch.look(mut s: Watch, w: sim.World) {
         if !t.over && u.lane == 1 && u.pos.dist(sim.MID) < 9.0 {
             t.over = true
             s.bridge.add(w.time - t.born)
+        }
+        if !t.met && w.live(u.target) is .Some(_) {
+            t.met = true
+            s.troop_front[u.lane.to_u64()].add(w.time - t.born)
         }
         let here = place(u.pos)
         if u.pos.dist(t.at) < STILL && u.act is .Idle | .Run {
@@ -163,6 +226,11 @@ pub fn Watch.report(s: Watch) needs { std.sys.Stdio } fails { std.sys.IoError } 
     std.sys.Stdio.write_out("map crowd_gate ${s.crowd[0].show()}\nmap crowd_bridge ${s.crowd[1].show()}\n")?
     let names: [str; 4] = ["gate", "bridge", "inside", "elsewhere"]
     for k in 0..4u64 { std.sys.Stdio.write_out("map still_${names[k]} ${s.idle[k]} ${s.queued[k]} ${s.stuck[k]}\n")? }
+    let j = s.jam_seat
+    let p = s.jam_place
+    std.sys.Stdio.write_out("map champion_seconds ${s.spent[0]} dead ${s.spent[1]} walking ${s.spent[2]}\n")?
+    std.sys.Stdio.write_out("map jam_seat ${j[0]} ${j[1]} ${j[2]} ${j[3]} ${j[4]} ${j[5]}\nmap held_steps ${s.held}\nmap jam_place ${p[0]} ${p[1]} ${p[2]} ${p[3]}\n")?
+    for l in 0..sim.LANES { std.sys.Stdio.write_out("map champion_front$l ${s.champ_front[l].show()}\nmap troop_front$l ${s.troop_front[l].show()}\n")? }
     std.sys.Stdio.write_out("map to_guard ${s.to_guard.show()}\nmap to_bell ${s.to_bell.show()}\n")?
     std.sys.Stdio.write_out("map breaches ${s.breaches} ${s.lost} ${s.soon[0]} ${s.soon[1]}\nmap fallen ${s.fallen[0]} ${s.fallen[1]}\n")?
 }
