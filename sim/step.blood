@@ -119,7 +119,8 @@ priv fn World.obey(mut w: World, h: u64) {
     }
     if o.dash { w.heroes[h].leap_t = LEAP_T }
     // One that won't be ready in time doesn't take the place of one that will.
-    if o.skill > 0 && o.skill < 4 && w.ready_in(h, o.skill) < WISH_T {
+    let accepted = o.skill > 0 && o.skill < 4 && w.ready_in(h, o.skill) < WISH_T
+    if accepted {
         w.heroes[h].wish = o.skill
         w.heroes[h].wish_t = WISH_T
     }
@@ -137,7 +138,7 @@ priv fn World.obey(mut w: World, h: u64) {
         w.units[i].facing = dir
         w.heroes[h].leap_t = 0.0
         // A dash is a change of mind: a skill still waiting from before it is dropped. One pressed during it follows.
-        if o.skill == 0 { w.heroes[h].wish = 0 }
+        if !accepted { w.heroes[h].wish = 0 }
         w.heroes[h].dash_cool = DASH_WAIT * (1.0 - w.effect(h, .Dash))
         // The sprint starts when the dash ends.
         if melee(id) { w.heroes[h].sprint_t = DASH_T + SPRINT_T }
