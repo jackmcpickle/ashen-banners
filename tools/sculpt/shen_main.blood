@@ -1,7 +1,7 @@
 /// Shen Yu's parts, and the program that makes and shows him. See wei_main.blood for the commands.
 namespace tools.sculpt
 
-const SHEN_PARTS: u64 = 36
+const SHEN_PARTS: u64 = 38
 
 /// The head's parts are sculpted round its own centre.
 priv fn shen_on_head(move m: Raw) -> Raw {
@@ -27,8 +27,13 @@ priv fn shen_held(move m: Raw) -> Raw {
 fn shen_raw(k: u64) -> Raw {
     let f = shen_face()
     match k {
-        0 => shen_half(shen_on_head(face(f)), 0.0020)
-        1 => shen_on_head(eyes(f))
+        0 => shen_half(shen_on_head(shen_visage()), 0.0020)
+        1 => shen_on_head(whites(SOCKET))
+        37 | 38 => {
+            let m = shen_on_head(if k == 37 { irises(SOCKET, f.iris) } else { lid_caps(SOCKET, f.skin, v(0.060, 0.050, 0.080)) })
+            m.bind(if k == 37 { scene.B_IRIS } else { scene.B_LIDS })
+            move m
+        }
         2 => shen_half(shen_on_head(teeth()), 0.0019)
         3 => shen_half(shen_on_head(shen_brows()), 0.0015)
         4 => shen_on_head(shen_cap())
@@ -120,8 +125,7 @@ fn shen_show(model: str, path: str, what: str, level: u64, reference: str) needs
 fn shen_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let which: Vec<u64> = [k for k in 0..SHEN_PARTS + 1]
     let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(shen_raw(k), 1.0) })
-    let poses: Vec<Vec<scene.Mat>> = []
-    if !quick { poses = shen_poses() }
+    let poses = if quick { eye_poses(scene.SHEN_EYES) } else { shen_poses() }
     let a = dress("shen", pieces, poses, Plan { counts: [43000, 10800, 3700, 0], tell: true }, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
@@ -271,6 +275,9 @@ fn shen_poses() -> Vec<Vec<scene.Mat>> {
         if k < 4 || k % 2 == 0 { out.push(shen_settled(all[k].0, all[k].1, v(0.0, 0.0, 0.0))) }
         if k < 4 || k % 2 == 1 { out.push(shen_settled(all[k].0, all[k].1, v(-4.0, 1.0, 2.5))) }
     }
+    out.push(looking(out[0], scene.SHEN_EYES, 0.0, 1.0))
+    out.push(looking(out[0], scene.SHEN_EYES, 0.0, -1.0))
+    out.push(looking(out[0], scene.SHEN_EYES, 1.0, 0.0))
     move out
 }
 

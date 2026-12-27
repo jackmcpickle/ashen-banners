@@ -4,7 +4,20 @@ namespace tools.sculpt
 const BAO_HEAD: scene.V3 = scene.V3 { x: 0.085, y: 1.822, z: 0.0 }
 const BAO_SIZE: f32 = 1.13
 
-fn bao_face() -> Face { Face { skin: v(0.365, 0.178, 0.108), lips: v(0.270, 0.105, 0.075), iris: v(0.090, 0.036, 0.010), hair: v(0.0130, 0.0120, 0.0145), scowl: 0.013, open: 0.95 } }
+fn bao_face() -> Face { Face { skin: v(0.365, 0.178, 0.108), lips: v(0.270, 0.105, 0.075), iris: v(0.090, 0.036, 0.010), hair: v(0.0130, 0.0120, 0.0145), scowl: 0.014, open: 0.74, age: 0.55, rouge: 0.45 } }
+
+/// Where his beard begins on the skin: negative inside.
+priv fn bao_beardline(q: scene.V3) -> f32 {
+    let line = mix(-0.040, -0.072, step(0.0, 0.075, q.x))
+    hi(hi(q.y - line, (-0.004 - q.x) * 0.9), 0.0 - egg(q.sub(v(0.098, -0.0680, 0.0)), v(0.030, 0.0145, 0.0300)))
+}
+/// His face, with his beard growing out of it.
+fn bao_visage() -> Raw {
+    let k = bao_face()
+    let m = face(k)
+    m.rooted(k.hair, { q => bao_beardline(q) })
+    move m
+}
 
 /// `p` as one of his bones sees it, before anything moves.
 fn bao_on(b: u64, p: scene.V3) -> scene.V3 { into(scene.BAO.place(b), p) }
@@ -13,9 +26,9 @@ fn bao_on(b: u64, p: scene.V3) -> scene.V3 { into(scene.BAO.place(b), p) }
 fn bao_brows() -> Raw {
     let k = bao_face()
     let c = curve([
-        Knot { p: v(0.1035, 0.0110, 0.0060), r: 0.0062, q: 0.0040, up: v(1.0, 0.1, 0.0) }
-        Knot { p: v(0.1025, 0.0210, 0.0220), r: 0.0078, q: 0.0048, up: v(1.0, 0.1, 0.3) }
-        Knot { p: v(0.0930, 0.0370, 0.0420), r: 0.0066, q: 0.0042, up: v(0.8, 0.1, 0.6) }
+        Knot { p: v(0.1035, 0.0110, 0.0060), r: 0.0072, q: 0.0044, up: v(1.0, 0.1, 0.0) }
+        Knot { p: v(0.1025, 0.0210, 0.0220), r: 0.0102, q: 0.0052, up: v(1.0, 0.1, 0.3) }
+        Knot { p: v(0.0930, 0.0370, 0.0420), r: 0.0086, q: 0.0046, up: v(0.8, 0.1, 0.6) }
         Knot { p: v(0.0720, 0.0430, 0.0610), r: 0.0008, q: 0.0010, up: v(0.6, 0.1, 0.8) }
     ], 7)
     let m = solid(Room { lo: v(0.055, -0.010, -0.075), hi: v(0.120, 0.065, 0.075), cell: 0.0014 }, { p =>
@@ -225,24 +238,16 @@ fn bao_fist() -> Raw {
         // Only what shows below the bracer.
         let d = hi(bao_arm(q), q.y + 0.565)
         let h = q.add(v(0.0, wrist, 0.0)).mul(1.0 / BAO_HAND)
-        // The hollow of the hand is filled, a little slimmer than the haft that hides it when he holds one: a
-        // hand without a haft is then a closed fist.
-        let core = h.sub(GRIP)
-        let plug = hi(bao_len(core.y, core.z) - SHAFT * 0.95, ab(core.x + 0.001) - 0.040)
-        blend(blend(d, f.at(h) * BAO_HAND, 0.012), plug * BAO_HAND, 0.006)
+        blend(d, f.at(h) * BAO_HAND, 0.012)
     })
-    m.paint({ s =>
-        let q = s.p.add(v(0.0, wrist, 0.0)).mul(1.0 / BAO_HAND)
-        let c = bao_face().skin.mul(1.0 - 0.55 * s.dent + 0.10 * s.edge)
-        let warm = step(-0.055, -0.085, q.y) * step(0.008, 0.022, ab(q.z + 0.012)) * 0.7
-        Paint { col: v(c.x * (1.0 + 0.10 * warm), c.y * (1.0 - 0.12 * warm), c.z * (1.0 - 0.12 * warm)), mat: scene.SKIN }
-    })
+    m.paint({ s => Paint { col: f.flesh(bao_face().skin, s.p.add(v(0.0, wrist, 0.0)).mul(1.0 / BAO_HAND), s), mat: scene.SKIN } })
     m.place(scene.BAO.place(scene.B_ARM_R + 1))
     m.weigh({ s =>
         let w = step(wrist - 0.040, wrist + 0.012, 0.0 - bao_on(scene.B_ARM_R + 1, s.p).y)
         let first = scene.B_ARM_R.to_u8()
         Skin { bone: [first + 2, first + 3, 0, 0], pull: [1.0 - w, w, 0.0, 0.0] }
     })
-    m.care = 1.6
+    m.care = 1.7
+    m.fine = 2.0
     move m
 }

@@ -80,6 +80,9 @@ fn gu_stalk(stride: f32) -> Stance {
     s
 }
 
+/// His eyes, for `gaze.blood`.
+pub const GU_EYES: Eyes = Eyes { x: 0.0832, y: 1.7933, size: 1.06 }
+
 /// At rest he leans on nothing: the scythe stands at his side, and his hand hangs open.
 fn gu_idle(time: f32) -> Stance {
     let b = std.f32.sin(time * 1.2)

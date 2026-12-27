@@ -193,13 +193,26 @@ fn gu_arm(open: bool) -> Raw {
         let palm = block(h.sub(v(0.0, -0.044, 0.002)), v(0.0430 - 0.10 * hi(h.y + 0.044, 0.0), 0.037, 0.0150), 0.013)
         palm = blend(palm, seg(h, v(0.0, 0.030, 0.0), v(0.002, -0.020, 0.002), 0.0270, 0.0240), 0.024)
         let hand = palm
-        for c in fingers { hand = lo(hand, blend(palm, c.oval(h), 0.008)) }
+        for c in fingers {
+            // Thicker at each joint.
+            let t = c.near(h).t
+            let joint = hi(bump(0.25, 0.07, t), hi(bump(0.50, 0.06, t), 0.7 * bump(0.75, 0.05, t)))
+            hand = lo(hand, blend(palm, c.oval(h) + 0.0008 - 0.0020 * joint, 0.008))
+        }
+        for i in 0..4u64 {
+            let x = 0.0345 - i.to_f32() * 0.0230
+            hand = blend(hand, seg(h, v(x, -0.070, 0.0135), v(x * 0.45, -0.012, 0.0140), 0.0040, 0.0022), 0.006)
+        }
         blend(d, blend(hand, thumb.oval(h), 0.010) * size, 0.010)
     })
-    m.paint({ s => Paint { col: skin.mul(1.0 - 0.55 * s.dent + 0.10 * s.edge), mat: scene.SKIN } })
+    m.paint({ s =>
+        let h = s.p.add(v(0.0, wrist, 0.0)).mul(1.0 / size)
+        Paint { col: if h.y > 0.02 { skin.mul(1.0 - 0.55 * s.dent + 0.10 * s.edge) } else if open { open_flesh(fingers, thumb, skin, h, s) } else { f.flesh(skin, h, s) }, mat: scene.SKIN }
+    })
     m.place(scene.first_place(scene.B_ARM_R + 1))
     m.weigh({ s => arm_skin(s.p) })
-    m.care = 1.5
+    m.care = 1.7
+    m.fine = 2.0
     if open {
         let o = m.mirrored({ b => scene.other_side(b) })
         return move o
