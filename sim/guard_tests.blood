@@ -1,22 +1,41 @@
 /// Outer towers resist the opening push on both sides.
 namespace sim
 
-test "the outer guard fades evenly over ten minutes and never protects inner towers" {
+test "the outer guard fades evenly for champions and troops in every lane" {
     let w = arena(0)
     for team in [Team.Jade, Team.Cinder] {
-        let blow = Blow { team: if team is .Jade { .Cinder } else { .Jade }, damage: 200.0, ..KILL }
-        let outer = building(w, .Tower, team, 2)
-        w.time = 0.0
-        assert fabs(w.strike(outer, blow) - 70.0) < 0.001
-        w.time = 300.0
-        assert fabs(w.strike(outer, blow) - 135.0) < 0.001
-        w.time = 600.0
-        assert w.strike(outer, blow) == 200.0
-        w.time = 900.0
-        assert w.strike(outer, blow) == 200.0
-        w.time = 0.0
-        let _ = w.strike(building(w, .Tower, team, 0), Blow { damage: 1.0e7, ..blow })
-        let inner = building(w, .Tower, team, 3)
-        assert w.strike(inner, blow) == 200.0
+        let foe = team.foe()
+        for lane in 0..3u8 {
+            let outer = building(w, .Tower, team, lane)
+            let h = foe.ix() * 3 + lane.to_u64()
+            let .Some(i) = w.spawn(troop(.Spear, foe, lane, w.units[outer].pos, 0.0, false)) else { return assert false }
+            let champion = Blow { from: w.heroes[h].unit, hero: h.to_u8(), team: foe, damage: 200.0, ..KILL }
+            let soldier = Blow { from: w.ref_of(i), hero: NO_HERO, ..champion }
+            for blow in [champion, soldier] {
+                w.time = 0.0
+                assert fabs(w.strike(outer, blow) - blow.damage * (1.0 - GUARD)) < 0.001
+                w.time = GUARD_T * 0.5
+                assert fabs(w.strike(outer, blow) - blow.damage * (1.0 - GUARD * 0.5)) < 0.001
+                w.time = GUARD_T
+                assert w.strike(outer, blow) == blow.damage
+                w.time = GUARD_T * 1.5
+                assert w.strike(outer, blow) == blow.damage
+            }
+        }
+    }
+}
+
+test "the outer guard never protects inner towers, citadel guards or the citadel" {
+    let w = arena(0)
+    for team in [Team.Jade, Team.Cinder] {
+        let blow = Blow { team: team.foe(), damage: 200.0, ..KILL }
+        // Expose each line in turn while the opening guard is at full strength.
+        for slot in 0..8u8 {
+            let tower = building(w, .Tower, team, slot)
+            if slot >= 3 { assert w.strike(tower, blow) == blow.damage }
+            let _ = w.strike(tower, Blow { damage: KILL.damage, ..blow })
+        }
+        let keep = building(w, .Citadel, team, 0)
+        assert w.strike(keep, blow) == blow.damage
     }
 }
