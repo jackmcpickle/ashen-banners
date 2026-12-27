@@ -169,7 +169,7 @@ pub fn Stage.scenery(mut s: Stage) {
         let mid = lift(w.a.add(w.b).mul(0.5), 0.0)
         if mid.sub(c.eye).length() < 32.0 && c.sees(mid, 4.0, 40.0) { walls.push(w) }
     }
-    for p in s.ground.vista { if c.sees(p.m.t, p.r, 245.0) { s.frame.put_prop(p.mesh, p.m, p.col, 1.0, 0.0) } }
+    for p in s.ground.vista { if c.sees(p.m.t, p.r, FAR) { s.frame.put_prop(p.mesh, p.m, p.col, 1.0, 0.0) } }
     let focus = v3(s.focus.x, 0.0, s.focus.z)
     for cy in 0..CELLS {
         for cx in 0..CELLS {

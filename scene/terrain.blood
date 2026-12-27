@@ -1,10 +1,11 @@
 /// The ground: heights and colours from the tile map, and everything that grows or stands on it.
 namespace scene
 
-pub const GRID: u64 = 321
+/// Corners of the ground's half-metre squares along one side of the field.
+pub const GRID: u64 = sim.SIZE * 2 + 1
 
 /// Props are kept by square of `CELL_M` metres, so that whole squares out of sight cost nothing.
-pub const CELLS: u64 = 20
+pub const CELLS: u64 = sim.SIZE / 8
 pub const CELL_M: f32 = 8.0
 /// About this many metres off, a prop with a simpler `distant` mesh changes to it, over `FADE_M` to each side.
 pub const DISTANT_M: f32 = 33.0
@@ -138,8 +139,8 @@ priv fn wobble(x: f32, y: f32) -> sim.V2 {
 }
 
 pub fn Ground.at(g: Ground, p: sim.V2) -> f32 {
-    let x = sim.clampf(p.x * 2.0, 0.0, 319.0)
-    let y = sim.clampf(p.y * 2.0, 0.0, 319.0)
+    let x = sim.clampf(p.x * 2.0, 0.0, (GRID - 2).to_f32())
+    let y = sim.clampf(p.y * 2.0, 0.0, (GRID - 2).to_f32())
     let i = x.to_u64()
     let j = y.to_u64()
     let u = x - i.to_f32()
@@ -290,7 +291,7 @@ pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
 }
 
 /// Metres to the nearest of the three crossings.
-priv fn from_ford(p: sim.V2) -> f32 { sim.fmin(p.dist(sim.v2(80.0, 80.0)), sim.fmin(p.dist(BEND), p.dist(sim.mirror(BEND)))) }
+priv fn from_ford(p: sim.V2) -> f32 { sim.fmin(p.dist(sim.MID), sim.fmin(p.dist(sim.BEND), p.dist(sim.mirror(sim.BEND)))) }
 
 /// Keeps the scatter from growing through something placed at `p`.
 priv fn claim(mut taken: Vec<bool>, p: sim.V2, r: f32) {
@@ -472,7 +473,7 @@ priv fn scatter(map: sim.Map, mut g: Ground, taken: Vec<bool>, solid: Vec<u8>, w
         let grove = noise(p.x * 0.085 + 31.0, p.y * 0.085)
         let patch = noise(p.x * 0.24, p.y * 0.24 + 11.0)
         let base = g.mat(p, turn, 0.06)
-        if dry[c] > 0 && dry[c] <= 4 && map.tiles[c].solid() && p.dist(sim.v2(80.0, 80.0)) > 13.0 { g.bank(p, pick, size, hue) }
+        if dry[c] > 0 && dry[c] <= 4 && map.tiles[c].solid() && p.dist(sim.MID) > 13.0 { g.bank(p, pick, size, hue) }
         let sized = base.scale(size, size * r.span(0.92, 1.12), size)
         // Greens drift from blue to yellow across a wood; embers from gold to blood.
         let green = v3(0.036, 0.105, 0.042).mix(v3(0.120, 0.165, 0.032), patch).mul(hue)
@@ -553,7 +554,7 @@ priv fn scatter(map: sim.Map, mut g: Ground, taken: Vec<bool>, solid: Vec<u8>, w
             .Water => {
                 // Pebbles over the shelf, where the water is clear.
                 if wet[c] <= 4 && c % 2 == (c / sim.SIZE) % 2 && pick < 0.85 { g.props.push(Prop { mesh: KIT_MESH + K_PEBBLES, m: Mat.at(lift(p, sim.fmax(g.h[(p.y * 2.0).to_u64() * GRID + (p.x * 2.0).to_u64()], -3.0) + 0.02)).rot_y(turn).scale(0.8, 1.0, 0.8), col: v3(1.0, 1.0, 1.0), r: 1.6, far: 46.0 }) }
-                let still = p.x + p.y < 172.0 && patch > 0.60 && p.dist(sim.v2(80.0, 80.0)) > 18.0
+                let still = p.x + p.y < sim.SIZEF + 12.0 && patch > 0.60 && p.dist(sim.MID) > 18.0
                 let m = Mat.at(lift(p, RIVER - 0.35)).rot_y(turn)
                 if roll < 0.030 { g.plant(M_ROCK, m.scale(size * 0.75, size * 0.95, size * 0.75), size, v3(0.125, 0.130, 0.128).mul(hue)) }
                 else if wet[c] == 1 && roll < 0.24 { g.plant(M_REEDS, Mat.at(lift(p, RIVER - 0.17)).rot_y(turn).scale(size, size, size), size, v3(0.100, 0.165, 0.050).mix(v3(0.240, 0.200, 0.095), e).mul(hue)) }
@@ -602,7 +603,7 @@ const FORD_YAW: f32 = 0.5667
 
 /// Where a place lies in the bridge's own frame: metres along it from the middle, and across it.
 pub fn bridge_place(x: f32, y: f32) -> (f32, f32) {
-    let d = sim.v2(x - 80.0, y - 80.0)
+    let d = sim.v2(x, y).sub(sim.MID)
     let n = sim.from_angle(FORD_YAW)
     (d.dot(n), d.dot(sim.v2(-n.y, n.x)))
 }
@@ -612,14 +613,14 @@ const BANK_LONG: f32 = 14.6
 const BANK_WIDE: f32 = 7.9
 
 /// The middle of the little creek beside the western quay.
-const CREEK: sim.V2 = sim.V2 { x: 46.4, y: 128.0 }
+const CREEK: sim.V2 = sim.V2 { x: 46.1, y: 190.4 }
 
 /// A still backwater beside the crossing on each side, dug out of solid ground, where a junk lies at
 /// its jetty. Nobody can walk there; the jetty marks the line.
 priv fn in_cove(x: f32, y: f32) -> bool {
     for t in 0..2u64 {
         let p = if t == 0 { sim.v2(x, y) } else { sim.mirror(sim.v2(x, y)) }
-        let d = p.sub(sim.v2(80.0, 80.0))
+        let d = p.sub(sim.MID)
         let along = d.dot(sim.v2(-0.832, 0.555))
         let out = d.dot(sim.v2(0.555, 0.832))
         let a = (along - 10.2) / 6.4
@@ -630,8 +631,8 @@ priv fn in_cove(x: f32, y: f32) -> bool {
         if out > 5.6 && a * a + b * b < 1.0 && !bank { return true }
         // A smaller one where each outer lane passes the river's head. Both are the same turned about.
         let e = (if t == 0 { sim.v2(x, y) } else { sim.mirror(sim.v2(x, y)) }).sub(CREEK)
-        let c = e.dot(sim.v2(0.774, -0.633)) / 3.9
-        let f = e.dot(sim.v2(0.633, 0.774)) / 3.6
+        let c = e.dot(sim.v2(0.7071, -0.7071)) / 3.9
+        let f = e.dot(sim.v2(0.7071, 0.7071)) / 3.6
         if c * c + f * f < 1.0 { return true }
     }
     false
@@ -642,7 +643,7 @@ priv fn in_cove(x: f32, y: f32) -> bool {
 priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
     let r = sim.Rng.new(5150)
     let plain = v3(1.0, 1.0, 1.0)
-    let mid = sim.v2(80.0, 80.0)
+    let mid = sim.MID
     let n = sim.from_angle(FORD_YAW)
     let across = sim.v2(-n.y, n.x)
     g.props.push(Prop { mesh: KIT_MESH + K_BRIDGE, m: Mat.at(lift(mid, 0.0)).rot_y(FORD_YAW), col: plain, r: 12.0 })
@@ -723,8 +724,8 @@ priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
 
 /// Whether a place lies on the paving of either quay, or close beside it.
 priv fn on_quay(x: f32, y: f32) -> bool {
-    let q = if x + y < 160.0 && x > 90.0 || x > 100.0 && y < 60.0 { sim.mirror(sim.v2(x, y)) } else { sim.v2(x, y) }
-    if q.dist(BEND) > QUAY_L { return false }
+    let q = if x > y { sim.mirror(sim.v2(x, y)) } else { sim.v2(x, y) }
+    if q.dist(sim.BEND) > QUAY_L { return false }
     let pts = sim.lane_points(0)
     sim.polyline_dist(q, pts) < 3.5
 }
@@ -738,7 +739,7 @@ priv fn quays(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
     let red = team_color(.Cinder)
     for t in 0..2u64 {
         let turn: f32 = if t == 0 { 0.0 } else { sim.PI }
-        g.props.push(Prop { mesh: KIT_MESH + K_QUAY, m: Mat.at(lift(turned(BEND, t), 0.0)).rot_y(turn), col: plain, r: 20.0 })
+        g.props.push(Prop { mesh: KIT_MESH + K_QUAY, m: Mat.at(lift(turned(sim.BEND, t), 0.0)).rot_y(turn), col: plain, r: 20.0 })
         let s = 0.0 - QUAY_L
         let run: u64 = 0
         while s < QUAY_L {
@@ -774,8 +775,8 @@ priv fn quays(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
             claim(mut taken, q, 0.7)
         }
         // The creek: a boat, a jetty along the line where wading ends, and rocks round its shore.
-        let up = sim.v2(0.774, -0.633)
-        let side = sim.v2(0.633, 0.774)
+        let up = sim.v2(0.7071, -0.7071)
+        let side = sim.v2(0.7071, 0.7071)
         g.props.push(Prop { mesh: KIT_MESH + K_SAMPAN, m: Mat.at(lift(turned(CREEK.add(side.mul(0.3)), t), RIVER + 0.02)).rot_y(up.angle() + turn + 0.12), col: plain, r: 3.0, girth: 1.0, top: 1.6 })
         g.props.push(Prop { mesh: KIT_MESH + K_DOCK, m: Mat.at(lift(turned(CREEK.add(up.mul(0.5)).sub(side.mul(1.8)), t), 0.0)).rot_y(up.angle() + turn), col: plain, r: 3.0 })
         for k in 0..9u64 {
@@ -799,12 +800,12 @@ priv fn turned(p: sim.V2, t: u64) -> sim.V2 { if t == 0 { p } else { sim.mirror(
 /// spire or two with lesser ones about it, near groups large and far ones pale. Falls drop from some.
 priv fn vista(mut g: Ground) {
     let r = sim.Rng.new(8086)
-    let mid = sim.v2(80.0, 80.0)
+    let mid = sim.MID
     let plain = v3(1.0, 1.0, 1.0)
-    for k in 0..13u64 {
-        let a = k.to_f32() / 13.0 * sim.TAU + r.span(-0.10, 0.10)
+    for k in 0..16u64 {
+        let a = k.to_f32() / 16.0 * sim.TAU + r.span(-0.10, 0.10)
         let near = k % 3 != 1
-        let d = if near { r.span(116.0, 132.0) } else { r.span(158.0, 178.0) }
+        let d = if near { r.span(164.0, 180.0) } else { r.span(208.0, 228.0) }
         for j in 0..(if near { 3u64 } else { 4 }) {
             let off = [0.0f32, 0.15, -0.13, 0.24][j] + r.span(-0.02, 0.02)
             let p = mid.add(sim.from_angle(a + off).mul(d + r.span(-5.0, 9.0) + (if j > 0 { 7.0 } else { 0.0 })))

@@ -16,7 +16,7 @@ pub fn back_of(jade: bool) -> f32 { if jade { -0.75 * sim.PI } else { 0.25 * sim
 
 /// Cuts down hills that would stand in a wall, and lays the court level. `h` is the ground without it.
 priv fn footing(h: f32, x: f32, y: f32) -> f32 {
-    let q = if x + y > 160.0 { sim.mirror(sim.v2(x, y)) } else { sim.v2(x, y) }
+    let q = if x + y > sim.SIZEF { sim.mirror(sim.v2(x, y)) } else { sim.v2(x, y) }
     let d = q.dist(heart_of(true))
     if d > 28.0 { return h }
     let low = sim.mix(h, sim.fmin(h, 0.30), std.f32.smoothstep(27.0, 23.0, d))
@@ -27,7 +27,7 @@ priv fn footing(h: f32, x: f32, y: f32) -> f32 {
 /// wall crosses, over the whole depth of a tower.
 pub fn gate_at(map: sim.Map, heart: sim.V2, lane: u64) -> (sim.V2, f32, f32) {
     let pts = sim.lane_points(lane)
-    let jade = heart.x + heart.y < 160.0
+    let jade = heart.x + heart.y < sim.SIZEF
     let (a, b) = if jade { (pts[0], pts[1]) } else { (pts[pts.len() - 1], pts[pts.len() - 2]) }
     let n = b.sub(a).norm()
     let across = sim.v2(-n.y, n.x)

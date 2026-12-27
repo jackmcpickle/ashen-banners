@@ -242,12 +242,13 @@ pub fn Frame.seal(mut f: Frame) {
 }
 
 pub const NEAR: f32 = 0.15
-pub const FAR: f32 = 260.0
+/// Past the farthest peak from the farthest corner of the field, so that none of them pop.
+pub const FAR: f32 = 400.0
 const SHADOW_TEXELS: f32 = 2048.0
 
 /// The whole battlefield seen from the sun, which never moves, so its shadow map only changes when
 /// some scenery falls.
-priv fn whole_field(sun: V3) -> [f32; 16] { sun_box(v3(80.0, 0.0, 0.0 - 80.0), sun, 118.0, 420.0) }
+priv fn whole_field(sun: V3) -> [f32; 16] { sun_box(lift(sim.MID, 0.0), sun, sim.SIZEF * 0.7375, 420.0) }
 
 /// A square of ground seen from the sun, `half` metres to each side of `at`. It moves in whole
 /// texels, so that shadow edges don't crawl.
@@ -277,7 +278,7 @@ priv fn Mood.mix(a: Mood, b: Mood, t: f32) -> Mood {
 }
 
 /// How far a place is from the middle of the nearer temple court.
-priv fn court_way(at: V3) -> f32 { sim.fmin(v3(at.x - 22.0, 0.0, at.z + 22.0).length(), v3(at.x - 138.0, 0.0, at.z + 138.0).length()) }
+priv fn court_way(at: V3) -> f32 { sim.fmin(lift(heart_of(true), 0.0).sub(v3(at.x, 0.0, at.z)).length(), lift(heart_of(false), 0.0).sub(v3(at.x, 0.0, at.z)).length()) }
 
 /// How far it is from sunset, and from night, where the hero stands: 0 to 1 each. `ground_cover` in
 /// game/native/shade.inc lays snow and rain round the same two centres.
@@ -308,7 +309,7 @@ pub fn globals(c: Camera, time: f32, w: f32, h: f32, focus: V3, day: f32) -> Glo
         up: [c.up.x, c.up.y, c.up.z, tall],
         fwd: [c.fwd.x, c.fwd.y, c.fwd.z, 0.0],
         screen: [w, h, NEAR, FAR],
-        weather: [night, dusk * (1.0 - night), std.f32.smoothstep(46.0, 36.0, court_way(c.eye)), 0.0],
+        weather: [night, dusk * (1.0 - night), std.f32.smoothstep(46.0, 36.0, court_way(c.eye)), sim.SIZEF],
         lamps: [0.0; 256],
     }
 }

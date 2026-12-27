@@ -79,7 +79,7 @@ priv fn place(p: sim.V2) -> u64 {
         for lane in 0..sim.LANES { if p.dist(gate(side, lane)) < 5.0 { return AT_GATE } }
         if p.dist(heart(side)) < GATE_R { return INSIDE }
     }
-    if p.dist(sim.v2(80.0, 80.0)) < 10.0 { AT_BRIDGE } else { ELSEWHERE }
+    if p.dist(sim.MID) < 10.0 { AT_BRIDGE } else { ELSEWHERE }
 }
 
 /// Forgets the last match but keeps the totals.
@@ -121,7 +121,7 @@ pub fn Watch.look(mut s: Watch, w: sim.World) {
         let u = w.units[i]
         if !u.alive || !u.kind.troop() || u.act is .Dead { continue }
         for side in 0..2u64 { for lane in 0..sim.LANES { if u.pos.dist(gate(side, lane)) < 5.0 { at[side * 3 + lane] += 1 } } }
-        if u.pos.dist(sim.v2(80.0, 80.0)) < 8.0 { at[6] += 1 }
+        if u.pos.dist(sim.MID) < 8.0 { at[6] += 1 }
         let t = s.trails[i]
         if t.gen != u.gen {
             s.trails[i] = Trail { gen: u.gen, born: w.time, at: u.pos }
@@ -131,7 +131,7 @@ pub fn Watch.look(mut s: Watch, w: sim.World) {
             t.out = true
             s.leave.add(w.time - t.born)
         }
-        if !t.over && u.lane == 1 && u.pos.dist(sim.v2(80.0, 80.0)) < 9.0 {
+        if !t.over && u.lane == 1 && u.pos.dist(sim.MID) < 9.0 {
             t.over = true
             s.bridge.add(w.time - t.born)
         }

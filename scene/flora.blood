@@ -161,14 +161,15 @@ pub fn log(mut m: Mesh) {
 pub fn far_range(mut m: Mesh) {
     let n: u64 = 48
     let pts: Vec<V3> = []
-    for r in [76.0f32, 84.0, 120.0, 250.0] {
+    // Square near the field, whose edge lies `half` from its middle, and round further out.
+    let half = sim.SIZEF * 0.5
+    for (r, square) in [(half - 4.0, true), (half + 4.0, true), (half + 76.0, false), (half + 245.0, false)] {
         for i in 0..n {
             let (s, c) = std.f32.sin_cos(i.to_f32() / n.to_f32() * sim.TAU)
-            // Square near the field, round further out.
-            let k = if r < 85.0 { 1.0 / sim.fmax(sim.fabs(s), sim.fabs(c)) } else { 1.3 }
-            pts.push(v3(80.0 + c * r * k, if r < 80.0 { 1.0 } else { -1.5 }, -80.0 + s * r * k))
+            let k = if square { 1.0 / sim.fmax(sim.fabs(s), sim.fabs(c)) } else { 1.0 }
+            pts.push(v3(half + c * r * k, if r < half { 1.0 } else { -1.5 }, s * r * k - half))
         }
     }
     m.own(v3(0.060, 0.120, 0.095), PLAIN)
-    m.sheet(pts, n, true, v3(80.0, -900.0, -80.0))
+    m.sheet(pts, n, true, v3(half, -900.0, -half))
 }

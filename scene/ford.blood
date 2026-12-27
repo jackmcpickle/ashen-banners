@@ -998,8 +998,6 @@ pub fn bridge_stones() -> Vec<(u64, Mat)> {
     move out
 }
 
-/// The western lane's bend, where it passes the river's head. The southern one is its mirror image.
-pub const BEND: sim.V2 = sim.V2 { x: 28.0, y: 132.0 }
 /// How far the quay's paving runs each way along the lane.
 pub const QUAY_L: f32 = 19.0
 
@@ -1007,14 +1005,14 @@ pub const QUAY_L: f32 = 19.0
 /// rounded over four metres to each side.
 pub fn bend_at(s: f32) -> (sim.V2, f32) {
     let pts = sim.lane_points(0)
-    let a = pts[3].sub(pts[2]).norm()
-    let b = pts[4].sub(pts[3]).norm()
+    let a = pts[5].sub(pts[4]).norm()
+    let b = pts[6].sub(pts[5]).norm()
     let soft: f32 = 4.0
-    if s <= -soft { return (BEND.add(a.mul(s)), a.angle()) }
-    if s >= soft { return (BEND.add(b.mul(s)), b.angle()) }
+    if s <= -soft { return (sim.BEND.add(a.mul(s)), a.angle()) }
+    if s >= soft { return (sim.BEND.add(b.mul(s)), b.angle()) }
     let t = (s + soft) / (soft * 2.0)
-    let (p, q) = (BEND.sub(a.mul(soft)), BEND.add(b.mul(soft)))
-    let at = p.mul((1.0 - t) * (1.0 - t)).add(BEND.mul(2.0 * t * (1.0 - t))).add(q.mul(t * t))
+    let (p, q) = (sim.BEND.sub(a.mul(soft)), sim.BEND.add(b.mul(soft)))
+    let at = p.mul((1.0 - t) * (1.0 - t)).add(sim.BEND.mul(2.0 * t * (1.0 - t))).add(q.mul(t * t))
     (at, a.mul(1.0 - t).add(b.mul(t)).angle())
 }
 
@@ -1029,7 +1027,7 @@ priv fn quay_road(mut m: Mesh, close: bool) {
         let left = sim.from_angle(yaw + sim.PI * 0.5)
         for j in 0..cols {
             let k = j.to_f32() / (cols - 1).to_f32() * 2.0 - 1.0
-            let q = p.add(left.mul(k * (3.12 + (noise(s * 0.7, k * 3.0 + 9.0) - 0.4) * (if k > 0.0 { 0.8 } else { 0.1 })))).sub(BEND)
+            let q = p.add(left.mul(k * (3.12 + (noise(s * 0.7, k * 3.0 + 9.0) - 0.4) * (if k > 0.0 { 0.8 } else { 0.1 })))).sub(sim.BEND)
             let g = noise(q.x * 0.31 + 4.0, q.y * 0.45) * 0.6 + noise(q.x * 1.1, q.y * 1.1 + 8.0) * 0.4
             m.own(v3(1.0, 0.985, 0.965).mul(0.70 + g * 0.42), STONE)
             let _ = m.vert(v3(q.x, if sim.fabs(k) > 0.99 { -0.03 } else { 0.045 }, -q.y), v3(0.0, 1.0, 0.0))
