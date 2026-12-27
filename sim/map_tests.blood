@@ -181,3 +181,14 @@ test "camps stand on open ground that both sides can walk to" {
         assert find_path(w.map, hero_spawn(.Jade, 0), c.pos).len() > 0 && find_path(w.map, hero_spawn(.Cinder, 0), c.pos).len() > 0
     }
 }
+
+test "both sides find the same camps beside a lane" {
+    let w = World.new(1, [0, 1, 2, 3, 4, 5], HEROES)
+    // Folding the map along the line between the bases' far corners swaps the sides and keeps the lanes.
+    for a in w.camps {
+        let q = v2(SIZEF - a.pos.y, SIZEF - a.pos.x)
+        let same: u64 = 0
+        for b in w.camps { if b.pos.dist(q) < 0.1 && b.kind == a.kind && b.count == a.count { same += 1 } }
+        assert same == 1
+    }
+}

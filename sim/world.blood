@@ -219,8 +219,8 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         let _ = w.spawn(Unit { kind: .Seal, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { SEAL } else { mirror(SEAL) }, radius: 0.8, hp: 500.0, max_hp: 500.0, speed: 0.0 })
     }
 
-    let kinds: [Kind; 6] = [.Wolf, .Clay, .Bandit, .Wolf, .Bandit, .Clay]
-    let sizes: [u32; 6] = [5, 2, 5, 5, 5, 2]
+    let kinds: [Kind; 6] = [.Wolf, .Clay, .Bandit, .Wolf, .Clay, .Bandit]
+    let sizes: [u32; 6] = [5, 2, 5, 5, 2, 5]
     let cs = clearings()
     for t in 0..2u64 {
         for k in 0..6u64 {

@@ -57,9 +57,10 @@ pub fn river_points() -> Vec<V2> {
     [v2(30.0, 130.0), v2(52.0, 112.0), v2(62.0, 92.0), v2(80.0, 80.0), v2(98.0, 68.0), v2(108.0, 48.0), v2(130.0, 30.0)]
 }
 
-/// Jungle clearings on Jade's half; the other half is their mirror image.
+/// Jungle clearings on Jade's half, three beside each outer lane; the other half is their mirror image.
+/// The two threes match as well, so whoever walks lane 2 finds the same jungle on the way to the Pool.
 pub fn clearings() -> [V2; 6] {
-    [v2(35.0, 57.0), v2(37.0, 84.0), v2(40.0, 104.0), v2(57.0, 35.0), v2(84.0, 37.0), v2(104.0, 38.0)]
+    [v2(35.0, 57.0), v2(37.0, 84.0), v2(40.0, 104.0), v2(57.0, 35.0), v2(84.0, 37.0), v2(104.0, 40.0)]
 }
 
 pub const MOONWELL: V2 = V2 { x: 53.0, y: 82.0 }
