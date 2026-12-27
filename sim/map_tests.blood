@@ -16,7 +16,7 @@ test "the map is the same from both sides" {
 priv fn fold(p: V2) -> V2 { mirror(across(p)) }
 
 /// Whether the fold need not hold at `p`: round the bent middle of the road and the river, and at the hidden places,
-/// of which each half has one of a kind.
+/// of which each half has one of a kind. There only the point mirror holds, which the test above looks at.
 priv fn lopsided(p: V2) -> bool {
     for q in [p, fold(p), mirror(p), across(p)] {
         if polyline_dist(q, lane_points(1)) < 7.0 || q.dist(TOMB) < 24.0 { return true }
@@ -26,7 +26,30 @@ priv fn lopsided(p: V2) -> bool {
     false
 }
 
-test "both sides of a side lane find the same ground, road, water and all" {
+/// How far the walk from `a` to `b` is, or 0 when there's none.
+priv fn walk_length(m: Map, a: V2, b: V2) -> f32 {
+    let far: f32 = 0.0
+    let at = a
+    for p in find_path(m, a, b) {
+        far += p.dist(at)
+        at = p
+    }
+    far
+}
+
+test "both sides walk equally far from their own lanes, and from home, to the Serpent and the Sleeper" {
+    let m = Map.new()
+    let _ = m.open_near(BEND.add(v2(-5.0, 5.0)), 6.0, .Sealed)
+    // The Serpent lies off lane 2, the Sleeper off lane 0.
+    for (goal, lane) in [(POOL, 2u64), (TOMB, 0u64)] {
+        for (a, b) in [(tower_pos(.Jade, lane), tower_pos(.Cinder, lane)), (tower_pos(.Jade, lane + 3), tower_pos(.Cinder, lane + 3)), (fountain(.Jade), fountain(.Cinder)), (hero_spawn(.Jade, lane), hero_spawn(.Cinder, lane))] {
+            let (jade, cinder) = (walk_length(m, a, goal), walk_length(m, b, goal))
+            assert jade > 40.0 && fabs(jade - cinder) < jade * 0.01
+        }
+    }
+}
+
+test "away from the bent middle and the hidden places, both sides of a side lane find the same ground" {
     let m = Map.new()
     let list = ""
     let (bad, seen) = (0u64, 0u64)
