@@ -156,6 +156,29 @@ fn Tree.see(t: Tree, full: Raw, p: scene.V3, n: scene.V3, apart: f32, unit: f32)
         hit = t.strike(top, n.mul(-1.0), apart * 6.0)
     }
     if hit.tri == NONE { return (full.coat[0].col, n) }
+    let found = t.look(full, hit, unit)
+    if found.2 < 0.45 {
+        // Nearly shut in. Where the thin mesh sinks far under the skin, the line began inside the body or in a
+        // hollow of it, and met a wall there. The skin is then the last thing over the start.
+        let from = top
+        for _ in 0..3u64 {
+            let over = t.strike(from, n, apart * 3.0)
+            if over.tri == NONE { break }
+            if full.norm[over.tri.to_u64()].dot(n) > 0.3 {
+                let skin = t.look(full, over, unit)
+                if skin.2 > found.2 { found = skin }
+            }
+            from = from.add(n.mul(over.far + 0.0001 * unit))
+        }
+    }
+    // Skin still shut in is the wall of a slit that the thin mesh closes, and would leave a dark speck. Real
+    // creases in skin are more open than this, or painted.
+    if found.2 < 0.45 && full.coat[0].mat == scene.SKIN { return (found.0.mul(0.85), n) }
+    (found.0.mul(0.35 + 0.65 * found.2), found.1)
+}
+
+/// The colour and facing where a line met the sculpt, and how open that place is, 0 to 1.
+priv fn Tree.look(t: Tree, full: Raw, hit: Strike, unit: f32) -> (scene.V3, scene.V3, f32) {
     let k = hit.tri.to_u64() * 3
     let w = [1.0 - hit.u - hit.v, hit.u, hit.v]
     let (col, way) = (v(0.0, 0.0, 0.0), full.norm[hit.tri.to_u64()].mul(0.8))
@@ -175,7 +198,7 @@ fn Tree.see(t: Tree, full: Raw, p: scene.V3, n: scene.V3, apart: f32, unit: f32)
         let q = std.f32.sqrt(r2)
         open += sat(t.shoot(at.add(way.mul(0.0008 * unit)), f.dir(v(c * q, std.f32.sqrt(1.0 - r2), s * q)), 0.016 * unit) / (0.016 * unit))
     }
-    (col.mul(0.35 + 0.65 * open / 14.0), way)
+    (col, way, open / 14.0)
 }
 
 /// Lays the prints on one sheet, and spreads their edges into the gaps between charts.

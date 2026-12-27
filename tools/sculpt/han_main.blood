@@ -1,7 +1,7 @@
 /// Han Lian's parts and her program. `tools.sculpt.han.main` takes the same words as Wei Shan's.
 namespace tools.sculpt
 
-const HAN_PARTS: u64 = 34
+const HAN_PARTS: u64 = 36
 
 priv fn han_half(move m: Raw, cell: f32) -> Raw {
     m.halve(cell)
@@ -23,18 +23,19 @@ priv fn han_crown(move m: Raw) -> Raw {
 fn han_raw(k: u64) -> Raw {
     match k {
         0 => han_half(han_face(), 0.0019)
-        1 => han_eyes()
+        1 => han_eyes(0)
+        34 | 35 => han_eyes(k - 33)
         2 => han_near(han_half(han_crown(han_brows()), 0.0014))
         3 => han_hair()
         4 => han_braid()
         5 => han_near(han_braid_ring())
         6 => han_pin()
         7 => han_near(han_both(han_earring()))
-        8 => han_half(luo_throat(), 0.0028)
+        8 => han_half(luo_throat(HAN_SKIN), 0.0028)
         9 => han_robe()
         10 => han_mantle(true)
         11 => han_mantle(false)
-        12 => han_both(luo_arm_and_fist())
+        12 => han_both(luo_arm_and_fist(HAN_SKIN))
         13 => han_both(han_bracer())
         14 => han_half(han_waist(), 0.0028)
         15 => han_near(han_buckle())
@@ -89,14 +90,16 @@ fn han_poses() -> Vec<Vec<scene.Mat>> {
         if k < 4 || k % 2 == 0 { out.push(han_settled(all[k].0, all[k].1, v(0.0, 0.0, 0.0))) }
         if k < 4 || k % 2 == 1 { out.push(han_settled(all[k].0, all[k].1, v(-5.0, 1.0, 3.0))) }
     }
+    out.push(looking(out[0], scene.HAN_EYES, 0.0, 1.0))
+    out.push(looking(out[0], scene.HAN_EYES, 0.0, -1.0))
+    out.push(looking(out[0], scene.HAN_EYES, 1.0, 0.0))
     move out
 }
 
 fn han_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let which: Vec<u64> = [k for k in 0..HAN_PARTS]
     let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(han_raw(k), 1.0) })
-    let poses: Vec<Vec<scene.Mat>> = []
-    if !quick { poses = han_poses() }
+    let poses = if quick { eye_poses(scene.HAN_EYES) } else { han_poses() }
     let a = dress("han", pieces, poses, Plan { counts: [45000, 12000, 4500, 0], tell: quick }, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
