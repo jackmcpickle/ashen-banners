@@ -190,7 +190,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let id = w.heroes[h].id.to_u64()
     let life = u.hp / u.max_hp
     let o = Orders { aim: w.heroes[h].orders.aim, ..w.errand(h) }
-    let ranged = id == 3 || id == 4
+    let ranged = !melee(id)
     let base = fountain(team)
 
     w.near(u.pos, 13.0, mut found)
@@ -259,6 +259,8 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
         if big && w.heroes[h].cool[0] <= 0.0 && d < (if ranged { 14.0 } else { 5.0 }) { o.skill = 1 }
         else if big && w.heroes[h].cool[1] <= 0.0 && d < 5.0 && (id != 2 || life < 0.7) { o.skill = 2 }
         if w.heroes[h].fury >= 100.0 && d < (if ranged { 11.0 } else { 4.0 }) && (crowd >= 5 || (v.kind is .Hero && v.hp / v.max_hp < 0.75) || v.kind.boss()) { o.skill = 3 }
+        // Close the gap on a champion who would rather keep it.
+        if !ranged && v.kind is .Hero && !danger && d > 4.0 && w.heroes[h].dash_cool <= 0.0 && clear_line(w.map, u.pos, v.pos) { o.dash = true }
         // Read a wind-up now and then: step out of it or raise a guard.
         if v.kind is .Hero && v.act is .Heavy | .Skill && v.act_t < 0.25 && d < 4.0 && w.rng.unit() < 0.4 {
             if w.heroes[h].dash_cool <= 0.0 { o.dash = true } else { o.guard = true }

@@ -177,3 +177,23 @@ test "a bot hunts the nearest camp, on either half of the map" {
         assert w.heroes[h].path_goal.dist(w.camps[near].pos) < 0.1
     }
 }
+
+test "a melee champion's dash goes further than a ranged one's, and ends in a sprint" {
+    let reach: [f32; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for id in 0..HEROES {
+        let w = arena(id.to_u8())
+        let from = v2(82.0, 81.4)
+        let i = put_hero(mut w, from)
+        let along = v2(102.0, 94.0).sub(BRIDGE).norm()
+        order(mut w, Orders { dash: true, walk: along })
+        while w.units[i].act is .Dash { w.step() }
+        reach[id] = w.units[i].pos.dist(from)
+        order(mut w, Orders { walk: along })
+        let quick = w.units[i].vel.length() / w.units[i].speed
+        assert fabs(quick - (if melee(id) { 1.0 + SPRINT } else { 1.0 })) < 0.01
+        steps(mut w, (SPRINT_T / DT).to_u64() + 2)
+        order(mut w, Orders { walk: along })
+        assert fabs(w.units[i].vel.length() / w.units[i].speed - 1.0) < 0.01
+    }
+    for a in 0..HEROES { for b in 0..HEROES { if melee(a) && !melee(b) { assert reach[a] > reach[b] + 2.0 } } }
+}

@@ -42,6 +42,17 @@ pub fn skill_name(id: u64, n: u64) -> str {
     }
 }
 
+/// Whether the champion fights at arm's length. Shen Yu and Han Lian don't.
+pub fn melee(id: u64) -> bool { id != 3 && id != 4 }
+
+/// How fast a dash starts, in metres a second. It carries a melee champion about 8 m and a ranged one
+/// about 5.4, so that whoever has to come close can.
+pub fn dash_speed(id: u64) -> f32 { if melee(id) { 36.0 } else { 24.0 } }
+
+/// Melee champions come out of a dash at a sprint: this much faster, for this many seconds.
+pub const SPRINT: f32 = 0.3
+pub const SPRINT_T: f32 = 1.5
+
 pub fn hero_def(id: u64) -> HeroDef {
     match id {
         0 => HeroDef { hp: 1200.0, regen: 4.5, armor: 34.0, ward: 28.0, power: 62.0, spirit: 44.0, speed: 7.2, poise: 26.0 }

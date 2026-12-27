@@ -20,6 +20,8 @@ pub struct Hero {
     fury: f32 = 0.0
     cool: [f32; 3]
     dash_cool: f32 = 0.0
+    /// Seconds of sprint left after a dash.
+    sprint_t: f32 = 0.0
     combo: u8 = 0
     combo_t: f32 = 0.0
     /// An attack pressed slightly early: 0 none, 1 light, 2 heavy.

@@ -3,6 +3,8 @@ namespace sim
 
 /// Seconds between dashes.
 pub const DASH_WAIT: f32 = 1.1
+/// How long a dash lasts.
+pub const DASH_T: f32 = 0.32
 
 pub fn World.step(mut w: World) {
     w.events.clear()
@@ -42,6 +44,7 @@ pub fn World.step(mut w: World) {
 priv fn World.tick_hero(mut w: World, h: u64) {
     for k in 0..3u64 { w.heroes[h].cool[k] = fmax(w.heroes[h].cool[k] - DT, 0.0) }
     w.heroes[h].dash_cool = fmax(w.heroes[h].dash_cool - DT, 0.0)
+    w.heroes[h].sprint_t = fmax(w.heroes[h].sprint_t - DT, 0.0)
     w.heroes[h].item_cool = fmax(w.heroes[h].item_cool - DT, 0.0)
     w.heroes[h].stand_cool = fmax(w.heroes[h].stand_cool - DT, 0.0)
     w.heroes[h].surge_cool = fmax(w.heroes[h].surge_cool - DT, 0.0)
@@ -111,7 +114,9 @@ priv fn World.obey(mut w: World, h: u64) {
         let dir = if walking { o.walk.angle() } else { u.facing }
         w.units[i].facing = dir
         w.heroes[h].dash_cool = DASH_WAIT * (1.0 - w.effect(h, .Dash))
-        w.act(i, .Dash, 0, 0.32)
+        // The sprint starts when the dash ends.
+        if melee(id) { w.heroes[h].sprint_t = DASH_T + SPRINT_T }
+        w.act(i, .Dash, 0, DASH_T)
         return
     }
     if free && o.skill > 0 && o.skill < 4 {
@@ -142,7 +147,7 @@ priv fn World.obey(mut w: World, h: u64) {
         return
     }
     if u.act is .Idle | .Run | .Guard {
-        let pace = u.speed * (1.0 - (if u.slow_t > 0.0 { u.slow } else { 0.0 })) * (if u.bless_t > 0.0 { 1.12 } else { 1.0 })
+        let pace = u.speed * (1.0 - (if u.slow_t > 0.0 { u.slow } else { 0.0 })) * (if u.bless_t > 0.0 { 1.12 } else { 1.0 }) * (if w.heroes[h].sprint_t > 0.0 { 1.0 + SPRINT } else { 1.0 })
         if o.guard {
             w.units[i].act = .Guard
             w.units[i].facing = turn_toward(u.facing, o.aim, 14.0 * DT)
@@ -177,7 +182,7 @@ priv fn World.run_action(mut w: World, i: u64) {
     let u = w.units[i]
     if u.act is .Dash {
         let k: f32 = 1.0 - u.act_t / u.act_dur * 0.6
-        w.units[i].vel = from_angle(u.facing).mul(24.0 * k)
+        w.units[i].vel = from_angle(u.facing).mul(dash_speed(w.heroes[u.hero.to_u64()].id.to_u64()) * k)
         if u.act_t >= u.act_dur { w.act(i, .Idle, 0, 0.0) }
         return
     }
