@@ -45,8 +45,8 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     let resist = if b.school is .Spirit { t.ward } else { t.armor }
     let dmg = after_armor(b.damage * bite(b.school, t.hide), resist, b.school)
     if w.live(b.from) is .Some(f) { if w.units[f].bless_t > 0.0 { dmg *= 1.2 } }
-    // From the 25th minute walls weaken, so that no match drags on for ever.
-    if t.kind is .Tower | .Citadel { dmg *= 1.0 + fmax(w.time - 1500.0, 0.0) / 240.0 }
+    // From the 25th minute walls weaken, and from the 35th they crumble, so that no match drags on for ever.
+    if t.kind is .Tower | .Citadel { dmg *= 1.0 + fmax(w.time - 1500.0, 0.0) / 240.0 + fmax(w.time - 2100.0, 0.0) / 45.0 }
     // What the striker carries. Blows made by an item set off nothing more.
     let h = b.hero.to_u64()
     let armed = b.hero != NO_HERO && !(b.via is .Item)
