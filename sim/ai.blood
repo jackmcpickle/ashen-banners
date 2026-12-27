@@ -283,9 +283,13 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let goal = front
     let hunting = false
     if !danger && life > 0.6 && w.heroes[h].level >= 2 && u.lane != 1 {
+        // The nearest one, whoever's half it lies in.
+        let near: f32 = 24.0
         for k in 0..12u64 {
             let c = w.camps[k]
-            if c.wait <= 0.0 && c.pos.dist(u.pos) < 24.0 && front.dist(u.pos) > 16.0 {
+            let d = c.pos.dist(u.pos)
+            if c.wait <= 0.0 && d < near && front.dist(u.pos) > 16.0 {
+                near = d
                 goal = c.pos
                 hunting = true
             }

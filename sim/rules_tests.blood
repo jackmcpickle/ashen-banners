@@ -155,3 +155,25 @@ test "bot matches keep every number sane" {
         for h in w.heroes { assert h.gold >= 0.0 && h.fury >= 0.0 && h.fury <= 100.0 }
     }
 }
+
+test "a bot hunts the nearest camp, on either half of the map" {
+    for side in 0..2u64 {
+        let w = World.new(5, [0, 1, 2, 3, 4, 5], HEROES)
+        // Between the third clearing on Jade's half and the last on Cinder's, nearer to its own side's.
+        let near: u64 = if side == 0 { 2 } else { 11 }
+        let far: u64 = if side == 0 { 11 } else { 2 }
+        for k in 0..12u64 { w.camps[k].wait = if k == near || k == far { 0.0 } else { 50.0 } }
+        let h: u64 = side * 3
+        let i = w.heroes[h].unit.ix.to_u64()
+        let to = w.camps[far].pos.sub(w.camps[near].pos)
+        w.heroes[h].level = 5
+        w.refresh_hero(h)
+        w.units[i].hp = w.units[i].max_hp
+        w.units[i].pos = nearest_open(w.map, w.camps[near].pos.add(to.mul(0.3)))
+        w.index()
+        let found: Vec<u64> = []
+        w.think_bot(h, mut found)
+        assert w.heroes[h].plan is .Hunt
+        assert w.heroes[h].path_goal.dist(w.camps[near].pos) < 0.1
+    }
+}

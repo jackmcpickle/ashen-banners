@@ -71,13 +71,16 @@ pub struct Field { next: Vec<u32>, cost: Vec<f32> }
 const FAR: f32 = 1.0e9
 
 /// Dijkstra outward from `goal`. Ground off the lane costs more, so troops keep to the road.
+/// A goal in Jade's half is worked out turned about, cell and compass alike: equal routes then break
+/// their ties the same way for both sides, and neither army gets the better road.
 pub fn Field.build(m: Map, goal: V2, lane: u64) -> Field {
     let n = SIZE * SIZE
     let f = Field { next: Vec.with_capacity<u32>(n), cost: Vec.filled<f32>(n, FAR) }
     for c in 0..n { f.next.push(c.to_u32()) }
     let bit: u8 = 1u8 << lane.to_u8()
     let heap = Heap.new()
-    let start = cell_of(goal)
+    let turned = goal.x + goal.y < SIZEF
+    let start = if turned { n - 1 - cell_of(mirror(goal)) } else { cell_of(goal) }
     f.cost[start] = 0.0
     heap.push(0.0, start.to_u32())
     let done: Vec<bool> = Vec.filled<bool>(n, false)
@@ -89,7 +92,7 @@ pub fn Field.build(m: Map, goal: V2, lane: u64) -> Field {
         // Hug the middle of the road a little.
         let ground: f32 = if m.tiles[c] is .Road | .Court { terrain } else { terrain * 1.5 }
         for d in 0..8u64 {
-            if neighbour(m, c, d) is .Some(k) {
+            if neighbour(m, c, if turned { (d + 4) % 8 } else { d }) is .Some(k) {
                 let step: f32 = if d % 2 == 0 { 1.0 } else { 1.4142 }
                 let g = f.cost[c] + step * ground
                 if g < f.cost[k] {

@@ -31,6 +31,22 @@ test "every lane reaches the enemy citadel" {
     }
 }
 
+test "both armies march by the same roads, turned about" {
+    let m = Map.new()
+    for lane in 0..LANES {
+        let jade = Field.build(m, mirror(CITADEL), lane)
+        // Lanes 0 and 2 swap when the map turns over.
+        let cinder = Field.build(m, CITADEL, LANES - 1 - lane)
+        let bad: u64 = 0
+        for c in 0..SIZE * SIZE {
+            let p = cell_center(c)
+            let corner = p.dist(TOMB) < 24.0 || p.dist(POOL) < 24.0
+            if !corner && jade.dir(p).add(cinder.dir(mirror(p))).length() > 0.01 { bad += 1 }
+        }
+        assert bad == 0
+    }
+}
+
 test "the middle bridge has unbroken rails, a clear road, and a way up from the water at every corner" {
     let m = Map.new()
     let along = v2(102.0, 94.0).sub(BRIDGE).norm()
