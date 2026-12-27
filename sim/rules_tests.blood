@@ -258,7 +258,7 @@ test "a death tells each champion what they really gained" {
     w.events.clear()
     let _ = w.strike(a, Blow { hero: 0, ..KILL })
     let (n, gold, xp) = told(w, 0)
-    assert n == 1 && gold == 15.0 && fabs(xp - 15.0 * 1.35 / 2.0) < 0.01
+    assert n == 1 && gold == 11.0 && fabs(xp - 10.0 * 1.35 / 2.0) < 0.01
     let (m, none, shared) = told(w, 1)
     assert m == 1 && none == 0.0 && shared == xp
     assert told(w, 2).0 == 0 && told(w, 3).0 == 0
@@ -272,7 +272,7 @@ test "experience gained is counted across levels, and only up to the last" {
     let a = put_spear(mut w, v2(82.0, 80.0))
     w.events.clear()
     let _ = w.strike(a, kill)
-    assert w.heroes[0].level == 2 && fabs(told(w, 0).2 - 15.0) < 0.01
+    assert w.heroes[0].level == 2 && fabs(told(w, 0).2 - 10.0) < 0.01
     // Four short of the last level, only four count.
     w.heroes[0].level = MAX_LEVEL - 1
     w.heroes[0].xp = xp_need(MAX_LEVEL - 1) - 4.0
@@ -284,7 +284,7 @@ test "experience gained is counted across levels, and only up to the last" {
     w.events.clear()
     let _ = w.strike(c, kill)
     let (n, gold, xp) = told(w, 0)
-    assert n == 1 && gold == 15.0 && xp == 0.0
+    assert n == 1 && gold == 11.0 && xp == 0.0
 }
 
 test "a fallen tower tells everyone on the side it pays" {
