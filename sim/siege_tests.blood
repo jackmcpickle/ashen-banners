@@ -46,7 +46,7 @@ test "a lone champion with a finished pack is in danger under an outer tower lat
     for id in 0..HEROES { for late in 0..2u64 {
         let w = dive(id.to_u8(), 1.0)
         w.time = if late == 0 { 600.0 } else { 1200.0 }
-        w.heroes[0].level = if late == 0 { 11 } else { MAX_LEVEL }
+        w.heroes[0].level = if late == 0 { 11 } else { 18 }
         // Mountain's Oath, Widow's Moon, and later Bramble Mail and Leech-Silk Wraps.
         w.heroes[0].items = if late == 0 { [16, 14, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM] } else { [16, 14, 11, 6, NO_ITEM, NO_ITEM] }
         w.refresh_hero(0)

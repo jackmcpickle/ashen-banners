@@ -77,5 +77,7 @@ pub fn draw_beast(mut f: Frame, c: Camera, kind: u64, m: TroopMark, track: Serpe
         dye = BEAST_FROST.mul(light)
         if light > 0.7 { halo(mut f, c, at.after(bones[B_WEAPON]).after(beast_build(kind).place(B_WEAPON)).point(v3(1.07, 0.0, 0.0)), 1.5, BEAST_FROST, 0.22 * light) }
     }
-    f.put_model(BEAST_MODEL + kind, out, dye, 1.0, 0.0, flash)
+    // Dark fur is lost in the shade of the trees without a little light of its own.
+    let sheen: f32 = if kind != BEAST_WOLF { 0.0 } else if u.tier == 1 { 0.45 } else { 0.15 }
+    f.put_model(BEAST_MODEL + kind, out, dye, 1.0, sheen, flash)
 }

@@ -48,8 +48,8 @@ test "a rank makes a skill stronger and quicker, and leaves its reach alone" {
         let k = (n - 1).to_u64()
         let low = ranked(skill_move(id, n), k, 1)
         let high = ranked(skill_move(id, n), k, max_rank(k))
-        assert low.mult == skill_move(id, n).mult && low.cooldown == skill_move(id, n).cooldown
-        assert high.mult > low.mult || high.shield > low.shield
+        assert fabs(low.mult - skill_move(id, n).mult * RANK_FIRST) < 0.001 && low.cooldown == skill_move(id, n).cooldown
+        assert high.mult > low.mult * 2.0 || high.shield > low.shield * 2.0
         assert high.range == low.range && high.dur == low.dur && high.hits == low.hits
         assert n == 3 || high.cooldown < low.cooldown
     } }

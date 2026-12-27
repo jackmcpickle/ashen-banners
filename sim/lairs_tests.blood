@@ -1,0 +1,252 @@
+/// Camps by tier, and how a champion's growth decides what is a fight and what isn't.
+/// `arena`, `put_hero` and `put_spear` live in combat_tests.blood, `KILL` and `building` in rules_tests.blood.
+namespace sim
+
+/// Seat 0 as champion `id` with the levels, skills and goods a bot has by the time it is `level`.
+priv fn veteran(id: u64, level: u32) -> World {
+    let w = arena(id.to_u8())
+    for c in mut w.camps { c.wait = 1.0e9 }
+    while w.heroes[0].level < level {
+        w.give_xp(0, xp_need(w.heroes[0].level))
+        for _ in 0..3u64 {
+            let what = w.study(0)
+            w.learn(0, what)
+        }
+    }
+    let l = level.to_f32()
+    w.heroes[0].gold = 250.0 + 100.0 * l + 42.0 * l * l
+    for _ in 0..80u64 {
+        let o = w.errand(0)
+        if o.buy > 0 { w.buy(0, (o.buy - 1).to_u64()) }
+        if o.sell > 0 { w.sell(0, (o.sell - 1).to_u64()) }
+    }
+    w.heroes[0].gold = 0.0
+    let i = w.heroes[0].unit.ix.to_u64()
+    w.units[i].hp = w.units[i].max_hp
+    for u in mut w.units { if u.kind is .Tower { u.alive = false } }
+    move w
+}
+
+/// Lets a bot fight whatever is out there from seat 0. Returns whether it won without turning back, and the least
+/// part of its health on the way.
+priv fn alone(mut w: World) -> (bool, f32) {
+    w.heroes[0].bot = true
+    let i = w.heroes[0].unit.ix.to_u64()
+    let least: f32 = 1.0
+    for _ in 0..3600u64 {
+        w.step()
+        w.heroes[0].gold = 0.0
+        least = fmin(least, w.units[i].hp / w.units[i].max_hp)
+        if w.units[i].act is .Dead || w.heroes[0].plan is .Retreat { return (false, least) }
+        let left = false
+        for u in w.units { if u.alive && !(u.act is .Dead) && !u.kind.fixed() && !(u.kind is .Hero) { left = true } }
+        if !left { return (true, least) }
+    }
+    (false, least)
+}
+
+/// Champion `id` of this level before a camp of this tier, as it is at the start of the match.
+priv fn at_camp(id: u64, level: u32, tier: u64) -> (bool, f32) {
+    let w = veteran(id, level)
+    let pos = w.camps[tier].pos
+    w.settle(tier, 0.0)
+    w.camps[tier].wait = 0.0
+    let _ = put_hero(mut w, nearest_open(w.map, pos.sub(v2(6.0, 0.0))))
+    alone(mut w)
+}
+
+test "a whole wave drives off a champion of the first level, or nearly" {
+    let driven: u64 = 0
+    for id in 0..HEROES {
+        let w = veteran(id, 1)
+        let mid = lane_points(0)[2]
+        for n in 0..SPEARS + ARCHERS + 1 {
+            let kind: Kind = if n < 1 { .Captain } else if n < 1 + SPEARS { .Spear } else { .Archer }
+            let _ = w.spawn(troop(kind, .Cinder, 0, mid.add(v2(((n % 5).to_f32() - 2.0) * 1.2, (n / 5).to_f32() * 1.3)), 0.0, false))
+        }
+        let _ = put_hero(mut w, mid.sub(v2(0.0, 8.0)))
+        let (won, least) = alone(mut w)
+        assert !won || least < 0.7
+        if !won { driven += 1 }
+    }
+    assert driven >= 4
+}
+
+test "every tier is a fight for a champion of its level, and too much for one far below" {
+    for tier in 0..CAMPS_BESIDE {
+        let level = camp_level(tier, 0.0)
+        let (won, lost): (u64, u64) = (0, 0)
+        let least: f32 = 1.0
+        for id in 0..HEROES {
+            let (did, low) = at_camp(id, level + 1, tier)
+            if did { won += 1 }
+            least = fmin(least, low)
+            if tier > 0 { if !at_camp(id, std.num.max(level / 2, 1), tier).0 { lost += 1 } }
+        }
+        // Most can do it with care, and at least one of them is badly hurt.
+        assert won >= 4 && least < 0.75
+        assert tier == 0 || lost >= 4
+    }
+}
+
+test "each tier is harder, richer and higher than the one before, and what comes back later has grown" {
+    let last: (f32, f32, u32) = (0.0, 0.0, 0)
+    for tier in 0..CAMPS_BESIDE {
+        let sum: [(f32, f32); 2] = [(0.0, 0.0), (0.0, 0.0)]
+        for late in 0..2u64 { for n in 0..lair(tier).count.to_u64() {
+            let u = camp_beast(tier, n, 0, v2(40.0, 40.0), late.to_f32() * 20.0)
+            assert u.tier.to_u64() == tier && u.level.to_u32() == camp_level(tier, late.to_f32() * 20.0)
+            sum[late].0 += u.max_hp * u.power
+            sum[late].1 += camp_pay(u).0 + camp_pay(u).1
+        } }
+        assert sum[1].0 > sum[0].0 * 1.5 && sum[1].1 > sum[0].1 * 1.2 && camp_level(tier, 20.0) > camp_level(tier, 0.0)
+        assert sum[0].0 > last.0 * 1.3 && sum[0].1 > last.1 && camp_level(tier, 0.0) > last.2
+        last = (sum[0].0, sum[0].1, camp_level(tier, 0.0))
+    }
+}
+
+test "in a match, a camp that comes back is a higher level than the one that fell" {
+    let w = arena(0)
+    for h in 0..6u64 { w.heroes[h].bot = false }
+    steps(mut w, 900)
+    let before = w.camps[4].level
+    assert before == camp_level(4, 0.0)
+    for i in 0..MAX_UNITS { if w.units[i].alive && w.units[i].tier == 4 && w.units[i].lane == 4 { let _ = w.strike(i, KILL) } }
+    w.time = 1200.0
+    steps(mut w, 40)
+    assert w.camps[4].wait > 0.0
+    w.camps[4].wait = DT * 0.5
+    w.step()
+    assert w.camps[4].level > before + 4
+    let n: u64 = 0
+    for u in w.units { if u.alive && !(u.act is .Dead) && u.kind.beast() && u.lane == 4 {
+        n += 1
+        assert u.level.to_u32() == w.camps[4].level
+    } }
+    assert n == lair(4).count.to_u64()
+}
+
+test "from the first level a heavy or a skill throws soldiers, and light blows come to it by the ninth" {
+    let w = arena(0)
+    let spear = troop(.Spear, .Cinder, 0, MID, 0.0, false)
+    let captain = troop(.Captain, .Cinder, 0, MID, 0.0, false)
+    let light = Blow { from: NOBODY, team: .Jade, hero: 0, origin: MID, damage: 1.0, impact: light_move(0, 0).impact, light: true }
+    let heavy = Blow { impact: heavy_move(0, 1).impact, light: false, ..light }
+    assert heavy.impact * w.footing(heavy, spear) >= spear.max_poise
+    assert skill_move(0, 2).impact * w.footing(heavy, spear) >= spear.max_poise
+    assert light.impact * w.footing(light, spear) < spear.max_poise * 0.4
+    w.heroes[0].level = LIGHT_FULL
+    assert light.impact * w.footing(light, spear) >= spear.max_poise
+    assert light.impact * w.footing(light, captain) < captain.max_poise * 0.3
+    // Nobody but a champion throws harder than the blow itself.
+    assert w.footing(Blow { hero: NO_HERO, ..heavy }, spear) == 1.0
+    assert w.footing(heavy, beast(.Serpent, 0, POOL, 0.0)) == 1.0
+}
+
+test "a soldier who has just got up keeps his feet against a new champion, not against a grown one" {
+    for grown in [false, true] {
+        let w = arena(0)
+        if grown { w.heroes[0].level = BRACE_NONE }
+        let i = put_hero(mut w, v2(MID.x - 3.0, MID.y))
+        let a = put_spear(mut w, MID)
+        w.units[a].hp = 50000.0
+        w.units[a].max_hp = 50000.0
+        let blow = Blow { from: w.ref_of(i), team: .Jade, hero: 0, origin: w.units[i].pos, damage: 1.0, impact: 30.0 }
+        let _ = w.strike(a, blow)
+        assert w.units[a].act is .Stagger
+        while w.units[a].act is .Stagger { w.step() }
+        let _ = w.strike(a, blow)
+        assert w.units[a].act is .Stagger == grown
+        steps(mut w, (BRACE / DT).to_u64() + 5)
+        let _ = w.strike(a, blow)
+        assert w.units[a].act is .Stagger
+    }
+}
+
+test "a light swing bites less into those behind the first four, until the champion has grown" {
+    for level in [1u32, 10u32] {
+        let w = arena(0)
+        w.heroes[0].level = level
+        let i = put_hero(mut w, v2(MID.x - 2.0, MID.y))
+        w.units[i].facing = 0.0
+        let rank: Vec<u64> = []
+        for n in 0..6u64 { rank.push(put_spear(mut w, v2(MID.x - 0.4 + n.to_f32() * 0.12, MID.y + (n % 2).to_f32() * 0.3))) }
+        order(mut w, Orders { aim: 0.0, light: true })
+        for _ in 0..14u64 { w.step() }
+        let lost: Vec<f32> = []
+        for a in rank { lost.push(w.units[a].max_hp - w.units[a].hp) }
+        lost.sort_by(|a, b| if a < b { .Less } else { .Greater })
+        assert lost[0] > 0.0
+        assert if level == 1 { lost[0] < lost[5] * 0.5 } else { lost[0] > lost[5] * 0.5 }
+    }
+}
+
+test "a side that is behind gains more from a stronger champion than the leader does from a weaker one" {
+    let w = arena(0)
+    let even = w.scalp(3, .Jade)
+    assert even == (240.0, 102.0)
+    for h in 3..6u64 { w.heroes[h].level = 16 }
+    for h in 0..3u64 { w.heroes[h].level = 12 }
+    let (up, down) = (w.scalp(3, .Jade), w.scalp(0, .Cinder))
+    assert up.0 > even.0 * 1.3 && up.1 > down.1 * 2.0
+    assert down.0 < even.0 && down.0 > 100.0
+}
+
+test "a bot takes on a camp of its level when healthy, one above it with a friend, and never an elite too soon" {
+    let w = arena(0)
+    for c in 0..CAMPS_BESIDE { w.camps[c].level = camp_level(c, 0.0) }
+    // Everyone else is out of the way.
+    for h in 1..6u64 { w.units[w.heroes[h].unit.ix.to_u64()].pos = fountain(.Cinder) }
+    let _ = put_hero(mut w, w.camps[2].pos)
+    for tier in 0..CAMPS_BESIDE {
+        let level = camp_level(tier, 0.0)
+        w.heroes[0].level = level
+        assert w.dares(0, tier, 1.0) && !w.dares(0, tier, 0.5)
+        assert w.dares(0, tier, 0.7) == (tier < 3)
+        w.heroes[0].level = level - 1
+        assert !w.dares(0, tier, 1.0)
+    }
+    w.heroes[0].level = 13
+    assert !w.dares(0, 4, 1.0)
+    w.units[w.heroes[1].unit.ix.to_u64()].pos = w.camps[2].pos.add(v2(3.0, 0.0))
+    assert w.dares(0, 4, 1.0)
+}
+
+test "a bot goes through with the camp it set out for, even when the trail first leads away" {
+    let w = arena(0)
+    for c in mut w.camps { c.wait = 1.0e9 }
+    w.heroes[0].lane = 0
+    w.heroes[0].level = 12
+    w.refresh_hero(0)
+    w.camps[1].wait = 0.0
+    w.camps[1].level = 5
+    let i = put_hero(mut w, nearest_open(w.map, w.camps[1].pos.add(v2(0.0 - 20.0, 0.0))))
+    w.units[i].hp = w.units[i].max_hp
+    let found: Vec<u64> = []
+    w.index()
+    w.think_bot(0, mut found)
+    assert w.heroes[0].prey == 1
+    // Further off than it would have looked for one.
+    let _ = put_hero(mut w, nearest_open(w.map, w.camps[1].pos.add(v2(0.0 - 22.0, 0.0 - 22.0))))
+    w.heroes[0].think = 0.0
+    w.index()
+    w.think_bot(0, mut found)
+    assert w.heroes[0].prey == 1 && w.heroes[0].plan is .Hunt
+    w.camps[1].wait = 50.0
+    w.heroes[0].think = 0.0
+    w.think_bot(0, mut found)
+    assert w.heroes[0].prey == NO_PREY
+}
+
+test "growth is long: the last level is several times the first, and takes many times what the first one took" {
+    for id in 0..HEROES {
+        let w = arena(id.to_u8())
+        let i = w.heroes[0].unit.ix.to_u64()
+        let first = w.units[i]
+        // Weaker than what is written of the champion, and in the end well past twice that.
+        assert first.max_hp < hero_def(id).hp * 0.75 && first.power < hero_def(id).power * 0.75
+        while w.heroes[0].level < MAX_LEVEL { w.give_xp(0, xp_need(w.heroes[0].level)) }
+        assert w.units[i].max_hp > first.max_hp * 4.0 && w.units[i].power > first.power * 4.0
+    }
+    assert MAX_LEVEL == 30 && xp_need(29) > xp_need(1) * 10.0
+}

@@ -36,7 +36,7 @@ needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 | Q, E | skills |
 | R | fury art, once the fury bar is full |
 | 1, 2, 3 | after a new level: raise Q, E or R by a rank |
-| 4, 5 | at levels 5, 10 and 15: take the left or the right talent |
+| 4, 5 | at every fifth level, up to 30: take the left or the right talent |
 | F | use the item that has a key |
 | B | the shop: browse anywhere, trade at your fountain or while fallen |
 | Tab / Esc | scores / pause; Backspace there leaves the match |
@@ -48,6 +48,11 @@ and Return do the same, and W A S D still walks. There are twenty items and six 
 everything else is one to a champion, only one item with a key can be carried, and selling returns half.
 Two basics make a crafted good, and two crafted goods make a great work: choose anything to see what goes
 with it. Parts you carry count towards the price, and the result keeps all that they did.
+
+Champions grow to level 30, and the start is hard: a whole wave will drive off a new champion, and the outer
+towers stand behind a guard that wears off by the tenth minute. Beside each side lane lie five camps, the
+easiest near your base and an elite near the river. The number over a beast is its level. One `!` means it is
+above yours, and `!!` means leave it be, or bring a friend. Camps that come back later have grown.
 
 Melee champions dash further than ranged ones and come out of it at a sprint. A tower burns a champion
 harder with every shot in a row, so go in with your troops, and leave its reach when it takes aim at you.

@@ -62,3 +62,45 @@ test "the warning fits between the score and the news at every size" {
         }
     }
 }
+
+test "a level says at a glance, without colour too, whether a beast is too strong" {
+    assert level_look(5, 12).1 == "" && level_look(12, 12).1 == ""
+    assert level_look(13, 12).1 == "!" && level_look(16, 12).1 == "!!"
+    let seen: Vec<V3> = []
+    for theirs in [5u32, 12, 14, 18] {
+        let c = level_look(theirs, 12).0
+        for o in seen { assert o.sub(c).length() > 0.2 }
+        seen.push(c)
+    }
+}
+
+test "the player is told of a tower's guard when their blow meets it, and not once it has worn off" {
+    for late in [false, true] {
+        let (w, tower) = dared(0)
+        if late { w.time = sim.GUARD_T }
+        w.events.clear()
+        let _ = w.strike(tower, sim.Blow { from: sim.NOBODY, team: .Jade, hero: 0, origin: sim.MID, damage: 50.0 })
+        assert struck_guard(w, 0) == !late
+        assert !struck_guard(w, 1)
+    }
+}
+
+test "camps are told apart by size: each is another kind than the one before, or stands taller" {
+    let last: (sim.Kind, f32) = (.Spear, 0.0)
+    for tier in 0..sim.CAMPS_BESIDE {
+        let d = sim.dweller(tier, 0)
+        assert d.kind != last.0 || d.size > last.1 * 1.3
+        last = (d.kind, d.size)
+    }
+    // The elite is the largest thing in the lesser camps, but not as tall as the Sleeper.
+    assert beast_scale(BEAST_CLAY) * last.1 < beast_scale(BEAST_SLEEPER)
+    // Its bones are drawn that much larger.
+    let tall: [f32; 2] = [0.0, 0.0]
+    for k in 0..2u64 {
+        let f = Frame.new()
+        let u = sim.camp_beast(3 + k, 0, 0, sim.v2(40.0, 40.0), 0.0)
+        draw_beast(mut f, Camera.look(v3(0.0, 2.0, 0.0), v3(1.0, 2.0, 0.0), 1.0), BEAST_CLAY, TroopMark {}, SerpentTrack {}, u, 5, Mat.id(), 0.0, 1.0, 0.0)
+        for b in f.bones { tall[k] = sim.fmax(tall[k], b.row1[3]) }
+    }
+    assert tall[1] > tall[0] * 1.5
+}
