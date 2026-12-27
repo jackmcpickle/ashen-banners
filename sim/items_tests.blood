@@ -91,9 +91,9 @@ test "every bot's shopping list can be bought in order" {
             order(mut w, o)
         }
         assert w.heroes[0].build_at.to_u64() == BUILD
-        for s in w.heroes[0].items { assert s != NO_ITEM && !(item_def(s.to_u64()).tier is .Basic) }
+        for s in w.heroes[0].items { assert s == NO_ITEM || !(item_def(s.to_u64()).tier is .Basic) }
         // The last thing on the list was never the one sold to make room.
-        assert w.effect(0, item_def(build_of(hero)[7].to_u64()).effect) > 0.0
+        assert w.effect(0, item_def(build_of(hero)[BUILD - 1].to_u64()).effect) > 0.0
     }
 }
 
@@ -418,11 +418,14 @@ test "no item makes a shot pierce further than it can remember" {
 test "bots shop, use their items, and still play the same match from the same seed" {
     let a = World.new(31, PICKS, 6)
     let b = World.new(31, PICKS, 6)
-    // Rich enough to fill every slot and start selling.
+    // Rich enough to buy great works.
     for h in 0..6u64 {
         a.heroes[h].gold = 14000.0
         b.heroes[h].gold = 14000.0
     }
+    // One starts with a pack of junk, which has to be sold: combining makes room for everyone else.
+    a.heroes[0].items = [5, 5, 5, 5, 5, 5]
+    b.heroes[0].items = [5, 5, 5, 5, 5, 5]
     let bought: u64 = 0
     let sold: u64 = 0
     let used: u64 = 0
@@ -438,4 +441,68 @@ test "bots shop, use their items, and still play the same match from the same se
     assert a.digest() == b.digest()
     for h in 0..6u64 { assert a.heroes[h].items == b.heroes[h].items && a.heroes[h].gold == b.heroes[h].gold }
     assert bought > 24 && sold > 0 && used > 5
+}
+
+test "every upgrade is made of two things, and gives everything they gave and more" {
+    for id in 0..ITEMS {
+        let d = item_def(id)
+        let p = parts_of(id)
+        if d.tier is .Basic {
+            assert p[0] == NO_ITEM && p[1] == NO_ITEM
+            continue
+        }
+        let a = item_def(p[0].to_u64())
+        let b = item_def(p[1].to_u64())
+        let below: Tier = if d.tier is .Great { .Crafted } else { .Basic }
+        assert a.tier == below && b.tier == below
+        assert d.price > a.price + b.price
+        assert d.power >= a.power + b.power && d.spirit >= a.spirit + b.spirit && d.hp >= a.hp + b.hp && d.regen >= a.regen + b.regen
+        assert d.armor >= a.armor + b.armor && d.ward >= a.ward + b.ward && d.speed >= a.speed + b.speed
+        for e in [d.effect, a.effect, b.effect] { assert e is .Plain || source_of(id, e) is .Some(_) }
+    }
+}
+
+test "everything below a great work goes into something, and no pair makes two things" {
+    for part in 0..ITEMS {
+        if item_def(part).tier is .Great { continue }
+        let into: u64 = 0
+        for id in 0..ITEMS { if other_part(id, part) != NO_ITEM { into += 1 } }
+        assert into > 0
+    }
+    for a in 0..ITEMS { for b in 0..a {
+        let p = parts_of(a)
+        let q = parts_of(b)
+        assert p[0] == NO_ITEM || !((p[0] == q[0] && p[1] == q[1]) || (p[0] == q[1] && p[1] == q[0]))
+    } }
+}
+
+test "two things combine into one for the difference in price, even in a full pack" {
+    let w = shopper(5000.0)
+    w.heroes[0].items = [0, 5, 1, 4, 12, 13]
+    w.refresh_hero(0)
+    let fee = item_def(6).price - item_def(0).price - item_def(1).price
+    assert w.deal(0, 6) is .Fine && w.bill(0, 6).price == fee
+    order(mut w, Orders { buy: 7 })
+    assert w.heroes[0].items == [6, 5, NO_ITEM, 4, 12, 13]
+    assert fabs(w.heroes[0].gold - (5000.0 - fee)) < 1.0
+    assert w.effect(0, .Leech) == item_def(6).amount
+}
+
+test "a double part needs two, and parts of parts count towards a great work" {
+    let w = shopper(5000.0)
+    w.heroes[0].items = [0, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM]
+    assert w.bill(0, 7).price == item_def(7).price - item_def(0).price
+    w.heroes[0].items = [0, 0, 0, 6, NO_ITEM, NO_ITEM]
+    assert w.bill(0, 7).price == item_def(7).price - item_def(0).price * 2.0
+    // The wraps, and two charms for the knife; the third charm stays.
+    assert w.bill(0, 14).price == item_def(14).price - item_def(6).price - item_def(0).price * 2.0
+    order(mut w, Orders { buy: 15 })
+    assert w.heroes[0].items == [14, NO_ITEM, 0, NO_ITEM, NO_ITEM, NO_ITEM]
+}
+
+test "a great work goes on doing what its parts did" {
+    let w = holding(14)
+    assert w.effect(0, .Execute) == item_def(14).amount
+    assert w.effect(0, .Crit) == item_def(7).amount && w.effect(0, .Leech) == item_def(6).amount
+    assert w.effect(0, .Burn) == 0.0
 }
