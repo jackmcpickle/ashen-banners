@@ -56,9 +56,10 @@ priv fn at_camp(id: u64, level: u32, tier: u64, luck: u64) -> (bool, f32) {
     alone(mut w)
 }
 
-test "a whole wave drives off a champion of the first level, or nearly" {
+@timeout(ms: 120000)
+test "a whole wave drives off a champion of the first level two times in three, and hurts the rest" {
     let driven: u64 = 0
-    for id in 0..HEROES {
+    for id in 0..HEROES { for luck in 1..5u64 {
         let w = veteran(id, 1)
         let mid = lane_points(0)[2]
         for n in 0..SPEARS + ARCHERS + 1 {
@@ -66,11 +67,12 @@ test "a whole wave drives off a champion of the first level, or nearly" {
             let _ = w.spawn(troop(kind, .Cinder, 0, mid.add(v2(((n % 5).to_f32() - 2.0) * 1.2, (n / 5).to_f32() * 1.3)), 1.0, false))
         }
         let _ = put_hero(mut w, mid.sub(v2(0.0, 8.0)))
+        w.rng = Rng.new(luck * 7919 + 13)
         let (won, least) = alone(mut w)
         assert !won || least < 0.7
         if !won { driven += 1 }
-    }
-    assert driven >= 4
+    } }
+    assert driven >= 16
 }
 
 /// Two fights for each champion at the tier's own level, and two at half of it: most win the first with care, though

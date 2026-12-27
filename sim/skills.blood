@@ -50,14 +50,14 @@ pub fn talent_def(id: u64, tier: u64, side: u64) -> ItemDef {
 
         12 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
         13 => ItemDef { price: 0.0, effect: .Crit, amount: 0.07 }
-        14 => ItemDef { price: 0.0, effect: .Leech, amount: 0.05 }
-        15 => ItemDef { price: 0.0, speed: 0.5 }
-        16 => ItemDef { price: 0.0, effect: .Execute, amount: 0.2 }
-        17 => ItemDef { price: 0.0, hp: 260.0, armor: 12.0 }
-        18 => ItemDef { price: 0.0, power: 22.0 }
-        19 => ItemDef { price: 0.0, effect: .Haste, amount: 0.12 }
-        20 => ItemDef { price: 0.0, effect: .Reach, amount: 0.15 }
-        21 => ItemDef { price: 0.0, armor: 24.0, ward: 24.0 }
+        14 => ItemDef { price: 0.0, effect: .Leech, amount: 0.07 }
+        15 => ItemDef { price: 0.0, speed: 0.8 }
+        16 => ItemDef { price: 0.0, effect: .Execute, amount: 0.3 }
+        17 => ItemDef { price: 0.0, hp: 420.0, armor: 16.0 }
+        18 => ItemDef { price: 0.0, power: 36.0 }
+        19 => ItemDef { price: 0.0, effect: .Haste, amount: 0.18 }
+        20 => ItemDef { price: 0.0, effect: .Reach, amount: 0.2 }
+        21 => ItemDef { price: 0.0, armor: 34.0, ward: 34.0 }
         22 => ItemDef { price: 0.0, effect: .Crit, amount: 0.14 }
         23 => ItemDef { price: 0.0, hp: 420.0, speed: 0.4 }
 
@@ -90,13 +90,13 @@ pub fn talent_def(id: u64, tier: u64, side: u64) -> ItemDef {
         48 => ItemDef { price: 0.0, effect: .Crit, amount: 0.07 }
         49 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
         50 => ItemDef { price: 0.0, effect: .Reach, amount: 0.15 }
-        51 => ItemDef { price: 0.0, effect: .Leech, amount: 0.04 }
-        52 => ItemDef { price: 0.0, effect: .Execute, amount: 0.2 }
-        53 => ItemDef { price: 0.0, hp: 260.0, speed: 0.3 }
-        54 => ItemDef { price: 0.0, effect: .Haste, amount: 0.12 }
-        55 => ItemDef { price: 0.0, armor: 16.0, ward: 16.0 }
-        56 => ItemDef { price: 0.0, power: 26.0 }
-        57 => ItemDef { price: 0.0, regen: 12.0 }
+        51 => ItemDef { price: 0.0, effect: .Leech, amount: 0.06 }
+        52 => ItemDef { price: 0.0, effect: .Execute, amount: 0.3 }
+        53 => ItemDef { price: 0.0, hp: 420.0, speed: 0.4 }
+        54 => ItemDef { price: 0.0, effect: .Haste, amount: 0.18 }
+        55 => ItemDef { price: 0.0, armor: 26.0, ward: 26.0 }
+        56 => ItemDef { price: 0.0, power: 42.0 }
+        57 => ItemDef { price: 0.0, regen: 22.0 }
         58 => ItemDef { price: 0.0, effect: .Crit, amount: 0.14 }
         59 => ItemDef { price: 0.0, hp: 460.0, speed: 0.4 }
 

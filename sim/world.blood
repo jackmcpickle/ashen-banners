@@ -175,7 +175,7 @@ pub fn marchers(level: f32) -> (u64, u64) { (SPEARS + (level / SPEAR_EVERY).to_u
 /// blows it has to take do.
 pub fn seasoned(level: f32) -> (f32, f32) {
     let up = fmax(level - 1.0, 0.0)
-    (1.0 + up * 0.075 + up * up * 0.0045, 1.0 + up * 0.080)
+    (1.0 + up * 0.080 + up * up * 0.0045, 1.0 + up * 0.080)
 }
 
 /// A soldier at the level its army marches at.

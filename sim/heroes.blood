@@ -5,10 +5,10 @@ pub const HEROES: u64 = 6
 
 /// A champion begins at this part of the numbers in `hero_def` and gains this much of them with every level, so
 /// that the first minutes are hard and the last levels are well past anything they fight.
-pub const HP_FIRST: f32 = 0.65
-pub const HP_STEP: f32 = 0.080
-pub const POWER_FIRST: f32 = 0.58
-pub const POWER_STEP: f32 = 0.071
+pub const HP_FIRST: f32 = 0.61
+pub const HP_STEP: f32 = 0.0814
+pub const POWER_FIRST: f32 = 0.54
+pub const POWER_STEP: f32 = 0.0724
 
 @derive(Copy)
 pub struct HeroDef {
@@ -62,12 +62,12 @@ pub const SPRINT_T: f32 = 1.5
 
 pub fn hero_def(id: u64) -> HeroDef {
     match id {
-        0 => HeroDef { hp: 1090.0, regen: 4.5, armor: 34.0, ward: 28.0, power: 49.6, spirit: 44.0, speed: 7.2, poise: 26.0 }
-        1 => HeroDef { hp: 1240.0, regen: 5.8, armor: 36.0, ward: 30.0, power: 70.8, spirit: 48.0, speed: 8.2, poise: 16.0 }
-        2 => HeroDef { hp: 1405.0, regen: 5.5, armor: 46.0, ward: 30.0, power: 68.0, spirit: 40.0, speed: 6.5, poise: 42.0 }
-        3 => HeroDef { hp: 960.0, regen: 3.2, armor: 22.0, ward: 34.0, power: 44.0, spirit: 62.9, speed: 7.0, poise: 14.0 }
-        4 => HeroDef { hp: 1080.0, regen: 3.2, armor: 20.0, ward: 24.0, power: 65.5, spirit: 46.0, speed: 7.4, poise: 14.0 }
-        _ => HeroDef { hp: 1230.0, regen: 3.8, armor: 26.0, ward: 34.0, power: 57.5, spirit: 66.0, speed: 7.1, poise: 20.0 }
+        0 => HeroDef { hp: 985.0, regen: 4.5, armor: 34.0, ward: 28.0, power: 44.1, spirit: 44.0, speed: 7.2, poise: 26.0 }
+        1 => HeroDef { hp: 1180.0, regen: 5.8, armor: 36.0, ward: 30.0, power: 67.8, spirit: 52.0, speed: 8.2, poise: 16.0 }
+        2 => HeroDef { hp: 1395.0, regen: 5.5, armor: 46.0, ward: 30.0, power: 67.6, spirit: 40.0, speed: 6.5, poise: 42.0 }
+        3 => HeroDef { hp: 1005.0, regen: 3.2, armor: 22.0, ward: 34.0, power: 44.0, spirit: 65.3, speed: 7.0, poise: 14.0 }
+        4 => HeroDef { hp: 1290.0, regen: 3.2, armor: 20.0, ward: 24.0, power: 75.0, spirit: 66.0, speed: 7.4, poise: 14.0 }
+        _ => HeroDef { hp: 1170.0, regen: 3.8, armor: 26.0, ward: 34.0, power: 52.6, spirit: 60.0, speed: 7.1, poise: 20.0 }
     }
 }
 
@@ -130,11 +130,11 @@ pub fn light_move(id: u64, step: u8) -> Move {
     let shove: f32 = if last { 8.0 } else { 2.0 }
     match id {
         0 => Move { dur: 0.42, at: 0.15, range: 3.7, arc: 1.25, mult: 1.0 * k, lift, shove, impact: 7.0 * k }
-        1 => Move { dur: 0.27, at: 0.09, range: 2.7, arc: 1.1, mult: 0.86 * k, lift, shove, impact: 5.5 * k, lunge: 5.0, leech: 0.05 }
+        1 => Move { dur: 0.27, at: 0.09, range: 2.7, arc: 1.1, mult: 0.86 * k, lift, shove, impact: 5.5 * k, lunge: 5.0, leech: 0.02 }
         2 => Move { dur: 0.62, at: 0.28, range: 3.4, arc: 1.4, mult: 1.35 * k, lift, shove: shove + 3.0, impact: 14.0 * k, lunge: 2.4 }
         3 => Move { shape: .Shots, dur: 0.44, at: 0.18, range: 12.5, arc: 0.12, mult: 0.78 * k, school: .Spirit, count: if last { 3 } else { 1 }, pierce: 1, shot: .Bolt, lunge: 0.0, impact: 5.0 }
-        4 => Move { shape: .Shots, dur: 0.36, at: 0.14, range: 17.0, arc: 0.16, mult: 0.92 * k, count: if last { 3 } else { 1 }, pierce: 1, shot: .Arrow, lunge: 0.0, impact: 5.0 }
-        _ => Move { dur: 0.46, at: 0.18, range: 4.1, arc: 1.5, mult: 0.95 * k, lift, shove: 0.0 - 1.5, impact: 6.0 * k, leech: 0.04 }
+        4 => Move { shape: .Shots, dur: 0.36, at: 0.14, range: 17.0, arc: 0.16, mult: 0.92 * k, count: if last { 3 } else { 1 }, pierce: 2, shot: .Arrow, lunge: 0.0, impact: 5.0 }
+        _ => Move { dur: 0.46, at: 0.18, range: 3.8, arc: 1.3, mult: 0.95 * k, lift, shove: 0.0 - 1.5, impact: 6.0 * k, leech: 0.03 }
     }
 }
 
@@ -173,7 +173,7 @@ pub fn skill_move(id: u64, n: u8) -> Move {
         // Luo Qing: never where you swung.
         4 => Move { shape: .Rush, dur: 0.32, at: 0.02, range: 2.1, mult: 1.7, impact: 14.0, shove: 1.0, lunge: 31.0, cooldown: 5.0 }
         5 => Move { shape: .Ring, dur: 0.55, at: 0.10, hits: 3, range: 4.2, mult: 0.95, impact: 8.0, burn: 16.0, shove: 1.0, lunge: 0.0, cooldown: 8.0 }
-        6 => Move { shape: .Arc, dur: 2.2, at: 0.15, hits: 15, range: 5.2, arc: 1.3, mult: 0.95, impact: 9.0, lift: 2.0, shove: 1.5, lunge: 5.0, leech: 0.05 }
+        6 => Move { shape: .Arc, dur: 2.2, at: 0.15, hits: 15, range: 5.4, arc: 1.6, mult: 1.13, impact: 9.0, lift: 2.0, shove: 1.5, lunge: 5.0, leech: 0.05 }
         // Bao Tie: the ground does the talking.
         7 => Move { shape: .Ring, dur: 0.75, at: 0.34, range: 6.0, mult: 2.3, impact: 50.0, stun: 1.3, lift: 5.0, shove: 4.0, lunge: 0.0, cooldown: 10.0 }
         8 => Move { shape: .Ward, dur: 0.35, at: 0.12, shield: 5.2, lunge: 0.0, cooldown: 14.0 }
@@ -183,12 +183,12 @@ pub fn skill_move(id: u64, n: u8) -> Move {
         11 => Move { shape: .Zone, dur: 0.5, at: 0.2, range: 5.5, lead: 6.0, life: 5.0, mult: 0.45, school: .Spirit, slow: 0.4, lunge: 0.0, cooldown: 11.0 }
         12 => Move { shape: .Zone, dur: 1.1, at: 0.4, range: 10.0, lead: 7.0, life: 5.0, mult: 1.5, school: .Spirit, stun: 0.3, slow: 0.3, lunge: 0.0 }
         // Han Lian: distance is armour.
-        13 => Move { shape: .Shots, dur: 0.5, at: 0.2, range: 18.0, arc: 0.7, count: 9, pierce: 3, mult: 1.15, impact: 9.0, lunge: 0.0, shot: .Arrow, cooldown: 6.0 }
+        13 => Move { shape: .Shots, dur: 0.5, at: 0.2, range: 18.0, arc: 0.7, count: 9, pierce: 5, mult: 1.15, impact: 9.0, lunge: 0.0, shot: .Arrow, cooldown: 6.0 }
         14 => Move { shape: .Rush, dur: 0.4, at: 0.05, range: 2.6, mult: 1.3, impact: 26.0, slow: 0.5, shove: 9.0, lunge: 0.0 - 22.0, cooldown: 8.0 }
         15 => Move { shape: .Zone, dur: 0.9, at: 0.35, range: 9.0, lead: 9.0, life: 5.5, mult: 1.35, school: .Steel, slow: 0.35, lunge: 0.0 }
         // Gu Moran: spends other people's lives.
-        16 => Move { shape: .Arc, dur: 0.6, at: 0.24, range: 6.0, arc: 1.5, mult: 2.1, school: .Spirit, impact: 18.0, shove: 0.0 - 9.0, leech: 0.22, lunge: 2.0, cooldown: 7.0 }
+        16 => Move { shape: .Arc, dur: 0.6, at: 0.24, range: 6.0, arc: 1.5, mult: 1.9, school: .Spirit, impact: 18.0, shove: 0.0 - 9.0, leech: 0.11, lunge: 2.0, cooldown: 7.0 }
         17 => Move { shape: .Zone, dur: 0.45, at: 0.2, range: 6.0, lead: 0.0, life: 6.0, mult: 0.35, school: .Spirit, heal: 0.55, lunge: 0.0, cooldown: 14.0 }
-        _ => Move { shape: .Ring, dur: 3.0, at: 0.2, hits: 13, range: 5.8, mult: 0.95, school: .Spirit, impact: 9.0, burn: 26.0, leech: 0.07, shove: 0.0, lunge: 7.5 }
+        _ => Move { shape: .Ring, dur: 3.0, at: 0.2, hits: 13, range: 5.8, mult: 0.69, school: .Spirit, impact: 9.0, burn: 26.0, leech: 0.035, shove: 0.0, lunge: 7.5 }
     }
 }
