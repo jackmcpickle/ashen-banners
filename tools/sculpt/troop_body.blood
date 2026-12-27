@@ -1,0 +1,402 @@
+/// What all marching troops share: head and mask, tunic, trousers, wraps, boots, sash and hands. Each part is
+/// sculpted for the coarse meshes of a crowd, so small things are left to the maps.
+namespace tools.sculpt
+
+const TROOP_HEAD: scene.V3 = scene.V3 { x: 0.024, y: 1.772, z: 0.0 }
+const TROOP_HEAD_SIZE: f32 = 1.20
+
+const TROOP_IRON: scene.V3 = scene.V3 { x: 0.036, y: 0.038, z: 0.043 }
+const TROOP_BRONZE: scene.V3 = scene.V3 { x: 0.205, y: 0.128, z: 0.050 }
+const TROOP_LEATHER: scene.V3 = scene.V3 { x: 0.085, y: 0.048, z: 0.026 }
+const TROOP_CORD: scene.V3 = scene.V3 { x: 0.135, y: 0.058, z: 0.032 }
+const TROOP_GREY: scene.V3 = scene.V3 { x: 0.250, y: 0.232, z: 0.205 }
+const TROOP_WRAP: scene.V3 = scene.V3 { x: 0.078, y: 0.062, z: 0.050 }
+const TROOP_CHARCOAL: scene.V3 = scene.V3 { x: 0.034, y: 0.031, z: 0.036 }
+const TROOP_SKIN: scene.V3 = scene.V3 { x: 0.350, y: 0.190, z: 0.118 }
+
+fn troop_cloth(c: scene.V3, s: Spot) -> Paint {
+    // Worn pale where it is rubbed, dark in its folds, and never quite clean.
+    let dirt = 0.80 + 0.40 * rough(s.p.mul(22.0), 2)
+    Paint { col: c.mul(dirt * (0.90 + 1.1 * s.edge - 0.65 * s.dent)), mat: scene.PLAIN, gloss: 0.03 }
+}
+fn troop_dyed(s: Spot) -> Paint { troop_worn(s, 0.0, 0.0) }
+/// The side's cloth, dull and worn. `fold` runs from -1 in the depth of a fold to 1 on its ridge, and `low` to 1
+/// where it drags in the dirt.
+fn troop_worn(s: Spot, fold: f32, low: f32) -> Paint {
+    // A coarse weave, faded in patches.
+    let weave = 0.86 + 0.28 * noise(v(s.p.x * 75.0, s.p.y * 150.0, s.p.z * 75.0))
+    let faded = 0.74 + 0.46 * rough(s.p.mul(11.0), 2)
+    let shade = (if fold < 0.0 { 1.0 + 0.62 * fold } else { 1.0 + 0.30 * fold }) * (1.0 - 0.45 * s.dent) + 0.35 * s.edge
+    let dirt = 1.0 - low * (0.35 + 0.40 * noise(s.p.mul(26.0)))
+    let c = 0.40 * weave * faded * shade * dirt
+    // Dirt is brown, whatever the side.
+    let tint = v(1.0, 0.94, 0.86).mix(v(1.0, 0.80, 0.62), low)
+    Paint { col: tint.mul(sat(c)), mat: scene.PLAIN, gloss: 0.02, dye: 1.0 }
+}
+fn troop_metal(c: scene.V3, s: Spot, gloss: f32) -> Paint {
+    let worn = 0.70 + 0.60 * rough(s.p.mul(34.0), 2)
+    Paint { col: c.mul(worn * (1.0 + 1.6 * s.edge - 0.75 * s.dent)), mat: scene.METAL, gloss }
+}
+fn troop_hide(c: scene.V3, s: Spot) -> Paint {
+    let worn = 0.72 + 0.56 * rough(s.p.mul(26.0), 2)
+    Paint { col: c.mul(worn * (0.95 + 1.5 * s.edge - 0.65 * s.dent)), mat: scene.PLAIN, gloss: 0.22 }
+}
+
+/// Puts a part that was sculpted round the head's own centre in its place.
+fn troop_on_head(move m: Raw) -> Raw {
+    m.place(scene.Mat.at(TROOP_HEAD).scale(TROOP_HEAD_SIZE, TROOP_HEAD_SIZE, TROOP_HEAD_SIZE))
+    m.weigh({ s =>
+        let q = s.p.sub(TROOP_HEAD).mul(1.0 / TROOP_HEAD_SIZE)
+        let n = step(-0.095, -0.165, q.y + 0.35 * hi(q.x - 0.02, 0.0))
+        let c = step(-0.165, -0.225, q.y)
+        Skin { bone: [scene.B_HEAD.to_u8(), scene.B_NECK.to_u8(), scene.B_CHEST.to_u8(), 0], pull: [1.0 - n, n * (1.0 - c), n * c, 0.0] }
+    })
+    move m
+}
+fn troop_half(move m: Raw, cell: f32) -> Raw {
+    m.halve(cell)
+    move m
+}
+fn troop_both(move m: Raw) -> Raw {
+    m.pair()
+    move m
+}
+
+fn troop_face_of(kind: u64) -> Face { Face { skin: TROOP_SKIN, lips: v(0.24, 0.10, 0.07), iris: v(0.050, 0.022, 0.010), hair: v(0.0150, 0.0125, 0.0120), scowl: if kind == scene.TROOP_ARCHER { 0.010 } else { 0.014 }, open: 0.92 } }
+
+/// The band of face between mask and hat, all of him that shows.
+fn troop_face(kind: u64) -> Raw {
+    let k = troop_face_of(kind)
+    let m = solid(Room { lo: v(-0.13, -0.050, -0.10), hi: v(0.135, 0.105, 0.10), cell: 0.0022 }, { p => hi(skull(p, k), hi(-0.040 - p.y, p.y - 0.090)) })
+    m.paint({ s =>
+        let q = half(s.p)
+        let c = k.skin.mul(1.0 - 0.55 * s.dent)
+        let brow = troop_brow_at(q, k.scowl)
+        c = c.mix(k.hair, brow)
+        // Deep shade in the sockets, so that the eyes look fierce from across a road.
+        c = c.mul(1.0 - 0.55 * step(0.026, 0.008, q.sub(v(0.080, 0.008, 0.030)).length()))
+        Paint { col: c, mat: scene.SKIN, gloss: 0.45 }
+    })
+    m.fine = 1.9
+    m.care = 2.2
+    move m
+}
+/// 1 on the brows, which slant down hard to the bridge of the nose.
+priv fn troop_brow_at(q: scene.V3, scowl: f32) -> f32 {
+    let t = sat((q.z - 0.0070) / 0.0480)
+    let mid = mix(0.0205 - scowl * 0.8, 0.0400, std.f32.pow(t, 0.7)) - 0.0100 * step(0.70, 1.0, t)
+    step(mix(0.0068, 0.0025, t), mix(0.0045, 0.0010, t), ab(q.y - mid)) * step(0.0050, 0.0080, q.z) * step(0.0560, 0.0520, q.z) * step(0.040, 0.050, q.x)
+}
+fn troop_eyes(kind: u64) -> Raw {
+    let m = eyes(troop_face_of(kind))
+    m.care = 0.9
+    m.fine = 2.2
+    move m
+}
+
+/// A cloth tied over nose and mouth that runs down into a loose roll round the neck.
+fn troop_mask() -> Raw {
+    let m = solid(Room { lo: v(-0.170, -0.360, -0.160), hi: v(0.155, 0.030, 0.160), cell: 0.0032, slack: 1.7 }, { p =>
+        let q = half(p)
+        let d = egg(q.sub(v(0.014, -0.050, 0.0)), v(0.100, 0.092, 0.084))
+        d = blend(d, egg(q.sub(v(0.084, -0.030, 0.0)), v(0.041, 0.034, 0.024)), 0.040)
+        d = blend(d, egg(q.sub(v(0.058, -0.100, 0.0)), v(0.050, 0.044, 0.046)), 0.035)
+        d = blend(d, seg(q, v(-0.020, -0.120, 0.0), v(-0.022, -0.225, 0.0), 0.080, 0.112), 0.045)
+        // Behind, it ends inside the collar.
+        d = hi(d, 0.0 - hi(q.x + 0.010, q.y + 0.150))
+        // Folds that hang from the bridge of the nose to the ears, and crumple under the chin.
+        let hang = std.f32.sin(q.y * 170.0 + ab(p.z) * 60.0 + 3.0 * noise(p.mul(16.0)))
+        d += 0.0030 * hang * step(0.0, -0.05, q.y)
+        let top = -0.0025 - 0.10 * hi(0.090 - q.x, 0.0) - 0.0035 * step(0.012, 0.045, q.z)
+        rim(d, q.y - top, 0.006)
+    })
+    m.paint({ s => troop_cloth(TROOP_GREY, s) })
+    move m
+}
+
+/// How far a sleeve stands out of its folds, -1 to 1: slanting rings that pile up at the elbow, broken by long ones.
+priv fn troop_sleeve_fold(q: scene.V3) -> f32 {
+    let t = 0.0 - q.y
+    let a = std.f32.atan2(q.x, q.z)
+    let drift = 2.6 * noise(q.mul(13.0))
+    let rings = 1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(t * 34.0 + std.f32.cos(a) * 1.7 + drift)), 0.6)
+    let long = std.f32.sin(a * 3.0 + t * 14.0 + drift)
+    (0.75 * rings + 0.35 * long) * step(0.03, 0.12, t)
+}
+
+/// The tunic, whose sleeves end at `cuff` metres down the arm, `rolled` up or tucked into a bracer.
+fn troop_tunic(cuff: f32, rolled: bool) -> Raw {
+    let at = scene.first_place(scene.B_ARM_R + 1)
+    let m = solid(Room { lo: v(-0.25, 1.00, -0.62), hi: v(0.25, 1.72, 0.62), cell: 0.0050, slack: 1.7 }, { p =>
+        let q = into(at, half(p))
+        let body = trunk(p) - 0.012
+        let t = 0.0 - q.y
+        let wide = mix(0.108, if rolled { 0.088 } else { 0.080 }, step(0.05, 0.30, t)) - (if rolled { 0.0 } else { 0.018 * step(cuff - 0.09, cuff, t) }) + 0.012 * bump(0.16, 0.12, t)
+        let folds_ = 0.0085 * troop_sleeve_fold(q)
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let sleeve = rim(r - wide - folds_, ab(t - cuff * 0.5 + 0.03) - cuff * 0.5 - 0.03, 0.012)
+        if rolled { sleeve = blend(sleeve, std.f32.sqrt((r - wide + 0.006) * (r - wide + 0.006) + (t - cuff + 0.012) * (t - cuff + 0.012) * 0.45) - 0.0170, 0.008) }
+        let d = blend(body, sleeve, 0.06)
+        // Two lapels cross on the breast.
+        let lap = ab(p.z * 0.80 + (p.y - 1.40) * 0.50) - 0.020
+        d = blend(d, hi(body - 0.007, hi(lap, 0.0 - p.x)), 0.004)
+        hi(hi(d, 1.02 - p.y), p.y - 1.655)
+    })
+    m.paint({ s =>
+        let q = into(at, half(s.p))
+        let t = 0.0 - q.y
+        let arm_ = step(0.02, 0.08, t) * step(0.10, 0.17, ab(s.p.z))
+        troop_worn(s, troop_sleeve_fold(q) * arm_, 0.6 * step(cuff - 0.05, cuff, t) * arm_)
+    })
+    m.weigh({ s =>
+        if s.p.z >= 0.0 { troop_sleeve_skin(s.p) } else {
+            let k = troop_sleeve_skin(half(s.p))
+            for i in 0..4u64 { k.bone[i] = scene.other_side(k.bone[i].to_u64()).to_u8() }
+            k
+        }
+    })
+    m.afar = 1.2
+    move m
+}
+/// The trunk's pull hands over to the arm's across the shoulder, and the arm's to the forearm's at the elbow.
+priv fn troop_sleeve_skin(p: scene.V3) -> Skin {
+    let q = on_bone(scene.B_ARM_R + 1, p)
+    let t = 0.0 - q.y
+    let a = step(-0.02, 0.10, t) * step(0.12, 0.22, p.z) * step(0.168, 0.125, std.f32.sqrt(q.x * q.x + q.z * q.z))
+    let k = trunk_skin(p)
+    if a <= 0.001 { return k }
+    let first = scene.B_ARM_R.to_u8()
+    let e = step(scene.UPPER_ARM - 0.055, scene.UPPER_ARM + 0.055, t)
+    let body = 1.0 - a
+    Skin { bone: [scene.B_CHEST.to_u8(), first, first + 1, first + 2], pull: [body * (1.0 - k.pull[3]), body * k.pull[3], a * (1.0 - e), a * e] }
+}
+
+/// Strips of cloth wound round the forearm, from `from` to `to` metres down the arm.
+fn troop_bracer(from: f32, to: f32) -> Raw {
+    let m = solid(Room { lo: v(-0.100, 0.0 - to - 0.03, -0.100), hi: v(0.100, 0.0 - from + 0.03, 0.100), cell: 0.0030, slack: 1.7 }, { q =>
+        let t = 0.0 - q.y
+        let a = std.f32.atan2(q.x, q.z)
+        let lay = (t + a * 0.0075) / 0.036
+        let k = lay - std.f32.floor(lay)
+        let r = mix(0.0720, 0.0520, sat((t - from) / (to - from))) + 0.0065 * std.f32.pow(k, 0.7) - 0.004 * step(0.92, 1.0, k)
+        rim(std.f32.sqrt(q.x * q.x + (q.z - 0.004) * (q.z - 0.004)) - r, ab(t - (from + to) * 0.5) - (to - from) * 0.5, 0.008)
+    })
+    m.paint({ s => troop_cloth(TROOP_WRAP, s) })
+    m.place(scene.first_place(scene.B_ARM_R + 1))
+    m.bind(scene.B_ARM_R + 2)
+    move m
+}
+
+/// A closed right hand in one lump, its fingers only furrows: a crowd can't afford them apart.
+priv fn troop_fist(q: scene.V3) -> f32 {
+    let p = q.sub(v(0.0, -0.088, -0.012))
+    let furrow = 0.0045 * std.f32.pow(ab(std.f32.cos((p.x + 0.0355) / 0.0235 * sim.PI)), 0.35) - 0.0045
+    let d = block(p, v(0.0480 + 0.04 * p.y, 0.0440, 0.0370), 0.0240) - furrow * step(0.020, -0.010, p.y)
+    // Knuckles stand up along the back.
+    d = blend(d, seg(q, v(0.0360, -0.0660, 0.0170), v(-0.0360, -0.0640, 0.0150), 0.0110, 0.0100), 0.010)
+    d = blend(d, seg(q, v(0.0, 0.030, 0.0), v(0.002, -0.050, 0.002), 0.0290, 0.0330), 0.024)
+    blend(d, seg(q, v(0.038, -0.045, -0.022), v(0.016, -0.100, -0.050), 0.0170, 0.0130), 0.004)
+}
+
+/// The right hand, with the arm above it from `bare` metres down where that shows. Unless it is `whole`, the arm is left out
+/// under the wrist's wraps.
+fn troop_hand(bare: f32, whole: bool) -> Raw {
+    let wrist = scene.UPPER_ARM + scene.FOREARM
+    let m = solid(Room { lo: v(-0.115, -0.780, -0.115), hi: v(0.120, 0.03 - bare, 0.120), cell: 0.0027, slack: 1.5 }, { q =>
+        let d = hi(arm(q) - 0.002, q.y + bare)
+        if bare < 0.45 && !whole { d = cut(d, ab(q.y + 0.455) - 0.050) }
+        if q.y > 0.0 - wrist + 0.06 { d } else { blend(d, troop_fist(q.add(v(0.0, wrist, 0.0)).mul(1.0 / HAND)) * HAND, 0.010) }
+    })
+    m.paint({ s => Paint { col: TROOP_SKIN.mul(1.0 - 0.60 * s.dent + 0.10 * s.edge), mat: scene.SKIN, gloss: 0.4 } })
+    m.place(scene.first_place(scene.B_ARM_R + 1))
+    m.weigh({ s => arm_skin(s.p) })
+    move m
+}
+
+/// Full trousers that gather below the knee.
+fn troop_trousers() -> Raw {
+    let m = solid(Room { lo: v(-0.30, 0.34, -0.46), hi: v(0.30, 1.16, 0.46), cell: 0.0050, slack: 2.6 }, { p =>
+        let q = into(scene.first_place(scene.B_LEG_R), half(p))
+        let t = 0.0 - q.y
+        let a = std.f32.atan2(q.z, q.x)
+        let wide = 0.120 + 0.020 * bump(0.27, 0.27, t) - 0.012 * step(0.30, 0.46, t) - 0.036 * step(0.47, 0.555, t) - 0.050 * step(0.10, -0.06, t)
+        let drift = noise(half(p).mul(9.0)) * 2.4
+        let round = 1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(t * 25.0 + std.f32.cos(a + 0.6) * 1.3 + drift)), 0.75)
+        let sag = 0.0120 * round * step(0.30, 0.46, t) * step(0.555, 0.50, t)
+        let fall = 1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(a * 2.5 + t * 3.0 + drift * 0.8)), 0.7)
+        let long = 0.0150 * fall * step(0.04, 0.18, t) * step(0.56, 0.40, t) + 0.0050 * std.f32.sin(a * 9.0) * step(0.44, 0.52, t)
+        let x = q.x - 0.008 * bump(0.36, 0.3, t)
+        let leg = rim(std.f32.sqrt(x * x + q.z * q.z) - wide - sag - long, ab(t - 0.21) - 0.345, 0.02)
+        leg = hi(leg, (0.009 - ab(p.z)) * step(0.10, 0.13, t) - step(0.13, 0.10, t))
+        let hip = egg(p.sub(v(-0.006, 0.985, 0.0)), v(0.146, 0.110, 0.184))
+        hi(blend(leg, hip, 0.05), p.y - 1.060)
+    })
+    m.paint({ s => troop_cloth(TROOP_CHARCOAL, s) })
+    m.weigh({ s => leg_skin(s.p) })
+    m.care = 1.35
+    m.fine = 0.8
+    move m
+}
+
+/// A worn boot under a shin wound with strips of cloth. A captain has iron over it.
+fn troop_boot(greaved: bool) -> Raw {
+    let m = solid(Room { lo: v(-0.19, -0.02, 0.03), hi: v(0.28, 0.66, 0.44), cell: 0.0034, slack: 2.6 }, { p =>
+        let s = into(scene.first_place(scene.B_LEG_R + 1), p)
+        let t = 0.0 - s.y
+        let a = std.f32.atan2(s.z, s.x)
+        let lay = (t + 0.010 * std.f32.sin(a) + a * 0.0062) / 0.039
+        let k = lay - std.f32.floor(lay)
+        let r = 0.071 + 0.021 * bump(0.13, 0.17, t) - 0.008 * step(0.22, 0.34, t) + 0.0075 * std.f32.pow(k, 0.7) - 0.0045 * step(0.90, 1.0, k)
+        let base = std.f32.sqrt((s.x + 0.004) * (s.x + 0.004) + s.z * s.z)
+        let d = rim(base - r, ab(t - 0.200) - 0.165, 0.008)
+        if greaved { d = join(d, rim(base - 0.1010 - 0.010 * bump(0.13, 0.17, t) - 0.012 * step(0.5, 0.0, ab(a)), hi(ab(t - 0.155) - 0.140 - 0.030 * step(0.7, 0.0, ab(a)), (ab(a) - 1.25) * 0.08), 0.004)) }
+        // Leather that sags above the ankle.
+        let sag = 0.0040 * std.f32.sin(t * 110.0 + std.f32.cos(a) * 2.0)
+        let shaft = rim(base - 0.0790 - sag, ab(t - 0.375) - 0.045, 0.008)
+        join(blend(join(d, shaft), troop_shoe(p), 0.010), troop_sole(p))
+    })
+    m.paint({ z =>
+        let s = into(scene.first_place(scene.B_LEG_R + 1), z.p)
+        let t = 0.0 - s.y
+        let f = z.p.sub(v(0.0, 0.0, scene.FOOT_OUT))
+        if f.y < 0.026 { return troop_cloth(v(0.135, 0.100, 0.068), z) }
+        if t > 0.322 || f.y < 0.12 { return troop_hide(v(0.092, 0.062, 0.042), z) }
+        if greaved && std.f32.sqrt((s.x + 0.004) * (s.x + 0.004) + s.z * s.z) > 0.0985 { return troop_metal(TROOP_IRON, z, 0.45) }
+        troop_cloth(TROOP_WRAP.mul(1.25), z)
+    })
+    m.weigh({ z =>
+        let t = 0.0 - on_bone(scene.B_LEG_R + 1, z.p).y
+        let w = step(0.330, 0.400, t)
+        let toe = step(0.105, 0.155, z.p.x) * w
+        let b = scene.B_LEG_R.to_u8()
+        Skin { bone: [b + 1, b + 2, b + 3, 0], pull: [1.0 - w, w - toe, toe, 0.0] }
+    })
+    m.fine = 0.75
+    move m
+}
+priv fn troop_shoe(p: scene.V3) -> f32 {
+    let f = p.sub(v(0.0, 0.0, scene.FOOT_OUT))
+    let d = seg(f, v(-0.045, 0.064, 0.0), v(0.060, 0.060, 0.006), 0.062, 0.062)
+    d = blend(d, seg(f, v(0.070, 0.056, 0.008), v(0.165, 0.054, 0.006), 0.064, 0.052), 0.03)
+    d = blend(d, egg(f.sub(v(0.0, 0.110, 0.0)), v(0.078, 0.064, 0.070)), 0.03)
+    hi(d + 0.0022 * std.f32.sin(f.x * 95.0 + f.y * 60.0) * step(0.02, 0.07, f.x) * step(0.14, 0.10, f.x), 0.014 - f.y)
+}
+priv fn troop_sole(p: scene.V3) -> f32 {
+    let f = p.sub(v(0.0, 0.0, scene.FOOT_OUT))
+    let x = f.x - 0.060
+    let over = hi(ab(x) - 0.105, 0.0)
+    let flat = std.f32.sqrt(over * over + (f.z - 0.004) * (f.z - 0.004)) - 0.0635 + 0.016 * bump(-0.030, 0.07, x)
+    rim(flat, ab(f.y - 0.013) - 0.0135, 0.004)
+}
+
+/// Turns of grey cloth round the waist, knotted before the left hip.
+fn troop_sash() -> Raw {
+    let m = solid(Room { lo: v(-0.25, 0.97, -0.30), hi: v(0.27, 1.19, 0.30), cell: 0.0038, slack: 1.7 }, { p =>
+        let a = std.f32.atan2(p.z, p.x)
+        let y = p.y - 1.082 + 0.012 * std.f32.sin(a + 0.5)
+        let lay = y / 0.032
+        let k = lay - std.f32.floor(lay)
+        let roll = 0.0085 * std.f32.sqrt(hi(4.0 * k * (1.0 - k), 0.0))
+        let d = rim(trunk(p) - 0.044 - roll - 0.0022 * std.f32.sin(a * 9.0 + y * 60.0), ab(y) - 0.040, 0.012)
+        let q = p.sub(scene.TROOP_KNOT).sub(v(0.022, 0.002, 0.0))
+        let knot = egg(q, v(0.036, 0.040, 0.046)) + 0.004 * std.f32.sin(q.y * 130.0 + q.z * 90.0)
+        blend(d, knot, 0.012)
+    })
+    m.paint({ s => troop_cloth(TROOP_GREY.mul(0.80), s) })
+    m.weigh({ s => trunk_skin(s.p) })
+    move m
+}
+
+/// The sash's two hanging ends.
+fn troop_ends() -> Raw {
+    let k = scene.TROOP_KNOT
+    let (one, two) = (
+        curve([
+            Knot { p: k.add(v(0.024, -0.010, -0.010)), r: 0.020, q: 0.010, up: v(1.0, 0.0, 0.2) }
+            Knot { p: k.add(v(0.066, -0.110, -0.036)), r: 0.036, q: 0.0095, up: v(1.0, 0.3, 0.3) }
+            Knot { p: k.add(v(0.110, -0.225, -0.044)), r: 0.044, q: 0.0085, up: v(1.0, 0.3, -0.2) }
+            Knot { p: k.add(v(0.142, -0.330, -0.062)), r: 0.046, q: 0.0075, up: v(1.0, 0.2, 0.2) }
+        ], 6),
+        curve([
+            Knot { p: k.add(v(0.022, -0.010, 0.020)), r: 0.018, q: 0.010, up: v(1.0, 0.0, -0.3) }
+            Knot { p: k.add(v(0.058, -0.090, 0.052)), r: 0.032, q: 0.0095, up: v(1.0, 0.3, -0.3) }
+            Knot { p: k.add(v(0.096, -0.205, 0.076)), r: 0.040, q: 0.0080, up: v(1.0, 0.3, 0.2) }
+        ], 6),
+    )
+    let m = solid(Room { lo: k.sub(v(0.03, 0.37, 0.13)), hi: k.add(v(0.20, 0.03, 0.14)), cell: 0.0034, slack: 2.2 }, { p =>
+        let a = one.near(p)
+        let fold = 0.0025 * std.f32.sin(a.side * 190.0)
+        blend(one.oval(p) - fold, two.oval(p), 0.006)
+    })
+    m.paint({ s => troop_cloth(TROOP_GREY.mul(0.80), s) })
+    m.weigh({ s =>
+        let w = step(0.0, 0.05, scene.TROOP_KNOT.y - s.p.y)
+        Skin { bone: [scene.B_HIPS.to_u8(), scene.TROOP_SASH.to_u8(), 0, 0], pull: [1.0 - w, w, 0.0, 0.0] }
+    })
+    m.last = 1
+    move m
+}
+
+/// The tunic's torn skirt: one sheet round the hips that parts in front. It goes with the thighs, so that it
+/// needs no springs. `long` is how far it hangs below the waist.
+fn troop_hem(long: f32) -> Raw {
+    let m = cloth(steps(64, []), steps(16, [0.93]), 0.0050, { u, w => troop_hem_at(u, w, long) })
+    m.paint({ s =>
+        let c = troop_worn(s, troop_pleat(s.u) * step(0.1, 0.6, s.v), step(0.60, 1.0, s.v))
+        // Frayed threads along the foot, and the shade inside.
+        let fray = step(0.930, 0.935, s.v) * step(0.45, 0.60, noise(v(s.u * 260.0, 0.0, 3.0)))
+        c.col = c.col.mul((if s.face < 0.0 { 0.55 } else { 1.0 }) * (1.0 - 0.55 * fray))
+        c
+    })
+    m.weigh({ s => troop_skirt_skin(s.p, 0.80) })
+    m.care = 1.5
+    m.afar = 1.3
+    move m
+}
+priv fn troop_pleat(u: f32) -> f32 { std.f32.sin(u * sim.TAU * 9.0 + 1.3 * std.f32.sin(u * 17.0)) }
+priv fn troop_hem_at(u: f32, w: f32, long: f32) -> scene.V3 {
+    let a = 0.10 + u * (sim.TAU - 0.12) - 0.10 * w * (1.0 - 2.0 * u)
+    // Rents and frayed corners.
+    let cell = std.f32.floor(u * 26.0)
+    let torn = 0.030 * std.f32.pow(ab(std.f32.sin(u * 26.0 * sim.PI)), 0.5) * dice(cell.to_i32(), 3, 5) + 0.030 * std.f32.sin(u * 14.0 + 1.0)
+    scene.skirt(a, 1.050 - (long + torn) * w, -0.016 + 0.034 * step(0.45, 1.0, w) + troop_pleat(u) * 0.015 * step(0.05, 0.9, w))
+}
+
+/// How a skirt follows the legs: more the lower it hangs, each side with its own thigh and the middle with both.
+fn troop_skirt_skin(p: scene.V3, most: f32) -> Skin {
+    let low = step(1.03, 0.68, p.y) * most
+    let right = step(-0.13, 0.13, p.z)
+    Skin { bone: [scene.B_HIPS.to_u8(), scene.B_LEG_R.to_u8(), scene.B_LEG_L.to_u8(), 0], pull: [1.0 - low, low * right, low * (1.0 - right), 0.0] }
+}
+
+/// Every part is sculpted on the usual build. This takes it to a kind's own, each place going with its bones.
+fn troop_fit(kind: u64, move m: Raw) -> Raw {
+    if kind == scene.TROOP_SPEAR { return move m }
+    let b = scene.troop_build(kind)
+    let slim = kind == scene.TROOP_ARCHER
+    let ways: Vec<scene.Mat> = []
+    for k in 0..60u64 {
+        // How thick limbs and trunk are, next to the usual.
+        let limb_ = k > scene.B_ARM_R && k < scene.B_LEG_R + 8 && k != scene.B_ARM_L
+        let (x, z): (f32, f32) = if k <= scene.B_CHEST || k == scene.B_ARM_R || k == scene.B_ARM_L { if slim { (0.95, 0.91) } else { (1.03, 1.06) } } else if limb_ { if slim { (0.92, 0.92) } else { (1.05, 1.05) } } else { (1.0, 1.0) }
+        let grip = k == scene.B_ARM_R + 3 || k == scene.B_ARM_L + 3
+        if grip { ways.push(b.place(k).scale(b.hand, b.hand, b.hand).after(scene.first_place(k).back())) }
+        else if k >= scene.B_WEAPON { ways.push(scene.Mat.id()) }
+        else { ways.push(b.place(k).scale(x, 1.0, z).after(scene.first_place(k).back())) }
+    }
+    for i in 0..m.spot.len() {
+        let (p, n, all) = (v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.0), 0.0f32)
+        for k in 0..4u64 {
+            let w = m.skin[i].pull[k]
+            let bone = m.skin[i].bone[k].to_u64()
+            let way = ways[if bone >= scene.B_LOOSE && bone <= scene.TROOP_SASH && bone != scene.TROOP_SASH { scene.B_HEAD } else if bone == scene.TROOP_SASH { scene.B_HIPS } else if bone == scene.B_PAD_R { scene.B_ARM_R } else { bone }]
+            p = p.add(way.point(m.spot[i].p).mul(w))
+            n = n.add(way.dir(m.spot[i].n).mul(w))
+            all += w
+        }
+        m.spot[i].p = p.mul(1.0 / all)
+        m.spot[i].n = n.norm()
+        if ab(m.spot[i].p.z) < 0.00001 { m.spot[i].p.z = 0.0 }
+    }
+    move m
+}

@@ -1,0 +1,151 @@
+/// Skin, painted as a portrait painter would: blood close under it here and there, planes that turn from the
+/// light, the marks of age and a shaved chin. Used by faces and hands. The light in the game is broad and
+/// soft, so faces need some of their form painted in.
+namespace tools.sculpt
+
+/// Where things are on a face, in the head's own frame, on the +Z side.
+@derive(Copy)
+pub struct Marks {
+    eye: scene.V3 = scene.V3 { x: 0.0615, y: 0.0030, z: 0.0305 }
+    mouth: f32 = -0.0660
+    tip: scene.V3 = scene.V3 { x: 0.1050, y: -0.0275, z: 0.0 }
+    wing: scene.V3 = scene.V3 { x: 0.0940, y: -0.0330, z: 0.0150 }
+    ear: scene.V3 = scene.V3 { x: -0.010, y: -0.002, z: 0.079 }
+    cheek: scene.V3 = scene.V3 { x: 0.0660, y: -0.0260, z: 0.0480 }
+    chin: f32 = -0.1050
+    /// How steeply the jaw climbs from the chin to the ear.
+    jaw: f32 = 0.10
+}
+
+/// What sort of skin.
+@derive(Copy)
+pub struct Flesh {
+    skin: scene.V3
+    /// Lines of age and weather, 0 to 1, and the shade of a shaved beard.
+    age: f32 = 0.2
+    shaved: f32 = 0.0
+    /// Colour in the cheeks.
+    rouge: f32 = 0.3
+    /// How much of the face's form is painted in: 1 for a weathered man, near 0 for clear young skin, which
+    /// painted shade makes old and unshaven.
+    carved: f32 = 1.0
+    /// Painted shade under the jaw. A beard casts its own.
+    throat: f32 = 0.42
+}
+
+/// Skin with `blood` of it showing, 0 to 1.
+fn flushed(c: scene.V3, blood: f32) -> scene.V3 { v(c.x * (1.0 + 0.10 * blood), c.y * (1.0 - 0.24 * blood), c.z * (1.0 - 0.22 * blood)) }
+/// Skin in painted shade: darker, and warmer for it.
+fn shaded(c: scene.V3, much: f32) -> scene.V3 { v(c.x * (1.0 - 0.50 * much), c.y * (1.0 - 0.66 * much), c.z * (1.0 - 0.68 * much)) }
+/// 1 on a line from `a` to `b` on the face, `wide` metres to each side.
+priv fn crease_at(q: scene.V3, a: scene.V3, b: scene.V3, wide: f32) -> f32 { step(wide, wide * 0.25, seg(q, a, b, 0.0, 0.0)) }
+
+/// The colour of a face at `q`, which is on the +Z side, before eyes, lips and lashes.
+pub fn Flesh.on_face(f: Flesh, q: scene.V3, s: Spot, m: Marks) -> scene.V3 {
+    let n = s.n
+    let k = f.carved
+    let c = f.skin.mul(1.0 + (0.3 + 0.7 * k) * (0.08 * noise(q.mul(55.0)) + 0.05 * noise(q.mul(170.0)) - 0.04))
+    // Blood: ears, the end of the nose, the cheeks, and round the eyes.
+    let ear = step(0.034, 0.014, q.sub(m.ear).length())
+    let nose = step(0.019, 0.004, q.sub(m.tip).length())
+    let cheek = step(0.034, 0.004, q.sub(m.cheek).length())
+    let socket = step(0.026, 0.010, v((q.x - m.eye.x) * 0.3, (q.y - m.eye.y) * 1.25, q.z - m.eye.z).length()) * step(0.045, 0.058, q.x)
+    c = flushed(c, sat(0.90 * ear + 0.65 * nose + f.rouge * cheek + 0.15 * socket))
+    // Planes. What faces down or aside sinks; the ridge of the nose, the cheekbone and the brow catch light.
+    let ahead = step(0.030, 0.060, q.x)
+    let under = step(0.0, 0.70, 0.0 - n.y)
+    let aside = step(0.55, 0.95, ab(n.z))
+    c = shaded(c, k * (0.40 * under + 0.20 * aside * ahead))
+    let bridge = step(0.0062, 0.0020, q.z) * step(m.tip.y - 0.004, m.tip.y + 0.004, q.y) * step(0.030, 0.018, q.y) * ahead
+    let flank = bump(0.0125, 0.0060, q.z) * step(m.tip.y - 0.006, m.tip.y + 0.006, q.y) * step(0.020, 0.008, q.y) * ahead
+    let bone = step(0.020, 0.004, v(0.0, (q.y - m.cheek.y - 0.012) * 1.6, q.z - m.cheek.z + 0.002).length()) * ahead
+    c = shaded(c, 0.34 * k * flank)
+    c = c.mul(1.0 + 0.16 * bridge + 0.10 * bone)
+    // Shade in the sockets, most at the inner corner under the brow, and under the lower lip and the nose.
+    let inner = step(0.0150, 0.0030, v(0.0, q.y - m.eye.y - 0.0070, (q.z - m.eye.z + 0.0145) * 0.8).length()) * ahead
+    c = shaded(c, k * (0.30 * socket + 0.42 * inner))
+    let lip = step(0.0075, 0.0020, v(0.0, q.y - m.mouth + 0.0165, q.z * 0.45).length()) * ahead
+    let philtrum = step(0.0030, 0.0008, q.z) * step(m.mouth + 0.004, m.mouth + 0.008, q.y) * step(m.tip.y - 0.009, m.tip.y - 0.013, q.y) * ahead
+    c = shaded(c, k * (0.42 * lip + 0.08 * philtrum))
+    // Under the jaw, all falls into the shade of the head.
+    c = shaded(c, f.throat * step(m.chin + 0.006, m.chin - 0.030, q.y - m.jaw * hi(0.050 - q.x, 0.0)) * step(-0.145, -0.112, q.y))
+    // Folds: wing of the nose, nose to mouth, crow's feet, under the eye, brow.
+    let w = m.wing
+    let wing = crease_at(q, v(w.x - 0.002, w.y + 0.0070, w.z + 0.0010), v(w.x - 0.005, w.y - 0.0040, w.z + 0.0022), 0.0024)
+    let fold = crease_at(q, v(w.x - 0.005, w.y - 0.0010, w.z + 0.0030), v(w.x - 0.0160, m.mouth + 0.002, w.z + 0.0215), 0.0034)
+    let bag = crease_at(q, v(m.eye.x + 0.0190, m.eye.y - 0.0110, m.eye.z - 0.0130), v(m.eye.x + 0.0130, m.eye.y - 0.0150, m.eye.z + 0.0080), 0.0026)
+    let feet: f32 = 0.0
+    for k in 0..3u64 {
+        let a = k.to_f32() - 1.0
+        feet = hi(feet, crease_at(q, v(m.eye.x - 0.002, m.eye.y + 0.001 + 0.0025 * a, m.eye.z + 0.0215), v(m.eye.x - 0.012, m.eye.y + 0.001 + 0.0075 * a, m.eye.z + 0.0320), 0.0013))
+    }
+    let brow: f32 = 0.0
+    for k in 0..2u64 {
+        let y = m.eye.y + 0.040 + 0.0095 * k.to_f32() - 6.0 * q.z * q.z
+        brow = hi(brow, step(0.0017, 0.0004, ab(q.y - y)) * step(0.036, 0.024, q.z) * step(0.060, 0.070, q.x))
+    }
+    c = shaded(c, sat(0.50 * k * wing + (0.14 * k + 0.46 * f.age) * fold + (0.10 * k + 0.45 * f.age) * bag + 0.50 * f.age * feet + 0.45 * f.age * brow))
+    // A shaved beard: cool and grained.
+    if f.shaved > 0.0 {
+        let line = mix(-0.036, m.mouth + 0.004, step(0.0, 0.072, q.x))
+        let zone = step(line + 0.006, line - 0.008, q.y) * step(-0.020, 0.004, q.x) * step(-0.165, -0.135, q.y)
+        let moustache = step(m.tip.y - 0.010, m.tip.y - 0.016, q.y) * step(0.030, 0.022, q.z) * step(0.070, 0.078, q.x)
+        let much = f.shaved * hi(zone, moustache) * (0.75 + 0.5 * noise(q.mul(700.0)))
+        c = c.mix(v(c.x * 0.52, c.y * 0.60, c.z * 0.72), sat(much))
+    }
+    c.mul(1.0 - (0.14 + 0.28 * k) * s.dent + 0.05 * k * s.edge)
+}
+
+/// Lets a hairline sink into the skin: `line` is the distance to where hair grows, `hair` its colour.
+pub fn Raw.rooted(mut m: Raw, hair: scene.V3, line: scene.V3 -> f32) {
+    for k in 0..m.spot.len() {
+        let p = half(m.spot[k].p)
+        let d = line(p)
+        // Fine hairs, longer than they are wide, that thin out over the skin.
+        let ragged = 0.0075 * (noise(v(p.x * 620.0, p.y * 90.0, p.z * 620.0)) - 0.5)
+        let much = 0.78 * step(0.0105, -0.0025, d + ragged)
+        if much > 0.0 { m.coat[k].col = m.coat[k].col.mix(hair.mix(m.coat[k].col, 0.18), much) }
+    }
+}
+
+/// The colour of a hand that holds a shaft, at `q` in the hand's own frame, seen from the wrist.
+pub fn Fist.flesh(f: Fist, skin: scene.V3, q: scene.V3, s: Spot) -> scene.V3 {
+    let c = skin.mul(0.95 + 0.10 * noise(q.mul(60.0)))
+    // Which finger, and how far along it.
+    let (best, at) = (9.0f32, 0.0f32)
+    let gap: f32 = 9.0
+    for i in 0..4u64 {
+        let n = f.fingers[i].near(q)
+        let d = n.far - n.r
+        if d < best {
+            gap = best - d
+            best = d
+            at = n.t
+        } else { gap = lo(gap, d - best) }
+    }
+    let t = f.thumb.near(q)
+    let on_thumb = t.far - t.r < best
+    let on_finger = !on_thumb && best < 0.0035 && q.y < -0.066
+    // Blood in the knuckles and the ends of the fingers.
+    let joint = hi(bump(0.10, 0.09, at), hi(bump(0.42, 0.07, at), 0.7 * step(0.80, 1.0, at)))
+    c = flushed(c, if on_thumb { 0.6 * hi(bump(0.52, 0.10, t.t), step(0.80, 1.0, t.t)) } else if on_finger { 0.75 * joint } else { 0.6 * step(0.014, 0.004, ab(q.y + 0.070)) * step(0.008, 0.016, q.z) })
+    // The dark between fingers, wrinkles over the joints, and the undersides.
+    if on_finger {
+        c = shaded(c, 0.90 * step(0.0050, 0.0008, gap))
+        let line = hi(step(0.018, 0.005, ab(at - 0.405)), hi(step(0.012, 0.003, ab(at - 0.44)), step(0.014, 0.004, ab(at - 0.72))))
+        c = shaded(c, 0.42 * line)
+    }
+    // Shade gathers in the palm and the hollow of the grip.
+    let core = v(0.0, q.y - GRIP.y, q.z - GRIP.z)
+    let deep = step(SHAFT * 1.14, SHAFT * 0.97, core.length())
+    c = shaded(c, deep).mul(1.0 - 0.72 * deep)
+    // Tendons catch the light, with shade between them.
+    if !on_thumb && q.z > 0.010 && q.y > -0.066 && q.y < -0.010 {
+        let (_, x) = every(q.x - 0.0002, 0.0235 * (0.42 + 0.58 * sat((0.0 - q.y - 0.008) / 0.056)))
+        c = shaded(c, 0.22 * step(0.0035, 0.0095, ab(x)))
+    }
+    // Nails, pale at the tip and pink at the root.
+    let nail = f.nail(q)
+    if nail < 0.0 { c = v(c.x * 1.10, c.y * 1.06, c.z * 1.08).mix(v(0.62, 0.50, 0.42), 0.55 * step(-0.0016, -0.0002, nail)) } else { c = shaded(c, 0.45 * step(0.0014, 0.0002, nail)) }
+    c.mul(1.0 - 0.45 * s.dent + 0.10 * s.edge)
+}

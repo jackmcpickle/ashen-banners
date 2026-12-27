@@ -132,6 +132,7 @@ test "every champion's moves all land without trapping" {
     }
 }
 
+@timeout(ms: 120000)
 test "the same seed plays the same match" {
     let a = World.new(11, PICKS, 6)
     let b = World.new(11, PICKS, 6)

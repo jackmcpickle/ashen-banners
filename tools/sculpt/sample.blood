@@ -1,0 +1,87 @@
+/// `blood run --release tools.sculpt.sample.main -- OUTDIR`: a boulder, a bell and a banner, as an
+/// example of each way to make a shape. Writes OUTDIR/sample.abm and pictures of its levels.
+namespace tools.sculpt
+
+fn boulder() -> Raw {
+    let room = Room { lo: v(-1.0, -0.4, -1.0), hi: v(1.0, 1.0, 1.0), cell: 0.016, slack: 2.0 }
+    let m = solid(room, { p =>
+        // Planes knocked off a lump, cracks between them, and a little grain.
+        let (seam, id) = cells(p.mul(2.2).add(v(3.0, 1.0, 2.0)))
+        let d = egg(p.sub(v(0.0, 0.2, 0.0)), v(0.8, 0.55, 0.7))
+        d - id * 0.06 * step(0.0, 0.12, seam) + hi(0.03 - seam * 0.3, 0.0) + rough(p.mul(6.0), 3) * 0.05
+    })
+    m.paint({ s =>
+        let moss = step(0.55, 0.85, s.n.y) * step(0.35, 0.6, noise(s.p.mul(5.0)))
+        let stone = v(0.17, 0.17, 0.19).mul(1.0 - 0.6 * s.dent + 0.5 * s.edge)
+        Paint { col: stone.mix(v(0.09, 0.13, 0.03), moss), mat: scene.STONE }
+    })
+    m.bind(0)
+    move m
+}
+
+fn bell() -> Raw {
+    let line = scroll(v(0.0, 0.62, 0.0), 0.13, 0.02, 0.0, 1.8, 0.018, 0.008, 0.02)
+    let wave = polyline(move line)
+    let room = Room { lo: v(-0.6, -0.05, -0.6), hi: v(0.6, 1.25, 0.6), cell: 0.009 }
+    let m = solid(room, { p =>
+        let y = p.y
+        let wide = 0.33 + 0.12 * step(0.35, 0.0, y) - 0.10 * step(0.75, 1.02, y)
+        let d = drum(p.sub(v(0.0, 0.5, 0.0)), wide, 0.5, 0.05)
+        let hollow = drum(p.sub(v(0.0, 0.36, 0.0)), wide - 0.05, 0.5, 0.05)
+        let bands = ring(p.sub(v(0.0, 0.30, 0.0)), 0.35, 0.022)
+        let more = ring(p.sub(v(0.0, 0.90, 0.0)), 0.295, 0.018)
+        let loop_ = ring(v(p.x, p.z, p.y - 1.08), 0.08, 0.03)
+        // Six scrolls round the side.
+        let (_, q) = sector(p, 6.0)
+        let mark = wave.oval(v(q.z, q.y, q.x - 0.33))
+        join(join(blend(blend(cut(d, hollow), bands, 0.02), more, 0.02), loop_), mark)
+    })
+    m.paint({ s =>
+        let bronze = v(0.36, 0.22, 0.07).mul(1.0 + 0.7 * s.edge)
+        Paint { col: bronze.mix(v(0.04, 0.09, 0.07), sat(s.dent * 1.4)), mat: scene.METAL, gloss: 0.6 }
+    })
+    m.bind(0)
+    m.place(scene.Mat.at(v(0.0, 0.25, 1.6)))
+    move m
+}
+
+priv fn hang(u: f32, w: f32) -> scene.V3 {
+    let fold = std.f32.sin(u * 14.0 + w * 2.0) * 0.05 * (0.3 + w)
+    v(fold + 0.05, 1.7 - w * 1.4, -1.9 + u * 0.8)
+}
+fn banner() -> Raw {
+    let m = cloth(steps(28, [0.07, 0.93]), steps(36, [0.95]), 0.012, { u, w => hang(u, w) })
+    // Dyed cloth is painted light; the team's colour multiplies it.
+    m.paint({ s =>
+        let hem = s.u < 0.07 || s.u > 0.93 || s.v > 0.95
+        if hem { Paint { col: v(0.42, 0.28, 0.09), mat: scene.CLOTH } } else { Paint { col: v(0.85, 0.85, 0.85), mat: scene.CLOTH, dye: 1.0 } }
+    })
+    let line = scroll(v(0.5, 0.45, 0.0), 0.28, 0.03, 0.0, 2.0, 0.030, 0.008, 0.0)
+    for side in [0.010f32, -0.010] {
+        let mark = strokes(line, side, { u, w => hang(u, w) })
+        mark.paint({ _ => Paint { col: v(0.62, 0.46, 0.16), mat: scene.CLOTH } })
+        m.add(move mark)
+    }
+    m.bind(0)
+    move m
+}
+
+fn sample(dir: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
+    let numbers: Vec<u64> = [0, 1, 2]
+    let parts = std.tasks.par_map_dynamic(numbers, 1, { k => ready(match k { 0 => boulder(), 1 => bell(), _ => banner() }, 1.0) })
+    let a = make("sample", parts, Plan { counts: [16000, 4000, 900, 0] })?
+    std.sys.Fs.write("$dir/sample.abm", pack(a))?
+    for k in 0..a.levels.len() {
+        let pic = picture(a.levels[k], a.maps, [], View { eye: v(5.2, 2.0, 0.6), at: v(0.0, 0.7, 0.0), fov: 0.42, w: 1200, h: 640 })
+        std.sys.Fs.write("$dir/sample$k.png", image.png_encode(pic)?)?
+    }
+}
+
+namespace tools.sculpt.sample
+
+pub fn main() fails { std.sys.IoError, image.Error } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        tools.sculpt.sample(if args.len() > 0 { args[0].clone() } else { "." })?
+    }
+}

@@ -1,7 +1,13 @@
-/// `tools`: the picture gate, contact sheets, PNG conversion and the font baker.
+/// `tools`: the picture gate, contact sheets, PNG conversion, the font baker and the sound check.
 /// Run from the project folder. Never shipped with the game.
 Package {
     name: "tools"
-    caps: [.Fs, .Env, .Stdio]
-    deps: [Dep { name: "image", source: .Blood, caps: [] }]
+    caps: [.Fs, .Env, .Stdio, .Scheduler]
+    deps: [
+        Dep { name: "sim" }
+        Dep { name: "scene" }
+        Dep { name: "sound" }
+        Dep { name: "image", source: .Blood, caps: [] }
+        Dep { name: "audio", source: .Blood, caps: [.Fs] }
+    ]
 }

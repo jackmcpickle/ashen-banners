@@ -1,0 +1,21 @@
+/// Checks on Han Lian's own file.
+namespace tools.sculpt
+
+test "Han Lian's own file is sound at every level" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let a = scene.Asset.parse(std.sys.Fs.read("assets/han.abm")?)?
+        assert a.levels.len() == 3 && a.maps.len() == 2
+        let poses = han_poses()
+        for l in 0..3u64 {
+            let n = a.levels[l].idx.len() / 3
+            let f = faults(a.levels[l])
+            assert f.turned * 1000 <= n
+            assert f.needles * [500u64, 200, 60][l] <= n
+            // How much of her looks into a gap, per thousand, at rest and at full draw.
+            for k in [0u64, 2] {
+                let (all, bad) = peeks(a.levels[l], poses[k])
+                assert bad * 1000 <= all * [4u64, 12, 40][l]
+            }
+        }
+    }
+}

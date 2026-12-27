@@ -1,0 +1,226 @@
+/// A stand-in soldier: a skinned figure of plain tubes, in three sizes, for weighing what crowds cost
+/// to draw and for trying surfaces out. `ASHEN_SCREEN=crowd` shows it.
+namespace scene
+
+/// Model numbers, clear of the ones in use: a champion's worth of triangles, and a soldier's.
+pub const STAND_IN_HERO: u64 = 511
+pub const STAND_IN_TROOP: u64 = 510
+/// A painted pillar.
+pub const STAND_IN_PILLAR: u64 = 509
+
+/// How finely each level of detail is cut: 46k, 12k and 3k triangles for a champion, 8k, 2k and 500 for a soldier.
+pub const HERO_CUTS: [u64; 3] = [48, 24, 12]
+pub const TROOP_CUTS: [u64; 3] = [20, 10, 5]
+/// The smallest share of the picture each level serves.
+pub const CUT_UNTIL: [f32; 3] = [0.30, 0.10, 0.0]
+
+/// The soldiers' texture set, clear of the ones in use, and its size.
+pub const STAND_IN_SET: u32 = 255
+pub const STAND_IN_TEXELS: u32 = 256
+pub const STAND_IN_LEVELS: u32 = 7
+
+const HIP: u8 = 0
+const CHEST: u8 = 1
+const HEAD: u8 = 2
+
+/// The joints of the first pose, a T: hips, chest, head, then upper and lower arms and legs, left first.
+priv fn joint(b: u8) -> V3 {
+    match b {
+        HIP => v3(0.0, 1.0, 0.0), CHEST => v3(0.0, 1.3, 0.0), HEAD => v3(0.0, 1.68, 0.0)
+        3 => v3(0.0, 1.55, 0.0 - 0.25), 4 => v3(0.0, 1.55, 0.0 - 0.58), 5 => v3(0.0, 1.55, 0.25), 6 => v3(0.0, 1.55, 0.58)
+        7 => v3(0.0, 0.95, 0.0 - 0.13), 8 => v3(0.0, 0.50, 0.0 - 0.13), 9 => v3(0.0, 0.95, 0.13), _ => v3(0.0, 0.50, 0.13)
+    }
+}
+
+/// A tube from `a` to `b` whose radius swells in the middle and closes at the ends. It belongs to `upper`
+/// at the start and `lower` at the end, blending between them.
+priv fn tube(mut verts: Vec<Point>, mut idx: Vec<u32>, a: V3, b: V3, r: f32, coat: Coat, upper: u8, lower: u8, cuts: u64, textured: bool) {
+    let rings = cuts
+    let sides = cuts
+    let along = b.sub(a).norm()
+    let u = along.cross(if sim.fabs(along.x) > 0.8 { v3(0.0, 1.0, 0.0) } else { v3(1.0, 0.0, 0.0) }).norm()
+    let v = along.cross(u)
+    let first = verts.len().to_u32()
+    for j in 0..rings + 1 {
+        let t = j.to_f32() / rings.to_f32()
+        let (s, c) = std.f32.sin_cos(t * sim.PI)
+        let fat = std.f32.pow(sim.fmax(s, 0.0), 0.45)
+        let mid = a.add(b.sub(a).mul(t))
+        let w = std.f32.smoothstep(0.3, 0.7, t)
+        for i in 0..sides + 1 {
+            let (sa, ca) = std.f32.sin_cos(i.to_f32() / sides.to_f32() * sim.TAU)
+            let out = u.mul(ca).add(v.mul(sa))
+            let p = mid.add(out.mul(r * fat))
+            let normal = out.mul(sim.fmax(s, 0.05)).sub(along.mul(c * c * c)).norm()
+            let (bones, weights): ([u8; 4], [f32; 4]) = ([upper, lower, 0, 0], [1.0 - w, w, 0.0, 0.0])
+            verts.push(if textured { textured_point(p, normal, i.to_f32() / sides.to_f32(), t, coat, bones, weights) } else { point(p, normal, coat, bones, weights) })
+        }
+    }
+    let n = sides.to_u32()
+    for j in 0..rings.to_u32() {
+        for i in 0..n {
+            let p = first + j * (n + 1) + i
+            let q = p + 1
+            for k in [p, q, p + n + 1, q, q + n + 1, p + n + 1] { idx.push(k) }
+        }
+    }
+}
+
+/// The figure's mesh, with `cuts` sides to each tube.
+pub fn dummy(cuts: u64, textured: bool) -> (Vec<Point>, Vec<u32>) {
+    let verts: Vec<Point> = []
+    let idx: Vec<u32> = []
+    let cloth = Coat { col: v3(0.80, 0.78, 0.75), surface: CLOTH, dye: 1.0 }
+    let steel = Coat { col: v3(0.42, 0.44, 0.48), surface: METAL, gloss: 0.6 }
+    let gold = Coat { col: v3(0.62, 0.40, 0.12), surface: METAL, gloss: 0.7 }
+    let hair = Coat { col: v3(0.045, 0.032, 0.028), surface: HAIR }
+    let skin = Coat { col: v3(0.50, 0.27, 0.17), surface: SKIN }
+    tube(mut verts, mut idx, v3(0.0, 0.82, 0.0), v3(0.0, 1.62, 0.0), 0.25, steel, HIP, CHEST, cuts, textured)
+    tube(mut verts, mut idx, v3(0.0, 0.72, 0.0), v3(0.0, 1.10, 0.0), 0.29, cloth, HIP, HIP, cuts, textured)
+    tube(mut verts, mut idx, v3(0.0, 1.55, 0.0), v3(0.0, 1.95, 0.0), 0.13, skin, HEAD, HEAD, cuts, textured)
+    tube(mut verts, mut idx, v3(0.0 - 0.02, 1.76, 0.0), v3(0.0 - 0.02, 2.02, 0.0), 0.16, hair, HEAD, HEAD, cuts, textured)
+    for s in 0..2u8 {
+        let k: f32 = if s == 0 { 0.0 - 1.0 } else { 1.0 }
+        let arm = 3 + s * 2
+        let leg = 7 + s * 2
+        tube(mut verts, mut idx, v3(0.0, 1.55, 0.18 * k), v3(0.0, 1.55, 0.98 * k), 0.075, skin, arm, arm + 1, cuts, textured)
+        tube(mut verts, mut idx, v3(0.0, 1.56, 0.17 * k), v3(0.0, 1.56, 0.42 * k), 0.13, gold, arm, arm, cuts, textured)
+        tube(mut verts, mut idx, v3(0.0, 1.0, 0.13 * k), v3(0.0, 0.02, 0.13 * k), 0.10, cloth, leg, leg + 1, cuts, textured)
+    }
+    (move verts, move idx)
+}
+
+/// A rigid textured pillar, painted red at its foot and mossy at its head. Its picture runs round to the
+/// back and is mirrored on the way home, as symmetrical armour would have it.
+pub fn pillar() -> (Vec<Point>, Vec<u32>) {
+    let verts: Vec<Point> = []
+    let idx: Vec<u32> = []
+    let coat = Coat { col: v3(1.0, 1.0, 1.0), surface: STONE }
+    for j in 0..9u32 {
+        let t = j.to_f32() / 8.0
+        for i in 0..33u32 {
+            let turn = i.to_f32() / 32.0
+            let (s, c) = std.f32.sin_cos(turn * sim.TAU)
+            let red = v3(1.0, 0.25, 0.15).mix(v3(1.0, 1.0, 1.0), std.f32.smoothstep(0.1, 0.4, t))
+            verts.push(painted_point(v3(c * 0.4, t * 2.6, s * 0.4), v3(c, 0.0, s), sim.fabs(turn * 2.0 - 1.0), t, coat, red, std.f32.smoothstep(0.5, 1.0, t)))
+            if i < 32 && j < 8 {
+                let p = j * 33 + i
+                for k in [p, p + 33, p + 1, p + 1, p + 33, p + 34] { idx.push(k) }
+            }
+        }
+    }
+    (move verts, move idx)
+}
+
+/// The figure's bones, `t` seconds into a march, in `at`'s frame.
+priv fn march(at: Mat, t: f32) -> Vec<Bone> {
+    let s = std.f32.sin(t * 6.0)
+    let pose: Vec<Mat> = []
+    for b in 0..11u8 {
+        let up: u64 = match b { HIP => 0, CHEST => 0, HEAD => 1, 3 | 5 => 1, 7 | 9 => 0, _ => (b - 1).to_u64() }
+        let rest = if b == HIP { joint(HIP) } else { joint(b).sub(joint(up.to_u8())) }
+        let m = (if b == HIP { at } else { pose[up] }).move_by(rest.x, rest.y, rest.z)
+        pose.push(match b {
+            CHEST => m.rot_y(s * 0.12), 3 => m.rot_x(0.0 - 1.25).rot_y(s * 0.5), 5 => m.rot_x(1.25).rot_y(s * 0.5)
+            4 => m.rot_y(0.9), 6 => m.rot_y(0.0 - 0.9), 7 => m.rot_z(s * 0.5), 9 => m.rot_z(0.0 - s * 0.5)
+            8 | 10 => m.rot_z(0.0 - 0.35), _ => m
+        })
+    }
+    // Every joint of the first pose is unturned, so undoing it is only a move.
+    let out: Vec<Bone> = []
+    for b in 0..11u8 {
+        let j = joint(b)
+        out.push(bone(pose[b.to_u64()].move_by(0.0 - j.x, 0.0 - j.y, 0.0 - j.z)))
+    }
+    move out
+}
+
+/// An empty stretch of the middle road, for `stand_ins`.
+pub fn Stage.parade(mut s: Stage, dist: f32) {
+    let spot = sim.v2(52.0, 52.0)
+    s.focus = lift(spot, s.ground.at(spot) + 1.2)
+    let ahead = lift(sim.from_angle(0.785), 0.0)
+    s.cam = Camera.look(s.focus.sub(ahead.mul(dist)).add(v3(0.0, dist * 0.35, 0.0)), s.focus, 0.98)
+    s.frame.put(M_TERRAIN, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
+    let foot = s.focus.sub(ahead.mul(1.5)).add(v3(0.0 - ahead.z, 0.0, ahead.x).mul(0.0 - 3.4))
+    let post = Mat.at(lift(sim.v2(foot.x, 0.0 - foot.z), s.ground.at(sim.v2(foot.x, 0.0 - foot.z))))
+    s.frame.put_model(STAND_IN_PILLAR, [bone(post)], v3(1.0, 1.0, 1.0), 1.0, 0.0, 0.0)
+    s.scenery()
+}
+
+/// `n` figures in ranks of ten, marching at the camera from around its focus. The first six are champions,
+/// of whom one flashes and one is fading.
+pub fn Stage.stand_ins(mut s: Stage, n: u64) {
+    let ahead = v3(s.cam.fwd.x, 0.0, s.cam.fwd.z).norm()
+    let side = v3(0.0 - ahead.z, 0.0, ahead.x)
+    let turn = std.f32.atan2(0.0 - ahead.z, ahead.x) + sim.PI
+    for k in 0..n {
+        let row = if k < 6 { 0.0 } else { ((k - 6) / 10).to_f32() + 1.0 }
+        let file = if k < 6 { k.to_f32() - 2.5 } else { ((k - 6) % 10).to_f32() - 4.5 }
+        let p = s.focus.add(ahead.mul(row * 1.5)).add(side.mul(file * 1.3))
+        let at = sim.v2(p.x, 0.0 - p.z)
+        s.frame.rim = if k < 4 { k.to_f32() } else { 0.0 }
+        let pose = march(Mat.at(lift(at, s.ground.at(at))).rot_y(turn + file * 0.1), s.time + k.to_f32() * 0.37)
+        s.frame.put_model(if k < 6 { STAND_IN_HERO } else { STAND_IN_TROOP }, pose, team_color(if k % 2 == 0 { .Jade } else { .Cinder }), if k == 5 { 0.5 } else { 1.0 }, 0.0, if k == 4 { 1.0 } else { 0.0 })
+    }
+    s.frame.rim = 0.0
+}
+
+/// Riveted plates, from 0 at their seams to 1.
+priv fn plates(u: f32, v: f32) -> f32 {
+    let x = sim.fabs(u * 6.0 - std.f32.floor(u * 6.0) - 0.5) * 2.0
+    let y = sim.fabs(v * 8.0 - std.f32.floor(v * 8.0) - 0.5) * 2.0
+    let rivet = std.f32.smoothstep(0.22, 0.10, std.f32.sqrt((x - 0.55) * (x - 0.55) + (y - 0.55) * (y - 0.55)))
+    std.f32.smoothstep(1.0, 0.80, sim.fmax(x, y)) * 0.7 + rivet * 0.3
+}
+
+/// Sixteen values as half a BC5 block, or a BC4 one.
+priv fn pack_channel(mut out: Vec<u8>, t: [f32; 16]) {
+    let (low, high) = (1.0f32, 0.0f32)
+    for x in t {
+        low = sim.fmin(low, x)
+        high = sim.fmax(high, x)
+    }
+    out.push(byte(high))
+    out.push(byte(low))
+    let bits: u64 = 0
+    for k in 0..16u64 {
+        // The steps from high to low are numbered 0, 2, 3 and so on to 7, then 1.
+        let step = std.f32.round((high - t[k]) / sim.fmax(high - low, 0.001) * 7.0).to_u64()
+        let code: u64 = if step == 0 { 0 } else if step >= 7 { 1 } else { step + 1 }
+        bits |= code << (k * 3)
+    }
+    for k in 0..6u64 { out.push((bits >> (k * 8) & 255).to_u8()) }
+}
+
+/// The soldiers' pictures as `Host.paint` takes them: colour, then normals, then occlusion.
+pub fn plate_pictures() -> [Vec<u8>; 3] {
+    let (color, normal, open): (Vec<u8>, Vec<u8>, Vec<u8>) = ([], [], [])
+    for level in 0..STAND_IN_LEVELS {
+        let size = (STAND_IN_TEXELS >> level).to_u64()
+        let one = 1.0 / size.to_f32()
+        for by in 0..size / 4 {
+            for bx in 0..size / 4 {
+                let (tx, ty, deep) = ([0.0f32; 16], [0.0f32; 16], [0.0f32; 16])
+                // Pale plates to be dyed, between seams of gold.
+                for b in [0x5au8, 0xd6, 0x25, 0x8a] { color.push(b) }
+                for k in 0..16u64 {
+                    let u = ((bx * 4 + k % 4).to_f32() + 0.5) * one
+                    let v = ((by * 4 + k / 4).to_f32() + 0.5) * one
+                    deep[k] = 0.35 + 0.65 * plates(u, v)
+                    tx[k] = 0.5 + (plates(u - 0.004, v) - plates(u + 0.004, v)) * 0.8
+                    ty[k] = 0.5 + (plates(u, v - 0.004) - plates(u, v + 0.004)) * 0.8
+                }
+                for row in 0..4u64 {
+                    let bits: u8 = 0
+                    for k in 0..4u64 { if deep[row * 4 + k] < 0.6 { bits |= 1u8 << (k * 2).to_u8() } }
+                    color.push(bits)
+                }
+                pack_channel(mut normal, tx)
+                pack_channel(mut normal, ty)
+                pack_channel(mut open, deep)
+            }
+        }
+    }
+    [move color, move normal, move open]
+}

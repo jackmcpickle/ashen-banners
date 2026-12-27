@@ -1,0 +1,385 @@
+/// Turns finished parts into a model with levels of detail, and into the bytes of its file.
+///
+///   let numbers: Vec<u64> = [0, 1, 2]
+///   let parts = std.tasks.par_map_dynamic(numbers, 1, { k => ready(piece(k), 1.0) })
+///   let asset = make("thing", parts, Plan { counts: [50000, 12000, 3000, 0] })?
+///   std.sys.Fs.write("assets/thing.abm", pack(asset))?
+namespace tools.sculpt
+
+@derive(Copy)
+pub struct Plan {
+    /// The most triangles that each level may have. 0 ends the list.
+    counts: [u64; 4]
+    /// Roughly how tall the thing is, in people. It scales the size of details worth keeping.
+    unit: f32 = 1.0
+    /// How far off a thing can be and still darken a corner, in metres.
+    reach: f32 = 0.35
+    rays: u64 = 96
+    /// Prints how many triangles each part gets, to see what starves the rest.
+    tell: bool = false
+}
+
+/// A mesh with the folds that thin it.
+pub struct Part { raw: Raw, folds: Vec<Fold> }
+
+/// Bakes the parts and prints how it went. BLOOD_THREADS says how many cores to use.
+pub fn make(name: str, parts: [Part], plan: Plan) -> scene.Asset needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let raw: u64 = 0
+    for k in 0..parts.len() {
+        raw += parts[k].raw.tri.len() / 3
+        if parts[k].raw.care < 0.0 { std.sys.Stdio.write_out("$name: part $k has holes. Give it a larger room or more slack.\n")? }
+    }
+    let a = bake(parts, plan)
+    std.sys.Stdio.write_out("$name: $raw triangles sculpted; levels")?
+    for l in a.levels { std.sys.Stdio.write_out(" ${l.idx.len() / 3}")? }
+    std.sys.Stdio.write_out("\n")?
+    move a
+}
+
+/// Works out how to thin a mesh. Do it where the mesh is made, in parallel: it takes most of the time.
+pub fn ready(move m: Raw, unit: f32) -> Part {
+    let f = folds(m, unit, false)
+    Part { raw: move m, folds: move f }
+}
+
+/// The largest error that brings all parts under `count` triangles at this level.
+fn allowed(parts: [Part], level: u64, count: u64) -> f32 {
+    let all: Vec<(f32, u32)> = []
+    let total: u64 = 0
+    for p in parts {
+        if p.raw.last < level { continue }
+        total += p.raw.tri.len() / 3
+        for f in p.folds { all.push((f.err * ab(p.raw.care), f.gone)) }
+    }
+    all.sort_by({ (a: (f32, u32), b: (f32, u32)) -> Ordering => a.0.cmp(b.0) })
+    let err: f32 = 0.0
+    for f in all {
+        if total <= count { break }
+        total -= f.1.to_u64()
+        err = f.0
+    }
+    err
+}
+
+/// A vertex on its way into a level, before occlusion.
+@derive(Copy)
+struct Loose { p: scene.V3, n: scene.V3, coat: Paint, skin: Skin }
+struct Rough { verts: Vec<Loose>, idx: Vec<u32> }
+
+/// Applies the folds up to `err`, and gives every corner its normal. Where the surface has an edge,
+/// each side keeps a normal of its own.
+priv fn level_of(p: Part, err: f32, level: u64, mut out: Rough) {
+    let n = p.raw.spot.len()
+    let map: Vec<u32> = [i.to_u32() for i in 0..n]
+    let used: u64 = 0
+    while used < p.folds.len() && p.folds[used].err * ab(p.raw.care) <= err { used += 1 }
+    for k in 0..used {
+        let f = p.folds[used - 1 - k]
+        map[f.from.to_u64()] = map[f.to.to_u64()]
+    }
+    // Up close a vertex shows the surface right round it; from afar, the average of all it stands for.
+    let near = level == 0
+    let start = Vec.filled<u32>(n + 1, 0)
+    let tri = p.raw.tri
+    for i in tri { if !near || map[i.to_u64()] == i { start[map[i.to_u64()].to_u64() + 1] += 1 } }
+    for i in 0..n { start[i + 1] += start[i] }
+    let fill = start.clone()
+    let fan = Vec.filled<u32>(start[n].to_u64(), 0)
+    for k in 0..tri.len() {
+        let i = map[tri[k].to_u64()]
+        if near && i != tri[k] { continue }
+        fan[fill[i.to_u64()].to_u64()] = (k / 3).to_u32()
+        fill[i.to_u64()] += 1
+    }
+    let size: Vec<f32> = Vec.with_capacity<f32>(tri.len() / 3)
+    for t in 0..tri.len() / 3 {
+        let (a, b, c) = (p.raw.spot[tri[t * 3].to_u64()].p, p.raw.spot[tri[t * 3 + 1].to_u64()].p, p.raw.spot[tri[t * 3 + 2].to_u64()].p)
+        size.push(b.sub(a).cross(c.sub(a)).length() + 1.0e-12)
+    }
+    let tone: Vec<scene.V3> = []
+    if !near {
+        // Colours average as they would in the eye: only within one material.
+        let sum = Vec.filled<(scene.V3, f32)>(n, (v(0.0, 0.0, 0.0), 0.0))
+        for t in 0..tri.len() / 3 {
+            for e in 0..3u64 {
+                let from = p.raw.coat[tri[t * 3 + e].to_u64()]
+                let i = map[tri[t * 3 + e].to_u64()].to_u64()
+                if from.mat != p.raw.coat[i].mat || ab(from.dye - p.raw.coat[i].dye) > 0.3 { continue }
+                sum[i] = (sum[i].0.add(from.col.mul(size[t])), sum[i].1 + size[t])
+            }
+        }
+        for i in 0..n { tone.push(if sum[i].1 > 0.0 { sum[i].0.mul(1.0 / sum[i].1) } else { p.raw.coat[i].col }) }
+    }
+    let bend: f32 = [0.72f32, 0.5, 0.2, 0.1][std.num.min(level, 3)]
+    let made: Map<(u32, i32), u32> = Map.new<(u32, i32), u32>()
+    for t in 0..tri.len() / 3 {
+        let q: [u32; 3] = [map[tri[t * 3].to_u64()], map[tri[t * 3 + 1].to_u64()], map[tri[t * 3 + 2].to_u64()]]
+        if q[0] == q[1] || q[1] == q[2] || q[2] == q[0] { continue }
+        let (a, b, c) = (p.raw.spot[q[0].to_u64()].p, p.raw.spot[q[1].to_u64()].p, p.raw.spot[q[2].to_u64()].p)
+        let flat = b.sub(a).cross(c.sub(a)).norm()
+        for i in q {
+            let (mine, any) = (v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.0))
+            for k in start[i.to_u64()].to_u64()..start[i.to_u64() + 1].to_u64() {
+                let f = fan[k].to_u64()
+                let m = p.raw.norm[f]
+                any = any.add(m.mul(size[f]))
+                if m.dot(flat) > bend { mine = mine.add(m.mul(size[f])) }
+            }
+            let sum = if mine.dot(mine) > 0.0 { mine } else if any.dot(any) > 0.0 { any } else { flat }
+            let nn = sum.norm()
+            let key = std.f32.round(nn.x * 40.0).to_i32() * 10000 + std.f32.round(nn.y * 40.0).to_i32() * 100 + std.f32.round(nn.z * 40.0).to_i32()
+            let ix = match made.lookup((i, key)) {
+                .Some(x) => x
+                .None => {
+                    let x = out.verts.len().to_u32()
+                    let coat = p.raw.coat[i.to_u64()]
+                    if !near { coat.col = tone[i.to_u64()] }
+                    out.verts.push(Loose { p: p.raw.spot[i.to_u64()].p.add(p.raw.spot[i.to_u64()].n.mul(if near { 0.0 } else { err / ab(p.raw.care) * p.raw.puff })), n: nn, coat, skin: p.raw.skin[i.to_u64()] })
+                    made.insert((i, key), x)
+                    x
+                }
+            }
+            out.idx.push(ix)
+        }
+    }
+}
+
+// Occlusion.
+
+@derive(Copy)
+struct Node { lo: scene.V3, hi: scene.V3, first: u32, count: u32 }
+pub struct Tree { nodes: Vec<Node>, tri: Vec<[scene.V3; 3]>, name: Vec<u32> }
+
+/// Where a ray struck: how far, which triangle, and where in it.
+@derive(Copy)
+pub struct Strike { far: f32, tri: u32, u: f32, v: f32 }
+
+fn min3(a: scene.V3, b: scene.V3) -> scene.V3 { v(lo(a.x, b.x), lo(a.y, b.y), lo(a.z, b.z)) }
+fn max3(a: scene.V3, b: scene.V3) -> scene.V3 { v(hi(a.x, b.x), hi(a.y, b.y), hi(a.z, b.z)) }
+priv fn axis_of(p: scene.V3, k: u64) -> f32 { if k == 0 { p.x } else if k == 1 { p.y } else { p.z } }
+
+fn Tree.build(m: Rough) -> Tree {
+    let t = Tree { nodes: [], tri: [], name: [] }
+    for k in 0..m.idx.len() / 3 { t.tri.push([m.verts[m.idx[k * 3].to_u64()].p, m.verts[m.idx[k * 3 + 1].to_u64()].p, m.verts[m.idx[k * 3 + 2].to_u64()].p]) }
+    t.grow()
+    move t
+}
+fn Tree.of(m: Raw) -> Tree {
+    let t = Tree { nodes: [], tri: [], name: [] }
+    for k in 0..m.tri.len() / 3 { t.tri.push([m.spot[m.tri[k * 3].to_u64()].p, m.spot[m.tri[k * 3 + 1].to_u64()].p, m.spot[m.tri[k * 3 + 2].to_u64()].p]) }
+    t.grow()
+    move t
+}
+/// Sorts the triangles into nested boxes.
+priv fn Tree.grow(mut t: Tree) {
+    t.name = [k.to_u32() for k in 0..t.tri.len()]
+    t.nodes.push(Node { lo: v(0.0, 0.0, 0.0), hi: v(0.0, 0.0, 0.0), first: 0, count: t.tri.len().to_u32() })
+    let todo: Vec<u64> = [0]
+    while !todo.is_empty() {
+        let at = todo[todo.len() - 1]
+        todo.truncate(todo.len() - 1)
+        let (first, count) = (t.nodes[at].first.to_u64(), t.nodes[at].count.to_u64())
+        let (a, b) = (v(1.0e9, 1.0e9, 1.0e9), v(-1.0e9, -1.0e9, -1.0e9))
+        for k in first..first + count { for p in t.tri[k] {
+            a = min3(a, p)
+            b = max3(b, p)
+        } }
+        t.nodes[at].lo = a
+        t.nodes[at].hi = b
+        if count <= 4 { continue }
+        let s = b.sub(a)
+        let axis: u64 = if s.x > s.y && s.x > s.z { 0 } else if s.y > s.z { 1 } else { 2 }
+        let mid = axis_of(a.add(b), axis) * 0.5
+        let split = first
+        for k in first..first + count {
+            let q = t.tri[k]
+            if (axis_of(q[0], axis) + axis_of(q[1], axis) + axis_of(q[2], axis)) / 3.0 < mid {
+                t.tri.swap(k, split)
+                t.name.swap(k, split)
+                split += 1
+            }
+        }
+        if split == first || split == first + count { split = first + count / 2 }
+        let kid = t.nodes.len()
+        t.nodes.push(Node { lo: a, hi: b, first: first.to_u32(), count: (split - first).to_u32() })
+        t.nodes.push(Node { lo: a, hi: b, first: split.to_u32(), count: (first + count - split).to_u32() })
+        t.nodes[at].first = kid.to_u32()
+        t.nodes[at].count = 0
+        todo.push(kid)
+        todo.push(kid + 1)
+    }
+}
+
+/// How far a ray gets before it hits something, up to `far`.
+fn Tree.shoot(t: Tree, from: scene.V3, way: scene.V3, far: f32) -> f32 { t.strike(from, way, far).far }
+
+fn Tree.strike(t: Tree, from: scene.V3, way: scene.V3, far: f32) -> Strike {
+    let inv = v(1.0 / (if ab(way.x) < 1.0e-8 { 1.0e-8 } else { way.x }), 1.0 / (if ab(way.y) < 1.0e-8 { 1.0e-8 } else { way.y }), 1.0 / (if ab(way.z) < 1.0e-8 { 1.0e-8 } else { way.z }))
+    let best = Strike { far, tri: NONE, u: 0.0, v: 0.0 }
+    let stack: [u32; 64] = [0; 64]
+    let n: u64 = 1
+    while n > 0 {
+        n -= 1
+        let q = t.nodes[stack[n].to_u64()]
+        let (x0, x1) = ((q.lo.x - from.x) * inv.x, (q.hi.x - from.x) * inv.x)
+        let (y0, y1) = ((q.lo.y - from.y) * inv.y, (q.hi.y - from.y) * inv.y)
+        let (z0, z1) = ((q.lo.z - from.z) * inv.z, (q.hi.z - from.z) * inv.z)
+        let a = hi(hi(lo(x0, x1), lo(y0, y1)), hi(lo(z0, z1), 0.0))
+        let b = lo(lo(hi(x0, x1), hi(y0, y1)), lo(hi(z0, z1), best.far))
+        if a > b { continue }
+        if q.count == 0 {
+            if n + 2 > 64 { continue }
+            stack[n] = q.first
+            stack[n + 1] = q.first + 1
+            n += 2
+            continue
+        }
+        for k in q.first.to_u64()..(q.first + q.count).to_u64() {
+            let c = t.tri[k]
+            let (e1, e2) = (c[1].sub(c[0]), c[2].sub(c[0]))
+            let h = way.cross(e2)
+            let det = e1.dot(h)
+            if ab(det) < 1.0e-14 { continue }
+            let s = from.sub(c[0])
+            let u = s.dot(h) / det
+            if u < 0.0 || u > 1.0 { continue }
+            let r = s.cross(e1)
+            let w = way.dot(r) / det
+            if w < 0.0 || u + w > 1.0 { continue }
+            let d = e2.dot(r) / det
+            if d > 0.0 && d < best.far { best = Strike { far: d, tri: t.name[k], u, v: w } }
+        }
+    }
+    best
+}
+
+/// The share of light from all round that reaches a place, and whether anything reaches it from outside.
+fn Tree.open(t: Tree, p: scene.V3, n: scene.V3, plan: Plan) -> (f32, bool) {
+    let f = frame(p, n, if ab(n.y) < 0.8 { v(0.0, 1.0, 0.0) } else { v(1.0, 0.0, 0.0) })
+    let from = p.add(n.mul(0.0025 * plan.unit))
+    let (sum, seen) = (0.0f32, false)
+    for k in 0..plan.rays {
+        // Even steps over the half sphere, more of them near its top.
+        let r2 = (k.to_f32() + 0.5) / plan.rays.to_f32()
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 2.3999632)
+        let r = std.f32.sqrt(r2)
+        let d = t.shoot(from, f.dir(v(c * r, std.f32.sqrt(1.0 - r2), s * r)), 6.0 * plan.unit)
+        if d >= 5.9 * plan.unit { seen = true }
+        let q = sat(d / (plan.reach * plan.unit))
+        sum += q * (2.0 - q)
+    }
+    (sum / plan.rays.to_f32(), seen)
+}
+
+fn Tree.middle_open(t: Tree, m: Rough, q: [u32; 3], plan: Plan) -> bool {
+    let (a, b, c) = (m.verts[q[0].to_u64()], m.verts[q[1].to_u64()], m.verts[q[2].to_u64()])
+    t.open(a.p.add(b.p).add(c.p).mul(1.0 / 3.0), b.p.sub(a.p).cross(c.p.sub(a.p)).norm(), plan).1
+}
+
+fn byte(x: f32) -> u8 { (sat(x) * 255.0 + 0.5).to_u8() }
+
+pub fn bake(parts: [Part], plan: Plan) -> scene.Asset needs { std.tasks.Tasks } {
+    let out: Vec<scene.Level> = []
+    let count: u64 = 0
+    while count < 4 && plan.counts[count] > 0 { count += 1 }
+    for l in 0..count {
+        let m = Rough { verts: [], idx: [] }
+        // Some triangles will turn out to be hidden, so take a few too many, then as many as fit.
+        let extra: f32 = 1.35
+        while true {
+            m.verts.clear()
+            m.idx.clear()
+            let err = allowed(parts, l, (plan.counts[l].to_f32() * extra).to_u64())
+            for p in parts { if p.raw.last >= l { level_of(p, err, l, mut m) } }
+            let tree = Tree.build(m)
+            let look = std.tasks.par_map_dynamic(m.verts, 512, { q => tree.open(q.p, q.n, plan) })
+            let idx: Vec<u32> = []
+            for t in 0..m.idx.len() / 3 {
+                let q = [m.idx[t * 3], m.idx[t * 3 + 1], m.idx[t * 3 + 2]]
+                if look[q[0].to_u64()].1 || look[q[1].to_u64()].1 || look[q[2].to_u64()].1 || tree.middle_open(m, q, plan) { for i in q { idx.push(i) } }
+            }
+            if idx.len() / 3 > plan.counts[l] && extra > 0.5 {
+                extra *= lo(plan.counts[l].to_f32() / (idx.len() / 3).to_f32(), 0.99)
+                continue
+            }
+            out.push(finish(m, look, idx, false))
+            break
+        }
+    }
+    scene.Asset { levels: move out, maps: [] }
+}
+
+/// Orders triangles so that neighbours follow each other, which the vertex cache and the file both like,
+/// numbers vertices as they are met, and drops the ones that aren't.
+fn finish(m: Rough, look: [(f32, bool)], idx: [u32], mapped: bool) -> scene.Level {
+    let n = m.verts.len()
+    let start = Vec.filled<u32>(n + 1, 0)
+    for i in idx { start[i.to_u64() + 1] += 1 }
+    for i in 0..n { start[i + 1] += start[i] }
+    let fill = start.clone()
+    let fan = Vec.filled<u32>(idx.len(), 0)
+    for k in 0..idx.len() {
+        fan[fill[idx[k].to_u64()].to_u64()] = (k / 3).to_u32()
+        fill[idx[k].to_u64()] += 1
+    }
+    let done = Vec.filled<bool>(idx.len() / 3, false)
+    let name = Vec.filled<u32>(n, NONE)
+    let out = scene.Level { verts: [], idx: [] }
+    let queue: Vec<u32> = []
+    let head: u64 = 0
+    for t0 in 0..idx.len() / 3 {
+        if done[t0] { continue }
+        queue.push(idx[t0 * 3])
+        while head < queue.len() {
+            let i = queue[head].to_u64()
+            head += 1
+            for k in start[i].to_u64()..start[i + 1].to_u64() {
+                let t = fan[k].to_u64()
+                if done[t] { continue }
+                done[t] = true
+                for e in 0..3u64 {
+                    let j = idx[t * 3 + e]
+                    if name[j.to_u64()] == NONE {
+                        name[j.to_u64()] = out.verts.len().to_u32()
+                        out.verts.push(corner(m.verts[j.to_u64()], look[j.to_u64()].0, mapped))
+                        queue.push(j)
+                    }
+                    out.idx.push(name[j.to_u64()])
+                }
+            }
+        }
+    }
+    move out
+}
+
+fn signed(x: f32) -> i8 { std.f32.round(x * 127.0).to_i8() }
+
+/// Packs a vertex. If the model is `mapped`, its colour is a texture place, X and Y in 0..1.
+fn corner(q: Loose, open: f32, mapped: bool) -> scene.Point {
+    let c = q.coat
+    let sum = hi(q.skin.pull[0] + q.skin.pull[1] + q.skin.pull[2] + q.skin.pull[3], 0.0001)
+    let pull: [u8; 4] = [0; 4]
+    let left: u8 = 255
+    for k in 1..4u64 {
+        pull[k] = std.num.min(byte(q.skin.pull[k] / sum), left)
+        left -= pull[k]
+    }
+    pull[0] = left
+    // The hosts stop at the first empty weight, so the heaviest go first.
+    let bones = q.skin.bone
+    for a in 0..3u64 { for b in 0..3 - a { if pull[b + 1] > pull[b] {
+        let (x, y) = (pull[b], bones[b])
+        pull[b] = pull[b + 1]
+        bones[b] = bones[b + 1]
+        pull[b + 1] = x
+        bones[b + 1] = y
+    } } }
+    let look = scene.Coat { col: c.col, surface: c.mat, dye: c.dye, open, gloss: c.gloss, glow: c.glow }
+    if mapped { return scene.textured_point(q.p, q.n, c.col.x, c.col.y, look, bones, [pull[0].to_f32(), pull[1].to_f32(), pull[2].to_f32(), pull[3].to_f32()]) }
+    scene.Point {
+        x: q.p.x, y: q.p.y, z: q.p.z, normal: [signed(q.n.x), signed(q.n.y), signed(q.n.z), 0]
+        color: [byte(std.f32.sqrt(hi(c.col.x, 0.0))), byte(std.f32.sqrt(hi(c.col.y, 0.0))), byte(std.f32.sqrt(hi(c.col.z, 0.0))), byte(open)]
+        surface: [c.mat.to_u8(), byte(c.dye), byte(c.gloss), byte(c.glow)], bones, weights: pull
+    }
+}
+

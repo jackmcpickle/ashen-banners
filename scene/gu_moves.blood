@@ -1,0 +1,286 @@
+/// Gu Moran, the Ash Oracle: what hangs from him, and his stances.
+namespace scene
+
+/// His spring bones. tools/sculpt/gu_dress.blood hangs the cloth on them.
+pub const GU_MANE: u64 = 25
+pub const GU_LOCK: u64 = 31
+pub const GU_SLEEVE: u64 = 35
+pub const GU_PANEL: u64 = 39
+pub const GU_CORD: u64 = 51
+pub const GU_LANTERN: u64 = 53
+
+/// Where the lantern hangs from, in the scythe's own frame.
+pub const GU_HOOK: V3 = V3 { x: 0.911, y: -0.095, z: 0.0 }
+
+/// The six ragged panels of his robe: the middle of each, its width in radians and its length.
+pub fn gu_panel(k: u64) -> (f32, f32, f32) {
+    match k { 0 => (0.0, 0.32, 0.80), 1 => (sim.PI, 1.35, 0.86), 2 => (0.74, 1.34, 0.72), 3 => (-0.74, 1.34, 0.72), 4 => (1.95, 1.30, 0.82), _ => (-1.95, 1.30, 0.82) }
+}
+
+pub fn gu_strands() -> Vec<Strand> {
+    let out: Vec<Strand> = []
+    let none = v3(0.0, 0.0, 0.0)
+    for k in 0..2u64 {
+        let z: f32 = if k == 0 { 1.0 } else { -1.0 }
+        out.push(Strand { bone: GU_MANE + k * 3, from: B_HEAD, n: 3, pace: 3.6 - 0.4 * k.to_f32(), hang: 0.20, air: 0.10, calm: 1.6, trunk: if k == 0 { 0.0 } else { 0.165 }, joint: if k == 0 { [v3(-0.080, 1.82, 0.050), v3(-0.180, 1.80, 0.100), v3(-0.265, 1.76, 0.155), v3(-0.360, 1.74, 0.225)] } else { [v3(-0.085, 1.70, -0.020), v3(-0.135, 1.58, -0.030), v3(-0.165, 1.45, -0.025), v3(-0.215, 1.31, 0.000)] } })
+        out.push(Strand { bone: GU_LOCK + k * 2, from: B_HEAD, n: 2, pace: 3.2, hang: 0.35, air: 0.10, calm: 1.2, joint: [v3(0.045, 1.78, z * 0.092), v3(0.050, 1.68, z * 0.104), v3(0.035, 1.57, z * 0.125), none] })
+        // Below the elbow, where the sleeve hangs open.
+        let arm = first_place(if k == 0 { B_ARM_R + 1 } else { B_ARM_L + 1 })
+        let under: f32 = if k == 0 { -1.0 } else { 1.0 }
+        out.push(Strand { bone: GU_SLEEVE + k * 2, from: (if k == 0 { B_ARM_R } else { B_ARM_L }) + 2, n: 2, pace: 2.6, hang: 0.85, calm: 2.5, joint: [arm.point(v3(0.0, -0.32, under * 0.08)), arm.point(v3(0.0, -0.44, under * 0.24)), arm.point(v3(0.0, -0.54, under * 0.40)), none] })
+        out.push(Strand { bone: GU_CORD + k, from: B_HIPS, n: 1, pace: 1.5, hang: 1.0, clear: 0.060, joint: [v3(0.165, 1.075, -0.075 - 0.03 * k.to_f32()), v3(0.250, 0.78, -0.105 - 0.05 * k.to_f32()), none, none] })
+    }
+    for k in 0..6u64 {
+        let (mid, wide, long) = gu_panel(k)
+        out.push(Strand {
+            bone: GU_PANEL + k * 2, from: B_HIPS, n: 2, pace: 1.5, calm: 3.5, hang: if k == 0 { 0.95 } else { 0.75 }, clear: if k == 0 { 0.0 } else { 0.035 }, wide: wide * 0.13
+            joint: [skirt(mid, 1.060, 0.034), skirt(mid, 1.060 - long * 0.48, 0.020), skirt(mid, 1.060 - long, 0.0), none]
+        })
+    }
+    let hook = first_place(B_WEAPON).point(GU_HOOK)
+    out.push(Strand { bone: GU_LANTERN, from: B_WEAPON, n: 1, pace: 1.2, hang: 1.0, air: 0.04, joint: [hook, hook.add(v3(0.0, -0.30, 0.0)), none, none] })
+    move out
+}
+
+/// A deep lunge to his right with the scythe sweeping over from behind, his left hand drawing souls in.
+pub fn gu_reap() -> Stance {
+    Stance {
+        hips: v3(-0.06, 0.60, -0.14), turn: v3(-0.05, 0.18, 0.02), chest: v3(-0.10, 0.42, 0.10), look: v3(0.40, 0.30, -0.05)
+        foot_r: v3(0.12, 0.10, 0.80), foot_l: v3(-0.12, 0.10, -0.52), step_r: sim.v2(-0.80, -0.12), step_l: sim.v2(0.75, 0.0), knees: sim.v2(0.90, 0.85)
+        arms: v3(0.08, 1.30, 0.86), aim: v3(-1.45, 0.62, 3.0), hold: sim.v2(0.12, -0.5), elbows: sim.v2(1.45, 0.75), free: 1.0, palm: v3(0.36, 1.58, 0.02), roll_l: 1.5
+    }
+}
+
+/// The shaft planted at his right, the blade over his head, and his open hand lifted to call the dead up.
+pub fn gu_grave() -> Stance {
+    Stance {
+        hips: v3(-0.02, 0.955, 0.0), turn: v3(-0.10, -0.05, 0.0), chest: v3(0.12, -0.14, 0.0), look: v3(-0.05, -0.34, 0.05)
+        foot_r: v3(-0.08, 0.10, 0.19), foot_l: v3(0.10, 0.10, -0.17), step_r: sim.v2(-0.45, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.35, 0.25)
+        arms: v3(0.16, 1.16, 0.60), aim: v3(1.30, 1.54, 0.0), hold: sim.v2(0.28, -0.3), elbows: sim.v2(1.05, 0.80)
+        free: 1.0, palm: v3(0.42, 1.46, -0.36), roll_l: 2.6
+    }
+}
+
+/// How he carries the scythe on his stalk: across his shoulders behind the neck, one hand on it, the other
+/// reaching out ahead.
+fn gu_yoke() -> Stance {
+    Stance {
+        arms: v3(-0.13, 1.63, 0.06), aim: v3(1.42, 0.10, 2.75), hold: sim.v2(-0.52, 0.3), elbows: sim.v2(1.50, 0.55)
+        free: 1.0, palm: v3(0.54, 1.40, -0.22), roll_l: 1.2
+    }
+}
+/// A long stalking stride, upright and level, as if the ground carried him.
+fn gu_stalk(stride: f32) -> Stance {
+    let s = run_body(stride)
+    let sway = std.f32.sin((stride / RUN_LONG - RUN_DOWN * 0.5) * sim.TAU)
+    s.hips.y = 0.875 + (s.hips.y - 0.895) * 0.45
+    s.turn = v3(s.turn.x * 0.8, 0.08, s.turn.z * 0.5)
+    s.chest = v3(0.20 * sway, 0.10, 0.0)
+    s.look = v3(0.0, 0.16, 0.0)
+    s
+}
+
+/// At rest he leans on nothing: the scythe stands at his side, and his hand hangs open.
+fn gu_idle(time: f32) -> Stance {
+    let b = std.f32.sin(time * 1.2)
+    Stance {
+        hips: v3(-0.02, 0.945 + b * 0.004, 0.0), turn: v3(-0.16, 0.0, 0.0), chest: v3(0.10, 0.03 + b * 0.016, 0.0), look: v3(0.03, 0.10 + b * 0.012, 0.03)
+        foot_r: v3(-0.10, 0.10, 0.21), foot_l: v3(0.12, 0.10, -0.17), step_r: sim.v2(-0.50, 0.0), step_l: sim.v2(0.20, 0.0), knees: sim.v2(0.40, 0.25)
+        arms: v3(0.14, 1.16 + b * 0.003, 0.58), aim: v3(1.30, 1.52, 0.0), hold: sim.v2(0.12, -0.3), elbows: sim.v2(0.85, 0.55)
+        free: 1.0, palm: v3(0.24, 1.02 + b * 0.010, -0.42), roll_l: 0.5
+    }
+}
+
+pub fn gu_manner(time: f32) -> Manner {
+    Manner {
+        idle: gu_idle(time)
+        run: Stance { arms: v3(0.02, 1.05, 0.42), aim: v3(-2.75, -0.16, 1.45), hold: sim.v2(0.12, -0.34), elbows: sim.v2(0.9, 0.7) }
+        guard: Stance { arms: v3(0.42, 1.16, 0.0), aim: v3(1.45, 0.42, 2.7), hold: sim.v2(-0.42, 0.24), elbows: sim.v2(1.0, 1.1) }
+        loose: Stance { arms: v3(0.04, 1.02, 0.58), aim: v3(-1.10, 0.32, 2.4), hold: sim.v2(0.0, -0.3), elbows: sim.v2(1.1, 1.0), free: 1.0, palm: v3(0.24, 1.24, -0.58) }
+        lying: Stance { arms: v3(0.02, 0.98, 0.60), aim: v3(0.0, 1.42, 1.57), hold: sim.v2(0.0, -0.3), elbows: sim.v2(0.9, 0.9), free: 1.0, palm: v3(0.06, 1.02, -0.50) }
+    }
+}
+
+/// A moment of a sweep: where the scythe's middle is, where it points, which way its blade leads, and how the
+/// body turns with it.
+priv fn gu_cut(arms: V3, aim: V3, twist: f32, low: f32, lean: f32) -> Stance {
+    Stance {
+        hips: v3(-0.03, low, 0.0), turn: v3(twist * 0.50, lean * 0.35, 0.0), chest: v3(twist * 0.80, lean * 0.70, 0.0), look: v3(twist * 0.15, 0.14, 0.0)
+        arms, aim, hold: sim.v2(0.06, -0.46), elbows: sim.v2(1.05, 0.90), knees: sim.v2(0.40, 0.35)
+    }
+}
+
+/// Five wide sweeps that run into each other, each drawn out to the end: across, back, up under, a hook from
+/// above, and round.
+priv fn gu_light(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    let (wind, hit, past, rest): (Stance, Stance, Stance, Stance) = match ix {
+        0 => (
+            gu_cut(v3(0.04, 1.22, 0.36), v3(-2.15, 0.10, LEFTWARD), -1.05, 0.84, 0.05), gu_cut(v3(0.46, 1.16, 0.08), v3(-0.08, 0.0, LEFTWARD), 0.10, 0.80, 0.18)
+            gu_cut(v3(0.26, 1.16, -0.20), v3(1.55, 0.0, LEFTWARD), 0.95, 0.82, 0.16), gu_cut(v3(0.18, 1.20, -0.24), v3(1.95, 0.12, LEFTWARD), 1.05, 0.86, 0.08)
+        )
+        1 => (
+            gu_cut(v3(0.16, 1.22, -0.24), v3(2.05, 0.14, RIGHTWARD), 1.10, 0.84, 0.06), gu_cut(v3(0.46, 1.14, 0.02), v3(0.08, -0.02, RIGHTWARD), 0.05, 0.78, 0.18)
+            gu_cut(v3(0.10, 1.16, 0.36), v3(-1.60, 0.0, RIGHTWARD), -0.90, 0.80, 0.16), gu_cut(v3(0.04, 1.18, 0.38), v3(-1.95, 0.05, RIGHTWARD), -1.0, 0.84, 0.10)
+        )
+        2 => (
+            gu_cut(v3(0.08, 1.02, 0.36), v3(-1.80, -0.25, 2.2), -0.95, 0.74, 0.26), gu_cut(v3(0.46, 1.16, 0.05), v3(-0.02, 0.10, 2.3), 0.10, 0.82, 0.12)
+            gu_cut(v3(0.22, 1.44, -0.08), v3(1.10, 1.00, 2.3), 0.80, 0.92, -0.08), gu_cut(v3(0.16, 1.50, 0.00), v3(0.60, 1.40, 1.2), 0.40, 0.92, -0.04)
+        )
+        3 => (
+            gu_cut(v3(0.02, 1.66, 0.06), v3(0.10, 2.10, 0.0), -0.10, 0.92, -0.20), gu_cut(v3(0.46, 1.26, 0.04), v3(0.0, 0.16, 0.0), 0.10, 0.82, 0.34)
+            gu_cut(v3(0.36, 1.14, 0.06), v3(-0.10, 0.06, 0.2), 0.05, 0.76, 0.44), gu_cut(v3(0.16, 1.14, 0.20), v3(-0.60, 0.04, 0.8), -0.40, 0.80, 0.26)
+        )
+        _ => (
+            gu_cut(v3(0.04, 1.18, 0.36), v3(-2.20, 0.05, LEFTWARD), -1.10, 0.80, 0.08), gu_cut(v3(0.48, 1.14, 0.08), v3(-0.05, 0.0, LEFTWARD), 0.10, 0.78, 0.20)
+            gu_cut(v3(0.36, 1.12, 0.12), v3(0.50, 0.0, LEFTWARD), 0.25, 0.80, 0.14), gu_cut(v3(0.16, 1.16, 0.34), v3(-0.95, 0.0, LEFTWARD), -0.40, 0.86, 0.06)
+        )
+    }
+    let turning = ix >= 4
+    if turning {
+        past.whole.x = 2.2
+        rest.whole.x = sim.TAU
+    }
+    let s = play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.50, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.11, s: past }, Beat { t: m.dur - (if turning { 0.04 } else { 0.0 }), s: rest }], t)
+    let on = s.stepping(from, m, t, ix % 2 == 0)
+    if !turning { return on }
+    // Up off both feet as he turns, robes and all, and down again facing ahead.
+    let k = std.f32.smoothstep(m.at - 0.005, m.at + 0.045, t)
+    let air = k * std.f32.smoothstep(m.dur - 0.02, m.dur - 0.09, t)
+    on.foot_r = on.foot_r.mix(v3(0.20, 0.10, 0.16), k)
+    on.foot_l = on.foot_l.mix(v3(-0.22, 0.10, -0.16), k)
+    on.foot_r.y += 0.22 * air
+    on.foot_l.y += 0.24 * air
+    on.step_l.y = sim.mix(on.step_l.y, 0.5 * air, k)
+    on.lift += 0.12 * air
+    on
+}
+
+/// The heavies, by how many light sweeps came before: a hook from overhead, a reap that lifts, a weave of four,
+/// a full circle on one foot, and a slow rise that ends with the blade in the ground.
+priv fn gu_heavy(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    match ix {
+        0 => {
+            let wind = Stance { lift: 0.14, ..gu_cut(v3(-0.02, 1.74, 0.08), v3(0.10, 2.35, 0.0), -0.15, 0.94, -0.28) }
+            let hit = gu_cut(v3(0.48, 1.22, 0.02), v3(0.0, 0.14, 0.0), 0.08, 0.74, 0.50)
+            let past = gu_cut(v3(0.34, 1.12, 0.05), v3(-0.05, 0.02, 0.0), 0.05, 0.68, 0.58)
+            // He drags what he has hooked back to him.
+            let rest = gu_cut(v3(0.10, 1.10, 0.18), v3(-0.35, 0.02, 0.5), -0.35, 0.78, 0.26)
+            play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.62, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.08, s: past }, Beat { t: m.dur, s: rest }], t).stepping(from, m, t, false)
+        }
+        1 => {
+            let wind = gu_cut(v3(0.06, 1.00, 0.34), v3(-1.35, -0.28, 2.6), -0.90, 0.66, 0.40)
+            let hit = gu_cut(v3(0.48, 1.12, 0.05), v3(-0.02, 0.06, UPWARD), 0.05, 0.80, 0.14)
+            let past = Stance { lift: 0.12, ..gu_cut(v3(0.20, 1.66, 0.04), v3(0.10, 1.45, UPWARD), 0.25, 0.97, -0.26) }
+            let rest = gu_cut(v3(0.20, 1.44, 0.14), v3(-0.10, 1.25, 2.4), 0.0, 0.90, -0.06)
+            play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.58, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.10, s: past }, Beat { t: m.dur * 0.75, s: past }, Beat { t: m.dur, s: rest }], t).stepping(from, m, t, true)
+        }
+        2 => {
+            let every = (m.dur * 0.9 - m.at) / (m.hits - 1).to_f32()
+            let beats: Vec<Beat> = []
+            for k in 0..m.hits.to_u64() {
+                let side: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+                let back = gu_cut(v3(0.18, 1.22, 0.16 * side), v3(-1.05 * side, 0.12, LEFTWARD * side), -0.75 * side, 0.84, 0.08)
+                let out = gu_cut(v3(0.46, 1.16, 0.03 * side), v3(-0.05 * side, 0.0, LEFTWARD * side), 0.15 * side, 0.80, 0.18)
+                let at = m.at + every * k.to_f32()
+                if k == 0 { beats.push(Beat { t: 0.0, s: from.unwound(back) }) }
+                beats.push(Beat { t: at - (if k == 0 { m.at * 0.45 } else { every * 0.45 }), s: back })
+                beats.push(Beat { t: at, s: out })
+            }
+            beats.push(Beat { t: m.dur, s: gu_cut(v3(0.34, 1.16, 0.12), v3(-0.35, 0.05, -1.2), -0.20, 0.84, 0.14) })
+            play(beats, t).shuffling(from, m, t)
+        }
+        3 => {
+            let wind = gu_cut(v3(0.04, 1.14, 0.36), v3(-2.0, 0.0, LEFTWARD), -1.05, 0.80, 0.14)
+            let out = gu_cut(v3(0.32, 1.12, 0.22), v3(-0.80, 0.0, LEFTWARD), -0.25, 0.84, 0.08)
+            let s = play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.45, s: wind }, Beat { t: m.at, s: out }, Beat { t: m.dur, s: out }], t)
+            s.whole.x = sim.TAU * std.f32.smoothstep(m.at * 0.40, m.dur * 0.94, t)
+            let feet = whirled_feet(s)
+            let k = eased(t / 0.09)
+            feet.foot_r = stepped(from.foot_r, feet.foot_r, k)
+            feet.foot_l = stepped(from.foot_l, feet.foot_l, k)
+            feet
+        }
+        _ => {
+            let gather = gu_cut(v3(0.12, 1.16, 0.32), v3(-0.75, 0.60, 0.4), -0.40, 0.70, 0.26)
+            let air = Stance { lift: 0.70, foot_r: v3(-0.24, 0.34, 0.14), foot_l: v3(0.02, 0.30, -0.12), step_r: sim.v2(-0.2, 1.05), step_l: sim.v2(0.2, 0.9), ..gu_cut(v3(-0.02, 1.80, 0.04), v3(0.0, 2.35, 0.0), 0.0, 0.98, -0.34) }
+            let hit = gu_cut(v3(0.42, 1.12, 0.02), v3(0.0, 0.05, 0.0), 0.05, 0.62, 0.62)
+            let rest = gu_cut(v3(0.28, 1.12, 0.14), v3(-0.20, 0.05, 0.3), -0.10, 0.80, 0.28)
+            gather.foot_r = v3(-0.24, 0.10, 0.20)
+            gather.foot_l = v3(0.20, 0.10, -0.18)
+            hit.foot_r = v3(-0.34, 0.12, 0.24)
+            hit.foot_l = v3(0.26, 0.10, -0.22)
+            hit.step_r = sim.v2(-0.5, 0.2)
+            hit.step_l = sim.v2(0.3, 0.0)
+            rest.foot_r = hit.foot_r
+            rest.foot_l = hit.foot_l
+            rest.step_r = hit.step_r
+            rest.step_l = hit.step_l
+            play([Beat { t: 0.0, s: from.unwound(gather) }, Beat { t: m.at * 0.26, s: gather }, Beat { t: m.at * 0.70, s: air }, Beat { t: m.at, s: hit }, Beat { t: m.dur * 0.78, s: hit }, Beat { t: m.dur, s: rest }], t)
+        }
+    }
+}
+
+priv fn gu_skill(ix: u64, m: sim.Move, u: sim.Unit, from: Stance, t: f32) -> Stance {
+    match ix {
+        1 => {
+            // From far on his left it sweeps right round before him and up behind, and his hand draws the souls in.
+            let low = gu_reap()
+            let wind = Stance { free: 1.0, palm: v3(0.40, 1.30, 0.14), hips: v3(-0.04, 0.78, 0.0), foot_r: v3(0.02, 0.10, 0.40), foot_l: v3(-0.10, 0.10, -0.34), step_r: low.step_r, step_l: low.step_l, knees: low.knees, ..gu_cut(v3(0.34, 1.22, -0.10), v3(1.70, 0.05, RIGHTWARD), 0.95, 0.78, 0.14) }
+            let hit = Stance { hips: v3(0.0, 0.68, -0.02), foot_r: v3(0.10, 0.12, 0.66), foot_l: low.foot_l, step_r: low.step_r, step_l: low.step_l, knees: low.knees, free: 1.0, palm: v3(0.52, 1.44, -0.34), roll_l: 1.0, ..gu_cut(v3(0.50, 1.12, 0.12), v3(-0.02, 0.0, RIGHTWARD), 0.05, 0.68, 0.30) }
+            let out = Stance { palm: v3(0.56, 1.46, -0.20), arms: v3(0.10, 1.24, 0.78), aim: v3(-1.40, 0.30, -2.2), ..low }
+            let end = low
+            end.aim.z = low.aim.z - sim.TAU
+            play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.52, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.13, s: out }, Beat { t: m.dur, s: end }], t)
+        }
+        2 => {
+            let plant = gu_grave()
+            let raise = Stance { arms: v3(0.18, 1.32, 0.56), aim: v3(1.25, 1.50, 0.0), hips: v3(-0.02, 0.97, 0.0), palm: v3(0.40, 1.08, -0.34), roll_l: 1.2, ..plant }
+            let set = Stance { palm: v3(0.46, 1.18, -0.36), look: v3(0.0, 0.18, 0.0), chest: v3(0.10, 0.10, 0.0), hips: v3(-0.02, 0.90, 0.0), ..plant }
+            play([Beat { t: 0.0, s: from.unwound(raise) }, Beat { t: m.at * 0.60, s: raise }, Beat { t: m.at, s: set }, Beat { t: m.dur, s: plant }], t)
+        }
+        _ => {
+            // He walks, and it burns where he has been.
+            let s = gu_stalk(u.stride).armed(gu_yoke())
+            let slow = std.f32.sin(t * 2.2)
+            s.palm.y += 0.05 * slow
+            s.palm.z += 0.06 * std.f32.sin(t * 1.5)
+            settled_in(from, t, s, 0.20)
+        }
+    }
+}
+
+/// How Gu Moran stands at this moment of what he is doing. `from` is how he stood when it began.
+pub fn gu_stance(u: sim.Unit, m: sim.Move, from: Stance, time: f32) -> Stance {
+    let man = gu_manner(time)
+    if u.act is .Run {
+        // He glides: the scythe hardly moves, and all the haste is in the hem of his robe.
+        let sway = 0.35 * std.f32.sin((u.stride / RUN_LONG - RUN_DOWN * 0.5) * sim.TAU)
+        return settled_in(from, u.act_t, gu_stalk(u.stride).armed(man.run.swayed(sway * 0.4)), 0.18)
+    }
+    if man.stance(u, from, time) is .Some(s) { return s }
+    match u.act {
+        .Light => gu_light(u.act_ix.to_u64(), m, from, u.act_t)
+        .Heavy => gu_heavy(u.act_ix.to_u64(), m, from, u.act_t)
+        _ => gu_skill(u.act_ix.to_u64(), m, u, from, u.act_t)
+    }
+}
+
+/// A sample of all his stances, for the sculptor to learn what can be seen of him.
+pub fn gu_stances() -> Vec<Stance> {
+    let idle = gu_idle(0.0)
+    let man = gu_manner(0.0)
+    let out: Vec<Stance> = [idle, gu_reap(), gu_grave(), gu_stalk(0.9).armed(gu_yoke())]
+    for k in 0..3u64 { out.push(gu_stalk(0.3 + k.to_f32() * 0.9).armed(man.run)) }
+    for a in [sim.Act.Guard, sim.Act.Stagger, sim.Act.Launched, sim.Act.Down, sim.Act.Dash] {
+        out.push(gu_stance(sim.Unit { act: a, act_t: 0.12, act_dur: 0.6 }, sim.Move {}, idle, 0.0))
+    }
+    for k in 0..4u64 {
+        let m = sim.light_move(5, k.to_u8())
+        out.push(gu_light(k, m, idle, m.at * 0.50))
+        out.push(gu_light(k, m, idle, m.at + 0.11))
+    }
+    let slam = sim.heavy_move(5, 4)
+    out.push(gu_heavy(4, slam, idle, slam.at * 0.70))
+    out.push(gu_heavy(4, slam, idle, slam.at))
+    move out
+}

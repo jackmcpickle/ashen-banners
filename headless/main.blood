@@ -1,4 +1,4 @@
-/// `blood run --release headless.main -- [matches] [first-seed]`
+/// `blood run --release headless.main -- [matches] [first-seed]`, or `-- march` to time the roads.
 namespace headless
 
 pub fn clock(t: f32) -> str {
@@ -9,12 +9,19 @@ pub fn clock(t: f32) -> str {
 
 pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
     let args = std.os.args()
+    if args.len() > 0 && args[0] == "march" { return march()? }
+    let watch = Watch.new()
     let games: u64 = if args.len() > 0 { std.num.parse_u64(args[0]) ?? 1 } else { 1 }
     let seed: u64 = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 1 } else { 1 }
     let jade: u64 = 0
     let kills: Vec<u32> = Vec.filled<u32>(sim.HEROES, 0)
     let deaths: Vec<u32> = Vec.filled<u32>(sim.HEROES, 0)
     let wins: Vec<u32> = Vec.filled<u32>(sim.HEROES, 0)
+    // Per item: bought, carried at the end, and carried by a winner.
+    let bought: Vec<u32> = Vec.filled<u32>(sim.ITEMS, 0)
+    let used: Vec<u32> = Vec.filled<u32>(sim.ITEMS, 0)
+    let carried: Vec<u32> = Vec.filled<u32>(sim.ITEMS, 0)
+    let carried_won: Vec<u32> = Vec.filled<u32>(sim.ITEMS, 0)
     for g in 0..games {
         // Rotate seats so that every champion plays both sides and every lane.
         let picks: [u8; 6] = [0, 1, 2, 3, 4, 5]
@@ -27,12 +34,19 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
         }
         let w = sim.World.new(seed + g, picks, sim.HEROES)
         let t0 = std.perf.now_ns()
+        watch.start()
         let worst: u64 = 0
         let peak: u64 = 0
         while w.winner is .None && w.time < 2700.0 {
             let a = std.perf.now_ns()
             w.step()
             worst = std.num.max(worst, std.perf.now_ns() - a)
+            watch.look(w)
+            for e in w.events {
+                let k = e.ix.to_u64()
+                if e.what is .Bought { bought[k] = bought[k] + 1 }
+                if e.what is .ItemUsed { used[k] = used[k] + 1 }
+            }
             if w.tick % 600 == 0 {
                 let n: u64 = 0
                 for u in w.units { if u.alive { n += 1 } }
@@ -63,10 +77,20 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
             kills[id] = kills[id] + h.kills
             deaths[id] = deaths[id] + h.deaths
             if w.winner is .Some(t) && t == h.team { wins[id] = wins[id] + 1 }
-            if games == 1 { line.push("  ${sim.hero_name(id)} lv${h.level} ${h.kills}/${h.deaths}/${h.assists} KO ${h.kos} forged ${h.forged[0]}${h.forged[1]}${h.forged[2]}\n") }
+            let pack = ""
+            for s in h.items {
+                if s == sim.NO_ITEM { continue }
+                let k = s.to_u64()
+                carried[k] = carried[k] + 1
+                if w.winner is .Some(t) && t == h.team { carried_won[k] = carried_won[k] + 1 }
+                pack.push(", ${sim.item_name(k)}")
+            }
+            if games == 1 { line.push("  ${sim.hero_name(id)} lv${h.level} ${h.kills}/${h.deaths}/${h.assists} KO ${h.kos} gold ${h.gold.to_u64()}$pack\n") }
         }
         std.sys.Stdio.write_out(line)?
     }
     std.sys.Stdio.write_out("Jade won $jade of $games\n")?
     for id in 0..sim.HEROES { std.sys.Stdio.write_out("  ${sim.hero_name(id)}: ${wins[id]} wins  ${kills[id]} kills  ${deaths[id]} deaths\n")? }
+    for k in 0..sim.ITEMS { std.sys.Stdio.write_out("item $k bought ${bought[k]} used ${used[k]} carried ${carried[k]} won ${carried_won[k]}  ${sim.item_name(k)}\n")? }
+    watch.report()?
 }

@@ -97,6 +97,10 @@ pub struct Unit {
     stride: f32 = 0.0
 }
 
+/// Where a blow comes from. Item effects hang on attacks and skills, never on each other.
+@derive(Copy, Eq)
+pub enum Via { Attack, Skill, Item }
+
 @derive(Copy, Eq)
 pub enum ShotKind { Arrow, Bolt, Lance, Ember }
 
@@ -121,6 +125,7 @@ pub struct Shot {
     struck: [Ref; 5] = [NOBODY, NOBODY, NOBODY, NOBODY, NOBODY]
     kind: ShotKind = ShotKind.Arrow
     slow: f32 = 0.0
+    via: Via = Via.Attack
 }
 
 /// Ground that keeps hurting (or healing) whoever stands in it.
@@ -146,6 +151,8 @@ pub struct Zone {
 pub enum What {
     Hit, Crit, Block, Death, HeroDown, Swing, Cast, Shot, Land, LevelUp, Fury
     TowerDown, Secret, SealBroken, TombOpen, BossDown, Shrine, Warp, Wave, Bought, Win
+    /// `ix` is the item.
+    Sold, ItemUsed
 }
 
 /// Something the picture or the sound should react to. Cleared at the start of every step.
@@ -173,6 +180,10 @@ pub struct Orders {
     dash: bool = false
     /// 0 none, 1-2 skills, 3 the fury art.
     skill: u8 = 0
-    /// 0 none, 1 edge, 2 plate, 3 spirit.
+    /// The item to buy, plus one; 0 for none.
     buy: u8 = 0
+    /// The slot to sell, plus one; 0 for none.
+    sell: u8 = 0
+    /// Use the item that has a key.
+    use_item: bool = false
 }

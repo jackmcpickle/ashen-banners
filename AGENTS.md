@@ -6,7 +6,7 @@ A game written in Blood, drawn with Metal. `blood guide` prints the language's c
 
 ```sh
 mise trust && mise install
-mise x -- blood pkg fetch   # the one locked dependency
+mise x -- blood pkg fetch   # the locked dependencies
 mise x -- prek install   # git hooks, once per clone
 ```
 
@@ -14,7 +14,7 @@ mise x -- prek install   # git hooks, once per clone
 
 ## Verify
 
-- `blood test`: the inner loop. A full uncached run takes about 45 seconds.
+- `blood test`: the inner loop. A full uncached run takes one to three minutes, by how busy the Mac is.
 - `mise run verify`: type-check, strict lint, workflow, shell, spelling and secret checks. Run it and `mise run test` before finishing.
 
 Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lint:blood`, which fails on any advice or dead code. Fix findings in the source. `blood-lint.json` allows only `large_copy_struct`, because the code relies on snapshot copies, and lists `sim.Rng` as move-only, because a copied stream would repeat itself.
@@ -25,11 +25,13 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 |---|---|
 | `sim/` | game rules: map, pathing, damage, AI |
 | `scene/` | a match turned into meshes, animation, effects and HUD |
+| `sound/` | effects, instruments, score and mixer, and which events play what |
 | `game/` | the program; native hosts in `game/native` |
 | `headless/` | bot matches without graphics |
-| `tools/` | picture gate, contact sheets and font baker |
+| `tools/` | picture gate, contact sheets, font baker, sound check; `tools/sculpt` makes every model |
+| `assets/` | what those tools made; the game only loads it |
 
-`sim/` is pure and deterministic (same seed, same match) and its package keeps `caps: []`, as `scene/` does. Clocks, files, environment and FFI belong in `game/`.
+`sim/` is pure and deterministic (same seed, same match) and its package keeps `caps: []`, as `scene/` and `sound/` do. Clocks, files, environment and FFI belong in `game/`.
 
 ## Running the game
 
@@ -37,6 +39,16 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 - `ASHEN_SMOKE=secs` opens a real window on the user's screen and plays itself.
 
 `game/main.blood` documents the other capture settings.
+
+A change that isn't meant to be seen should leave captures of the same view identical byte for byte. For one that is, renew `tests/golden` with `sh tools/refs.sh build/refs --write`, never from Metal's own pictures.
+
+## Models
+
+Never edit a file in `assets/` by hand. Change its sculpture in `tools/sculpt` and bake it again: the README has a command for each file, and `tools/sculpt/README.md` the method. A new asset folder needs a line in `tools/app.sh`, or the packed app lacks it.
+
+## Sound
+
+`blood run --release tools.listen.main -- OUTDIR` renders every effect, each piece of music and a whole bot match to WAV and prints their levels. Don't play them aloud unasked. A new event gets its cue in `sound/director.blood`, a new cue its row and recipe in `sound/cues.blood`. `ASHEN_MUTE=1` starts the game silent; captures always are.
 
 ## Languages
 

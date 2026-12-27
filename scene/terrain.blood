@@ -3,11 +3,60 @@ namespace scene
 
 pub const GRID: u64 = 321
 
+/// Props are kept by square of `CELL_M` metres, so that whole squares out of sight cost nothing.
+pub const CELLS: u64 = 20
+pub const CELL_M: f32 = 8.0
+/// About this many metres off, a prop with a simpler `distant` mesh changes to it, over `FADE_M` to each side.
+pub const DISTANT_M: f32 = 33.0
+pub const FADE_M: f32 = 2.5
+
 /// Something planted once and drawn every frame it's in sight.
 @derive(Copy)
-pub struct Prop { mesh: u64, m: Mat, col: V3, glow: f32 = 0.0, r: f32 = 2.0 }
+pub struct Prop {
+    mesh: u64
+    /// A simpler mesh for far away; 0 for none.
+    distant: u64 = 0
+    m: Mat
+    col: V3
+    glow: f32 = 0.0
+    /// Radius that decides whether it's in view.
+    r: f32 = 2.0
+    /// How wide and how high it blocks the view. 0 wide never blocks, and never fades.
+    girth: f32 = 0.0
+    top: f32 = 0.0
+    /// How far off it's still drawn.
+    far: f32 = 125.0
+    /// Size and height of the light round a lamp.
+    halo: f32 = 0.0
+    lamp: f32 = 0.0
+}
 
-pub struct Ground { h: Vec<f32>, props: Vec<Prop> }
+/// `h` is the land, down to the river bed; `walk` is where feet go, which is higher on a bridge and
+/// where the river is too deep to stand in. `starts[c]` is the first prop in square `c`, and one more
+/// marks the end. `vista` lies beyond the edge of the field.
+pub struct Ground { h: Vec<f32>, walk: Vec<f32>, props: Vec<Prop>, vista: Vec<Prop>, starts: Vec<u64>, screens: Vec<Screen> }
+
+/// Something broad and solid that hides what stands behind it: from `a` to `b`, up to `top`.
+@derive(Copy)
+pub struct Screen { a: sim.V2, b: sim.V2, top: f32 }
+
+/// Sorts the props into their squares.
+priv fn Ground.settle(mut g: Ground) {
+    let bins: Vec<Vec<Prop>> = []
+    for _ in 0..CELLS * CELLS { bins.push([]) }
+    for p in g.props {
+        let cx = sim.clampf(p.m.t.x / CELL_M, 0.0, (CELLS - 1).to_f32()).to_u64()
+        let cy = sim.clampf(-p.m.t.z / CELL_M, 0.0, (CELLS - 1).to_f32()).to_u64()
+        bins[cy * CELLS + cx].push(p)
+    }
+    g.props.clear()
+    g.starts.clear()
+    for b in bins {
+        g.starts.push(g.props.len())
+        for p in b { g.props.push(p) }
+    }
+    g.starts.push(g.props.len())
+}
 
 @overflow(wrap)
 priv fn lattice(x: i64, y: i64) -> f32 {
@@ -27,40 +76,65 @@ pub fn noise(x: f32, y: f32) -> f32 {
     sim.mix(sim.mix(lattice(i, j), lattice(i + 1, j), u), sim.mix(lattice(i, j + 1), lattice(i + 1, j + 1), u), v)
 }
 
-priv fn tile_height(t: sim.Tile, x: f32, y: f32) -> f32 {
+priv fn tile_height(t: sim.Tile, x: f32, y: f32, deep: f32) -> f32 {
     let n = noise(x * 0.21, y * 0.21)
     match t {
-        .Cliff => 5.0 + n * 8.0 + noise(x * 0.7, y * 0.7) * 2.5
-        .Forest => 0.55 + n * 1.5
-        .Water => 0.0 - 0.75
-        .Cave => 0.0 - 0.10
+        // Cliffs climb in shoulders from the foot, where crags cover the join.
+        .Cliff => 0.35 + sim.fmin(deep, 4.0) * 0.95 + noise(x * 0.33, y * 0.33) * 1.6 + n * 1.2
+        .Forest => 0.28 + sim.fmin(deep, 4.0) * 0.17 + n * 1.25
+        // Shallows over a shelf of pebbles, then a channel.
+        .Water => -0.60 - sim.fmin(deep, 5.0) * 0.095 - noise(x * 0.33, y * 0.33 + 60.0) * 0.16
+        .Cave => -0.10
         .Court => 0.12
-        .Thicket => 0.15 + n * 0.2
-        .Cracked | .Sealed => 0.1
-        .Road => 0.02 + n * 0.05
-        .Grass => 0.05 + n * 0.22
+        .Thicket => 0.10 + n * 0.2
+        .Cracked | .Sealed | .Rail => 0.1
+        .Road => 0.01 + n * 0.05
+        .Grass => 0.05 + n * 0.24
     }
 }
 
 /// Linear colours, one per kind of ground.
-priv fn tile_color(t: sim.Tile, east: bool) -> V3 {
+priv fn tile_color(t: sim.Tile, cold: bool) -> V3 {
     match t {
-        .Cliff => v3(0.155, 0.135, 0.120)
-        .Forest => if east { v3(0.085, 0.070, 0.030) } else { v3(0.040, 0.078, 0.032) }
-        .Grass => if east { v3(0.170, 0.130, 0.045) } else { v3(0.095, 0.150, 0.045) }
-        .Road => v3(0.255, 0.195, 0.120)
+        .Cliff => if cold { v3(0.135, 0.135, 0.142) } else { v3(0.150, 0.146, 0.132) }
+        .Forest => if cold { v3(0.075, 0.068, 0.050) } else { v3(0.042, 0.072, 0.026) }
+        .Grass => if cold { v3(0.140, 0.122, 0.066) } else { v3(0.085, 0.140, 0.038) }
+        .Road => if cold { v3(0.195, 0.145, 0.105) } else { v3(0.245, 0.190, 0.120) }
         .Water => v3(0.085, 0.095, 0.070)
-        .Court => if east { v3(0.225, 0.185, 0.170) } else { v3(0.215, 0.225, 0.205) }
+        .Court => if cold { v3(0.150, 0.148, 0.150) } else { v3(0.200, 0.205, 0.180) }
         .Thicket => v3(0.060, 0.105, 0.040)
-        .Cave => v3(0.105, 0.110, 0.150)
-        .Cracked | .Sealed => v3(0.12, 0.12, 0.14)
+        .Cave => v3(0.085, 0.092, 0.130)
+        .Cracked | .Sealed | .Rail => v3(0.12, 0.12, 0.14)
     }
 }
 
-priv fn soft_tile(m: sim.Map, x: f32, y: f32) -> sim.Tile {
-    // Wobble the lookup so that tile edges read as natural banks.
-    let p = sim.v2(x + (noise(x * 0.9, y * 0.9 + 40.0) - 0.5) * 1.1, y + (noise(x * 0.9 + 80.0, y * 0.9) - 0.5) * 1.1)
-    m.tile_at(p)
+/// How far each cell lies inside its own kind of ground, in cells: 0 outside, 1 along the edge.
+priv fn depths(map: sim.Map, inside: sim.Tile -> bool) -> Vec<u8> {
+    let d: Vec<u8> = []
+    for t in map.tiles { d.push(if inside(t) { 9 } else { 0 }) }
+    for ring in 1..9u8 {
+        for y in 1..sim.SIZE - 1 {
+            for x in 1..sim.SIZE - 1 {
+                let c = sim.cell(x, y)
+                if d[c] == 9 && (d[c - 1] == ring - 1 || d[c + 1] == ring - 1 || d[c - sim.SIZE] == ring - 1 || d[c + sim.SIZE] == ring - 1) { d[c] = ring }
+            }
+        }
+    }
+    move d
+}
+
+/// How far a place has turned from the green river country, 0, to the cold high ground round either
+/// fortress, 1. Both sides are alike.
+priv fn chill(x: f32, y: f32) -> f32 {
+    let p = sim.v2(x, y)
+    let heart = sim.v2(22.0, 22.0)
+    let d = sim.fmin(p.dist(heart), p.dist(sim.mirror(heart)))
+    std.f32.smoothstep(52.0, 26.0, d + (noise(x * 0.12, y * 0.12) - 0.5) * 14.0)
+}
+
+/// Wobbles a place a little, so that tile edges read as natural banks.
+priv fn wobble(x: f32, y: f32) -> sim.V2 {
+    sim.v2(x + (noise(x * 0.9, y * 0.9 + 40.0) - 0.5) * 1.1, y + (noise(x * 0.9 + 80.0, y * 0.9) - 0.5) * 1.1)
 }
 
 pub fn Ground.at(g: Ground, p: sim.V2) -> f32 {
@@ -70,27 +144,72 @@ pub fn Ground.at(g: Ground, p: sim.V2) -> f32 {
     let j = y.to_u64()
     let u = x - i.to_f32()
     let v = y - j.to_f32()
-    let a = sim.mix(g.h[j * GRID + i], g.h[j * GRID + i + 1], u)
-    let b = sim.mix(g.h[(j + 1) * GRID + i], g.h[(j + 1) * GRID + i + 1], u)
+    let a = sim.mix(g.walk[j * GRID + i], g.walk[j * GRID + i + 1], u)
+    let b = sim.mix(g.walk[(j + 1) * GRID + i], g.walk[(j + 1) * GRID + i + 1], u)
     sim.mix(a, b, v)
+}
+
+/// The colour of the ground at one point, before light.
+priv fn ground_color(map: sim.Map, lanes: Vec<Vec<sim.V2>>, t: sim.Tile, x: f32, y: f32, shore: f32) -> V3 {
+    let e = chill(x, y)
+    let col = tile_color(t, false).mix(tile_color(t, true), e)
+    let broad = noise(x * 0.13 + 7.0, y * 0.13)
+    let fine = noise(x * 0.55, y * 0.55 + 21.0)
+    match t {
+        .Grass | .Forest => {
+            // Patches: sunburnt and lush for Jade, scorched black for Cinder.
+            let lush = v3(0.045, 0.105, 0.030).mix(v3(0.080, 0.082, 0.062), e)
+            let dry = v3(0.165, 0.165, 0.050).mix(v3(0.185, 0.150, 0.075), e)
+            col = col.mix(lush, std.f32.smoothstep(0.52, 0.80, broad) * 0.75).mix(dry, std.f32.smoothstep(0.48, 0.20, broad) * 0.55)
+            col = col.mix(v3(0.120, 0.085, 0.048), std.f32.smoothstep(0.70, 0.92, fine) * 0.55)
+        }
+        .Road => {
+            // Two worn ruts, with a paler crown between them.
+            let d: f32 = 9.0
+            for l in lanes { d = sim.fmin(d, sim.polyline_dist(sim.v2(x, y), l)) }
+            let rut = std.f32.smoothstep(0.55, 0.0, sim.fabs(d - 1.05))
+            col = col.mul(1.08 - rut * 0.34).mix(tile_color(.Grass, false).mix(tile_color(.Grass, true), e), std.f32.smoothstep(2.0, 3.2, d + fine * 0.9) * 0.75)
+            col = col.mix(v3(0.150, 0.120, 0.085), std.f32.smoothstep(0.62, 0.85, broad) * 0.4)
+        }
+        .Court => { col = col.mul(0.80 + fine * 0.35).mix(v3(0.070, 0.105, 0.040).mix(v3(0.085, 0.085, 0.080), e), std.f32.smoothstep(0.60, 0.85, broad) * 0.65) }
+        .Cave => { col = col.mix(v3(0.050, 0.095, 0.105), std.f32.smoothstep(0.45, 0.8, broad) * 0.7) }
+        _ => {}
+    }
+    // Sand and wet mud by the water.
+    if shore < 3.5 && t is .Grass | .Forest | .Road { col = col.mix(v3(0.230, 0.190, 0.120).mix(v3(0.180, 0.150, 0.105), e), std.f32.smoothstep(3.4, 0.8, shore + fine * 1.2) * 0.85) }
+    let _ = map
+    col
 }
 
 /// Builds the ground mesh and scatters the scenery.
 pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
     let raw: Vec<f32> = Vec.with_capacity<f32>(GRID * GRID)
     let tint: Vec<V3> = Vec.with_capacity<V3>(GRID * GRID)
+    let solid = depths(map, |t| t.solid())
+    let cliff = depths(map, |t| t is .Cliff)
+    let wet = depths(map, |t| t is .Water)
+    let dry = depths(map, |t| !(t is .Water))
+    let lanes: Vec<Vec<sim.V2>> = []
+    for lane in 0..sim.LANES { lanes.push(sim.lane_points(lane)) }
     for j in 0..GRID {
         for i in 0..GRID {
             let x = i.to_f32() * 0.5
             let y = j.to_f32() * 0.5
-            let t = soft_tile(map, x, y)
-            raw.push(tile_height(t, x, y))
+            let p = wobble(x, y)
+            let c = sim.cell_of(p)
+            let (along, across) = bridge_place(x, y)
+            let t: sim.Tile = if (sim.fabs(along) < 6.9 && sim.fabs(across) < 3.9) || (in_cove(x, y) && map.tile_at(p).solid()) { .Water } else { map.tile_at(p) }
+            let deep = (match t { .Cliff => cliff[c], .Water => if in_cove(x, y) { 5 } else { std.num.max(wet[c], 1) }, _ => solid[c] }).to_f32()
+            // The paved road lies on level ground.
+            let paved = (sim.fabs(along) > 6.9 && sim.fabs(along) < ROAD_L && sim.fabs(across) < 3.7) || on_quay(x, y)
+            raw.push(if paved { 0.015 } else {
+                footing(tile_height(t, x, y, deep), x, y)
+            })
             // Jade's half is green summer, Cinder's is burnt autumn, blending along the river.
-            let e = std.f32.smoothstep(140.0, 180.0, x + y + (noise(x * 0.12, y * 0.12) - 0.5) * 24.0)
-            tint.push(tile_color(t, false).mix(tile_color(t, true), e))
+            tint.push(ground_color(map, lanes, t, x, y, dry[c].to_f32()))
         }
     }
-    let g = Ground { h: Vec.with_capacity<f32>(GRID * GRID), props: [] }
+    let g = Ground { h: Vec.with_capacity<f32>(GRID * GRID), walk: Vec.with_capacity<f32>(GRID * GRID), vista: [], props: [], starts: [], screens: [] }
     let col: Vec<V3> = Vec.with_capacity<V3>(GRID * GRID)
     let top = (GRID - 1).to_i64()
     for j in 0..GRID.to_i64() {
@@ -104,12 +223,32 @@ pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
                     c = c.add(tint[k])
                 }
             }
-            g.h.push(s / 9.0)
+            let land = s / 9.0
+            g.h.push(land)
+            let (along, across) = bridge_place(i.to_f32() * 0.5, j.to_f32() * 0.5)
+            g.walk.push(if sim.fabs(along) < BRIDGE_L && sim.fabs(across) < BRIDGE_W + 0.10 { bridge_rise(along) + 0.04 } else { sim.fmax(land, RIVER - 0.36) })
             col.push(c.mul(1.0 / 9.0))
         }
     }
+    // Deep in solid ground, and on the bed of the river, one big square does for four. Its edges are pulled straight, so that it
+    // meets finer neighbours without a crack.
+    let half = GRID / 2
+    let coarse: Vec<bool> = Vec.with_capacity<bool>(half * half)
+    for j in 0..half {
+        for i in 0..half {
+            let c = sim.cell(i, j)
+            let deep = (solid[c] >= 3 || wet[c] >= 3) && !in_cove(i.to_f32() + 0.5, j.to_f32() + 0.5)
+            coarse.push(deep)
+            if !deep { continue }
+            let a = j * 2 * GRID + i * 2
+            g.h[a + 1] = (g.h[a] + g.h[a + 2]) * 0.5
+            g.h[a + GRID] = (g.h[a] + g.h[a + GRID * 2]) * 0.5
+            g.h[a + GRID + 2] = (g.h[a + 2] + g.h[a + GRID * 2 + 2]) * 0.5
+            g.h[a + GRID * 2 + 1] = (g.h[a + GRID * 2] + g.h[a + GRID * 2 + 2]) * 0.5
+        }
+    }
     let m = Mesh.new()
-    m.mat = PAINT
+    m.mat = SOIL + PAINTED
     for j in 0..GRID {
         for i in 0..GRID {
             let x = i.to_f32() * 0.5
@@ -122,129 +261,320 @@ pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
             let n = v3(l - r, 1.0, u - d).norm()
             // Steep ground shows rock.
             let steep = std.f32.smoothstep(0.80, 0.55, n.y)
-            m.col = col[k].mix(v3(0.150, 0.128, 0.110), steep).mul(0.82 + noise(x * 0.5, y * 0.5) * 0.36)
-            let _ = m.vert(v3(x, g.h[k], 0.0 - y), n)
+            m.col = col[k].mix(v3(0.150, 0.136, 0.118).mix(v3(0.128, 0.128, 0.136), chill(x, y)), steep).mul(0.86 + noise(x * 0.9, y * 0.9) * 0.28)
+            let _ = m.vert(v3(x, g.h[k], -y), n)
         }
     }
-    for j in 0..GRID - 1 {
-        for i in 0..GRID - 1 {
-            let a = (j * GRID + i).to_u32()
+    for j in 0..(GRID - 1) / 2 {
+        for i in 0..(GRID - 1) / 2 {
+            let a = (j * 2 * GRID + i * 2).to_u32()
             let w = GRID.to_u32()
-            for k in [a, a + 1, a + w + 1, a, a + w + 1, a + w] { m.idx.push(k) }
+            if coarse[j * (GRID / 2) + i] {
+                for k in [a, a + 2, a + w * 2 + 2, a, a + w * 2 + 2, a + w * 2] { m.idx.push(k) }
+                continue
+            }
+            for b in [a, a + 1, a + w, a + w + 1] { for k in [b, b + 1, b + w + 1, b, b + w + 1, b + w] { m.idx.push(k) } }
         }
     }
-    scatter(map, mut g)
+    let taken = Vec.filled<bool>(sim.SIZE * sim.SIZE, false)
+    ford(map, mut g, mut taken)
+    roadside(map, mut g, mut taken)
+    for jade in [true, false] {
+        ramparts(map, mut g, mut taken, jade)
+        crane_court(mut g, mut taken, jade)
+    }
+    secrets(map, mut g, mut taken)
+    scatter(map, mut g, taken, solid, wet, dry)
+    g.settle()
     (move g, move m)
 }
 
-priv fn scatter(map: sim.Map, mut g: Ground) {
-    let r = sim.Rng.new(4243)
-    for c in 0..sim.SIZE * sim.SIZE {
-        let p = sim.cell_center(c).add(sim.v2(r.span(0.0 - 0.4, 0.4), r.span(0.0 - 0.4, 0.4)))
-        let roll = r.unit()
-        let size = r.span(0.8, 1.35)
-        let turn = r.span(0.0, sim.TAU)
-        let shade = r.span(0.75, 1.25)
-        let east = p.x + p.y + (noise(p.x * 0.12, p.y * 0.12) - 0.5) * 24.0 > 160.0
-        let base = Mat.at(lift(p, g.at(p) - 0.12)).rot_y(turn)
-        match map.tiles[c] {
-            .Forest => {
-                if roll < 0.20 {
-                    let col = if east { v3(0.085, 0.085, 0.035) } else { v3(0.028, 0.085, 0.040) }
-                    g.props.push(Prop { mesh: M_PINE, m: base.scale(size, size * 1.15, size), col: col.mul(shade), r: 5.0 })
-                } else if roll < 0.36 {
-                    let col = if east { if shade > 1.05 { v3(0.36, 0.10, 0.02) } else { v3(0.30, 0.17, 0.03) } } else { v3(0.075, 0.165, 0.040) }
-                    g.props.push(Prop { mesh: M_MAPLE, m: base.scale(size, size, size), col: col.mul(shade), r: 4.0 })
-                } else if roll < 0.44 {
-                    g.props.push(Prop { mesh: M_BAMBOO, m: base.scale(size, size, size), col: v3(0.10, 0.20, 0.05).mul(shade), r: 5.0 })
-                } else if roll < 0.60 {
-                    g.props.push(Prop { mesh: M_BUSH, m: base.scale(size, size, size), col: (if east { v3(0.16, 0.10, 0.03) } else { v3(0.05, 0.11, 0.035) }).mul(shade), r: 1.5 })
-                } else if roll < 0.66 {
-                    g.props.push(Prop { mesh: M_ROCK, m: base.scale(size, size, size), col: v3(0.17, 0.16, 0.15).mul(shade), r: 1.5 })
-                }
-            }
-            // Thicket looks like undergrowth but lets you through: the only clue to a hidden way.
-            .Thicket => {
-                if roll < 0.75 { g.props.push(Prop { mesh: M_BUSH, m: base.scale(size * 1.05, size * 1.3, size * 1.05), col: v3(0.055, 0.14, 0.045).mul(shade), r: 1.6 }) }
-                else { g.props.push(Prop { mesh: M_BAMBOO, m: base.scale(size, size, size), col: v3(0.10, 0.22, 0.06).mul(shade), r: 5.0 }) }
-            }
-            .Cliff => {
-                if roll < 0.05 { g.props.push(Prop { mesh: M_PINE, m: base.scale(size, size * 1.2, size), col: v3(0.030, 0.070, 0.038).mul(shade), r: 5.0 }) }
-                else if roll < 0.10 { g.props.push(Prop { mesh: M_ROCK, m: base.scale(size * 2.2, size * 2.4, size * 2.0), col: v3(0.16, 0.14, 0.125).mul(shade), r: 3.5 }) }
-            }
-            .Grass => {
-                let edge = map.lanes[c] == 0
-                if edge && roll < 0.05 { g.props.push(Prop { mesh: M_BUSH, m: base.scale(size * 0.5, size * 0.5, size * 0.5), col: (if east { v3(0.20, 0.12, 0.03) } else { v3(0.07, 0.15, 0.04) }).mul(shade), r: 1.0 }) }
-            }
-            .Water => {
-                if roll < 0.02 { g.props.push(Prop { mesh: M_ROCK, m: Mat.at(lift(p, 0.0 - 0.75)).rot_y(turn).scale(size * 0.7, size * 0.9, size * 0.7), col: v3(0.12, 0.13, 0.13).mul(shade), r: 1.5 }) }
-            }
-            .Cave => {
-                if roll < 0.02 { g.props.push(Prop { mesh: M_ROCK, m: base.scale(size * 0.4, size * 0.4, size * 0.4), col: v3(0.13, 0.13, 0.17).mul(shade), r: 1.0 }) }
-            }
-            _ => {}
+/// Metres to the nearest of the three crossings.
+priv fn from_ford(p: sim.V2) -> f32 { sim.fmin(p.dist(sim.v2(80.0, 80.0)), sim.fmin(p.dist(BEND), p.dist(sim.mirror(BEND)))) }
+
+/// Keeps the scatter from growing through something placed at `p`.
+priv fn claim(mut taken: Vec<bool>, p: sim.V2, r: f32) {
+    for y in sim.coord(p.y - r)..sim.coord(p.y + r) + 1 {
+        for x in sim.coord(p.x - r)..sim.coord(p.x + r) + 1 {
+            let c = sim.cell(x, y)
+            if sim.cell_center(c).dist(p) <= r + 0.3 { taken[c] = true }
         }
     }
-    // Lanterns along the roads burn in the colour of whoever's half they stand in.
+}
+
+pub fn Ground.mat(g: Ground, p: sim.V2, turn: f32, sink: f32) -> Mat { Mat.at(lift(p, g.at(p) - sink)).rot_y(turn) }
+
+/// Lamps burn amber on both sides, and coals a deeper orange. Only flags, doors, roofs and the towers'
+/// own fires show whose ground it is.
+priv fn lamp_color(kind: u64) -> V3 { if kind == M_BRAZIER { v3(1.0, 0.36, 0.09) } else { v3(1.0, 0.52, 0.17) } }
+
+priv fn Ground.lamp(mut g: Ground, kind: u64, p: sim.V2, turn: f32) {
+    let high: f32 = if kind == M_POST_LAMP { 2.22 } else if kind == M_BRAZIER { 1.25 } else { 1.42 }
+    g.props.push(Prop { mesh: kind, m: g.mat(p, turn, 0.0), col: lamp_color(kind), r: 2.6, girth: 0.25, top: 2.4, far: 95.0, halo: if kind == M_BRAZIER { 1.5 } else { 1.2 }, lamp: high })
+}
+
+/// What stands along the roads. Each lane has its own trade: the western one is a pilgrims' way of
+/// shrines and stone lanterns, the middle one a war road, the southern one runs past farms.
+/// Anything that looks solid goes on solid ground, off the verge.
+priv fn roadside(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
     for lane in 0..sim.LANES {
         let pts = sim.lane_points(lane)
-        let run: f32 = 0.0
+        let run: u64 = 0
         for k in 1..pts.len() {
             let d = pts[k].sub(pts[k - 1])
             let n = d.norm()
+            let across = sim.v2(-n.y, n.x)
             let l = d.length()
-            let at: f32 = 6.0
+            let at: f32 = 5.0
             while at < l {
-                run += 1.0
-                let side: f32 = if (run.to_u64()) % 2 == 0 { 4.6 } else { 0.0 - 4.6 }
-                let p = pts[k - 1].add(n.mul(at)).add(sim.v2(0.0 - n.y, n.x).mul(side))
-                let jade = p.x + p.y < 160.0
+                run += 1
+                let side: f32 = if run % 2 == 0 { 1.0 } else { -1.0 }
+                let p = pts[k - 1].add(n.mul(at)).add(across.mul(side * 4.7))
                 let t = map.tile_at(p)
-                if !(t is .Court | .Road | .Water) && !t.solid() {
-                    g.props.push(Prop { mesh: M_LANTERN, m: Mat.at(lift(p, g.at(p))).rot_y(n.angle()), col: if jade { v3(0.35, 1.0, 0.62) } else { v3(1.0, 0.42, 0.14) }, r: 2.0 })
+                if run % 2 == 0 && from_ford(p) > 24.0 && !(t is .Court | .Road | .Water) && !t.solid() {
+                    g.lamp([M_LANTERN, M_BRAZIER, M_POST_LAMP][lane], p, n.angle() + (if lane == 2 { side * 1.57 } else { 0.0 }))
+                    claim(mut taken, p, 0.5)
                 }
-                at += 11.0
+                // The other side of the road, back among the trees.
+                let far: f32 = if lane == 0 { 6.7 } else { 7.1 }
+                let q = pts[k - 1].add(n.mul(at + 2.6)).sub(across.mul(side * far))
+                let open = from_ford(q) < 27.0 || !map.tile_at(q).solid() || !map.tile_at(q.add(n)).solid() || !map.tile_at(q.sub(n)).solid()
+                if !open {
+                    let faces = n.angle() + side * sim.PI * 0.5
+                    let what: u64 = match lane { 0 => [M_SHRINE, M_GUARDIAN, M_SHRINE, M_RUIN][run / 2 % 4], 1 => [M_STAKES, M_RELICS, M_CART, M_STAKES, M_BANNER][run / 2 % 5], _ => [M_RICK, M_CART, M_LOG, M_RICK][run / 2 % 4] }
+                    let col = if what == M_SHRINE { lamp_color(what) } else if what == M_BANNER { v3(0.16, 0.13, 0.10) } else if what == M_LOG { v3(0.075, 0.130, 0.040) } else { v3(0.24, 0.235, 0.225) }
+                    let size: f32 = if what == M_GUARDIAN { 0.85 } else if what == M_RUIN { 0.8 } else { 1.0 }
+                    let turn: f32 = if what == M_CART || what == M_LOG { faces + 1.9 } else { faces }
+                    g.props.push(Prop { mesh: what, m: g.mat(q, turn, 0.10).scale(size, size, size), col, r: 3.5, far: 85.0, girth: if what == M_BANNER { 0.4 } else { 1.0 }, top: if what == M_BANNER { 5.2 } else { 2.4 }, halo: if what == M_SHRINE { 0.9 } else { 0.0 }, lamp: 1.1 })
+                    claim(mut taken, q, 1.5)
+                }
+                at += 6.0
             }
         }
     }
-    for t in 0..2u64 {
-        let jade = t == 0
-        let col = team_color(if jade { .Jade } else { .Cinder })
-        for lane in 0..sim.LANES {
-            let pts = sim.lane_points(lane)
-            let a = if jade { pts[0] } else { pts[pts.len() - 1] }
-            let b = if jade { pts[1] } else { pts[pts.len() - 2] }
-            let n = b.sub(a).norm()
-            let p = a.add(n.mul(16.5))
-            g.props.push(Prop { mesh: M_GATE, m: Mat.at(lift(p, g.at(p))).rot_y(n.angle()), col, r: 8.0 })
-            for s in 0..2u64 {
-                let side: f32 = if s == 0 { 6.6 } else { 0.0 - 6.6 }
-                let q = a.add(n.mul(14.0)).add(sim.v2(0.0 - n.y, n.x).mul(side))
-                g.props.push(Prop { mesh: M_BANNER, m: Mat.at(lift(q, g.at(q))).rot_y(n.angle()), col, r: 5.0 })
-            }
-        }
-        let f = sim.fountain(if jade { .Jade } else { .Cinder })
-        g.props.push(Prop { mesh: M_WELL, m: Mat.at(lift(f, g.at(f))), col: col.mul(1.3), glow: 0.4, r: 3.0 })
-        let well = if jade { sim.MOONWELL } else { sim.mirror(sim.MOONWELL) }
-        g.props.push(Prop { mesh: M_WELL, m: Mat.at(lift(well, g.at(well))), col: v3(0.45, 0.72, 1.25), glow: 0.5, r: 3.0 })
-        ruins(mut g, well, 3.6, 6)
-        let gate = if jade { sim.PASSAGE } else { sim.mirror(sim.PASSAGE) }
-        ruins(mut g, gate, 2.7, 4)
-    }
-    ruins(mut g, sim.TOMB, 7.0, 10)
 }
 
-priv fn ruins(mut g: Ground, c: sim.V2, r: f32, n: u64) {
+/// The hidden places: moonwells ringed with crystal, a tomb among broken columns, the drowned way.
+priv fn secrets(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
+    let moon = v3(0.45, 0.72, 1.25)
+    for t in 0..2u64 {
+        let well = if t == 0 { sim.MOONWELL } else { sim.mirror(sim.MOONWELL) }
+        g.props.push(Prop { mesh: M_WELL, m: g.mat(well, 0.0, 0.0), col: moon, glow: 0.5, r: 3.0, halo: 3.0, lamp: 0.8 })
+        claim(mut taken, well, 2.4)
+        ring_of(map, mut g, mut taken, well, 5.5, 11, M_SPIKE, v3(0.12, 0.26, 0.48), 0.25)
+        let mouth = if t == 0 { sim.PASSAGE } else { sim.mirror(sim.PASSAGE) }
+        ring_of(map, mut g, mut taken, mouth, 4.1, 7, M_RUIN, v3(1.0, 1.0, 1.0), 0.0)
+        // The mouth itself: dark water that glows.
+        g.props.push(Prop { mesh: M_WELL, m: g.mat(mouth, 0.4, 0.42).scale(0.62, 1.0, 0.62), col: v3(0.10, 0.42, 0.50), glow: 0.4, r: 2.0, halo: 1.6, lamp: 0.6 })
+        claim(mut taken, mouth, 1.6)
+    }
+    ring_of(map, mut g, mut taken, sim.TOMB, 8.9, 15, M_RUIN, v3(1.0, 1.0, 1.0), 0.0)
+    ring_of(map, mut g, mut taken, sim.TOMB, 10.6, 13, M_SPIKE, v3(0.11, 0.105, 0.125), 0.0)
+    ring_of(map, mut g, mut taken, sim.POOL, 9.4, 9, KIT_MESH + K_WILLOW, v3(0.075, 0.150, 0.045), 0.0)
+    for k in 0..5u64 {
+        let q = sim.TOMB.add(sim.from_angle(k.to_f32() * 1.26 + 0.3).mul(5.6))
+        g.props.push(Prop { mesh: M_RELICS, m: g.mat(q, k.to_f32() * 2.0, 0.0), col: v3(1.0, 1.0, 1.0), r: 2.0 })
+    }
+}
+
+/// Stands `n` things in a circle, wherever the ground there is solid.
+priv fn ring_of(map: sim.Map, mut g: Ground, mut taken: Vec<bool>, c: sim.V2, r: f32, n: u64, mesh: u64, col: V3, glow: f32) {
     for k in 0..n {
         let a = (k.to_f32() + 0.5) / n.to_f32() * sim.TAU
-        let p = c.add(sim.from_angle(a).mul(r))
-        let s: f32 = 0.55 + noise(k.to_f32() * 3.7, c.x) * 0.55
-        g.props.push(Prop { mesh: M_RUIN, m: Mat.at(lift(p, g.at(p) - 0.1)).rot_y(a * 3.1).scale(0.8, s, 0.8), col: v3(1.0, 1.0, 1.0), r: 3.0 })
+        let p = c.add(sim.from_angle(a).mul(r + noise(k.to_f32() * 2.3, c.x) * 0.8))
+        if !map.tile_at(p).solid() { continue }
+        let s: f32 = (0.75 + noise(k.to_f32() * 3.7, c.y) * 0.55) * (if mesh == M_SPIKE { 0.5 } else { 1.0 })
+        g.props.push(Prop { mesh, m: g.mat(p, a * 3.1, 0.15).scale(s * 0.95, s * 1.10, s * 0.95), col, glow, r: 5.0, girth: if mesh == KIT_MESH + K_WILLOW { 2.0 } else { 0.8 }, top: if mesh == KIT_MESH + K_WILLOW { 4.9 } else { 3.6 } })
+        claim(mut taken, p, 1.1)
     }
 }
 
-pub fn team_color(t: sim.Team) -> V3 {
-    match t { .Jade => v3(0.045, 0.30, 0.19), .Cinder => v3(0.46, 0.075, 0.030), .Wild => v3(0.35, 0.30, 0.18) }
+priv fn Ground.plant(mut g: Ground, mesh: u64, m: Mat, s: f32, shade: V3) {
+    // Leaves cut from the sheet are flecked with dark, so their colour makes up for it.
+    let col = if mesh == M_PINE || mesh == M_MAPLE || mesh == M_WILLOW || mesh == M_BUSH { shade.mul(1.5) } else { shade }
+    let p: Prop = match mesh {
+        M_PINE => Prop { mesh: KIT_MESH + K_PINE, m, col, r: 5.5 * s, girth: 1.25 * s, top: 7.0 * s }
+        M_MAPLE => Prop { mesh: KIT_MESH + K_MAPLE, m, col, r: 5.0 * s, girth: 2.3 * s, top: 5.8 * s }
+        M_WILLOW => Prop { mesh: KIT_MESH + K_WILLOW, m, col, r: 4.5 * s, girth: 2.0 * s, top: 4.9 * s }
+        M_BAMBOO => Prop { mesh: KIT_MESH + K_BAMBOO + (m.t.x * 7.0).to_u64() % 2, m, col, r: 5.5, girth: 1.2 * s, top: 7.0 * s }
+        M_SNAG => Prop { mesh, m, col, r: 4.0, girth: 0.5, top: 4.8 * s, far: 100.0 }
+        M_BUSH => Prop { mesh: KIT_MESH + K_BUSH, m, col, r: 1.4 * s, girth: 0.75 * s, top: 1.0 * s, far: 85.0 }
+        M_ROCK => Prop { mesh: KIT_MESH + K_BOULDER + (m.t.x * 13.0).to_u64() % 3, m, col: v3(1.0, 1.0, 1.0).mul(col.x / 0.19), r: 1.8 * s, far: if s < 0.3 { 40.0 } else { 100.0 }, girth: if s > 0.8 { s } else { 0.0 }, top: s }
+        M_GRASS => Prop { mesh, m, col, r: 0.7, far: 36.0 }
+        M_FLOWERS => Prop { mesh, m, col, r: 0.7, far: 42.0 }
+        M_FERN => Prop { mesh, m, col, r: 1.0, far: 46.0 }
+        _ => Prop { mesh, m, col, r: 1.8 * s, far: 80.0 }
+    }
+    // Blossom would show as a pink ball, and there's little of it, so it keeps its leaves.
+    let blossom = col.x > col.y
+    if !blossom && p.mesh >= KIT_MESH && far_crown(p.mesh - KIT_MESH) > 0 { p.distant = KIT_MESH + far_crown(p.mesh - KIT_MESH) }
+    g.props.push(p)
+}
+
+/// What's left of the war road's paving: sunk stones that gather along its middle in runs, and break up
+/// toward either end of each.
+priv fn old_paving(map: sim.Map, mut g: Ground, taken: Vec<bool>) {
+    let r = sim.Rng.new(1717)
+    for lane in 0..sim.LANES {
+        let pts = sim.lane_points(lane)
+        let along: f32 = 0.0
+        for k in 1..pts.len() {
+            let d = pts[k].sub(pts[k - 1])
+            let n = d.norm()
+            let s: f32 = 1.0
+            while s < d.length() {
+                along += 2.1
+                // Runs of ten metres or so, with bare road between.
+                let run = noise(along * 0.075, lane.to_f32() * 9.0 + 3.0)
+                if run > (if lane == 1 { 0.42 } else { 0.62 }) {
+                    let p = pts[k - 1].add(n.mul(s)).add(sim.v2(-n.y, n.x).mul(r.span(-0.8, 0.8)))
+                    if map.tile_at(p) is .Road && !taken[sim.cell_of(p)] {
+                        let e = chill(p.x, p.y)
+                        g.props.push(Prop { mesh: KIT_MESH + K_SETTS, m: g.mat(p, n.angle() + r.span(-0.12, 0.12) + (r.next() % 2).to_f32() * sim.PI, 0.0), col: v3(0.215, 0.190, 0.155).mix(v3(0.165, 0.160, 0.158), e).mul(r.span(0.9, 1.1)), r: 1.8, far: 62.0 })
+                    }
+                }
+                s += 2.1
+            }
+        }
+    }
+}
+
+/// Covers a bare slope above the water: stones that jut from it, and roots that hang down it.
+priv fn Ground.bank(mut g: Ground, p: sim.V2, pick: f32, size: f32, hue: f32) {
+    let fall = sim.v2(g.at(sim.v2(p.x - 0.7, p.y)) - g.at(sim.v2(p.x + 0.7, p.y)), g.at(sim.v2(p.x, p.y - 0.7)) - g.at(sim.v2(p.x, p.y + 0.7))).mul(1.0 / 1.4)
+    let steep = fall.length()
+    if steep < 0.42 { return }
+    // Local +x points downhill, and the piece leans with the ground.
+    let m = Mat.at(lift(p, g.at(p))).rot_y(fall.angle()).rot_z(0.0 - std.f32.atan(steep))
+    if pick < 0.46 {
+        let k = size * 0.80
+        g.props.push(Prop { mesh: KIT_MESH + K_BOULDER + (pick * 100.0).to_u64() % 3, m: m.move_by(0.0, -0.30 * k, 0.0).rot_y(pick * 40.0).scale(k * 1.25, k * 0.72, k), col: v3(0.84, 0.84, 0.80).mul(hue), r: 1.6 * k, far: 85.0 })
+    } else if pick < 0.72 {
+        g.props.push(Prop { mesh: KIT_MESH + K_ROOTS, m: m.scale(size, 1.0, size), col: v3(1.0, 1.0, 1.0), r: 1.4, far: 55.0 })
+    } else if pick < 0.90 { g.plant(M_FERN, m.scale(size, size, size), size, v3(0.062, 0.130, 0.042).mul(hue)) }
+}
+
+/// Everything that grows. Species keep to their own patches, sizes vary, and undergrowth is
+/// thickest along the edge, where solid ground begins.
+priv fn scatter(map: sim.Map, mut g: Ground, taken: Vec<bool>, solid: Vec<u8>, wet: Vec<u8>, dry: Vec<u8>) {
+    old_paving(map, mut g, taken)
+    let r = sim.Rng.new(4243)
+    for c in 0..sim.SIZE * sim.SIZE {
+        let p = sim.cell_center(c).add(sim.v2(r.span(-0.45, 0.45), r.span(-0.45, 0.45)))
+        let roll = r.unit()
+        let pick = r.unit()
+        let turn = r.span(0.0, sim.TAU)
+        let hue = r.span(0.80, 1.22)
+        let size = r.span(0.72, 1.22)
+        if taken[c] || in_cove(p.x, p.y) { continue }
+        let e = chill(p.x, p.y)
+        let cold = r.unit() < e
+        let grove = noise(p.x * 0.085 + 31.0, p.y * 0.085)
+        let patch = noise(p.x * 0.24, p.y * 0.24 + 11.0)
+        let base = g.mat(p, turn, 0.06)
+        if dry[c] > 0 && dry[c] <= 4 && map.tiles[c].solid() && p.dist(sim.v2(80.0, 80.0)) > 13.0 { g.bank(p, pick, size, hue) }
+        let sized = base.scale(size, size * r.span(0.92, 1.12), size)
+        // Greens drift from blue to yellow across a wood; embers from gold to blood.
+        let green = v3(0.036, 0.105, 0.042).mix(v3(0.120, 0.165, 0.032), patch).mul(hue)
+        let bleak = v3(0.034, 0.070, 0.050).mix(v3(0.090, 0.092, 0.050), patch).mul(hue)
+        let leaf = if cold { bleak } else { green }
+        let weed = v3(0.075, 0.140, 0.036).mix(v3(0.200, 0.165, 0.080), e).mul(hue)
+        match map.tiles[c] {
+            .Forest => {
+                let d = solid[c]
+                let near_water = dry[c] <= 4
+                if d >= 5 {
+                    if roll < 0.030 {
+                        let s = size * 0.95
+                        g.props.push(Prop { mesh: KIT_MESH + K_GROVE, distant: KIT_MESH + far_crown(K_GROVE), m: base.scale(s, s * 1.05, s), col: leaf.mul(1.5), r: 6.5, girth: 4.8, top: 5.8 })
+                    }
+                    continue
+                }
+                let thick: f32 = if d == 1 { 0.022 } else { 0.046 + patch * 0.046 }
+                if roll < thick {
+                    let s = size * (if d <= 2 { 0.86 } else { 1.10 })
+                    let m = base.scale(s, s * r.span(0.90, 1.18), s)
+                    if near_water && pick < 0.45 && !cold { g.plant(M_WILLOW, m, s, v3(0.085, 0.150, 0.042).mul(hue)) }
+                    else if cold {
+                        if pick < 0.12 { g.plant(M_SNAG, m, s, bleak) }
+                        else { g.plant(M_PINE, m, s, v3(0.028, 0.066, 0.050).mul(hue)) }
+                    }
+                    else if grove > 0.56 && from_ford(p) > 36.0 { g.plant(M_PINE, m, s, v3(0.026, 0.082, 0.046).mul(hue)) }
+                    // Plum blossom near home.
+                    else if pick < 0.20 { g.plant(M_MAPLE, m.scale(0.85, 0.85, 0.85), s * 0.85, v3(0.62, 0.27, 0.34).mul(hue)) }
+                    else { g.plant(M_MAPLE, m, s, green) }
+                }
+                else if !cold && grove < 0.36 && roll < 0.30 { g.plant(M_BAMBOO, sized, size, v3(0.095, 0.190, 0.045).mul(hue)) }
+                else if d <= 2 {
+                    if roll < 0.26 { g.plant(M_BUSH, sized, size, leaf.mul(0.85)) }
+                    else if roll < 0.52 { g.plant(M_FERN, sized, size, weed) }
+                    else if roll < 0.60 { g.plant(M_ROCK, base.scale(size * 0.62, size * 0.62, size * 0.62), size * 0.62, v3(0.200, 0.192, 0.172).mix(v3(0.145, 0.145, 0.152), e).mul(hue)) }
+                    else if roll < 0.90 { g.plant(M_GRASS, base.scale(size * 1.25, size * 1.45, size * 1.25), size, weed) }
+                }
+                else if roll < 0.11 { g.plant(M_BUSH, sized, size, leaf.mul(0.7)) }
+                else if roll < 0.114 { g.plant(M_LOG, sized, size, v3(0.075, 0.130, 0.040)) }
+                else if roll < 0.30 { g.plant(M_FERN, sized, size, weed.mul(0.85)) }
+            }
+            // Thicket looks like undergrowth but lets you through: the only clue to a hidden way.
+            .Thicket => {
+                if roll < 0.52 { g.plant(M_BUSH, base.scale(size * 0.95, size * 1.15, size * 0.95), size, v3(0.060, 0.150, 0.045).mul(hue)) }
+                else if roll < 0.70 { g.plant(M_BAMBOO, sized, size, v3(0.100, 0.220, 0.060).mul(hue)) }
+                else { g.plant(M_FERN, sized.scale(1.3, 1.3, 1.3), size, v3(0.075, 0.170, 0.050).mul(hue)) }
+            }
+            .Cliff => {
+                let d = solid[c]
+                let stone = v3(0.185, 0.178, 0.160).mix(v3(0.130, 0.130, 0.138), e).mul(0.90 + patch * 0.22)
+                let s = r.span(0.78, 1.16)
+                if d == 2 && roll < 0.40 || d == 4 && roll < 0.16 {
+                    // Rooted at the lowest ground it covers, or its downhill side would hang in the air.
+                    let low = g.at(p)
+                    for k in 0..6u64 { low = sim.fmin(low, g.at(p.add(sim.from_angle(k.to_f32() * 1.047).mul(1.7)))) }
+                    let m = Mat { t: v3(base.t.x, low - 0.15, base.t.z), ..base }
+                    g.props.push(Prop { mesh: KIT_MESH + K_PEAK + r.next() % 3, m: m.scale(s * 0.085, s * r.span(0.055, 0.085), s * 0.085), col: v3(1.0, 1.0, 1.0), r: 5.0 * s, girth: 2.4 * s, top: 8.0 * s })
+                }
+                else if d > 2 && roll < 0.16 { g.plant(M_PINE, sized, size, v3(0.026, 0.072, 0.042).mix(v3(0.028, 0.060, 0.048), e).mul(hue)) }
+                else if d == 1 && roll < 0.22 { g.plant(M_ROCK, base.move_by(0.0, -0.25, 0.0).scale(size * 0.7, size * 0.7, size * 0.7), size, stone) }
+                else if d == 1 && roll < 0.60 { g.plant(M_GRASS, sized.scale(1.2, 1.4, 1.2), size, weed) }
+                else if d <= 2 && roll < 0.55 { g.plant(M_BUSH, sized, size, leaf.mul(0.75)) }
+            }
+            .Grass => {
+                let verge = map.lanes[c] != 0
+                if patch > 0.62 && roll < 0.34 {
+                    let bloom = if cold { v3(0.70, 0.70, 0.74) } else if grove > 0.5 { v3(0.80, 0.78, 0.66) } else if grove > 0.4 { v3(0.78, 0.55, 0.08) } else { v3(0.30, 0.34, 0.80) }
+                    g.plant(M_FLOWERS, sized, size, bloom.mul(hue))
+                }
+                else if roll < (if verge { 0.52 } else { 0.40 }) + patch * 0.38 { g.plant(M_GRASS, sized, size, weed) }
+                else if roll > 0.985 { g.plant(M_ROCK, base.scale(size * 0.24, size * 0.20, size * 0.24), 0.3, v3(0.200, 0.190, 0.170).mul(hue)) }
+                if dry[c] == 1 && pick < 0.40 { g.plant(M_REEDS, sized, size, v3(0.120, 0.170, 0.050).mix(v3(0.240, 0.200, 0.095), e).mul(hue)) }
+            }
+            .Road => {
+                if roll < 0.030 { g.plant(M_ROCK, base.scale(size * 0.13, size * 0.09, size * 0.13), 0.2, v3(0.230, 0.200, 0.160).mul(hue)) }
+            }
+            .Water => {
+                // Pebbles over the shelf, where the water is clear.
+                if wet[c] <= 4 && c % 2 == (c / sim.SIZE) % 2 && pick < 0.85 { g.props.push(Prop { mesh: KIT_MESH + K_PEBBLES, m: Mat.at(lift(p, sim.fmax(g.h[(p.y * 2.0).to_u64() * GRID + (p.x * 2.0).to_u64()], -3.0) + 0.02)).rot_y(turn).scale(0.8, 1.0, 0.8), col: v3(1.0, 1.0, 1.0), r: 1.6, far: 46.0 }) }
+                let still = p.x + p.y < 172.0 && patch > 0.60 && p.dist(sim.v2(80.0, 80.0)) > 18.0
+                let m = Mat.at(lift(p, RIVER - 0.35)).rot_y(turn)
+                if roll < 0.030 { g.plant(M_ROCK, m.scale(size * 0.75, size * 0.95, size * 0.75), size, v3(0.125, 0.130, 0.128).mul(hue)) }
+                else if wet[c] == 1 && roll < 0.24 { g.plant(M_REEDS, Mat.at(lift(p, RIVER - 0.17)).rot_y(turn).scale(size, size, size), size, v3(0.100, 0.165, 0.050).mix(v3(0.240, 0.200, 0.095), e).mul(hue)) }
+                else if still && roll < 0.33 { g.plant(M_LILIES, Mat.at(lift(p, RIVER + 0.018)).rot_y(turn).scale(size, 1.0, size), size, v3(0.055, 0.150, 0.045).mul(hue)) }
+            }
+            .Cave => {
+                // Pale flowers that keep their own light.
+                if roll < 0.10 + patch * 0.10 {
+                    g.plant(M_FLOWERS, sized, size, v3(0.18, 0.42, 0.72).mul(hue))
+                    let last = g.props.len() - 1
+                    g.props[last].glow = 0.9
+                }
+                else if roll > 0.94 { g.plant(M_ROCK, base.scale(size * 0.30, size * 0.26, size * 0.30), 0.4, v3(0.130, 0.132, 0.165).mul(hue)) }
+                else if roll > 0.80 { g.plant(M_FERN, sized.scale(0.7, 0.7, 0.7), size, v3(0.045, 0.110, 0.095).mul(hue)) }
+            }
+            .Court => { if roll < 0.30 { g.plant(M_GRASS, sized.scale(0.8, 0.7, 0.8), size, weed) } }
+            // The bridge's own rails stand here.
+            .Rail => {}
+            .Cracked | .Sealed => { if roll < 0.5 { g.plant(M_ROCK, sized, size, v3(0.20, 0.19, 0.19).mul(hue)) } }
+        }
+    }
 }
 
 /// The battlefield as a picture for the minimap. Hidden places stay dark until found.
@@ -256,8 +586,8 @@ pub fn map_picture(map: sim.Map, found: u32) -> Vec<u8> {
             let s = map.secret[c].to_u32()
             let t = map.tiles[c]
             let hidden = (s > 0 && found & (1u32 << s) == 0) || (s == 0 && t is .Cave | .Thicket | .Cracked | .Sealed)
-            let east = x + sim.SIZE - 1 - row > 160
-            let k = if hidden { tile_color(.Forest, east) } else { tile_color(t, east) }
+            let cold = chill(x.to_f32(), (sim.SIZE - 1 - row).to_f32()) > 0.5
+            let k = if hidden { tile_color(.Forest, cold) } else { tile_color(t, cold) }
             if t is .Water && !hidden { k = v3(0.03, 0.12, 0.16) }
             if t is .Cliff { k = v3(0.035, 0.033, 0.035) }
             for v in [k.x, k.y, k.z] { out.push(sim.clampf(v * 255.0 * 1.2, 0.0, 255.0).to_u8()) }
@@ -265,4 +595,226 @@ pub fn map_picture(map: sim.Map, found: u32) -> Vec<u8> {
         }
     }
     move out
+}
+
+/// Heading of the middle road where it crosses the river, at the centre of the map.
+const FORD_YAW: f32 = 0.5667
+
+/// Where a place lies in the bridge's own frame: metres along it from the middle, and across it.
+pub fn bridge_place(x: f32, y: f32) -> (f32, f32) {
+    let d = sim.v2(x - 80.0, y - 80.0)
+    let n = sim.from_angle(FORD_YAW)
+    (d.dot(n), d.dot(sim.v2(-n.y, n.x)))
+}
+
+/// The open bank at the bridge's corners, along the road and across it, with room for a body.
+const BANK_LONG: f32 = 14.6
+const BANK_WIDE: f32 = 7.9
+
+/// The middle of the little creek beside the western quay.
+const CREEK: sim.V2 = sim.V2 { x: 46.4, y: 128.0 }
+
+/// A still backwater beside the crossing on each side, dug out of solid ground, where a junk lies at
+/// its jetty. Nobody can walk there; the jetty marks the line.
+priv fn in_cove(x: f32, y: f32) -> bool {
+    for t in 0..2u64 {
+        let p = if t == 0 { sim.v2(x, y) } else { sim.mirror(sim.v2(x, y)) }
+        let d = p.sub(sim.v2(80.0, 80.0))
+        let along = d.dot(sim.v2(-0.832, 0.555))
+        let out = d.dot(sim.v2(0.555, 0.832))
+        let a = (along - 10.2) / 6.4
+        let b = (out - 9.8) / 4.6
+        // It keeps clear of the bank beside the bridge, which is walked on.
+        let (s, off) = bridge_place(x, y)
+        let bank = sim.fabs(s) < BANK_LONG && sim.fabs(off) < BANK_WIDE
+        if out > 5.6 && a * a + b * b < 1.0 && !bank { return true }
+        // A smaller one where each outer lane passes the river's head. Both are the same turned about.
+        let e = (if t == 0 { sim.v2(x, y) } else { sim.mirror(sim.v2(x, y)) }).sub(CREEK)
+        let c = e.dot(sim.v2(0.774, -0.633)) / 3.9
+        let f = e.dot(sim.v2(0.633, 0.774)) / 3.6
+        if c * c + f * f < 1.0 { return true }
+    }
+    false
+}
+
+/// The crossing of the middle road: the bridge, its paved approaches, flags, boulders, and a junk in
+/// the backwater to either side. Everything is laid out for Jade's bank and mirrored for Cinder's.
+priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
+    let r = sim.Rng.new(5150)
+    let plain = v3(1.0, 1.0, 1.0)
+    let mid = sim.v2(80.0, 80.0)
+    let n = sim.from_angle(FORD_YAW)
+    let across = sim.v2(-n.y, n.x)
+    g.props.push(Prop { mesh: KIT_MESH + K_BRIDGE, m: Mat.at(lift(mid, 0.0)).rot_y(FORD_YAW), col: plain, r: 12.0 })
+    let deck = Mat.at(lift(mid, 0.0)).rot_y(FORD_YAW)
+    for piece in [K_ROAD, K_WALLS] { g.props.push(Prop { mesh: KIT_MESH + piece, m: deck, col: plain, r: 27.0 }) }
+    for (piece, m) in bridge_stones() { g.props.push(Prop { mesh: KIT_MESH + piece, m: deck.mul(m), col: plain, r: 1.4 }) }
+    for k in 0..23u64 { claim(mut taken, mid.add(n.mul(k.to_f32() - 11.0)), 3.7) }
+    for t in 0..2u64 {
+        let k: f32 = if t == 0 { -1.0 } else { 1.0 }
+        let flag = team_color(if t == 0 { .Jade } else { .Cinder })
+        for i in 0..16u64 { claim(mut taken, mid.add(n.mul(k * (11.0 + i.to_f32()))), 3.3) }
+        for (s, out) in [(11.9f32, 4.5f32), (11.9, -4.5), (19.0, 5.9), (19.0, -5.9), (25.5, 6.1), (25.5, -6.1)] {
+            let p = mid.add(n.mul(k * s)).add(across.mul(out))
+            g.props.push(Prop { mesh: KIT_MESH + pennant_of(t == 0), m: g.mat(p, FORD_YAW + (if t == 0 { 0.35 } else { sim.PI - 0.35 }), 0.0), col: flag, r: 3.0, girth: 0.6, top: 4.3 })
+            claim(mut taken, p, 0.6)
+        }
+        // The backwater: `a` metres up the river from the road, `o` metres out from midstream.
+        let up = sim.v2(-0.832, 0.555).mul(0.0 - k)
+        let side = sim.v2(0.555, 0.832).mul(0.0 - k)
+        let yaw = up.angle()
+        for i in 0..2u64 {
+            let p = mid.add(up.mul(8.4 + i.to_f32() * 4.0)).add(side.mul(7.55))
+            g.props.push(Prop { mesh: KIT_MESH + K_DOCK, m: Mat.at(lift(p, 0.10)).rot_y(yaw), col: plain, r: 3.0 })
+            claim(mut taken, p, 1.6)
+        }
+        let berth = mid.add(up.mul(10.6)).add(side.mul(10.4))
+        let afloat = Mat.at(lift(berth, RIVER + 0.02)).rot_y(yaw + sim.PI).scale(1.12, 1.12, 1.12)
+        for piece in [if t == 0 { K_JUNK } else { K_JUNK_C }, K_HULL] { g.props.push(Prop { mesh: KIT_MESH + piece, m: afloat, col: flag, r: 7.0, girth: 2.4, top: 6.5 }) }
+        for (a, o, s) in [(2.2f32, 8.4f32, 1.25f32), (1.0, 7.0, 0.85), (16.2, 7.6, 1.35), (15.4, 9.4, 0.95), (17.4, 9.0, 0.8), (3.4, 12.6, 1.5), (13.6, 13.6, 1.4), (8.4, 14.6, 1.1)] {
+            let p = mid.add(up.mul(a)).add(side.mul(o))
+            if !map.tile_at(p).solid() { continue }
+            g.props.push(Prop { mesh: KIT_MESH + K_BOULDER + r.next() % 3, m: Mat.at(lift(p, sim.fmax(g.at(p), RIVER) - 0.25)).rot_y(r.span(0.0, 6.0)).scale(s * 1.1, s, s), col: plain, r: 2.0, girth: s, top: s })
+            claim(mut taken, p, s)
+        }
+        let islet = mid.add(up.mul(3.6)).add(side.mul(14.4))
+        g.props.push(Prop { mesh: KIT_MESH + K_CLOUD_PINE, m: g.mat(islet, 1.0, 0.1).scale(1.25, 1.25, 1.25), col: if t == 0 { v3(0.050, 0.135, 0.060) } else { v3(0.075, 0.115, 0.050) }, r: 5.0, girth: 2.2, top: 5.0 })
+        claim(mut taken, islet, 1.6)
+        for i in 0..3u64 {
+            let p = mid.add(up.mul(6.6 + i.to_f32() * 3.9)).add(side.mul(6.15))
+            g.props.push(Prop { mesh: KIT_MESH + K_BOLLARD, m: Mat.at(lift(p, 0.0)), col: plain, r: 1.0, far: 60.0 })
+        }
+    }
+    // Stones in the shallows round the piers and along the reach on either side: low enough to wade between.
+    for k in 0..64u64 {
+        let s = r.span(-26.0, 26.0)
+        let o = (if r.unit() < 0.5 { -1.0 } else { 1.0f32 }) * r.span(3.4, 6.4)
+        let p = mid.add(sim.v2(-0.832, 0.555).mul(s)).add(sim.v2(0.555, 0.832).mul(o))
+        if !(map.tile_at(p) is .Water) || sim.fabs(p.sub(mid).dot(across)) < 4.4 { continue }
+        let size = 0.22 + r.unit() * r.unit() * 0.42
+        g.props.push(Prop { mesh: KIT_MESH + K_BOULDER + k % 3, m: Mat.at(lift(p, RIVER - 0.16 - size * 0.1)).rot_y(r.span(0.0, 6.0)).scale(size * 1.2, size, size), col: v3(0.92, 0.94, 0.92), r: 1.0, far: 90.0 })
+        if k % 5 == 0 { g.props.push(Prop { mesh: KIT_MESH + K_PLUMES, m: Mat.at(lift(p.add(sim.v2(0.4, 0.3)), RIVER - 0.05)).rot_y(s), col: v3(0.17, 0.25, 0.06), r: 1.4, far: 70.0 }) }
+    }
+    // Banks: boulders and plumes on the last solid step before the water, bamboo behind.
+    for c in 0..sim.SIZE * sim.SIZE {
+        let p = sim.cell_center(c).add(sim.v2(r.span(-0.4, 0.4), r.span(-0.4, 0.4)))
+        let (roll, turn, size) = (r.unit(), r.span(0.0, sim.TAU), r.span(0.55, 1.25))
+        if taken[c] || in_cove(p.x, p.y) || from_ford(p) > 34.0 { continue }
+        let shore: f32 = sim.polyline_dist(p, sim.river_points())
+        if shore < 6.0 || shore > 13.0 || !map.tiles[c].solid() {
+            if shore > 6.0 && shore < 7.6 && !map.tiles[c].solid() && roll < 0.20 && !(map.tiles[c] is .Road) { g.props.push(Prop { mesh: KIT_MESH + K_PLUMES, m: g.mat(p, turn, 0.05).scale(size, size, size), col: v3(0.17, 0.25, 0.06), r: 1.4, far: 70.0 }) }
+            continue
+        }
+        let edge = shore < 7.4
+        if edge && roll < 0.17 {
+            g.props.push(Prop { mesh: KIT_MESH + K_BOULDER + r.next() % 3, m: g.mat(p, turn, 0.28).scale(size * 1.15, size, size), col: plain, r: 1.8, girth: size, top: size })
+            claim(mut taken, p, size * 0.8)
+        } else if edge && roll < 0.42 { g.props.push(Prop { mesh: KIT_MESH + K_PLUMES, m: g.mat(p, turn, 0.05).scale(size, size, size), col: v3(0.17, 0.25, 0.06), r: 1.4, far: 70.0 }) }
+        else if edge && roll < 0.62 { g.props.push(Prop { mesh: KIT_MESH + K_SEDGE, m: g.mat(p, turn, 0.03).scale(1.3, 1.3, 1.3), col: v3(0.130, 0.230, 0.050), r: 0.8, far: 40.0 }) }
+        else if !edge && roll < 0.085 {
+            let s = size * 0.35 + 0.72
+            g.props.push(Prop { mesh: KIT_MESH + K_BAMBOO + r.next() % 2, m: g.mat(p, turn, 0.1).scale(s, s, s), col: v3(0.150, 0.300, 0.045).mul(r.span(0.85, 1.2)), r: 5.5, girth: 1.3, top: 7.0 * s })
+            claim(mut taken, p, 1.1)
+        }
+    }
+    quays(map, mut g, mut taken)
+    vista(mut g)
+}
+
+/// Whether a place lies on the paving of either quay, or close beside it.
+priv fn on_quay(x: f32, y: f32) -> bool {
+    let q = if x + y < 160.0 && x > 90.0 || x > 100.0 && y < 60.0 { sim.mirror(sim.v2(x, y)) } else { sim.v2(x, y) }
+    if q.dist(BEND) > QUAY_L { return false }
+    let pts = sim.lane_points(0)
+    sim.polyline_dist(q, pts) < 3.5
+}
+
+/// The two outer crossings: paving round the bend, a wharf along the water with bollards and a pair of
+/// capped pillars, both sides' flags on their own approach, and a sampan in the creek.
+priv fn quays(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
+    let r = sim.Rng.new(6161)
+    let plain = v3(1.0, 1.0, 1.0)
+    let green = team_color(.Jade)
+    let red = team_color(.Cinder)
+    for t in 0..2u64 {
+        let turn: f32 = if t == 0 { 0.0 } else { sim.PI }
+        g.props.push(Prop { mesh: KIT_MESH + K_QUAY, m: Mat.at(lift(turned(BEND, t), 0.0)).rot_y(turn), col: plain, r: 20.0 })
+        let s = 0.0 - QUAY_L
+        let run: u64 = 0
+        while s < QUAY_L {
+            let (p, yaw) = bend_at(s)
+            let right = sim.from_angle(yaw - sim.PI * 0.5)
+            claim(mut taken, turned(p, t), 3.6)
+            let edge = p.add(right.mul(3.30))
+            // The river lies on the right-hand side here, for as far as there's water below the edge.
+            if map.tile_at(turned(p.add(right.mul(4.4)), t)) is .Water {
+                let m = Mat.at(lift(turned(edge, t), 0.0)).rot_y(yaw + turn)
+                g.props.push(Prop { mesh: KIT_MESH + K_WHARF, m, col: plain, r: 1.4 })
+                if run % 4 == 1 { g.props.push(Prop { mesh: KIT_MESH + K_BOLLARD, m: m.move_by(0.0, 0.05, 0.02).scale(0.9, 0.9, 0.9), col: plain, r: 1.0, far: 60.0 }) }
+                run += 1
+            }
+            s += 1.0
+        }
+        // Pillars and flags at both ends of the paving. The lane runs from Jade's side to Cinder's.
+        for (at, out) in [(-13.0f32, 4.4f32), (-13.0, -4.4), (13.0, 4.4), (13.0, -4.4), (-18.5, 5.8), (18.5, 5.8)] {
+            let (p, yaw) = bend_at(at)
+            let q = turned(p.add(sim.from_angle(yaw + sim.PI * 0.5).mul(out)), t)
+            if map.tile_at(q) is .Water { continue }
+            // Seen from the southern quay the lane runs the other way.
+            let jade = (at < 0.0) == (t == 0)
+            let m = g.mat(q, yaw + turn, 0.0)
+            if sim.fabs(at) < 15.0 { g.props.push(Prop { mesh: KIT_MESH + K_PILLAR, m, col: plain, r: 1.4 }) }
+            else { g.props.push(Prop { mesh: KIT_MESH + pennant_of(jade), m: m.rot_y(if at < 0.0 { 0.3 } else { sim.PI - 0.3 }), col: if jade { green } else { red }, r: 3.0, girth: 0.6, top: 4.3 }) }
+            claim(mut taken, q, 0.7)
+        }
+        for (at, out) in [(-9.0f32, 5.6f32), (9.0, 5.7)] {
+            let (p, yaw) = bend_at(at)
+            let q = turned(p.add(sim.from_angle(yaw + sim.PI * 0.5).mul(out)), t)
+            g.props.push(Prop { mesh: KIT_MESH + pennant_of((at < 0.0) == (t == 0)), m: g.mat(q, yaw + turn + (if at < 0.0 { 0.3 } else { sim.PI - 0.3 }), 0.0), col: if (at < 0.0) == (t == 0) { green } else { red }, r: 3.0, girth: 0.6, top: 4.3 })
+            claim(mut taken, q, 0.7)
+        }
+        // The creek: a boat, a jetty along the line where wading ends, and rocks round its shore.
+        let up = sim.v2(0.774, -0.633)
+        let side = sim.v2(0.633, 0.774)
+        g.props.push(Prop { mesh: KIT_MESH + K_SAMPAN, m: Mat.at(lift(turned(CREEK.add(side.mul(0.3)), t), RIVER + 0.02)).rot_y(up.angle() + turn + 0.12), col: plain, r: 3.0, girth: 1.0, top: 1.6 })
+        g.props.push(Prop { mesh: KIT_MESH + K_DOCK, m: Mat.at(lift(turned(CREEK.add(up.mul(0.5)).sub(side.mul(1.8)), t), 0.0)).rot_y(up.angle() + turn), col: plain, r: 3.0 })
+        for k in 0..9u64 {
+            let a = k.to_f32() * 0.698 + r.span(-0.15, 0.15)
+            let q = turned(CREEK.add(up.mul(std.f32.cos(a) * 4.6)).add(side.mul(std.f32.sin(a) * 4.3)), t)
+            if !map.tile_at(q).solid() { continue }
+            let size = r.span(0.6, 1.25)
+            g.props.push(Prop { mesh: KIT_MESH + K_BOULDER + k % 3, m: Mat.at(lift(q, sim.fmax(g.at(q), RIVER) - 0.25)).rot_y(a * 3.0).scale(size * 1.1, size, size), col: plain, r: 1.8, girth: size, top: size })
+            claim(mut taken, q, size * 0.8)
+        }
+    }
+}
+
+/// The flag that a side plants.
+priv fn pennant_of(jade: bool) -> u64 { if jade { K_PENNANT } else { K_PENNANT_C } }
+
+/// A place on the western side, or the same place turned half round the map for `t` of 1.
+priv fn turned(p: sim.V2, t: u64) -> sim.V2 { if t == 0 { p } else { sim.mirror(p) } }
+
+/// Peaks in the mist beyond the edge of the field. They stand in groups with open sky between: a tall
+/// spire or two with lesser ones about it, near groups large and far ones pale. Falls drop from some.
+priv fn vista(mut g: Ground) {
+    let r = sim.Rng.new(8086)
+    let mid = sim.v2(80.0, 80.0)
+    let plain = v3(1.0, 1.0, 1.0)
+    for k in 0..13u64 {
+        let a = k.to_f32() / 13.0 * sim.TAU + r.span(-0.10, 0.10)
+        let near = k % 3 != 1
+        let d = if near { r.span(116.0, 132.0) } else { r.span(158.0, 178.0) }
+        for j in 0..(if near { 3u64 } else { 4 }) {
+            let off = [0.0f32, 0.15, -0.13, 0.24][j] + r.span(-0.02, 0.02)
+            let p = mid.add(sim.from_angle(a + off).mul(d + r.span(-5.0, 9.0) + (if j > 0 { 7.0 } else { 0.0 })))
+            let s = (if near { r.span(0.44, 0.58) } else { r.span(0.62, 0.84) }) * [1.0f32, 0.62, 0.74, 0.48][j]
+            let which: u64 = if j == 0 && k % 2 == 0 { 1 } else { [0u64, 2, 0, 2][(j + k) % 4] }
+            // The gully faces the field.
+            let turn = if which == 1 { a + off + sim.PI } else { r.span(0.0, 6.2) }
+            let m = Mat.at(lift(p, -5.0)).rot_y(turn).scale(s, s * r.span(0.92, 1.18), s)
+            g.vista.push(Prop { mesh: KIT_MESH + K_SPIRE + which, m, col: plain, r: 70.0 * s })
+            if which == 1 { g.vista.push(Prop { mesh: KIT_MESH + K_FALLS, m, col: plain, r: 50.0 * s }) }
+        }
+    }
 }

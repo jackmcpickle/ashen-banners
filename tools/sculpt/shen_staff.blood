@@ -1,0 +1,129 @@
+/// Shen Yu's bell staff. It lies along +X: a dark shaft with a gold spike at its foot, and at its head an open crescent
+/// in the plane of X and Y, from whose upper horn a bell hangs.
+namespace tools.sculpt
+
+const SHEN_FOOT: f32 = -0.930
+
+fn shen_shaft() -> Raw {
+    let m = solid(Room { lo: v(SHEN_FOOT - 0.150, -0.050, -0.050), hi: v(0.800, 0.050, 0.050), cell: 0.0030, slack: 1.5 }, { p =>
+        let r = shen_len(p.y, p.z)
+        let d = hi(r - SHAFT * 1.30, hi(p.x - 0.700, SHEN_FOOT - p.x))
+        // The spike.
+        let q = (SHEN_FOOT - p.x) / 0.125
+        d = join(d, hi((r - 0.0270 * std.f32.sqrt(hi(1.0 - q, 0.0004)) * (1.0 + 0.4 * q)) * 0.85, hi(SHEN_FOOT - 0.122 - p.x, p.x - SHEN_FOOT)))
+        for c in [[SHEN_FOOT, 0.0300, 0.012], [SHEN_FOOT + 0.045, 0.0268, 0.010], [0.655, 0.0285, 0.040], [0.612, 0.0330, 0.009], [0.700, 0.0350, 0.011], [0.735, 0.0290, 0.034], [0.772, 0.0340, 0.010]] { d = join(d, rim(r - c[1], ab(p.x - c[0]) - c[2], 0.005)) }
+        d
+    })
+    m.paint({ s =>
+        if s.p.x < SHEN_FOOT + 0.056 || s.p.x > 0.602 { return Paint { gloss: 0.42, ..shen_gold(s) } }
+        // Black lacquer over wood, worn along its length. It is metal to the shader, as the gold is.
+        let grain = noise(v(s.p.x * 6.0, s.p.y * 160.0, s.p.z * 160.0))
+        Paint { col: v(0.026, 0.021, 0.034).mul(0.6 + 0.8 * grain + s.edge), mat: scene.METAL, gloss: 0.42 }
+    })
+    m.bind(scene.B_WEAPON)
+    m.care = 1.4
+    m.afar = 1.6
+    move m
+}
+
+/// The crescent, with its clouds, the hook the bell hangs from, and the plume above it.
+fn shen_crescent() -> Raw {
+    let up = v(0.0, 0.0, 1.0)
+    let mid = v(0.985, 0.0, 0.0)
+    let line: Vec<Knot> = []
+    // From the lower horn's tip, round by the shaft, to the upper one, which reaches over the bell.
+    for i in 0..41u64 {
+        let t = i.to_f32() / 40.0
+        let a = mix(-0.62, -5.98, t)
+        let (s, c) = std.f32.sin_cos(a)
+        let r = 0.205 - 0.020 * step(0.75, 1.0, t)
+        let fat = hi(0.0320 * std.f32.pow(std.f32.sin(sat(0.04 + 0.92 * t) * sim.PI), 0.75), 0.0025)
+        line.push(Knot { p: mid.add(v(c * r, s * r, 0.0)), r: fat, q: 0.0085 + 0.35 * fat, up })
+    }
+    let ring_ = polyline(move line)
+    let cloud = ShenCloud.new()
+    let boss = scene.Mat { x: v(0.0, 1.0, 0.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 0.0, 1.0), t: v(0.800, 0.0, 0.0) }
+    let side = scene.Mat { x: v(0.0, 1.0, 0.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 0.0, 1.0), t: v(0.870, 0.182, 0.0) }
+    let leaf: Vec<Curve> = []
+    for k in 0..3u64 {
+        let z = k.to_f32() - 1.0
+        leaf.push(curve([
+            Knot { p: v(1.195, 0.0, 0.0), r: 0.011, q: 0.010, up }
+            Knot { p: v(1.240, 0.022 * z, 0.0), r: 0.017, q: 0.011, up }
+            Knot { p: v(1.282 - 0.010 * ab(z), 0.052 * z, 0.0), r: 0.014, q: 0.009, up }
+            Knot { p: v(1.285 - 0.026 * ab(z), 0.080 * z, 0.0), r: 0.004, q: 0.004, up }
+        ], 6))
+    }
+    let m = solid(Room { lo: v(0.705, -0.260, -0.060), hi: v(1.330, 0.280, 0.060), cell: 0.0031, slack: 1.7 }, { p =>
+        let q = v(p.x, p.y, ab(p.z))
+        let n = ring_.near(q)
+        // Bevelled from a ridge along the middle.
+        let d = ring_.oval(q)
+        if n.past == 0.0 { d = hi(d, (ab(n.side) / n.r + n.rise / n.q - 1.05) * lo(n.r, n.q) * 0.70) }
+        d = join(d, cloud.at(into(boss, q).mul(1.0 / 0.120)) * 0.120)
+        d = join(d, cloud.at(into(side, q).mul(1.0 / 0.115)) * 0.115)
+        // The loop over the bell, and the plume on it.
+        d = join(d, ring(v(p.x - 1.160, p.z, p.y), 0.0230, 0.0068))
+        for l in leaf { d = blend(d, l.oval(q), 0.004) }
+        join(d, egg(p.sub(v(1.192, 0.0, 0.0)), v(0.012, 0.016, 0.014)))
+    })
+    m.paint({ s => Paint { gloss: 0.50, ..shen_gold(s) } })
+    m.bind(scene.B_WEAPON)
+    m.care = 1.3
+    m.afar = 1.4
+    move m
+}
+
+/// The bell, with waves worked round it and its clapper inside.
+fn shen_bell() -> Raw {
+    let line: Vec<Curve> = []
+    for i in 0..2u64 { line.push(polyline([Knot { p: v(k.p.x, k.p.y, 0.0), up: v(0.0, 0.0, 1.0), ..k } for k in crest(sim.v2(0.010, 0.030 * (i.to_f32() - 0.5)), 0.0150, 0.050, 0.55, 0.0036, 1.0)])) }
+    // Worked upright, with its crown at the origin, and laid along the staff at the end.
+    let m = solid(Room { lo: v(-0.125, -0.235, -0.125), hi: v(0.125, 0.030, 0.125), cell: 0.0027, slack: 1.7 }, { p =>
+        let t = 0.0 - p.y
+        let r = shen_len(p.x, p.z)
+        let wide = 0.0640 + 0.012 * step(0.04, 0.14, t) + 0.030 * std.f32.pow(sat((t - 0.120) / 0.090), 1.6)
+        let d = hi(rim(r - wide, ab(t - 0.112) - 0.100, 0.022), t - 0.206)
+        d = hi(d, 0.0 - rim(r - wide + 0.0110, ab(t - 0.130) - 0.105, 0.020))
+        d = join(d, hi(ab(r - wide + 0.002) - 0.0085, ab(t - 0.196) - 0.0100))
+        for y in [0.052f32, 0.064, 0.146] { d = join(d, shen_len(r - wide - 0.001, t - y) - 0.0046) }
+        let (_, q) = sector(p, 6.0)
+        for l in line { d = join(d, l.carved(v(q.z, 0.0 - t + 0.105, q.x - wide), 0.006)) }
+        d = join(d, rim(r - 0.0185, ab(t - 0.004) - 0.0120, 0.004))
+        join(d, join(seg(p, v(0.0, -0.030, 0.0), v(0.0, -0.170, 0.0), 0.0050, 0.0050), ball(p.add(v(0.0, 0.180, 0.0)), 0.0190)))
+    })
+    m.paint({ s =>
+        let wide = 0.0640 + 0.012 * step(0.04, 0.14, 0.0 - s.p.y) + 0.030 * std.f32.pow(sat((0.0 - s.p.y - 0.120) / 0.090), 1.6)
+        let g = shen_gold(s)
+        // Black inside.
+        if shen_len(s.p.x, s.p.z) < wide - 0.0085 && s.p.y < -0.020 { g.col = g.col.mul(0.12) }
+        g
+    })
+    m.place(scene.Mat { x: v(0.0, -1.0, 0.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 0.0, 1.0), t: v(1.120, 0.0, 0.0) })
+    m.bind(scene.SHEN_BELL)
+    m.care = 1.2
+    m.afar = 1.4
+    move m
+}
+
+/// The tassel under the crescent.
+fn shen_staff_tassel() -> Raw {
+    let m = solid(Room { lo: v(-0.045, -0.255, -0.045), hi: v(0.045, 0.015, 0.045), cell: 0.0026, slack: 1.7 }, { p =>
+        let t = 0.0 - p.y
+        let r = shen_len(p.x, p.z)
+        let a = std.f32.atan2(p.z, p.x)
+        let d = hi(r - 0.0052 - 0.0010 * std.f32.sin(t * 240.0 + a), ab(t - 0.036) - 0.038)
+        d = join(d, shen_len(shen_len(p.x, t - 0.086) - 0.0200, p.z) - 0.0062)
+        d = join(d, rim(r - 0.0110, ab(t - 0.121) - 0.0130, 0.004))
+        join(d, rim(r - 0.0100 - 0.150 * hi(t - 0.125, 0.0) - 0.0015 * std.f32.sin(a * 12.0), ab(t - 0.180) - 0.0520, 0.004))
+    })
+    m.paint({ s =>
+        let t = 0.0 - s.p.y
+        if t > 0.0595 && t < 0.1330 && (t > 0.108 || shen_len(shen_len(s.p.x, t - 0.086) - 0.0200, s.p.z) < 0.0080) { return shen_gold(s) }
+        shen_cloth(SHEN_VIOLET, s)
+    })
+    m.place(scene.Mat { x: v(0.0, -1.0, 0.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 0.0, 1.0), t: v(0.800, 0.075, 0.0) })
+    m.bind(scene.SHEN_TASSEL)
+    m.last = 1
+    move m
+}

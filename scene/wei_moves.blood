@@ -1,0 +1,310 @@
+/// Wei Shan: what hangs from him, and his stances.
+namespace scene
+
+/// His spring bones, from `B_LOOSE` on. tools/sculpt/wei_dress.blood hangs the cloth on them.
+pub const WEI_TAIL: u64 = 25
+pub const WEI_ENDS: u64 = 31
+pub const WEI_PANEL: u64 = 33
+pub const WEI_TASSET: u64 = 43
+pub const WEI_TASSEL: u64 = 48
+
+/// Where the headband is tied, and each tail's middle line, from 0 at the knot to 1.
+pub fn wei_tail(w: f32, side: f32) -> V3 { v3(-0.124 - 0.050 * w, 1.814 - 0.60 * w, side * (0.008 + 0.030 * w)) }
+/// The five panels of the skirt: the middle of each, its width in radians and its length.
+pub fn wei_panel(k: u64) -> (f32, f32, f32) {
+    match k { 0 => (0.0, 0.85, 0.52), 1 => (1.55, 1.10, 0.50), 2 => (-1.55, 1.10, 0.50), 3 => (2.62, 1.05, 0.58), _ => (-2.62, 1.05, 0.58) }
+}
+/// The five tassets over them, in the same way.
+pub fn wei_tasset(k: u64) -> (f32, f32, f32) {
+    match k { 0 => (0.72, 0.90, 0.265), 1 => (-0.72, 0.90, 0.265), 2 => (1.72, 0.92, 0.235), 3 => (-1.72, 0.92, 0.235), _ => (sim.PI, 1.55, 0.235) }
+}
+
+pub fn wei_strands() -> Vec<Strand> {
+    let out: Vec<Strand> = []
+    let none = v3(0.0, 0.0, 0.0)
+    for k in 0..2u64 {
+        let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+        out.push(Strand { bone: WEI_TAIL + k * 3, from: B_HEAD, joint: [wei_tail(0.0, side), wei_tail(0.33, side), wei_tail(0.67, side), wei_tail(1.0, side)], n: 3, pace: 1.5 - 0.15 * k.to_f32(), hang: 0.9, air: 1.0 })
+    }
+    for k in 0..2u64 {
+        let long: f32 = if k == 0 { 0.36 } else { 0.27 }
+        let z: f32 = if k == 0 { 1.0 } else { -1.0 }
+        out.push(Strand { bone: WEI_ENDS + k, from: B_HIPS, joint: [v3(0.190, 1.060, z * 0.010), v3(0.275, 1.060 - long, z * 0.050), none, none], n: 1, pace: 1.8, hang: 0.95 })
+    }
+    for k in 0..5u64 {
+        let (mid, wide, long) = wei_panel(k)
+        out.push(Strand {
+            bone: WEI_PANEL + k * 2, from: B_HIPS, n: 2, pace: 1.7, hang: if k == 0 { 0.95 } else { 0.75 }, clear: if k == 0 { 0.0 } else { 0.045 }, wide: wide * 0.13
+            joint: [skirt(mid, 1.050, 0.034), skirt(mid, 1.050 - long * 0.52, 0.034), skirt(mid, 1.050 - long, 0.024), none]
+        })
+    }
+    for k in 0..5u64 {
+        let (mid, wide, long) = wei_tasset(k)
+        out.push(Strand { bone: WEI_TASSET + k, from: B_HIPS, n: 1, pace: 3.0, hang: 0.45, clear: 0.050, wide: wide * 0.11, joint: [skirt(mid, 1.078, 0.062), skirt(mid, 1.078 - long, 0.062), none, none] })
+    }
+    let eye = first_place(B_WEAPON).point(v3(0.605, -0.052, 0.0))
+    out.push(Strand { bone: WEI_TASSEL, from: B_WEAPON, n: 2, pace: 1.6, hang: 1.0, joint: [eye, eye.add(v3(0.0, -0.105, 0.0)), eye.add(v3(0.0, -0.220, 0.0)), none] })
+    move out
+}
+
+/// Low and wide, the glaive driven down across him to the ground on his left.
+pub fn wei_undertow() -> Stance {
+    Stance {
+        hips: v3(-0.16, 0.70, 0.02), turn: v3(-0.10, 0.28, -0.05), chest: v3(-0.08, 0.60, -0.18), look: v3(0.55, 0.26, 0.0)
+        foot_r: v3(-0.02, 0.10, 0.62), foot_l: v3(-0.10, 0.10, -0.60), step_r: sim.v2(-0.75, 0.0), step_l: sim.v2(0.80, 0.0), knees: sim.v2(0.95, 0.95)
+        arms: v3(0.34, 0.88, 0.24), aim: v3(1.02, -0.66, 0.0), hold: sim.v2(-0.46, 0.34), elbows: sim.v2(1.95, 0.75)
+    }
+}
+
+/// Leaping after the blade, front knee high, mouth open in a shout.
+pub fn wei_floodgate() -> Stance {
+    Stance {
+        hips: v3(0.0, 0.95, 0.0), turn: v3(-0.55, 0.12, 0.0), chest: v3(-0.35, -0.02, -0.10), look: v3(0.0, -0.22, 0.0)
+        foot_r: v3(-0.52, 0.30, 0.10), foot_l: v3(0.10, 0.55, -0.14), step_r: sim.v2(-0.15, 0.95), step_l: sim.v2(0.0, 0.55), knees: sim.v2(0.20, 0.25)
+        arms: v3(0.34, 1.46, 0.02), aim: v3(0.10, 0.55, 0.0), hold: sim.v2(-0.42, 0.28), elbows: sim.v2(0.95, 0.80)
+        whole: v3(0.0, 0.28, 0.0), lift: 0.34, jaw: 0.50
+    }
+}
+
+/// On the toes of one foot, the glaive held out level at his right to whirl with him.
+pub fn wei_whirl() -> Stance {
+    Stance {
+        hips: v3(0.0, 0.94, 0.0), turn: v3(0.0, 0.06, 0.0), chest: v3(-0.45, 0.08, 0.06), look: v3(-0.50, 0.10, 0.0)
+        foot_r: v3(-0.30, 0.42, 0.10), foot_l: v3(0.02, 0.19, -0.03), step_r: sim.v2(-0.3, 1.0), step_l: sim.v2(0.0, 0.75), knees: sim.v2(0.5, 0.15)
+        arms: v3(0.27, 1.20, 0.20), aim: v3(-1.30, -0.20, 1.57), hold: sim.v2(0.26, -0.44), elbows: sim.v2(0.8, 0.9)
+    }
+}
+
+/// At rest, the glaive upright in his right hand and his left at his belt.
+fn wei_idle(time: f32) -> Stance {
+    let b = std.f32.sin(time * 1.9)
+    Stance {
+        hips: v3(-0.02, 0.935 + b * 0.004, 0.02), turn: v3(-0.22, 0.02, 0.0), chest: v3(0.10, 0.06 + b * 0.014, 0.0), look: v3(0.0, 0.07 + b * 0.01, 0.0)
+        foot_r: v3(-0.12, 0.10, 0.27), foot_l: v3(0.14, 0.10, -0.22), step_r: sim.v2(-0.60, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.60, 0.30)
+        arms: v3(0.18, 1.10 + b * 0.004, 0.60), aim: v3(1.75, 1.44, 0.0), hold: sim.v2(0.12, 0.30), elbows: sim.v2(0.75, 0.70)
+        free: 1.0, palm: v3(0.17, 1.05, -0.33), roll_l: -1.3
+    }
+}
+
+/// His right hand leads on the shaft in every cut, and the left holds the butt.
+const CUT_HOLD: sim.V2 = sim.V2 { x: 0.10, y: -0.40 }
+
+pub fn wei_manner(time: f32) -> Manner {
+    Manner {
+        idle: wei_idle(time)
+        run: Stance { arms: v3(0.12, 1.00, 0.24), aim: v3(2.70, -0.24, 0.0), hold: sim.v2(0.22, -0.16), elbows: sim.v2(0.9, 0.7) }
+        guard: Stance { arms: v3(0.40, 1.12, 0.02), aim: v3(1.42, 0.50, 0.0), hold: sim.v2(-0.36, 0.30), elbows: sim.v2(0.9, 1.1) }
+        loose: Stance { arms: v3(0.06, 1.00, 0.56), aim: v3(-1.05, 0.30, 0.0), hold: sim.v2(0.0, 0.3), elbows: sim.v2(1.1, 1.0), free: 1.0, palm: v3(0.20, 1.30, -0.56) }
+        lying: Stance { arms: v3(0.04, 0.98, 0.50), aim: v3(0.0, 1.42, 1.57), hold: sim.v2(0.0, 0.3), elbows: sim.v2(0.9, 0.9), free: 1.0, palm: v3(0.06, 1.04, -0.50) }
+    }
+}
+
+/// A moment of a cut: where the glaive's middle is, where it points and which way its edge faces, and
+/// how the body turns with it.
+priv fn cut_at(arms: V3, aim: V3, twist: f32, low: f32, lean: f32) -> Stance {
+    Stance {
+        hips: v3(-0.03, low, 0.0), turn: v3(twist * 0.42, lean * 0.4, 0.0), chest: v3(twist * 0.72, lean * 0.75, 0.0), look: v3(twist * 0.10, 0.10, 0.0)
+        arms, aim, hold: CUT_HOLD, elbows: sim.v2(0.95, 0.85), knees: sim.v2(0.35, 0.35)
+    }
+}
+const LEFTWARD: f32 = 1.5708
+const RIGHTWARD: f32 = -1.5708
+const UPWARD: f32 = 3.1416
+
+/// The five light cuts: across from the right, back from the left, up from below, down from above, and
+/// a full turn behind the last.
+priv fn wei_light(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    let (wind, hit, past, rest): (Stance, Stance, Stance, Stance) = match ix {
+        0 => (
+            cut_at(v3(0.08, 1.20, 0.34), v3(-1.95, 0.15, LEFTWARD), -0.95, 0.80, 0.10), cut_at(v3(0.46, 1.12, 0.08), v3(-0.05, -0.05, LEFTWARD), 0.10, 0.76, 0.24)
+            cut_at(v3(0.28, 1.08, -0.18), v3(1.60, -0.15, LEFTWARD), 1.00, 0.77, 0.24), cut_at(v3(0.30, 1.08, -0.14), v3(1.45, -0.22, LEFTWARD), 0.80, 0.80, 0.16)
+        )
+        1 => (
+            cut_at(v3(0.26, 1.14, -0.18), v3(1.62, 0.10, RIGHTWARD), 1.00, 0.79, 0.16), cut_at(v3(0.46, 1.12, 0.02), v3(0.05, -0.04, RIGHTWARD), 0.05, 0.75, 0.24)
+            cut_at(v3(0.14, 1.12, 0.34), v3(-1.65, -0.10, RIGHTWARD), -0.90, 0.77, 0.20), cut_at(v3(0.14, 1.10, 0.34), v3(-1.50, -0.25, RIGHTWARD), -0.75, 0.80, 0.16)
+        )
+        2 => (
+            cut_at(v3(0.10, 1.00, 0.34), v3(-1.70, -0.45, 2.3), -0.85, 0.72, 0.30), cut_at(v3(0.47, 1.12, 0.05), v3(0.0, 0.0, 2.3), 0.10, 0.78, 0.20)
+            cut_at(v3(0.28, 1.36, -0.10), v3(1.20, 0.85, 2.3), 0.85, 0.86, 0.0), cut_at(v3(0.24, 1.40, -0.04), v3(0.90, 1.20, 1.6), 0.55, 0.86, 0.02)
+        )
+        3 => (
+            cut_at(v3(0.06, 1.62, 0.06), v3(0.10, 2.25, 0.0), -0.15, 0.86, -0.18), cut_at(v3(0.48, 1.08, 0.04), v3(0.0, -0.05, 0.0), 0.12, 0.76, 0.42)
+            cut_at(v3(0.42, 0.94, 0.03), v3(0.0, -0.50, 0.0), 0.15, 0.70, 0.55), cut_at(v3(0.36, 0.98, 0.10), v3(-0.10, -0.40, 0.4), 0.0, 0.75, 0.38)
+        )
+        _ => (
+            cut_at(v3(0.06, 1.18, 0.34), v3(-2.05, 0.05, LEFTWARD), -1.05, 0.74, 0.12), cut_at(v3(0.48, 1.08, 0.08), v3(-0.05, -0.05, LEFTWARD), 0.15, 0.72, 0.28)
+            cut_at(v3(0.36, 1.08, 0.10), v3(0.55, -0.05, LEFTWARD), 0.30, 0.76, 0.18), cut_at(v3(0.18, 1.12, 0.32), v3(-0.80, -0.10, LEFTWARD), -0.35, 0.82, 0.10)
+        )
+    }
+    if ix >= 4 {
+        past.whole.x = 2.4
+        rest.whole.x = sim.TAU
+    }
+    // The turn needs a moment to leave the ground, and to land.
+    let turning = ix >= 4
+    let beats = [Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.55, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + (if turning { 0.11 } else { 0.075 }), s: past }, Beat { t: m.dur - (if turning { 0.05 } else { 0.0 }), s: rest }]
+    let s = play(beats, t)
+    let on = s.stepping(from, m, t, ix % 2 == 0)
+    if !turning { return on }
+    // Up off both feet as he turns, and down again facing ahead.
+    let k = std.f32.smoothstep(m.at - 0.005, m.at + 0.045, t)
+    let air = k * std.f32.smoothstep(m.dur - 0.02, m.dur - 0.09, t)
+    on.foot_r = on.foot_r.mix(v3(0.22, 0.10, 0.17), k)
+    on.foot_l = on.foot_l.mix(v3(-0.24, 0.10, -0.17), k)
+    on.foot_r.y += 0.20 * air
+    on.foot_l.y += 0.24 * air
+    on.step_l.y = sim.mix(on.step_l.y, 0.5 * air, k)
+    on.lift += 0.10 * air
+    on
+}
+
+priv fn whirled_feet(s: Stance) -> Stance {
+    let k = sim.clampf(s.whole.x / 0.5, 0.0, 1.0) * sim.clampf((sim.TAU - s.whole.x) / 0.5, 0.0, 1.0)
+    let (on, up) = on_ball(0.35)
+    let o = s
+    o.foot_l = v3(s.hips.x - 0.130 + on, up, s.hips.z)
+    o.step_l = sim.v2(0.0, 0.35)
+    o.foot_r = v3(0.24, 0.10 + 0.20 * eased(k), 0.20)
+    o.step_r = sim.v2(-0.12, 0.35 * k)
+    o
+}
+
+/// The five heavies, by how many light cuts came before: a leaping chop, a launching upward cut, a
+/// flurry of thrusts, a sweep all round, and a slam from the air.
+priv fn wei_heavy(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    match ix {
+        0 => {
+            let wind = Stance { lift: 0.26, ..cut_at(v3(0.02, 1.70, 0.06), v3(0.05, 2.45, 0.0), -0.12, 0.88, -0.30) }
+            let hit = cut_at(v3(0.48, 1.00, 0.02), v3(0.0, -0.16, 0.0), 0.10, 0.68, 0.62)
+            let past = cut_at(v3(0.40, 0.86, 0.02), v3(0.0, -0.52, 0.0), 0.12, 0.62, 0.72)
+            let rest = cut_at(v3(0.34, 0.98, 0.12), v3(-0.15, -0.38, 0.3), -0.05, 0.76, 0.36)
+            play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.60, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.07, s: past }, Beat { t: m.dur * 0.80, s: past }, Beat { t: m.dur, s: rest }], t).stepping(from, m, t, false)
+        }
+        1 => {
+            let wind = cut_at(v3(0.10, 0.94, 0.32), v3(-1.15, -0.55, 2.7), -0.80, 0.62, 0.48)
+            let hit = cut_at(v3(0.48, 1.08, 0.05), v3(-0.02, 0.02, UPWARD), 0.05, 0.76, 0.20)
+            let past = Stance { lift: 0.10, ..cut_at(v3(0.26, 1.62, 0.04), v3(0.10, 1.35, UPWARD), 0.25, 0.95, -0.22) }
+            let rest = cut_at(v3(0.26, 1.36, 0.14), v3(-0.10, 1.10, 2.6), 0.0, 0.86, 0.0)
+            play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.58, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.09, s: past }, Beat { t: m.dur * 0.72, s: past }, Beat { t: m.dur, s: rest }], t).stepping(from, m, t, true)
+        }
+        2 => {
+            let every = (m.dur * 0.9 - m.at) / (m.hits - 1).to_f32()
+            let beats: Vec<Beat> = []
+            for k in 0..m.hits.to_u64() {
+                let side: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+                let back = cut_at(v3(0.17, 1.12 + 0.04 * side, 0.16), v3(-0.16 * side, 0.06 * side, LEFTWARD * side), -0.55, 0.80, 0.10)
+                let out = cut_at(v3(0.52, 1.14 - 0.06 * side, 0.04), v3(0.06 * side, -0.06 * side, LEFTWARD * side), 0.42, 0.74, 0.34)
+                let at = m.at + every * k.to_f32()
+                if k == 0 { beats.push(Beat { t: 0.0, s: from.unwound(back) }) }
+                beats.push(Beat { t: at - (if k == 0 { m.at * 0.5 } else { every * 0.48 }), s: back })
+                beats.push(Beat { t: at, s: out })
+            }
+            beats.push(Beat { t: m.dur, s: cut_at(v3(0.40, 1.10, 0.10), v3(0.0, -0.10, 0.4), 0.10, 0.78, 0.24) })
+            play(beats, t).shuffling(from, m, t)
+        }
+        3 => {
+            let wind = cut_at(v3(0.06, 1.10, 0.34), v3(-1.90, -0.05, LEFTWARD), -1.0, 0.70, 0.20)
+            let out = cut_at(v3(0.30, 1.04, 0.24), v3(-0.95, -0.08, LEFTWARD), -0.30, 0.74, 0.16)
+            let s = play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.45, s: wind }, Beat { t: m.at, s: out }, Beat { t: m.dur, s: out }], t)
+            s.whole.x = sim.TAU * std.f32.smoothstep(m.at * 0.40, m.dur * 0.92, t)
+            let feet = whirled_feet(s)
+            let k = eased(t / 0.09)
+            feet.foot_r = stepped(from.foot_r, feet.foot_r, k)
+            feet.foot_l = stepped(from.foot_l, feet.foot_l, k)
+            feet
+        }
+        _ => {
+            let dip = cut_at(v3(0.14, 1.06, 0.30), v3(-0.60, 0.70, 0.0), -0.35, 0.58, 0.40)
+            let air = Stance { lift: 0.85, foot_r: v3(-0.34, 0.42, 0.18), foot_l: v3(0.10, 0.48, -0.18), step_r: sim.v2(-0.2, 1.0), step_l: sim.v2(0.2, 0.7), jaw: 0.35, ..cut_at(v3(0.0, 1.74, 0.04), v3(0.0, 2.55, 0.0), 0.0, 0.92, -0.38) }
+            let hit = Stance { jaw: 0.45, ..cut_at(v3(0.40, 0.80, 0.02), v3(0.0, -0.42, 0.0), 0.08, 0.56, 0.86) }
+            let rest = cut_at(v3(0.34, 0.98, 0.14), v3(-0.15, -0.34, 0.3), -0.05, 0.78, 0.34)
+            dip.foot_r = v3(-0.26, 0.10, 0.22)
+            dip.foot_l = v3(0.22, 0.10, -0.20)
+            for s in [0u64, 1] {
+                let q = if s == 0 { hit } else { rest }
+                q.foot_r = v3(-0.34, 0.12, 0.26)
+                q.foot_l = v3(0.28, 0.10, -0.24)
+                q.step_r = sim.v2(-0.5, 0.2)
+                q.step_l = sim.v2(0.3, 0.0)
+                if s == 0 { hit = q } else { rest = q }
+            }
+            play([Beat { t: 0.0, s: from.unwound(dip) }, Beat { t: m.at * 0.26, s: dip }, Beat { t: m.at * 0.66, s: air }, Beat { t: m.at, s: hit }, Beat { t: m.dur * 0.78, s: hit }, Beat { t: m.dur, s: rest }], t)
+        }
+    }
+}
+
+priv fn wei_skill(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
+    match ix {
+        1 => {
+            // Up and over, down into the ground, then he hauls the current in.
+            let low = wei_undertow()
+            let up = Stance { arms: v3(0.18, 1.42, 0.24), aim: v3(-0.35, 1.05, 0.0), hips: v3(-0.06, 0.88, 0.0), chest: v3(-0.35, -0.05, 0.0), look: v3(0.1, 0.0, 0.0), ..low }
+            let pull = Stance { hips: v3(-0.26, 0.64, 0.06), arms: v3(0.24, 0.88, 0.30), aim: v3(1.18, -0.62, 0.0), ..low }
+            play([Beat { t: 0.0, s: from.unwound(up) }, Beat { t: m.at * 0.55, s: up }, Beat { t: m.at, s: low }, Beat { t: m.at + 0.14, s: pull }, Beat { t: m.dur, s: low.mix(pull, 0.4) }], t)
+        }
+        2 => {
+            let fly = wei_floodgate()
+            let land = Stance { ..cut_at(v3(0.40, 1.08, 0.06), v3(0.0, 0.10, 0.0), -0.10, 0.66, 0.40) }
+            land.hold = fly.hold
+            land.foot_r = v3(-0.34, 0.12, 0.20)
+            land.foot_l = v3(0.30, 0.10, -0.18)
+            let end = land
+            end.hips.y = 0.78
+            let higher = fly
+            higher.lift += 0.08
+            play([Beat { t: 0.0, s: from.unwound(fly) }, Beat { t: 0.07, s: fly }, Beat { t: m.dur * 0.45, s: higher }, Beat { t: m.dur * 0.68, s: fly }, Beat { t: m.dur * 0.86, s: land }, Beat { t: m.dur, s: end }], t)
+        }
+        _ => {
+            // Nine turns, rising and dipping like bends in a river.
+            let s = wei_whirl()
+            let q = std.f32.smoothstep(0.0, 1.0, sim.clampf(t / m.dur, 0.0, 1.0)) * 0.35 + sim.clampf(t / m.dur, 0.0, 1.0) * 0.65
+            let wave = std.f32.sin(q * sim.TAU * 3.0)
+            let into = eased(t / (m.at * 0.8))
+            s.aim.y += 0.16 * wave
+            s.arms.y += 0.08 * wave
+            s.lift = 0.05 + 0.05 * wave
+            let out = from.unwound(s).mix(s, into)
+            out.whole.x = sim.TAU * 9.0 * q
+            let stop = eased((t - m.dur + 0.22) / 0.22)
+            out.foot_r = out.foot_r.mix(v3(-0.26, 0.10, 0.22), stop)
+            out.foot_l = out.foot_l.mix(v3(0.20, 0.10, -0.18), stop)
+            out.step_r = sim.v2(-0.3, sim.mix(out.step_r.y, 0.0, stop))
+            out.step_l = sim.v2(0.0, sim.mix(out.step_l.y, 0.0, stop))
+            out
+        }
+    }
+}
+
+/// How Wei Shan stands at this moment of what he is doing. `from` is how he stood when it began.
+pub fn wei_stance(u: sim.Unit, m: sim.Move, from: Stance, time: f32) -> Stance {
+    if wei_manner(time).stance(u, from, time) is .Some(s) { return s }
+    match u.act {
+        .Light => wei_light(u.act_ix.to_u64(), m, from, u.act_t)
+        .Heavy => wei_heavy(u.act_ix.to_u64(), m, from, u.act_t)
+        _ => wei_skill(u.act_ix.to_u64(), m, from, u.act_t)
+    }
+}
+
+/// A sample of all his stances, for the sculptor to learn what can be seen of him.
+pub fn wei_stances() -> Vec<Stance> {
+    let idle = wei_idle(0.0)
+    let out: Vec<Stance> = [idle, wei_undertow(), wei_floodgate(), wei_whirl()]
+    let man = wei_manner(0.0)
+    for k in 0..3u64 { out.push(run_body(0.3 + k.to_f32() * 0.9).armed(man.run)) }
+    for a in [sim.Act.Guard, sim.Act.Stagger, sim.Act.Launched, sim.Act.Down, sim.Act.Dash] {
+        let u = sim.Unit { act: a, act_t: 0.12, act_dur: 0.6 }
+        out.push(wei_stance(u, sim.Move {}, idle, 0.0))
+    }
+    for k in 0..4u64 {
+        let m = sim.light_move(0, k.to_u8())
+        out.push(wei_light(k, m, idle, m.at * 0.55))
+        out.push(wei_light(k, m, idle, m.at + 0.075))
+    }
+    let slam = sim.heavy_move(0, 4)
+    out.push(wei_heavy(4, slam, idle, slam.at * 0.66))
+    out.push(wei_heavy(4, slam, idle, slam.at))
+    move out
+}
+
+/// Where his eyes are: see tools/sculpt/head.blood, whose head he wears at 1.16.
+pub const WEI_EYES: Eyes = Eyes { x: 0.0953, y: 1.7755, size: 1.16 }

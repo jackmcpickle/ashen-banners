@@ -1,0 +1,252 @@
+/// The wolf: lean and high in the shoulder, its head carried low before a thick ruff. Its bones are numbered as a
+/// man's are, front legs for arms, so that halves mirror as everyone's do.
+namespace tools.sculpt
+
+/// A lock of fur from `a` to its point at `b`, lying on whatever is under it. It is widest near its root, and
+/// lifts at the tip.
+priv fn wolf_lock(a: scene.V3, b: scene.V3, fat: f32, up: scene.V3) -> Curve {
+    curve([
+        Knot { p: a.sub(up.mul(fat * 0.5)), r: fat * 0.70, q: fat * 0.60, up }, Knot { p: a.mix(b, 0.22).add(up.mul(fat * 0.10)), r: fat, q: fat * 0.62, up }
+        Knot { p: a.mix(b, 0.60).add(up.mul(fat * 0.30)), r: fat * 0.66, q: fat * 0.44, up }, Knot { p: b, r: 0.0025, q: 0.0025, up }
+    ], 5)
+}
+/// Streaks that run back and down along the coat.
+priv fn wolf_coat(p: scene.V3) -> f32 {
+    let q = v(p.x * 7.0 + p.y * 2.0, p.y * 21.0 - p.x * 5.0, p.z * 16.0)
+    0.016 * (rough(q, 2) - 0.5) * step(0.15, 0.6, noise(p.mul(6.0)))
+}
+
+priv fn wolf_locks() -> Vec<Curve> {
+    let locks: Vec<Curve> = []
+    // The ruff: rings of long thin locks whose roots lie under the tips before them, longest at the throat, no two
+    // alike.
+    for ring_ in 0..6u64 {
+        let f = ring_.to_f32()
+        let r = ring_.to_i32()
+        for k in 0..8u64 {
+            let n = k.to_i32()
+            let a = (k.to_f32() + 0.5 * (ring_ % 2).to_f32() + 0.55 * (dice(n, r, 7) - 0.5)) / 7.3 * sim.PI
+            if a > sim.PI + 0.05 { continue }
+            let (s, c) = std.f32.sin_cos(a)
+            let out = v(0.0, c, s)
+            let at = v(0.745 - f * 0.082 - 0.030 * dice(n, r, 9), 0.885 - f * 0.010, 0.0).add(out.mul(0.106 + f * 0.026))
+            let long = 0.300 + 0.150 * step(0.3, -1.0, c) + 0.130 * dice(n, r, 3)
+            let fall = -0.085 - 0.150 * step(0.2, -1.0, c)
+            locks.push(wolf_lock(at, at.add(out.mul(0.088 - 0.006 * f)).add(v(0.0 - long, fall, 0.060 * (dice(n, 5, r) - 0.5))), 0.040 + 0.010 * dice(n, 2, r), out))
+        }
+    }
+    // Hackles from the shoulders to the rump, and a fringe under the chest.
+    for k in 0..8u64 {
+        let f = k.to_f32()
+        let x = 0.290 - f * 0.115
+        locks.push(wolf_lock(v(x, 1.055 - 0.012 * f, 0.012), v(x - 0.235, 1.090 - 0.020 * f, 0.018), 0.036, v(0.0, 1.0, 0.25)))
+    }
+    for k in 0..4u64 { locks.push(wolf_lock(v(0.360 - 0.105 * k.to_f32(), 0.590 + 0.018 * k.to_f32(), 0.050), v(0.240 - 0.115 * k.to_f32(), 0.490 + 0.040 * k.to_f32(), 0.040), 0.036, v(0.0, -1.0, 0.3))) }
+    move locks
+}
+fn wolf_body() -> Raw {
+    let locks = wolf_locks()
+    let m = wolf_torso(locks)
+    m.paint({ s =>
+        let c = wolf_fur(s)
+        // Each lock is dark at its root and pale at its tip.
+        let q = half(s.p)
+        let (best, along) = (0.014f32, 0.0f32)
+        for k in locks {
+            let d = k.oval(q)
+            if d < best {
+                best = d
+                along = k.near(q).t
+            }
+        }
+        if best < 0.010 { c.col = c.col.mul(0.30 + 0.55 * along).add(v(0.215, 0.238, 0.270).mul(step(0.35, 1.0, along))) }
+        c
+    })
+    m.weigh({ s => wolf_trunk_skin(s.p) })
+    m.care = 0.9
+    move m
+}
+priv fn wolf_torso(locks: [Curve]) -> Raw {
+    solid(Room { lo: v(-0.90, 0.34, -0.40), hi: v(0.86, 1.30, 0.40), cell: 0.0072, slack: 2.4 }, { p =>
+        let q = half(p)
+        // Deep chest, tucked belly, a hump of shoulder and narrow haunches.
+        let d = egg(q.sub(v(0.255, 0.815, 0.0)), v(0.335, 0.262, 0.175))
+        d = blend(d, egg(q.sub(v(-0.180, 0.865, 0.0)), v(0.330, 0.140, 0.112)), 0.12)
+        d = blend(d, egg(q.sub(v(-0.520, 0.850, 0.040)), v(0.205, 0.170, 0.105)), 0.10)
+        d = blend(d, egg(q.sub(v(0.300, 0.940, 0.075)), v(0.185, 0.185, 0.100)), 0.06)
+        d = blend(d, seg(q, v(0.400, 0.900, 0.0), v(0.760, 0.865, 0.0), 0.190, 0.120), 0.10)
+        // Ribs show on the flank.
+        d += 0.0050 * std.f32.sin(q.x * 54.0 + q.y * 14.0) * bump(-0.02, 0.20, q.x) * bump(0.80, 0.16, q.y)
+        d += wolf_coat(p)
+        for c in locks { d = blend(d, c.oval(q), 0.006) }
+        d
+    })
+}
+/// Head and jaw are sculpted small and high, then carried to where he holds them.
+priv fn wolf_low(move m: Raw) -> Raw {
+    let k: f32 = 1.26
+    m.place(scene.Mat.at(v(0.795, 0.875, 0.0)).rot_z(-0.16).scale(k, k, k).move_by(-0.800, -0.980, 0.0))
+    move m
+}
+fn wolf_head() -> Raw {
+    let m = wolf_low(solid(Room { lo: v(0.68, 0.80, -0.16), hi: v(1.22, 1.22, 0.16), cell: 0.0050, slack: 1.8 }, { p =>
+        let q = half(p)
+        let d = egg(q.sub(v(0.835, 0.985, 0.0)), v(0.118, 0.092, 0.092))
+        // Cheeks, a flat brow, a long narrow snout.
+        d = blend(d, egg(q.sub(v(0.830, 0.945, 0.060)), v(0.085, 0.060, 0.045)), 0.03)
+        d = blend(d, seg(q, v(0.900, 0.975, 0.0), v(1.110, 0.945, 0.0), 0.058, 0.036), 0.035)
+        d = blend(d, seg(q, v(0.955, 1.020, 0.030), v(0.870, 1.045, 0.062), 0.018, 0.016), 0.018)
+        d = carve(d, egg(q.sub(v(0.945, 0.995, 0.055)), v(0.030, 0.014, 0.018)), 0.010)
+        d = blend(d, egg(q.sub(v(1.140, 0.958, 0.0)), v(0.024, 0.020, 0.024)), 0.008)
+        // Lips drawn up along the teeth.
+        d = carve(d, seg(q, v(0.920, 0.918, 0.055), v(1.120, 0.916, 0.030), 0.007, 0.006), 0.008)
+        for k in 0..2u64 { d = join(d, limb(q, v(1.092 - 0.090 * k.to_f32(), 0.928, 0.026 + 0.012 * k.to_f32()), v(1.096 - 0.090 * k.to_f32(), 0.886, 0.027 + 0.012 * k.to_f32()), 0.0085, 0.0015)) }
+        // Ears laid half back, one of them torn.
+        let e = into(scene.Mat.at(v(0.775, 1.055, 0.062)).rot_x(0.30).rot_z(0.75), q)
+        let ear = hi(egg(e.sub(v(0.0, 0.055, 0.0)), v(0.034, 0.080, 0.018)), 0.0 - egg(e.sub(v(0.026, 0.055, 0.0)), v(0.024, 0.060, 0.010)))
+        if p.z < 0.0 { ear = hi(ear, 0.0 - ball(e.sub(v(-0.030, 0.085, 0.0)), 0.026)) }
+        d = blend(d, ear, 0.012)
+        d + wolf_coat(p) * 0.5 * step(0.96, 0.86, q.x)
+    }))
+    m.paint({ s => wolf_face(s) })
+    m.weigh({ s =>
+        let q = step(0.74, 0.83, s.p.x)
+        Skin { bone: [scene.B_NECK.to_u8(), scene.B_HEAD.to_u8(), 0, 0], pull: [1.0 - q, q, 0.0, 0.0] }
+    })
+    m.care = 1.7
+    m.fine = 1.9
+    m.afar = 1.4
+    move m
+}
+fn wolf_jaw() -> Raw {
+    let m = wolf_low(solid(Room { lo: v(0.80, 0.78, -0.10), hi: v(1.16, 0.96, 0.10), cell: 0.0045 }, { p =>
+        let q = half(p)
+        let d = seg(q, v(0.850, 0.915, 0.040), v(1.070, 0.880, 0.012), 0.024, 0.017)
+        d = blend(d, seg(q, v(0.900, 0.890, 0.0), v(1.075, 0.876, 0.0), 0.026, 0.020), 0.02)
+        join(d, limb(q, v(1.075, 0.890, 0.022), v(1.080, 0.926, 0.024), 0.0075, 0.0015))
+    }))
+    m.paint({ s => wolf_face(s) })
+    m.bind(scene.B_JAW)
+    m.care = 1.3
+    m.fine = 1.4
+    move m
+}
+fn wolf_front_leg() -> Raw {
+    let m = solid(Room { lo: v(0.10, -0.01, 0.02), hi: v(0.56, 1.00, 0.28), cell: 0.0062, slack: 1.6 }, { p =>
+        let d = egg(p.sub(v(0.320, 0.790, 0.130)), v(0.130, 0.205, 0.080))
+        d = blend(d, seg(p, v(0.330, 0.740, 0.145), v(0.245, 0.550, 0.150), 0.088, 0.064), 0.05)
+        d = blend(d, seg(p, v(0.245, 0.555, 0.150), v(0.320, 0.270, 0.150), 0.064, 0.042), 0.03)
+        d = blend(d, seg(p, v(0.320, 0.270, 0.150), v(0.355, 0.080, 0.150), 0.045, 0.042), 0.02)
+        d = blend(d, wolf_lock(v(0.200, 0.560, 0.150), v(0.130, 0.440, 0.155), 0.040, v(-1.0, 0.0, 0.0)).oval(p), 0.012)
+        wolf_paw(d, p.sub(v(0.355, 0.0, 0.150))) + wolf_coat(p) * step(0.25, 0.45, p.y)
+    })
+    m.paint({ s => wolf_fur(s) })
+    m.weigh({ s => wolf_leg_skin(s.p, scene.B_CHEST, scene.B_ARM_R, 0.86) })
+    m.afar = 1.2
+    move m
+}
+fn wolf_hind_leg() -> Raw {
+    let m = solid(Room { lo: v(-0.86, -0.02, -0.04), hi: v(-0.26, 1.02, 0.28), cell: 0.0062, slack: 1.6 }, { p =>
+        let d = egg(p.sub(v(-0.490, 0.740, 0.115)), v(0.165, 0.200, 0.080))
+        d = blend(d, seg(p, v(-0.500, 0.760, 0.125), v(-0.400, 0.540, 0.145), 0.115, 0.072), 0.05)
+        d = blend(d, seg(p, v(-0.405, 0.545, 0.145), v(-0.690, 0.300, 0.140), 0.070, 0.041), 0.03)
+        d = blend(d, seg(p, v(-0.695, 0.305, 0.140), v(-0.630, 0.080, 0.140), 0.043, 0.041), 0.015)
+        d = blend(d, wolf_lock(v(-0.600, 0.640, 0.130), v(-0.730, 0.500, 0.135), 0.042, v(-1.0, 0.3, 0.0)).oval(p), 0.03)
+        wolf_paw(d, p.sub(v(-0.625, 0.0, 0.140))) + wolf_coat(p) * step(0.30, 0.50, p.y)
+    })
+    m.paint({ s => wolf_fur(s) })
+    m.weigh({ s => wolf_leg_skin(s.p, scene.B_HIPS, scene.B_LEG_R, 0.84) })
+    m.afar = 1.2
+    move m
+}
+/// Four toes and their claws, added to a leg that ends above the origin.
+priv fn wolf_paw(d: f32, p: scene.V3) -> f32 {
+    let out = blend(d, egg(p.sub(v(0.030, 0.042, 0.0)), v(0.078, 0.038, 0.054)), 0.03)
+    for k in 0..4u64 {
+        let z = (k.to_f32() - 1.5) * 0.028
+        let x = 0.092 - 0.012 * ab(k.to_f32() - 1.5)
+        out = blend(out, egg(p.sub(v(x, 0.028, z)), v(0.034, 0.025, 0.016)), 0.008)
+        out = join(out, limb(p, v(x + 0.022, 0.026, z), v(x + 0.054, 0.010, z), 0.0075, 0.0020))
+    }
+    hi(out, 0.003 - p.y)
+}
+fn wolf_tail() -> Raw {
+    let locks: Vec<Curve> = []
+    let line = curve([
+        Knot { p: v(-0.690, 0.890, 0.0), r: 0.050, q: 0.050 }, Knot { p: v(-0.860, 0.790, 0.0), r: 0.078, q: 0.072 }
+        Knot { p: v(-1.020, 0.600, 0.0), r: 0.085, q: 0.078 }, Knot { p: v(-1.160, 0.440, 0.0), r: 0.056, q: 0.052 }, Knot { p: v(-1.300, 0.370, 0.0), r: 0.006, q: 0.006 }
+    ], 6)
+    for k in 0..7u64 {
+        let t = 0.18 + k.to_f32() * 0.10
+        let at = line.k[(t * 24.0).to_u64()]
+        let z: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+        locks.push(wolf_lock(at.p.add(v(0.0, -0.040, z * 0.030)), at.p.add(v(-0.170, -0.165, z * 0.055)), 0.036, v(-0.5, -0.7, z * 0.5)))
+    }
+    let m = solid(Room { lo: v(-1.38, 0.24, -0.16), hi: v(-0.60, 0.98, 0.16), cell: 0.0075, slack: 1.8 }, { p =>
+        let d = line.oval(p)
+        for c in locks { d = blend(d, c.oval(p), 0.015) }
+        d + wolf_coat(p)
+    })
+    m.paint({ s => wolf_fur(s) })
+    m.weigh({ s =>
+        let (a, b) = (step(-0.84, -0.98, s.p.x), step(-1.04, -1.16, s.p.x))
+        let top = step(-0.74, -0.66, s.p.x)
+        let t = scene.WOLF_TAIL.to_u8()
+        Skin { bone: [t, t + 1, t + 2, scene.B_HIPS.to_u8()], pull: [(1.0 - a) * (1.0 - top), a * (1.0 - b), a * b, top] }
+    })
+    move m
+}
+/// Ash-grey fur: near black along the back, pale under the belly and at the tips of its locks, with the bare lines
+/// of old wounds across the flank.
+priv fn wolf_fur(s: Spot) -> Paint {
+    let q = half(s.p)
+    let up = step(0.72, 1.00, q.y) * step(-0.7, 0.4, s.n.y)
+    let hair = noise(v(s.p.x * 14.0 + s.p.y * 8.0, s.p.y * 52.0 - s.p.x * 18.0, s.p.z * 52.0))
+    let c = v(0.082, 0.092, 0.108).mix(v(0.017, 0.020, 0.026), 0.90 * up).mix(v(0.158, 0.174, 0.198), step(0.0, -0.75, s.n.y) * 0.75)
+    // Legs lighten to dirty paws.
+    c = c.mix(v(0.108, 0.116, 0.126), step(0.42, 0.20, q.y) * 0.6).mix(v(0.060, 0.050, 0.042), step(0.050, 0.020, q.y))
+    c = c.mul((0.50 + 2.00 * hair) * (1.0 - 0.75 * s.dent) + 0.95 * s.edge)
+    for k in 0..3u64 {
+        let x = s.p.x + 0.050 + 0.055 * k.to_f32() + 0.45 * (s.p.y - 0.85)
+        let cut_ = step(0.0085, 0.0040, ab(x)) * step(0.11, 0.085, ab(s.p.y - 0.87 - 0.012 * k.to_f32())) * step(0.02, 0.06, s.p.z)
+        c = c.mix(v(0.200, 0.085, 0.070), cut_)
+    }
+    Paint { col: c, mat: scene.PLAIN, gloss: 0.06 }
+}
+/// Its face: a dark mask round pale cheeks, wet nose and gums, and a scar through one eye.
+priv fn wolf_face(s: Spot) -> Paint {
+    let k: f32 = 1.26
+    let q = into(scene.Mat.at(v(0.795, 0.875, 0.0)).rot_z(-0.16), s.p).mul(1.0 / k).add(v(0.800, 0.980, 0.0))
+    let z = ab(q.z)
+    if q.x > 1.128 && q.y > 0.944 { return Paint { col: v(0.012, 0.011, 0.012), mat: scene.PLAIN, gloss: 0.75 } }
+    // Teeth are the only small sharp things below the lip.
+    if s.edge > 0.45 && q.y < 0.925 && q.x > 0.985 { return Paint { col: v(0.520, 0.470, 0.350), mat: scene.PLAIN, gloss: 0.6 } }
+    if ab(q.y - 0.914) < 0.010 && q.x > 0.905 { return Paint { col: v(0.075, 0.022, 0.022), mat: scene.PLAIN, gloss: 0.55 } }
+    let hair = noise(v(q.x * 24.0, q.y * 70.0, q.z * 70.0))
+    let c = v(0.076, 0.085, 0.099).mix(v(0.186, 0.202, 0.224), step(0.985, 0.930, q.y) * step(0.020, 0.050, z))
+    c = c.mix(v(0.038, 0.036, 0.038), hi(step(1.010, 1.050, q.y) * 0.9, step(0.030, 0.012, z) * step(0.955, 0.975, q.y) * 0.8))
+    c = c.mix(v(0.014, 0.012, 0.012), step(0.032, 0.018, q.sub(v(0.948, 0.996, if q.z > 0.0 { 0.052 } else { -0.052 })).length()))
+    c = c.mul((0.65 + 1.60 * hair) * (1.0 - 0.7 * s.dent) + 0.6 * s.edge)
+    let scar = step(0.0065, 0.0030, ab(q.x - 0.945 - 0.35 * (q.y - 0.99))) * step(0.020, 0.030, q.z) * step(0.935, 0.950, q.y) * step(1.065, 1.050, q.y)
+    Paint { col: c.mix(v(0.260, 0.120, 0.100), scar), mat: scene.PLAIN, gloss: 0.08 }
+}
+fn wolf_eyes() -> Raw {
+    let m = wolf_low(solid(Room { lo: v(0.920, 0.970, -0.080), hi: v(0.980, 1.022, 0.080), cell: 0.0024 }, { p => ball(half(p).sub(v(0.944, 0.996, 0.0525)), 0.0115) }))
+    m.paint({ _ => Paint { col: v(0.850, 0.360, 0.050), mat: scene.PLAIN, gloss: 0.9, glow: 0.35 } })
+    m.bind(scene.B_HEAD)
+    m.care = 2.5
+    move m
+}
+priv fn wolf_trunk_skin(p: scene.V3) -> Skin {
+    let (a, b, c) = (step(-0.42, -0.14, p.x), step(-0.08, 0.22, p.x), step(0.40, 0.66, p.x))
+    Skin { bone: [scene.B_HIPS.to_u8(), scene.B_SPINE.to_u8(), scene.B_CHEST.to_u8(), scene.B_NECK.to_u8()], pull: [1.0 - a, a * (1.0 - b), a * b * (1.0 - c), a * b * c] }
+}
+/// Follows a leg from its shoulder or hip at `first`, whose top goes with `body`.
+priv fn wolf_leg_skin(p: scene.V3, body: u64, first: u64, top: f32) -> Skin {
+    let (b, c, d) = (scene.wolf_joint(first + 1), scene.wolf_joint(first + 2), scene.wolf_joint(first + 3))
+    let up = step(top - 0.20, top, p.y)
+    let (e, f, g) = (step(b.y + 0.050, b.y - 0.050, p.y), step(c.y + 0.040, c.y - 0.035, p.y), step(d.y + 0.030, d.y - 0.015, p.y))
+    let f0 = first.to_u8()
+    if g > 0.0 { return Skin { bone: [f0 + 2, f0 + 3, 0, 0], pull: [1.0 - g, g, 0.0, 0.0] } }
+    Skin { bone: [body.to_u8(), f0, f0 + 1, f0 + 2], pull: [up, (1.0 - up) * (1.0 - e), (1.0 - up) * e * (1.0 - f), (1.0 - up) * e * f] }
+}

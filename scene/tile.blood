@@ -1,0 +1,106 @@
+/// The repeating surfaces that scenery wears: paving, squared stone, rock and timber. Painted by
+/// `tools/sculpt/tiles.blood`, which describes the file.
+namespace scene
+
+/// `mean` is its average colour, in linear light.
+pub struct Tile { size: u32, levels: u32, colour: Vec<u8>, normal: Vec<u8>, mean: V3 }
+
+pub const TILES: u64 = 7
+pub const T_PAVING: u64 = 0
+pub const T_ASHLAR: u64 = 1
+pub const T_ROCK: u64 = 2
+pub const T_TIMBER: u64 = 3
+pub const T_GRAIN: u64 = 4
+pub const T_DRESSED: u64 = 5
+/// The sheet that leaves are cut from: see `leaves.blood`.
+pub const T_LEAVES: u64 = 6
+/// The texture set of the first tile.
+pub const TILE_SET: u64 = 64
+
+pub fn tile_file(t: u64) -> str { match t { 0 => "paving", 1 => "ashlar", 2 => "rock", 3 => "timber", 4 => "grain", 5 => "dressed", _ => "leaves" } }
+
+/// Metres that one repeat covers.
+pub fn tile_size(t: u64) -> f32 { match t { 0 => 5.0, 1 => 3.0, 2 => 4.0, 3 => 2.0, 4 => 1.0, _ => 2.0 } }
+
+priv fn word(d: [u8], at: u64) -> u32 { d[at].to_u32() | d[at + 1].to_u32() << 8 | d[at + 2].to_u32() << 16 | d[at + 3].to_u32() << 24 }
+
+pub fn Tile.parse(d: [u8]) -> Tile fails { std.Malformed } {
+    if d.len() < 16 || word(d, 0) != 0x31544241 { fail std.Malformed { at: 0 } }
+    let size = word(d, 4)
+    let levels = word(d, 12)
+    if size != word(d, 8) || size < 4 || size > 4096 || levels == 0 || levels > 12 { fail std.Malformed { at: 4 } }
+    let blocks: u64 = 0
+    for k in 0..levels {
+        let n = std.num.max(size >> k, 4).to_u64() / 4
+        blocks += n * n
+    }
+    if d.len() != 16 + blocks * 24 { fail std.Malformed { at: 16 } }
+    let t = Tile { size, levels, colour: Vec.with_capacity<u8>(blocks * 8), normal: Vec.with_capacity<u8>(blocks * 16), mean: v3(1.0, 1.0, 1.0) }
+    for b in d[16..16 + blocks * 8] { t.colour.push(b) }
+    for b in d[16 + blocks * 8..d.len()] { t.normal.push(b) }
+    // The smallest mip is one block, and its two ends lie either side of the average.
+    let last = 16 + blocks * 8 - 8
+    t.mean = five_six_five(d[last].to_u32() | d[last + 1].to_u32() << 8).add(five_six_five(d[last + 2].to_u32() | d[last + 3].to_u32() << 8)).mul(0.5)
+    move t
+}
+
+priv fn five_six_five(c: u32) -> V3 { v3(linear((c >> 11).to_f32() / 31.0), linear((c >> 5 & 63).to_f32() / 63.0), linear((c & 31).to_f32() / 31.0)) }
+priv fn linear(x: f32) -> f32 { x * x * (0.305306 * x + 0.682171) + 0.012523 * x }
+
+/// How a model wears a tile. Rock, dressed stone and grain are neutral: the model keeps its own colours
+/// and takes only their detail. The others bring their colour with them, which the model's shades. With
+/// `round`, what lies flat is laid in rings: see `round_course`.
+@derive(Copy)
+pub struct Wear { tile: u64, scale: f32 = 1.0, round: bool = false }
+
+/// Lays a tile over a model from the side each triangle faces: courses lie level, and grain runs along
+/// the model's x, or upright where it stands. Corners that two sides share are doubled. Returns how
+/// many repeats the coordinates span: `at_least` as many as asked, plus one to spare for coarser levels.
+pub fn dress(verts: [Point], idx: [u32], w: Wear, mean: V3, at_least: f32) -> (Vec<Point>, Vec<u32>, f32) {
+    let size = tile_size(w.tile) * w.scale
+    let wood = w.tile == T_TIMBER || w.tile == T_GRAIN
+    let neutral = w.tile >= T_GRAIN || w.tile == T_ROCK
+    let n = verts.len()
+    let made = Vec.filled<u32>(n * 3, 0xffffffff)
+    let from: Vec<(u32, sim.V2)> = []
+    let out: Vec<u32> = Vec.with_capacity<u32>(idx.len())
+    let low = sim.v2(100000.0, 100000.0)
+    let high = sim.v2(-100000.0, -100000.0)
+    for t in 0..idx.len() / 3 {
+        let (a, b, c) = (spot_of(verts[idx[t * 3].to_u64()]), spot_of(verts[idx[t * 3 + 1].to_u64()]), spot_of(verts[idx[t * 3 + 2].to_u64()]))
+        let f = b.sub(a).cross(c.sub(a))
+        let (x, y, z) = (sim.fabs(f.x), sim.fabs(f.y), sim.fabs(f.z))
+        let side: u64 = if y >= x && y >= z { 1 } else if x >= z { 0 } else { 2 }
+        let about = a.add(b).add(c).mul(1.0 / 3.0)
+        for k in 0..3u64 {
+            let i = idx[t * 3 + k].to_u64()
+            if made[i * 3 + side] == 0xffffffff {
+                let p = spot_of(verts[i])
+                let q = if w.round && side == 1 { round_course(p, about, size) } else { (if side == 0 { sim.v2(p.z, p.y) } else if wood { sim.v2(if side == 1 { p.z } else { p.y }, p.x) } else { sim.v2(p.x, if side == 1 { p.z } else { p.y }) }).mul(1.0 / size) }
+                made[i * 3 + side] = from.len().to_u32()
+                from.push((i.to_u32(), q))
+                low = sim.v2(sim.fmin(low.x, q.x), sim.fmin(low.y, q.y))
+                high = sim.v2(sim.fmax(high.x, q.x), sim.fmax(high.y, q.y))
+            }
+            out.push(made[i * 3 + side])
+        }
+    }
+    // Start on a whole repeat, so that pieces laid side by side agree.
+    low = sim.v2(std.f32.floor(low.x), std.f32.floor(low.y))
+    let span = if at_least > 0.0 { at_least } else { std.f32.ceil(sim.fmax(high.x - low.x, high.y - low.y)) + 1.0 }
+    let pts: Vec<Point> = Vec.with_capacity<Point>(from.len())
+    for (i, q) in from {
+        let v = verts[i.to_u64()]
+        let own = v3(unpacked(v.color[0]), unpacked(v.color[1]), unpacked(v.color[2]))
+        let paint = if neutral { v3(own.x / mean.x, own.y / mean.y, own.z / mean.z) } else { own }
+        let coat = Coat { col: own, surface: v.surface[0].to_f32(), dye: v.surface[1].to_f32() / 255.0, open: v.color[3].to_f32() / 255.0, gloss: v.surface[2].to_f32() / 255.0, glow: v.surface[3].to_f32() / 255.0 }
+        let facing = v3(v.normal[0].to_f32(), v.normal[1].to_f32(), v.normal[2].to_f32()).norm()
+        pts.push(painted_point(spot_of(v), facing, (q.x - low.x) / span, (q.y - low.y) / span, coat, paint, 0.0))
+    }
+    (move pts, move out, span)
+}
+priv fn spot_of(v: Point) -> V3 { v3(v.x, v.y, v.z) }
+priv fn unpacked(b: u8) -> f32 {
+    let x = b.to_f32() / 255.0
+    x * x
+}

@@ -1,0 +1,270 @@
+/// Thins a mesh by folding vertices into their neighbours, cheapest first (Garland and Heckbert), and
+/// counts lost colour, material and shading as well as lost shape (Hoppe). Every fold is written down
+/// with its cost, so that all levels of detail come from one pass.
+namespace tools.sculpt
+
+/// What a unit of each quality is worth, in metres of misplaced surface.
+const WORTH_NORMAL: f64 = 0.006
+const WORTH_COLOR: f64 = 0.020
+const WORTH_MAT: f64 = 0.030
+const WORTH_SKIN: f64 = 0.030
+const KINDS: u64 = 9
+
+/// `from` folds into `to`, costing `err` metres and losing `gone` triangles.
+@derive(Copy)
+pub struct Fold { from: u32, to: u32, err: f32, gone: u32 }
+
+/// Squared distance from a set of planes, and from the lines along which each quality changes.
+@derive(Copy)
+struct Cost {
+    xx: f64 = 0.0, xy: f64 = 0.0, xz: f64 = 0.0, yy: f64 = 0.0, yz: f64 = 0.0, zz: f64 = 0.0
+    x: f64 = 0.0, y: f64 = 0.0, z: f64 = 0.0, c: f64 = 0.0, w: f64 = 0.0
+    q: [[f64; 4]; 9] = [[0.0; 4]; 9]
+}
+
+priv fn Cost.plane(mut k: Cost, a: f64, b: f64, c: f64, d: f64, w: f64) {
+    k.xx += w * a * a
+    k.xy += w * a * b
+    k.xz += w * a * c
+    k.yy += w * b * b
+    k.yz += w * b * c
+    k.zz += w * c * c
+    k.x += w * a * d
+    k.y += w * b * d
+    k.z += w * c * d
+    k.c += w * d * d
+}
+priv fn Cost.add(mut k: Cost, o: Cost) {
+    k.xx += o.xx
+    k.xy += o.xy
+    k.xz += o.xz
+    k.yy += o.yy
+    k.yz += o.yz
+    k.zz += o.zz
+    k.x += o.x
+    k.y += o.y
+    k.z += o.z
+    k.c += o.c
+    k.w += o.w
+    for a in 0..KINDS { for b in 0..4u64 { k.q[a][b] += o.q[a][b] } }
+}
+priv fn Cost.at(k: Cost, p: scene.V3, s: [f64; 9]) -> f64 {
+    let (x, y, z) = (p.x.to_f64(), p.y.to_f64(), p.z.to_f64())
+    let e = k.xx * x * x + k.yy * y * y + k.zz * z * z + 2.0 * (k.xy * x * y + k.xz * x * z + k.yz * y * z + k.x * x + k.y * y + k.z * z) + k.c
+    for a in 0..KINDS {
+        let q = k.q[a]
+        e += s[a] * (s[a] * k.w - 2.0 * (q[0] * x + q[1] * y + q[2] * z + q[3]))
+    }
+    if e > 0.0 { e } else { 0.0 }
+}
+
+@derive(Copy)
+struct Try { err: f32, from: u32, to: u32, turn: u32 }
+
+priv fn Try.before(a: Try, b: Try) -> bool { a.err < b.err || (a.err == b.err && (a.from < b.from || (a.from == b.from && a.to < b.to))) }
+
+priv fn push(mut heap: Vec<Try>, t: Try) {
+    heap.push(t)
+    let i = heap.len() - 1
+    while i > 0 && heap[i].before(heap[(i - 1) / 2]) {
+        heap.swap(i, (i - 1) / 2)
+        i = (i - 1) / 2
+    }
+}
+priv fn pull(mut heap: Vec<Try>) -> Try {
+    let top = heap[0]
+    let last = heap.len() - 1
+    heap.swap(0, last)
+    heap.truncate(last)
+    let i: u64 = 0
+    while true {
+        let c = i * 2 + 1
+        if c >= last { break }
+        if c + 1 < last && heap[c + 1].before(heap[c]) { c += 1 }
+        if !heap[c].before(heap[i]) { break }
+        heap.swap(i, c)
+        i = c
+    }
+    top
+}
+
+/// The folds that take `m` down to almost nothing, cheapest first. `unit` is 1 for things the size of
+/// a person; larger things can lose larger details.
+pub fn folds(m: Raw, unit: f32, textured: bool) -> Vec<Fold> {
+    let n = m.spot.len()
+    let u = unit.to_f64()
+    // A texture keeps colour and shading, so shape and material count, and the bones.
+    let tone: f64 = if textured { WORTH_SKIN } else { WORTH_COLOR }
+    let bend: f64 = if textured { WORTH_NORMAL * 0.35 } else { WORTH_NORMAL }
+    let marks: Vec<[f64; 9]> = Vec.with_capacity<[f64; 9]>(n)
+    for i in 0..n {
+        let (s, c) = (m.spot[i], m.coat[i])
+        // In place of colour, a textured mesh keeps how it follows the bones, so that joints bend smoothly.
+        let hue = [std.f32.sqrt(hi(c.col.x, 0.0)), std.f32.sqrt(hi(c.col.y, 0.0)), std.f32.sqrt(hi(c.col.z, 0.0))]
+        if textured {
+            hue = [0.0, 0.0, 0.0]
+            for k in 0..4u64 {
+                let (sn, cs) = std.f32.sin_cos(m.skin[i].bone[k].to_f32() * 2.4)
+                hue[0] += m.skin[i].pull[k] * cs
+                hue[1] += m.skin[i].pull[k] * sn
+                hue[2] += m.skin[i].pull[k] * (m.skin[i].bone[k] % 2).to_f32()
+            }
+        }
+        marks.push([
+            s.n.x.to_f64() * bend * u, s.n.y.to_f64() * bend * u, s.n.z.to_f64() * bend * u
+            hue[0].to_f64() * tone * u, hue[1].to_f64() * tone * u, hue[2].to_f64() * tone * u
+            (c.mat * 0.37 - std.f32.floor(c.mat * 0.37)).to_f64() * WORTH_MAT * u, c.dye.to_f64() * WORTH_COLOR * u, (c.glow + c.gloss * 0.3).to_f64() * WORTH_COLOR * u
+        ])
+    }
+    let cost = Vec.filled<Cost>(n, Cost {})
+    let tri = m.tri.clone()
+    let fan: Vec<Vec<u32>> = Vec.with_capacity<Vec<u32>>(n)
+    for _ in 0..n { fan.push([]) }
+    for t in 0..tri.len() / 3 {
+        let ix = [tri[t * 3].to_u64(), tri[t * 3 + 1].to_u64(), tri[t * 3 + 2].to_u64()]
+        for i in ix { fan[i].push(t.to_u32()) }
+        let (a, b, c) = (m.spot[ix[0]].p, m.spot[ix[1]].p, m.spot[ix[2]].p)
+        let (e1, e2) = (b.sub(a), c.sub(a))
+        let k = e1.cross(e2)
+        let area = k.length().to_f64() * 0.5
+        if area < 1.0e-14 { continue }
+        let q = k.norm()
+        let one = Cost { w: area }
+        one.plane(q.x.to_f64(), q.y.to_f64(), q.z.to_f64(), -(q.dot(a).to_f64()), area)
+        // How each quality changes across the triangle.
+        let (d11, d12, d22) = (e1.dot(e1).to_f64(), e1.dot(e2).to_f64(), e2.dot(e2).to_f64())
+        let den = d11 * d22 - d12 * d12
+        for s in 0..KINDS {
+            let s0 = marks[ix[0]][s]
+            let (g, d) = ([0.0f64, 0.0, 0.0], s0)
+            if den > 1.0e-22 {
+                let (r1, r2) = (marks[ix[1]][s] - s0, marks[ix[2]][s] - s0)
+                let (f1, f2) = ((r1 * d22 - r2 * d12) / den, (r2 * d11 - r1 * d12) / den)
+                g = [f1 * e1.x.to_f64() + f2 * e2.x.to_f64(), f1 * e1.y.to_f64() + f2 * e2.y.to_f64(), f1 * e1.z.to_f64() + f2 * e2.z.to_f64()]
+                d = s0 - g[0] * a.x.to_f64() - g[1] * a.y.to_f64() - g[2] * a.z.to_f64()
+            }
+            one.plane(g[0], g[1], g[2], d, area)
+            one.q[s] = [area * g[0], area * g[1], area * g[2], area * d]
+        }
+        for i in ix { cost[i].add(one) }
+    }
+    // Open borders are held by planes that stand on them.
+    let open = Vec.filled<bool>(n, false)
+    for t in 0..tri.len() / 3 {
+        for e in 0..3u64 {
+            let (a, b) = (tri[t * 3 + e], tri[t * 3 + (e + 1) % 3])
+            let shared: u64 = 0
+            for o in fan[a.to_u64()] { if has(tri, o, b) { shared += 1 } }
+            if shared != 1 { continue }
+            open[a.to_u64()] = true
+            open[b.to_u64()] = true
+            let (p, q) = (m.spot[a.to_u64()].p, m.spot[b.to_u64()].p)
+            let way = q.sub(p)
+            let third = m.spot[tri[t * 3 + (e + 2) % 3].to_u64()].p.sub(p)
+            let k = way.cross(way.cross(third).norm()).norm()
+            let w = way.dot(way).to_f64()
+            for i in [a, b] {
+                cost[i.to_u64()].plane(k.x.to_f64(), k.y.to_f64(), k.z.to_f64(), -(k.dot(p).to_f64()), w * (if m.backs { 0.4 } else { 2.0 }))
+            }
+        }
+    }
+    let turn = Vec.filled<u32>(n, 0)
+    let heap: Vec<Try> = []
+    for t in 0..tri.len() / 3 {
+        for e in 0..3u64 {
+            let (a, b) = (tri[t * 3 + e], tri[t * 3 + (e + 1) % 3])
+            offer(mut heap, m, cost, marks, turn, a, b)
+            // The other way comes from the triangle on the other side, unless there is none.
+            if open[a.to_u64()] && open[b.to_u64()] { offer(mut heap, m, cost, marks, turn, b, a) }
+        }
+    }
+    let out: Vec<Fold> = []
+    let top: f32 = 0.0
+    let ring_a: Vec<u32> = []
+    let ring_b: Vec<u32> = []
+    while !heap.is_empty() {
+        let t = pull(mut heap)
+        let (a, b) = (t.from.to_u64(), t.to.to_u64())
+        if turn[a] != t.turn || fan[b].is_empty() || fan[a].is_empty() { continue }
+        if open[a] && !open[b] || (m.twin && m.spot[a].p.z == 0.0 && m.spot[b].p.z != 0.0) { continue }
+        // Folding must not pinch the surface or turn a triangle over.
+        around(fan[a], tri, t.from, mut ring_a)
+        if !ring_a.contains(t.to) { continue }
+        around(fan[b], tri, t.to, mut ring_b)
+        let common: u64 = 0
+        for i in ring_a { if ring_b.contains(i) { common += 1 } }
+        let gone: u32 = 0
+        for f in fan[a] { if has(tri, f, t.to) { gone += 1 } }
+        if common != gone.to_u64() || (open[a] && gone != 1) { continue }
+        let bad = false
+        let to = m.spot[b].p
+        for f in fan[a] {
+            if has(tri, f, t.to) { continue }
+            let p: [scene.V3; 3] = [to, to, to]
+            let q: [scene.V3; 3] = [to, to, to]
+            for e in 0..3u64 {
+                let i = tri[f.to_u64() * 3 + e]
+                p[e] = m.spot[i.to_u64()].p
+                q[e] = if i == t.from { to } else { p[e] }
+            }
+            let was = p[1].sub(p[0]).cross(p[2].sub(p[0]))
+            let now = q[1].sub(q[0]).cross(q[2].sub(q[0]))
+            // Needles shade badly, so hold on to some width.
+            let long = hi(q[1].sub(q[0]).length(), hi(q[2].sub(q[1]).length(), q[0].sub(q[2]).length()))
+            if was.dot(now) < 0.25 * was.length() * now.length() || now.length() < long * long * 0.02 && now.length() < was.length() {
+                bad = true
+                break
+            }
+        }
+        if bad {
+            // It may do once its neighbours have changed.
+            if t.err < 0.15 * unit { push(mut heap, Try { err: t.err * 1.5 + 0.0003 * unit, ..t }) }
+            continue
+        }
+        top = hi(top, t.err)
+        out.push(Fold { from: t.from, to: t.to, err: top, gone })
+        let mine = std.mem.take(mut fan[a])
+        for f in mine {
+            let k = f.to_u64() * 3
+            if has(tri, f, t.to) {
+                for e in 0..3u64 {
+                    let i = tri[k + e]
+                    if i != t.from { fan[i.to_u64()].retain({ x => x != f }) }
+                }
+            } else {
+                for e in 0..3u64 { if tri[k + e] == t.from { tri[k + e] = t.to } }
+                fan[b].push(f)
+            }
+        }
+        let k = cost[a]
+        cost[b].add(k)
+        turn[b] += 1
+        around(fan[b], tri, t.to, mut ring_b)
+        for i in ring_b {
+            offer(mut heap, m, cost, marks, turn, t.to, i)
+            offer(mut heap, m, cost, marks, turn, i, t.to)
+        }
+    }
+    move out
+}
+
+priv fn has(tri: [u32], t: u32, i: u32) -> bool {
+    let k = t.to_u64() * 3
+    tri[k] == i || tri[k + 1] == i || tri[k + 2] == i
+}
+priv fn around(fan: [u32], tri: [u32], me: u32, mut out: Vec<u32>) {
+    out.clear()
+    for f in fan {
+        for e in 0..3u64 {
+            let i = tri[f.to_u64() * 3 + e]
+            if i != me && !out.contains(i) { out.push(i) }
+        }
+    }
+}
+priv fn offer(mut heap: Vec<Try>, m: Raw, cost: [Cost], marks: [[f64; 9]], turn: [u32], a: u32, b: u32) {
+    let (i, j) = (a.to_u64(), b.to_u64())
+    let k = cost[i]
+    let e = std.f64.sqrt(k.at(m.spot[j].p, marks[j]) / (if k.w > 1.0e-16 { k.w } else { 1.0e-16 })).to_f32()
+    // Among equals, the shorter fold.
+    push(mut heap, Try { err: e + m.spot[i].p.sub(m.spot[j].p).length() * 0.002, from: a, to: b, turn: turn[i] })
+}

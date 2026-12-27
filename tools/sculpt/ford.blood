@@ -1,0 +1,299 @@
+/// `blood run --release tools.sculpt.ford.main`: sculpts the ford's carved and weathered pieces into
+/// assets/. `scene.kit_file` says which piece of the kit each one is. Name some to do only those.
+namespace tools.sculpt
+
+/// Keeps what's inside both shapes, rounding the edge where they meet.
+priv fn soft_meet(a: f32, b: f32, k: f32) -> f32 { -blend(-a, -b, k) }
+
+/// A round rope along a curve, as thick as its `r`.
+priv fn rope(c: Curve, p: scene.V3) -> f32 {
+    let n = c.near(p)
+    n.far - n.r
+}
+
+/// Colour of old grey stone: dark and damp in the hollows, worn pale on the edges, moss on ledges.
+priv fn old_stone(s: Spot, base: scene.V3, mossy: f32) -> Paint {
+    let g = rough(s.p.mul(3.1), 3)
+    let col = base.mul(0.74 + g * 0.55).mul(1.0 - 0.62 * s.dent + 0.55 * s.edge)
+    let damp = step(0.30, 0.80, s.n.y) * step(0.46, 0.62, rough(s.p.mul(4.3).add(v(9.0, 2.0, 4.0)), 3))
+    let moss = sat(damp * mossy + s.dent * step(0.45, 0.65, g) * mossy * 0.7)
+    Paint { col: col.mix(v(0.105, 0.150, 0.030).mul(0.6 + g), moss), mat: scene.STONE, gloss: 0.45 }
+}
+
+/// A river boulder: a lump with faces knocked off it, edges rolled by water, a split or two.
+priv fn boulder_at(seed: f32) -> Raw {
+    let cuts: Vec<(scene.V3, f32)> = []
+    for k in 0..14u64 {
+        let h = 0.96 - k.to_f32() * 0.125
+        let a = k.to_f32() * 2.4 + seed * 1.7
+        let r = std.f32.sqrt(hi(1.0 - h * h, 0.0))
+        cuts.push((v(std.f32.cos(a) * r, h, std.f32.sin(a) * r), 0.66 + noise(v(k.to_f32() * 3.1, seed, 0.5)) * 0.30))
+    }
+    let room = Room { lo: v(-1.25, -0.75, -1.25), hi: v(1.25, 1.35, 1.25), cell: 0.026, slack: 2.8 }
+    let m = solid(room, { p =>
+        let q = p.sub(v(0.0, 0.18, 0.0))
+        let d = egg(q, v(1.06, 1.00, 0.98))
+        for c in cuts { d = soft_meet(d, q.dot(c.0) - c.1, 0.045) }
+        let (seam, id) = cells(p.mul(0.95).add(v(seed * 3.7, 1.0, 2.0)))
+        d + hi(0.035 - seam * 0.55, 0.0) - (id - 0.5) * 0.05 * step(0.0, 0.06, seam) + (rough(p.mul(3.4).add(v(seed, 0.0, 0.0)), 4) - 0.5) * 0.075
+    })
+    m.paint({ s =>
+        let p = old_stone(s, v(0.200, 0.208, 0.222), 0.95)
+        // Wet and dark where it meets the river.
+        Paint { col: p.col.mul(0.55 + 0.45 * step(-0.35, 0.15, s.p.y)), ..p }
+    })
+    m.bind(0)
+    move m
+}
+
+/// A limestone tower of the far country, sculpted at a twentieth of its size.
+priv fn peak_at(seed: f32) -> Raw {
+    let lean = std.f32.sin(seed * 2.0) * 0.18
+    let room = Room { lo: v(-2.6, -1.5, -2.6), hi: v(2.6, 5.6, 2.6), cell: 0.055, slack: 3.0 }
+    let m = solid(room, { p =>
+        let q = v(p.x - lean * p.y * 0.4, p.y, p.z)
+        // A main tower, a shoulder and an outlier, run together.
+        let tall = limb(q, v(0.0, 0.0, 0.0), v(0.05, 4.0, 0.0), 1.16, 0.74)
+        let shoulder = limb(q, v(0.95, 0.0, 0.35), v(0.80, 2.0 + std.f32.sin(seed) * 0.5, 0.30), 0.80, 0.52)
+        let spur = limb(q, v(-0.85, 0.0, -0.75), v(-0.80, 1.2 + std.f32.cos(seed) * 0.4, -0.72), 0.66, 0.40)
+        let d = blend(blend(tall, shoulder, 0.22), spur, 0.20)
+        // Joints run up the rock, and ledges round it.
+        let (seam, id) = cells(v(q.x * 2.1 + seed, q.y * 0.42, q.z * 2.1))
+        let (_, ledge) = every(q.y + noise(q.mul(1.3)) * 0.5, 0.78)
+        d += hi(0.12 - seam * 0.75, 0.0) - id * 0.15 * step(0.0, 0.16, seam) - bump(0.0, 0.16, ledge) * 0.045
+        d += (rough(q.mul(3.0), 3) - 0.5) * 0.16
+        // Woods on the crowns.
+        let crown = step(0.30, 0.95, noise(q.mul(4.4).add(v(3.0, seed, 1.0))))
+        d - crown * 0.15 * step(3.5, 4.4, q.y)
+    })
+    m.paint({ s =>
+        let g = rough(v(s.p.x * 3.0, s.p.y * 0.8, s.p.z * 3.0), 3)
+        let rock = v(0.200, 0.222, 0.245).mul(0.62 + g * 0.75).mul(1.0 - 0.55 * s.dent + 0.35 * s.edge)
+        let green = sat(step(0.25, 0.62, s.n.y + (g - 0.5) * 0.8) + step(4.0, 4.7, s.p.y) * 0.8)
+        let wood = v(0.062, 0.135, 0.048).mul(0.55 + noise(s.p.mul(7.0)) * 0.9)
+        Paint { col: rock.mix(wood, green), mat: scene.STONE, gloss: 0.4 }
+    })
+    m.place(scene.Mat.id().scale(20.0, 20.0, 20.0))
+    m.bind(0)
+    move m
+}
+
+/// The columns of a spire: foot and head of each, and how wide they are.
+priv fn columns(which: f32) -> Vec<(scene.V3, scene.V3, f32, f32)> {
+    let out: Vec<(scene.V3, scene.V3, f32, f32)> = []
+    let turn = which * 2.1
+    for (a, d, high, r0, r1) in [(0.0f32, 0.0f32, 4.55f32, 0.86f32, 0.40f32), (0.6, 0.62, 3.35, 0.60, 0.31), (2.9, 0.74, 2.35, 0.56, 0.29), (4.6, 0.80, 1.55, 0.54, 0.30), (1.8, 1.05, 0.95, 0.44, 0.27)] {
+        let (s, c) = std.f32.sin_cos(a + turn)
+        let h = high * (0.90 + 0.20 * noise(v(a * 3.0, which * 5.0, 1.0)))
+        out.push((v(c * d, -0.8, s * d), v(c * d * 0.82 + std.f32.sin(which + a) * 0.10, h, s * d * 0.82), r0, r1))
+    }
+    move out
+}
+
+/// Trees that cling to it: where, and how big. Crowded on the heads, sparse down the sides.
+priv fn clinging(which: f32, cols: [(scene.V3, scene.V3, f32, f32)]) -> Vec<(scene.V3, f32)> {
+    let out: Vec<(scene.V3, f32)> = []
+    for k in 0..cols.len() {
+        let (foot, head, r0, r1) = cols[k]
+        for i in 0..13u64 {
+            let t = i.to_f32()
+            let (s, c) = std.f32.sin_cos(t * 2.4 + which)
+            let chance = noise(v(t * 1.7, k.to_f32() * 3.1, which * 7.0))
+            // The first seven sit on the head, the rest on ledges below it.
+            let at = if i < 7 { 1.0 } else { 0.25 + chance * 0.65 }
+            let r = mix(r0, r1, at)
+            let p = foot.mix(head, at)
+            let out_r = if i < 7 { std.f32.sqrt(t / 7.0) * r * 0.92 } else { r * 1.02 }
+            let up = if i < 7 { (1.0 - out_r / r) * r * 1.30 } else { 0.0 }
+            // Not one round crown but a handful, of all sizes, that spill down from where they hold.
+            let at_ = p.add(v(c * out_r, up + 0.02, s * out_r))
+            let size = (0.105 + chance * 0.105) * (if i < 7 { 0.90 } else { 1.0 })
+            out.push((at_, size))
+            for j in 0..3u64 {
+                let q = noise(v(t * 2.9 + j.to_f32() * 5.1, k.to_f32(), which * 3.0))
+                let (s2, c2) = std.f32.sin_cos(t * 1.3 + j.to_f32() * 2.2)
+                let drop = if i < 7 { q * 0.10 } else { 0.05 + j.to_f32() * 0.085 + q * 0.06 }
+                out.push((at_.add(v(c2 * size * 1.05 * (if i < 7 { 1.0 } else { 0.7 }), 0.02 - drop, s2 * size * 1.05 * (if i < 7 { 1.0 } else { 0.7 }))), size * (0.42 + q * 0.45)))
+            }
+        }
+    }
+    move out
+}
+
+/// A cluster of limestone columns, fluted by rain and round-headed, with trees wherever they can hold.
+/// At a twentieth of its size. Number 2 has a gully down its +x side for a waterfall to leap from.
+priv fn spire_at(which: f32) -> Raw {
+    let cols = columns(which)
+    let trees = clinging(which, cols)
+    let two = which > 1.5 && which < 2.5
+    let room = Room { lo: v(-2.2, -1.9, -2.2), hi: v(2.2, 5.9, 2.2), cell: 0.046, slack: 2.6 }
+    let m = solid(room, { p =>
+        let d: f32 = 9.0
+        for (a, b, ra, rb) in cols {
+            d = blend(d, limb(p, a, b, ra, rb), 0.13)
+            // Each narrows to a summit a little off its middle, instead of ending flat.
+            d = blend(d, limb(p, b, b.add(v(rb * 0.20, rb * 1.15, rb * 0.08)), rb * 0.92, rb * 0.36), 0.10)
+        }
+        // Shelves come and go; joints run up and down.
+        d += (rough(v(p.x * 1.1 + which, p.y * 2.1, p.z * 1.1), 3) - 0.5) * 0.36
+        let (seam, _) = cells(v(p.x * 2.4 + which * 4.0, p.y * 0.55, p.z * 2.4))
+        d += hi(0.15 - seam * 0.55, 0.0) * 0.75 + (rough(p.mul(4.2), 3) - 0.5) * 0.09
+        if two { d = carve(d, limb(p, v(1.12, -1.0, 0.0), v(0.66, 3.05, 0.0), 0.34, 0.20), 0.08) }
+        for (at, r) in trees {
+            let q = p.sub(at)
+            if two && at.x > 0.35 && ab(at.z) < 0.42 && at.y < 3.2 { continue }
+            if q.dot(q) > r * r * 9.0 { continue }
+            d = join(d, egg(q, v(r, r * 0.72, r)) + (noise(p.mul(15.0)) - 0.5) * 0.075)
+        }
+        d
+    })
+    m.paint({ s =>
+        let g = rough(v(s.p.x * 3.4, s.p.y * 0.9, s.p.z * 3.4), 3)
+        let rock = v(0.235, 0.256, 0.272).mul(0.55 + g * 0.85).mul(1.0 - 0.62 * s.dent + 0.40 * s.edge)
+        let leafy: f32 = 0.0
+        for (at, r) in trees { leafy = hi(leafy, step(1.30, 1.02, s.p.sub(at).length() / r)) }
+        let green = sat(leafy + step(0.35, 0.75, s.n.y + (g - 0.5) * 0.5) * 0.85)
+        let wood = v(0.072, 0.155, 0.050).mul((0.45 + 0.55 * sat(s.n.y * 0.8 + 0.5)) * (0.70 + noise(s.p.mul(9.0)) * 0.7)).mul(1.0 - 0.45 * s.dent)
+        Paint { col: rock.mix(wood, green), mat: scene.STONE, gloss: 0.4 }
+    })
+    m.place(scene.Mat.id().scale(20.0, 20.0, 20.0))
+    m.bind(0)
+    move m
+}
+
+const DRESSED: scene.V3 = scene.V3 { x: 0.285, y: 0.262, z: 0.226 }
+
+/// A bridge pillar, square and panelled, with a chipped plinth. Its foot is the road.
+priv fn pillar() -> Raw {
+    let curl_line = polyline(scroll(v(0.0, 0.62, 0.0), 0.135, 0.021, 0.6, 1.7, 0.017, 0.008, 0.022))
+    let room = Room { lo: v(-0.52, -0.24, -0.52), hi: v(0.52, 1.35, 0.52), cell: 0.0115, slack: 1.8 }
+    let m = solid(room, { p =>
+        let d = block(p.sub(v(0.0, -0.05, 0.0)), v(0.42, 0.16, 0.42), 0.025)
+        d = join(d, block(p.sub(v(0.0, 0.60, 0.0)), v(0.315, 0.54, 0.315), 0.018))
+        d = join(d, block(p.sub(v(0.0, 1.17, 0.0)), v(0.40, 0.065, 0.40), 0.022))
+        d = join(d, block(p.sub(v(0.0, 1.07, 0.0)), v(0.355, 0.04, 0.355), 0.012))
+        // Each face: a sunk panel, and a cloud scroll standing in it.
+        let (a, b) = if ab(p.x) > ab(p.z) { (ab(p.x), p.z) } else { (ab(p.z), p.x) }
+        let face = v(b, p.y, a - 0.315)
+        d = carve(d, block(face.sub(v(0.0, 0.60, 0.0)), v(0.205, 0.375, 0.034), 0.012), 0.010)
+        d = join(d, curl_line.oval(v(face.x, face.y, face.z + 0.030)))
+        d + (rough(p.mul(11.0), 3) - 0.5) * 0.016 + hi(rough(p.mul(3.7), 2) - 0.70, 0.0) * 0.10
+    })
+    m.paint({ s => old_stone(s, DRESSED, 0.8) })
+    m.bind(0)
+    move m
+}
+
+/// The cast cap of a pillar: a tray on four curling feet, under it a drum. It starts at y 0.86.
+priv fn cap_of_bronze() -> Raw {
+    let foot = curve([
+        Knot { p: v(0.33, 0.035, 0.0), r: 0.030, q: 0.030 }, Knot { p: v(0.425, 0.050, 0.0), r: 0.046, q: 0.040 }, Knot { p: v(0.440, 0.125, 0.0), r: 0.050, q: 0.042 }
+        Knot { p: v(0.350, 0.165, 0.0), r: 0.048, q: 0.040 }, Knot { p: v(0.300, 0.205, 0.0), r: 0.046, q: 0.038 }, Knot { p: v(0.385, 0.265, 0.0), r: 0.050, q: 0.040 }
+    ], 6)
+    let cloud = polyline(scroll(v(0.0, 0.150, 0.0), 0.072, 0.012, 0.8, 1.5, 0.014, 0.007, 0.020))
+    let room = Room { lo: v(-0.56, -0.05, -0.56), hi: v(0.56, 0.50, 0.56), cell: 0.0085, slack: 1.6 }
+    let m = solid(room, { p =>
+        let d = block(p.sub(v(0.0, 0.025, 0.0)), v(0.345, 0.028, 0.345), 0.010)
+        d = join(d, block(p.sub(v(0.0, 0.15, 0.0)), v(0.215, 0.11, 0.215), 0.016))
+        // The tray: a dished slab whose rim climbs at the corners.
+        let reach = lo(ab(p.x), ab(p.z))
+        let climb = reach * reach * 0.62
+        let tray = block(p.sub(v(0.0, 0.300 + climb, 0.0)), v(0.385, 0.045, 0.385), 0.014)
+        tray = carve(tray, block(p.sub(v(0.0, 0.350 + climb, 0.0)), v(0.300, 0.034, 0.300), 0.012), 0.008)
+        d = join(d, tray)
+        // Feet on the diagonals, clouds on the faces.
+        let turned = v((p.x + p.z) * 0.7071, p.y, (p.z - p.x) * 0.7071)
+        let (_, q) = sector(turned, 4.0)
+        d = blend(d, rope(foot, q), 0.012)
+        let (a, b) = if ab(p.x) > ab(p.z) { (ab(p.x), p.z) } else { (ab(p.z), p.x) }
+        join(d, cloud.oval(v(b, p.y, a - 0.222)))
+    })
+    m.paint({ s =>
+        let g = rough(s.p.mul(9.0), 3)
+        let bronze = v(0.470, 0.290, 0.090).mul(0.72 + g * 0.45).mul(1.0 + 0.75 * s.edge)
+        Paint { col: bronze.mix(v(0.055, 0.105, 0.075), sat(s.dent * 1.5 + step(0.62, 0.78, g) * 0.35)), mat: scene.METAL, gloss: 0.62 }
+    })
+    m.place(scene.Mat.at(v(0.0, 1.232, 0.0)))
+    m.bind(0)
+    move m
+}
+
+/// One bay of the rail, a metre along x: sill, a carved panel, and a worn coping.
+priv fn rail_bay() -> Raw {
+    let left = polyline(scroll(v(-0.170, 0.500, 0.0), 0.125, 0.020, 0.4, 1.6, 0.015, 0.007, 0.020))
+    let right = polyline(scroll(v(0.170, 0.500, 0.0), 0.125, 0.020, 2.74, -1.6, 0.015, 0.007, 0.020))
+    let stem = curve([
+        Knot { p: v(-0.37, 0.340, 0.0), r: 0.008, q: 0.016, up: v(0.0, 0.0, 1.0) }, Knot { p: v(-0.24, 0.290, 0.0), r: 0.014, q: 0.018, up: v(0.0, 0.0, 1.0) }, Knot { p: v(0.0, 0.380, 0.0), r: 0.016, q: 0.018, up: v(0.0, 0.0, 1.0) }
+        Knot { p: v(0.24, 0.290, 0.0), r: 0.014, q: 0.018, up: v(0.0, 0.0, 1.0) }, Knot { p: v(0.37, 0.340, 0.0), r: 0.008, q: 0.016, up: v(0.0, 0.0, 1.0) }
+    ], 6)
+    let room = Room { lo: v(-0.62, -0.16, -0.18), hi: v(0.53, 1.10, 0.18), cell: 0.0110, slack: 1.7 }
+    let m = solid(room, { p =>
+        let d = block(p.sub(v(0.0, 0.0, 0.0)), v(0.505, 0.110, 0.120), 0.014)
+        d = join(d, block(p.sub(v(0.0, 0.44, 0.0)), v(0.500, 0.370, 0.066), 0.010))
+        d = join(d, block(p.sub(v(0.0, 0.84, 0.0)), v(0.505, 0.065, 0.125), 0.026))
+        // A squat post where it meets the bay before it.
+        d = join(d, block(p.sub(v(-0.500, 0.46, 0.0)), v(0.080, 0.500, 0.118), 0.016))
+        d = join(d, block(p.sub(v(-0.500, 0.965, 0.0)), v(0.098, 0.050, 0.136), 0.018))
+        let face = v(p.x, p.y, ab(p.z) - 0.066)
+        d = carve(d, block(face.sub(v(0.015, 0.445, 0.0)), v(0.385, 0.255, 0.030), 0.012), 0.008)
+        let relief = v(face.x, face.y, face.z + 0.026)
+        d = join(d, join(join(left.oval(relief), right.oval(relief)), stem.oval(relief)))
+        d + (rough(p.mul(12.0), 3) - 0.5) * 0.013 + hi(rough(p.mul(4.1), 2) - 0.70, 0.0) * 0.09
+    })
+    m.paint({ s => old_stone(s, DRESSED, 0.85) })
+    m.bind(0)
+    move m
+}
+
+/// The stepped foot of a pier, broken blocks and all. Water stands at y 0.
+priv fn pier_foot() -> Raw {
+    let room = Room { lo: v(-1.25, -1.20, -1.10), hi: v(1.25, 0.72, 1.10), cell: 0.022, slack: 2.6 }
+    let m = solid(room, { p =>
+        let d: f32 = 9.0
+        for (half, y0, y1, off) in [(v(1.00, 0.0, 0.84), -1.0f32, 0.02f32, 0.0f32), (v(0.80, 0.0, 0.64), 0.0, 0.34, 0.37), (v(0.62, 0.0, 0.48), 0.32, 0.62, 0.71)] {
+            // Each course is a row of blocks with open joints.
+            let q = p.sub(v(0.0, (y0 + y1) * 0.5, 0.0))
+            let course = block(q, v(half.x, (y1 - y0) * 0.5, half.z), 0.045)
+            let (_, jx) = every(p.x + off, 0.62)
+            let (_, jz) = every(p.z + off, 0.58)
+            let groove = hi(0.030 - (0.31 - ab(jx)), 0.030 - (0.29 - ab(jz)))
+            course += hi(groove, 0.0) * 1.1
+            d = join(d, course)
+        }
+        d + (rough(p.mul(6.0), 4) - 0.5) * 0.045 + hi(rough(p.mul(1.9), 2) - 0.66, 0.0) * 0.30
+    })
+    m.paint({ s =>
+        let q = old_stone(s, v(0.235, 0.226, 0.205), 1.0)
+        let wet = step(0.16, -0.06, s.p.y)
+        Paint { col: q.col.mul(1.0 - wet * 0.5).mix(v(0.060, 0.085, 0.025), wet * 0.45), gloss: 0.45 + wet * 0.2, ..q }
+    })
+    m.bind(0)
+    move m
+}
+
+fn ford(names: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
+    let all: [str; 13] = ["boulder1", "boulder2", "boulder3", "peak1", "peak2", "peak3", "pillar", "rail", "pier", "spire1", "spire2", "spire3", "cap"]
+    for k in 0..12u64 {
+        if !names.is_empty() && !names.contains(all[k]) { continue }
+        // Pillars take their caps with them.
+        let numbers: Vec<u64> = if k == 6 { [6, 12] } else { [k] }
+        let far = (k > 2 && k < 6) || k > 8
+        let unit: f32 = if k < 3 { 0.9 } else if far { 40.0 } else { 0.7 }
+        let parts = std.tasks.par_map_dynamic(numbers, 1, { n => ready(match n {
+            0 => boulder_at(1.0), 1 => boulder_at(2.3), 2 => boulder_at(4.1), 3 => peak_at(1.0), 4 => peak_at(2.6), 5 => peak_at(4.4)
+            6 => pillar(), 7 => rail_bay(), 8 => pier_foot(), 9 => spire_at(1.0), 10 => spire_at(2.0), 11 => spire_at(3.0), _ => cap_of_bronze()
+        }, unit) })
+        let counts: [u64; 4] = if k < 3 { [2600, 520, 110, 0] } else if k < 6 { [5200, 1300, 260, 0] } else if k == 6 { [6400, 900, 160, 0] } else if k == 7 { [1900, 320, 64, 0] } else if k > 8 { [7000, 2000, 650, 0] } else { [3000, 600, 120, 0] }
+        let a = make(all[k], parts, Plan { counts, unit, reach: if far { 9.0 } else { 0.35 } })?
+        std.sys.Fs.write("assets/ford/${all[k]}.abm", pack(a))?
+        if names.is_empty() { continue }
+        let (eye, at) = if far { (v(210.0, 80.0, 60.0), v(0.0, 50.0, 0.0)) } else { (v(2.6, 1.7, 1.9), v(0.0, 0.25, 0.0)) }
+        for l in 0..a.levels.len() { std.sys.Fs.write("build/sculpt/${all[k]}$l.png", image.png_encode(picture(a.levels[l], a.maps, [], View { eye, at, fov: 0.60, w: 640, h: 540 }))?)? }
+    }
+}
+
+namespace tools.sculpt.ford
+
+pub fn main() fails { std.sys.IoError, image.Error } {
+    provide { std.sys.Host, std.tasks.PoolTasks } { tools.sculpt.ford(std.os.args())? }
+}

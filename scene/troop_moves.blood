@@ -1,0 +1,394 @@
+/// The marching troops: the bones that only they have, and how they stand and fight. Every pose is worked
+/// out from the unit and the time alone, so nothing has to be kept for the hundred or so on the field.
+namespace scene
+
+/// Shield infantry, archers and captains, in the order of their models.
+pub const TROOP_SPEAR: u64 = 0
+pub const TROOP_ARCHER: u64 = 1
+pub const TROOP_CAPTAIN: u64 = 2
+
+/// Their own bones. From 28 on, each kind has its own use for them.
+pub const TROOP_PLUME: u64 = 25
+pub const TROOP_PLUME_END: u64 = 26
+pub const TROOP_SASH: u64 = 27
+pub const TROOP_SHIELD: u64 = 28
+pub const TROOP_LIMB_TOP: u64 = 28
+pub const TROOP_LIMB_LOW: u64 = 29
+pub const TROOP_CORD_TOP: u64 = 30
+pub const TROOP_ARROW: u64 = 32
+pub const TROOP_FLAG_JADE: u64 = 28
+pub const TROOP_FLAG_CINDER: u64 = 29
+
+/// How many bones each kind's model uses.
+pub fn troop_bone_count(kind: u64) -> u64 { match kind { TROOP_SPEAR => 29, TROOP_ARCHER => 33, _ => 30 } }
+
+/// Where the loose parts are in the first pose: the shield's middle, the arrow's nock, and the middle of each
+/// flag's bar. They stand clear of the body, whose shade would else be baked into them.
+pub const TROOP_SHIELD_AT: V3 = V3 { x: 0.0, y: 1.10, z: -1.60 }
+pub const TROOP_ARROW_AT: V3 = V3 { x: -0.40, y: 2.75, z: 0.0 }
+pub const TROOP_FLAG_AT: [V3; 2] = [V3 { x: -1.60, y: 2.20, z: 0.60 }, V3 { x: -1.60, y: 2.20, z: -0.60 }]
+/// The top of the captain's banner pole, where the bar crosses it.
+pub const TROOP_POLE: V3 = V3 { x: -0.300, y: 2.540, z: 0.0 }
+/// Where the plume leaves the helmet and where it bends, and where the sash is knotted.
+pub const TROOP_CREST: V3 = V3 { x: 0.0, y: 2.020, z: 0.0 }
+pub const TROOP_CREST_BEND: V3 = V3 { x: -0.130, y: 2.090, z: 0.0 }
+pub const TROOP_KNOT: V3 = V3 { x: 0.190, y: 1.075, z: -0.035 }
+
+/// The bow, in the weapon's frame: it lies along X and shoots toward -Y. Where its limbs bend, their
+/// tips, and how far behind the grip the string rests.
+const TROOP_BOW_BEND: f32 = 0.090
+pub const TROOP_BOW_TIP: V3 = V3 { x: 0.610, y: 0.130, z: 0.0 }
+pub const TROOP_NOCK: f32 = 0.150
+const TROOP_BOW: Bow = Bow { bend: TROOP_BOW_BEND, tip: TROOP_BOW_TIP, nock: TROOP_NOCK, arrow_at: TROOP_ARROW_AT, limbs: TROOP_LIMB_TOP, cords: TROOP_CORD_TOP, arrow: TROOP_ARROW }
+
+/// A stance, and what the troops' own bones do in it.
+@derive(Copy)
+pub struct TroopPose {
+    s: Stance
+    /// Which way the shield faces (yaw to the left, then pitch down), and how far it stands off the arm.
+    shield: V3 = V3 { x: 0.10, y: 0.0, z: 0.095 }
+    /// How far the string follows the right hand, and whether there is an arrow on it.
+    draw: f32 = 0.0
+    arrow: f32 = 0.0
+    /// How far plume, sash and flag stream out behind, and how far they swing to the right.
+    flow: f32 = 0.05
+    sway: f32 = 0.0
+}
+
+pub fn TroopPose.mix(a: TroopPose, b: TroopPose, k: f32) -> TroopPose {
+    TroopPose { s: a.s.mix(b.s, k), shield: a.shield.mix(b.shield, k), draw: sim.mix(a.draw, b.draw, k), arrow: b.arrow, flow: sim.mix(a.flow, b.flow, k), sway: sim.mix(a.sway, b.sway, k) }
+}
+
+/// What hangs at `at` from `parent`, tipped back by `back` and to the right by `side`.
+priv fn troop_hung(parent: Mat, at: V3, back: f32, side: f32) -> Mat { parent.after(Mat.at(at).rot_z(0.0 - back).rot_x(0.0 - side).move_by(0.0 - at.x, 0.0 - at.y, 0.0 - at.z)) }
+
+/// Works out every bone's way from its first place to where it is now.
+pub fn TroopPose.solve(p: TroopPose, kind: u64, cinder: bool) -> [Mat; 60] {
+    let build = troop_build(kind)
+    let out = p.s.solve_as(build)
+    out[TROOP_PLUME] = troop_hung(out[B_HEAD], TROOP_CREST, p.flow * 0.30, p.sway * 0.5)
+    out[TROOP_PLUME_END] = troop_hung(out[TROOP_PLUME], TROOP_CREST_BEND, p.flow * 0.55, p.sway)
+    out[TROOP_SASH] = troop_hung(out[B_HIPS], TROOP_KNOT, 0.0 - p.flow * 0.55 + p.s.turn.y, p.sway * 0.8)
+    match kind {
+        TROOP_SPEAR => {
+            // On the left forearm, facing where the pose says whatever the arm does.
+            let elbow = out[B_ARM_L + 2].point(build.place(B_ARM_L + 2).t)
+            let wrist = out[B_ARM_L + 3].point(build.place(B_ARM_L + 3).t)
+            let body = Mat.id().rot_y(p.s.whole.x).rot_z(0.0 - p.s.whole.y).rot_x(p.s.whole.z)
+            let face = body.rot_y(p.shield.x).rot_z(0.0 - p.shield.y)
+            let mid = elbow.mix(wrist, 0.80)
+            // Clear of the elbow and of the knuckles, whichever stands out further.
+            let hand = wrist.add(wrist.sub(elbow).mul(0.78))
+            let clear = sim.fmax(elbow.sub(mid).dot(face.x), hand.sub(mid).dot(face.x))
+            let at = mid.add(face.x.mul(clear + p.shield.z))
+            out[TROOP_SHIELD] = Mat { t: at, ..face }.move_by(0.0 - TROOP_SHIELD_AT.x, 0.0 - TROOP_SHIELD_AT.y, 0.0 - TROOP_SHIELD_AT.z)
+        }
+        TROOP_ARCHER => TROOP_BOW.string(mut out, build, p.draw, p.arrow > 0.5)
+        _ => {
+            let k: u64 = if cinder { 1 } else { 0 }
+            let at = TROOP_FLAG_AT[k]
+            let bar = out[B_CHEST].after(Mat.at(TROOP_POLE.add(v3(-0.030, 0.0, 0.0))).rot_z(p.s.turn.y + p.s.chest.y - p.flow * 0.60).rot_x(0.0 - p.sway * 0.4))
+            out[TROOP_FLAG_JADE + k] = bar.move_by(0.0 - at.x, 0.0 - at.y, 0.0 - at.z)
+            out[TROOP_FLAG_JADE + 1 - k] = BONE_HIDDEN
+        }
+    }
+    out
+}
+
+/// Low behind the shield, the sabre ready at the right.
+pub fn troop_guard() -> TroopPose {
+    TroopPose {
+        s: Stance {
+            hips: v3(-0.06, 0.79, 0.0), turn: v3(-0.22, 0.08, 0.0), chest: v3(-0.12, 0.20, 0.0), look: v3(0.05, 0.10, 0.0)
+            foot_r: v3(-0.30, 0.10, 0.34), foot_l: v3(0.30, 0.10, -0.26), step_r: sim.v2(-0.75, 0.0), step_l: sim.v2(0.15, 0.0), knees: sim.v2(0.75, 0.40)
+            arms: v3(0.18, 0.86, 0.48), aim: v3(0.55, -0.42, 0.0), hold: sim.v2(0.0, 0.3), elbows: sim.v2(0.85, 1.15), free: 1.0, palm: v3(0.37, 1.17, -0.20)
+        }
+        shield: v3(0.22, 0.0, 0.105)
+    }
+}
+
+/// The end of the cut: far out over the front knee, the whole right side behind the blade.
+pub fn troop_slash() -> TroopPose {
+    TroopPose {
+        s: Stance {
+            hips: v3(0.60, 0.66, 0.0), turn: v3(0.70, 0.12, 0.0), chest: v3(0.45, 0.14, 0.0), look: v3(0.05, 0.05, 0.0)
+            foot_r: v3(1.02, 0.10, 0.12), foot_l: v3(-0.16, 0.12, -0.26), step_r: sim.v2(-0.05, 0.0), step_l: sim.v2(0.95, 0.20), knees: sim.v2(0.20, 0.55)
+            arms: v3(1.40, 1.32, 0.02), aim: v3(-0.05, 0.16, 0.6), hold: sim.v2(0.0, 0.3), elbows: sim.v2(0.9, 0.9), free: 1.0, palm: v3(-0.18, 1.12, -0.46)
+        }
+        shield: v3(1.05, 0.05, 0.080), flow: 0.45
+    }
+}
+
+/// At full draw: side on, the string at his cheek.
+pub fn troop_draw() -> TroopPose {
+    TroopPose {
+        s: Stance {
+            hips: v3(0.0, 0.925, 0.0), turn: v3(-0.80, 0.0, 0.0), chest: v3(-0.62, -0.02, 0.0), look: v3(0.05, 0.02, 0.0)
+            foot_r: v3(-0.30, 0.10, 0.20), foot_l: v3(0.28, 0.10, -0.12), step_r: sim.v2(-1.20, 0.0), step_l: sim.v2(-0.25, 0.0), knees: sim.v2(0.90, 0.10)
+            arms: v3(0.56, 1.56, -0.05), aim: v3(0.0, 1.50, 0.0), hold: sim.v2(-0.3, 0.0), elbows: sim.v2(1.75, 1.10), drop: 1.0, palm_r: v3(0.185, 1.600, 0.030)
+        }
+        draw: 1.0, arrow: 1.0
+    }
+}
+
+/// The captain at rest: tall, the halberd upright at his right.
+pub fn troop_command() -> TroopPose {
+    TroopPose {
+        s: Stance {
+            hips: v3(-0.02, 0.945, 0.0), turn: v3(-0.18, 0.02, 0.0), chest: v3(0.06, 0.05, 0.0), look: v3(0.05, 0.05, 0.0)
+            foot_r: v3(-0.12, 0.10, 0.25), foot_l: v3(0.12, 0.10, -0.20), step_r: sim.v2(-0.60, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.55, 0.35)
+            arms: v3(0.26, 1.12, 0.56), aim: v3(1.60, 1.42, 0.0), hold: sim.v2(0.0, 0.3), elbows: sim.v2(0.8, 0.8), free: 1.0, palm: v3(0.17, 1.04, -0.30)
+        }
+    }
+}
+
+/// The drawn stance of each kind.
+pub fn troop_drawn(kind: u64) -> TroopPose { match kind { TROOP_SPEAR => troop_guard(), TROOP_ARCHER => troop_draw(), _ => troop_command() } }
+
+/// Their proportions: archers are slighter than the infantry, and captains broader.
+pub fn troop_build(kind: u64) -> Build {
+    match kind {
+        TROOP_ARCHER => Build { shoulder: v3(-0.014, 1.505, 0.220), hip: v3(0.0, 0.9625, 0.098), foot_out: 0.2690 }
+        TROOP_CAPTAIN => Build { shoulder: v3(-0.014, 1.525, 0.262), hip: v3(0.0, 0.9625, 0.112), foot_out: 0.2900, upper_arm: 0.310, forearm: 0.272, hand: 1.06 }
+        _ => Build {}
+    }
+}
+
+// How they move. `luck` runs from 0 to 1 and is each one's own, so that no two stand or step alike.
+
+/// A pose to be in at a moment.
+@derive(Copy)
+priv struct TroopBeat { t: f32, p: TroopPose }
+
+/// Eases from each beat to the next, lifting any foot that has far to go.
+priv fn troop_play(beats: [TroopBeat], t: f32) -> TroopPose {
+    let last = beats.len() - 1
+    if t >= beats[last].t { return beats[last].p }
+    let k: u64 = 0
+    while k + 1 < last && beats[k + 1].t <= t { k += 1 }
+    let (a, b) = (beats[k], beats[k + 1])
+    a.p.troop_toward(b.p, sim.clampf((t - a.t) / sim.fmax(b.t - a.t, 0.001), 0.0, 1.0))
+}
+priv fn TroopPose.troop_toward(a: TroopPose, b: TroopPose, t: f32) -> TroopPose {
+    let k = eased(t)
+    let p = a.mix(b, k)
+    let up = std.f32.sin(k * sim.PI) * 0.45
+    p.s.foot_r.y += up * sim.clampf(sim.fabs(b.s.foot_r.x - a.s.foot_r.x) - 0.06, 0.0, 0.40)
+    p.s.foot_l.y += up * sim.clampf(sim.fabs(b.s.foot_l.x - a.s.foot_l.x) - 0.06, 0.0, 0.40)
+    p
+}
+
+/// Kneeling to shoot, the bow tipped up: how one archer in three does it.
+priv fn troop_kneel() -> TroopPose {
+    let p = troop_draw()
+    TroopPose {
+        s: Stance {
+            hips: v3(-0.10, 0.50, 0.0), turn: v3(-0.62, -0.06, 0.0), chest: v3(-0.66, -0.12, 0.0), look: v3(0.0, -0.18, 0.0)
+            foot_r: v3(-0.46, 0.16, 0.14), foot_l: v3(0.36, 0.10, -0.14), step_r: sim.v2(-0.30, 1.15), step_l: sim.v2(0.05, 0.0), knees: sim.v2(0.45, 0.15)
+            arms: v3(0.50, 1.32, -0.04), aim: v3(0.0, 1.95, 0.0), ..p.s
+        }
+        ..p
+    }
+}
+
+/// Standing in the line of battle, before and between blows.
+pub fn troop_ready(kind: u64, luck: f32, time: f32) -> TroopPose {
+    let b = std.f32.sin(time * (1.9 + luck * 0.6) + luck * 40.0)
+    let p = match kind {
+        TROOP_SPEAR => troop_guard()
+        TROOP_ARCHER => {
+            let q = if luck < 0.34 { troop_kneel() } else { troop_draw() }
+            // Bow lowered, the right hand by the string.
+            q.s.arms = q.s.arms.add(v3(-0.06, -0.38, 0.06))
+            q.s.aim.y = 1.15
+            q.s.palm_r = v3(0.30, 1.16, 0.10)
+            q.s.elbows = sim.v2(0.9, 0.9)
+            q.s.look = v3(0.0, 0.05, 0.0)
+            q.draw = 0.0
+            q.arrow = 0.0
+            q
+        }
+        _ => TroopPose {
+            s: Stance {
+                hips: v3(-0.05, 0.85, 0.0), turn: v3(-0.45, 0.06, 0.0), chest: v3(-0.12, 0.12, 0.0), look: v3(0.0, 0.10, 0.0)
+                foot_r: v3(-0.30, 0.10, 0.27), foot_l: v3(0.28, 0.10, -0.20), step_r: sim.v2(-0.75, 0.0), step_l: sim.v2(0.10, 0.0), knees: sim.v2(0.60, 0.30)
+                arms: v3(0.28, 1.14, 0.12), aim: v3(0.35, 0.62, 0.0), hold: sim.v2(-0.36, 0.16), elbows: sim.v2(0.9, 0.8)
+            }
+        }
+    }
+    // Weight goes from foot to foot, and nobody stands quite like his neighbour.
+    let lean = luck * 2.0 - 1.0
+    p.s.hips = p.s.hips.add(v3(0.03 * lean, 0.012 * b - 0.025 * luck, 0.03 * std.f32.sin(time * 0.8 + luck * 23.0)))
+    p.s.chest = p.s.chest.add(v3(0.12 * lean, 0.03 * b, 0.0))
+    p.s.look.x += 0.18 * std.f32.sin(time * 0.6 + luck * 31.0)
+    p.s.foot_r.x -= 0.08 * luck
+    p.s.foot_l.z -= 0.06 * luck
+    p.s.arms.y += 0.03 * lean + 0.012 * b
+    p.s.palm.y += 0.05 * lean + 0.010 * b
+    p.shield.x += 0.18 * lean
+    p.flow = 0.10 + 0.08 * std.f32.sin(time * 1.3 + luck * 17.0)
+    p.sway = 0.10 * std.f32.sin(time * 1.7 + luck * 29.0)
+    p
+}
+
+/// On the march, and into the charge.
+priv fn troop_march(kind: u64, stride: f32, luck: f32, time: f32) -> TroopPose {
+    // Each starts his step somewhere else.
+    let turn = stride + luck * 3.4
+    let s = run_body(turn)
+    let swing = std.f32.sin(turn / 3.4 * sim.TAU - 0.785)
+    let bob = std.f32.cos(turn / 3.4 * sim.TAU * 2.0 - 1.9)
+    let p = TroopPose { s, flow: 0.95 + 0.20 * std.f32.sin(time * 9.0 + luck * 30.0), sway: 0.22 * std.f32.sin(time * 6.3 + luck * 50.0) }
+    match kind {
+        TROOP_SPEAR => {
+            p.s = Stance { arms: v3(-0.06 - 0.16 * swing, 1.02 + 0.02 * bob, 0.46), aim: v3(2.35, -0.55 + 0.15 * swing, 0.0), hold: sim.v2(0.0, 0.3), elbows: sim.v2(1.0, 1.1), free: 1.0, palm: v3(0.35, 1.20 + 0.02 * bob, -0.26 + 0.05 * swing), ..s }
+            p.shield = v3(0.42 + 0.10 * swing, 0.05, 0.090)
+        }
+        TROOP_ARCHER => {
+            // The bow low in the left hand, the right arm pumping.
+            p.s = Stance { arms: v3(0.18 + 0.16 * swing, 0.90 + 0.02 * bob, -0.42), aim: v3(-0.25, 0.30, 0.0), hold: sim.v2(-0.3, 0.0), elbows: sim.v2(0.5, 0.7), drop: 1.0, palm_r: v3(0.20 - 0.26 * swing, 1.10 - 0.05 * swing, 0.30), ..s }
+        }
+        _ => {
+            p.s = Stance { arms: v3(0.10, 1.05 - 0.03 * bob, 0.28), aim: v3(0.30 + 0.18 * swing, 0.42 + 0.05 * bob, 0.0), hold: sim.v2(0.02, 0.44), elbows: sim.v2(0.9, 0.8), ..s }
+        }
+    }
+    p
+}
+
+/// The infantry's cuts: across from the right into the drawn lunge, or down from overhead.
+priv fn troop_cut(which: u64, ready: TroopPose, at: f32, dur: f32, t: f32) -> TroopPose {
+    let hit = troop_slash()
+    let wind = TroopPose {
+        s: Stance { hips: v3(-0.16, 0.76, 0.02), turn: v3(-0.50, 0.02, 0.0), chest: v3(-0.62, -0.04, 0.0), look: v3(0.10, 0.10, 0.0), arms: v3(-0.12, 1.42, 0.62), aim: v3(-2.30, 0.50, 1.2), elbows: sim.v2(1.3, 1.1), ..ready.s }
+        shield: v3(0.05, 0.0, 0.090), flow: 0.25
+    }
+    let past = hit
+    past.s.arms = v3(1.16, 1.12, -0.30)
+    past.s.aim = v3(0.95, -0.18, 1.2)
+    past.s.turn.x = 0.80
+    if which == 1 {
+        wind.s.arms = v3(0.02, 1.86, 0.26)
+        wind.s.aim = v3(0.10, 2.20, 0.0)
+        hit.s.aim = v3(0.0, 0.10, 0.0)
+        hit.s.arms = v3(1.30, 1.34, 0.06)
+        past.s.arms = v3(1.18, 0.86, 0.02)
+        past.s.aim = v3(0.10, -0.55, 0.0)
+        past.s.chest.y = 0.34
+    }
+    troop_play([TroopBeat { t: 0.0, p: ready }, TroopBeat { t: at * 0.62, p: wind }, TroopBeat { t: at, p: hit }, TroopBeat { t: at + 0.13, p: past }, TroopBeat { t: at + 0.30, p: past }, TroopBeat { t: dur, p: ready }], t)
+}
+
+/// An archer's shot: an arrow from the quiver, on to the string, drawn, and loosed as the sim lets it fly.
+priv fn troop_shot(ready: TroopPose, luck: f32, at: f32, dur: f32, t: f32) -> TroopPose {
+    let full = if luck < 0.34 { troop_kneel() } else { troop_draw() }
+    let fetch = ready
+    fetch.s.palm_r = v3(-0.16, 1.74, 0.20)
+    fetch.s.elbows.x = 1.7
+    let nocked = TroopPose { s: ready.s.mix(full.s, 0.55), draw: 0.0, arrow: 1.0, flow: 0.1 }
+    // Where the string lies at rest, as his turned chest sees it.
+    nocked.s.palm_r = v3(0.24, 1.42, -0.24)
+    let held = nocked
+    held.draw = 1.0
+    let loosed = TroopPose { draw: 0.0, arrow: 0.0, ..full }
+    loosed.s.palm_r = v3(0.10, 1.60, 0.24)
+    let p = troop_play([
+        TroopBeat { t: 0.0, p: ready }, TroopBeat { t: at * 0.26, p: fetch }, TroopBeat { t: at * 0.50, p: nocked }, TroopBeat { t: at * 0.56, p: held }
+        TroopBeat { t: at * 0.88, p: full }, TroopBeat { t: at, p: full }, TroopBeat { t: at + 0.07, p: loosed }, TroopBeat { t: at + 0.35, p: loosed }, TroopBeat { t: dur, p: ready }
+    ], t)
+    p.arrow = if t > at * 0.40 && t < at { 1.0 } else { 0.0 }
+    // The string snaps back and hums.
+    if t >= at { p.draw = 0.10 * std.f32.exp((at - t) * 16.0) * std.f32.cos((t - at) * 90.0) }
+    p
+}
+
+/// The captain's blows, both hands on the shaft: down from overhead, or right across.
+priv fn troop_blow(which: u64, ready: TroopPose, at: f32, dur: f32, t: f32) -> TroopPose {
+    let feet = Stance { foot_r: v3(0.62, 0.10, 0.18), foot_l: v3(-0.26, 0.10, -0.26), step_r: sim.v2(-0.10, 0.0), step_l: sim.v2(0.85, 0.10), knees: sim.v2(0.30, 0.55) }
+    let (wind, hit, past): (Stance, Stance, Stance) = if which == 0 { (
+        Stance { hips: v3(-0.14, 0.86, 0.0), turn: v3(-0.30, -0.08, 0.0), chest: v3(-0.12, -0.22, 0.0), arms: v3(0.02, 1.76, 0.12), aim: v3(0.05, 2.25, 0.0), hold: sim.v2(0.05, -0.45), elbows: sim.v2(1.2, 1.1), ..ready.s },
+        Stance { hips: v3(0.30, 0.72, 0.0), turn: v3(0.10, 0.22, 0.0), chest: v3(0.10, 0.34, 0.0), look: v3(0.0, 0.10, 0.0), arms: v3(0.86, 1.14, 0.03), aim: v3(0.0, 0.05, 0.0), hold: sim.v2(0.05, -0.45), elbows: sim.v2(0.9, 0.9), ..feet },
+        Stance { hips: v3(0.32, 0.66, 0.0), turn: v3(0.12, 0.28, 0.0), chest: v3(0.12, 0.46, 0.0), look: v3(0.0, 0.05, 0.0), arms: v3(0.80, 0.92, 0.02), aim: v3(0.0, -0.40, 0.0), hold: sim.v2(0.05, -0.45), elbows: sim.v2(0.9, 0.9), ..feet },
+    ) } else { (
+        Stance { hips: v3(-0.12, 0.80, 0.0), turn: v3(-0.50, 0.06, 0.0), chest: v3(-0.70, 0.08, 0.0), arms: v3(0.06, 1.22, 0.36), aim: v3(-1.95, 0.12, 1.5708), hold: sim.v2(0.05, -0.45), elbows: sim.v2(1.1, 0.9), ..ready.s },
+        Stance { hips: v3(0.30, 0.73, 0.0), turn: v3(0.10, 0.14, 0.0), chest: v3(0.12, 0.20, 0.0), look: v3(0.0, 0.10, 0.0), arms: v3(0.84, 1.10, 0.08), aim: v3(-0.05, -0.04, 1.5708), hold: sim.v2(0.05, -0.45), elbows: sim.v2(0.95, 0.85), ..feet },
+        Stance { hips: v3(0.28, 0.73, 0.0), turn: v3(0.45, 0.14, 0.0), chest: v3(0.65, 0.18, 0.0), look: v3(0.10, 0.10, 0.0), arms: v3(0.56, 1.06, -0.20), aim: v3(1.45, -0.15, 1.5708), hold: sim.v2(0.05, -0.45), elbows: sim.v2(0.95, 0.85), ..feet },
+    ) }
+    troop_play([
+        TroopBeat { t: 0.0, p: ready }, TroopBeat { t: at * 0.62, p: TroopPose { s: wind, flow: 0.2 } }, TroopBeat { t: at, p: TroopPose { s: hit, flow: 0.9 } }
+        TroopBeat { t: at + 0.11, p: TroopPose { s: past, flow: 0.6 } }, TroopBeat { t: at + 0.38, p: TroopPose { s: past, flow: 0.1 } }, TroopBeat { t: dur, p: ready }
+    ], t)
+}
+
+/// Dropping to the knees and pitching on to the face, half turned to one side.
+priv fn troop_topple(from: Stance, side: f32, t: f32) -> Stance {
+    let knees = Stance {
+        hips: v3(-0.10, 0.48, 0.0), turn: v3(0.25 * side, 0.15, 0.08 * side), chest: v3(0.30 * side, 0.50, 0.12 * side), look: v3(0.2 * side, 0.70, 0.0)
+        foot_r: v3(-0.44, 0.14, 0.17), foot_l: v3(-0.38, 0.14, -0.17), step_r: sim.v2(-0.2, 1.25), step_l: sim.v2(0.2, 1.25), knees: sim.v2(0.3, 0.3)
+        arms: v3(0.30, 0.55, 0.50), aim: v3(-0.7, -0.2, 0.0), hold: from.hold, drop: 0.7, palm_r: v3(0.18, 0.90, 0.28), free: 1.0, palm: v3(0.22, 0.88, -0.26)
+    }
+    let flat = Stance {
+        hips: v3(0.0, 0.97, 0.0), chest: v3(0.12 * side, -0.05, 0.0), look: v3(0.75 * side, -0.05, 0.0), foot_r: v3(-0.10, 0.10, 0.18), foot_l: v3(0.10, 0.18, -0.22)
+        step_r: sim.v2(-0.3, 0.9), step_l: sim.v2(0.4, 0.8), knees: sim.v2(0.5, 0.5), whole: v3(0.30 * side, 1.50, 0.16 * side), lift: -0.80
+        arms: v3(0.10, 1.55, 0.72), aim: v3(1.45, 1.45, 1.57), hold: from.hold, drop: 1.0, palm_r: v3(0.12, 1.78, 0.42), free: 1.0, palm: v3(0.10, 1.12, -0.46)
+    }
+    let bounce = flat
+    bounce.lift += 0.05
+    play([Beat { t: 0.0, s: from }, Beat { t: 0.24, s: knees }, Beat { t: 0.34, s: knees }, Beat { t: 0.62, s: flat }, Beat { t: 0.69, s: bounce }, Beat { t: 0.78, s: flat }], t)
+}
+
+/// How a soldier holds what he carries when he is thrown about.
+priv fn troop_manner(kind: u64, ready: TroopPose) -> Manner {
+    let loose = Stance { arms: v3(-0.05, 1.10, 0.62), aim: v3(-1.0, 0.3, 0.0), hold: sim.v2(0.0, 0.3), elbows: sim.v2(1.1, 1.0), free: 1.0, palm: v3(0.18, 1.20, -0.55) }
+    let lying = Stance { arms: v3(0.06, 1.00, 0.52), aim: v3(0.0, 1.42, 1.57), hold: sim.v2(0.0, 0.3), elbows: sim.v2(0.9, 0.9), free: 1.0, palm: v3(0.16, 1.12, -0.44) }
+    if kind == TROOP_ARCHER {
+        loose = Stance { arms: v3(0.0, 1.10, -0.60), aim: v3(1.0, 0.3, 0.0), hold: sim.v2(-0.3, 0.0), elbows: sim.v2(1.0, 1.1) }
+        lying = Stance { arms: v3(0.06, 1.00, -0.52), aim: v3(0.0, 1.42, 1.57), hold: sim.v2(-0.3, 0.0), elbows: sim.v2(0.9, 0.9) }
+    }
+    Manner { idle: ready.s, run: loose, guard: loose, loose, lying }
+}
+
+/// How a soldier stands at this moment of what he is doing. `turn` counts what he has done so far, so that he
+/// doesn't strike the same way each time, and `from` is how he stood when this began.
+pub fn troop_pose(kind: u64, u: sim.Unit, turn: u64, luck: f32, from: TroopPose, time: f32) -> TroopPose {
+    let ready = troop_ready(kind, luck, time)
+    let t = u.act_t
+    let (at, dur) = (u.act_dur * 0.42, u.act_dur)
+    let p = match u.act {
+        .Idle | .Guard | .Dash => ready
+        .Run => troop_march(kind, u.stride, luck, time)
+        .Light | .Heavy | .Skill => match kind {
+            TROOP_SPEAR => troop_cut(turn % 2, ready, at, dur, t)
+            TROOP_ARCHER => troop_shot(ready, luck, at, dur, t)
+            _ => troop_blow(turn % 2, ready, at, dur, t)
+        }
+        .Dead if kind == TROOP_CAPTAIN || luck > 0.5 => TroopPose { s: troop_topple(from.s, if turn % 2 == 0 { 1.0 } else { -1.0 }, t), shield: v3(0.0, 0.25, 0.090), flow: 0.2 }
+        _ => {
+            let q = TroopPose { s: troop_manner(kind, ready).stance(u, from.s, time) ?? ready.s, shield: v3(0.15, 0.0, 0.090), flow: 0.4 }
+            // Those who fall back don't all fall straight.
+            if u.act is .Dead { q.s.whole.x += (luck - 0.25) * 2.4 * eased(t / 0.6) }
+            return q
+        }
+    }
+    if u.act is .Dead { return p }
+    // A blow that doesn't stop him still shows.
+    if u.since_hit < 0.28 {
+        let k = (1.0 - u.since_hit / 0.28) * (if u.act is .Light { 0.5 } else { 1.0 })
+        p.s.chest = p.s.chest.add(v3(0.25 * k * (if luck > 0.5 { 1.0 } else { -1.0 }), -0.35 * k, 0.0))
+        p.s.look.y += 0.20 * k
+        p.s.hips.x -= 0.05 * k
+    }
+    let over: f32 = if u.act is .Run { 0.16 } else { 0.20 }
+    if t < over { from.troop_toward(p, t / over) } else { p }
+}
+
+/// A sample of each kind's stances, for the sculptor to learn what can be seen of them.
+pub fn troop_stances(kind: u64) -> Vec<TroopPose> {
+    let ready = troop_ready(kind, 0.6, 0.0)
+    let out: Vec<TroopPose> = [troop_drawn(kind), ready, troop_ready(kind, 0.1, 1.0)]
+    for k in 0..4u64 { out.push(troop_march(kind, 0.85 * k.to_f32(), 0.0, k.to_f32() * 0.1)) }
+    let dur: f32 = match kind { TROOP_SPEAR => 1.25, TROOP_ARCHER => 1.7, _ => 1.5 }
+    for turn in 0..2u64 { for t in [0.24f32, 0.42, 0.52] { out.push(troop_pose(kind, sim.Unit { act: .Light, act_t: t * dur, act_dur: dur }, turn, if turn == 0 { 0.1 } else { 0.6 }, ready, 0.0)) } }
+    for a in [sim.Act.Stagger, sim.Act.Launched, sim.Act.Down] { out.push(troop_pose(kind, sim.Unit { act: a, act_t: 0.25, act_dur: 0.8 }, 0, 0.6, ready, 0.0)) }
+    for luck in [0.1f32, 0.8] { for t in [0.3f32, 1.0] { out.push(troop_pose(kind, sim.Unit { act: .Dead, act_t: t }, 0, luck, ready, 0.0)) } }
+    move out
+}

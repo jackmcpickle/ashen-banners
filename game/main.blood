@@ -2,10 +2,23 @@
 ///
 /// Environment, for captures and tests:
 ///   ASHEN_SHOT=file   draw one frame to a file, then exit
-///   ASHEN_SCREEN      select, play (default), board, pause or end
-///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then
+///   ASHEN_SCREEN      select, play (default), shop, board, pause, end, or crowd (a bare road)
+///   ASHEN_CROWD=n     adds n stand-ins for champions and soldiers, to weigh what a crowd costs to draw
+///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then, or how long the title has shown
 ///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..3 casts that skill just before
+///   ASHEN_ALL=1       all six champions stand together and cast that skill at the same moment
+///   ASHEN_SINCE=secs  how long before (0.75), to look at any moment of it
+///   ASHEN_YAW, ASHEN_PITCH and ASHEN_DIST place the camera; ASHEN_X and ASHEN_Y (metres) move your champion first
+///   ASHEN_LEVEL=0..2  draw champions at this level of detail whatever their distance
+///   ASHEN_PIXELS=2560x1600 the size to draw a capture at   ASHEN_TIME=n  draw it n times and print the time each stage takes
+///   ASHEN_STAGES=0    with ASHEN_TIME, only time whole frames. tools/timing.sh compares two builds this way
+///   ASHEN_STEP=0..4   draw the scene with fewer pixels, as the game does when the GPU can't keep up
 ///   ASHEN_SMOKE=secs  open the window, start a match, play itself for that long, then exit
+///   ASHEN_FALLBACK=1  draw as on a GPU that isn't Apple's own, such as a virtual Mac's: the river reads a copy of
+///                     the scene, and nothing stays in tile memory. The picture should be the same. Works in play too
+///   ASHEN_LOG=1       while playing, print frames that came late and why, and a summary every ten seconds
+///   ASHEN_ITEM=n      what the shop screen has chosen: 0..19 an item, 20..25 a slot
+///   ASHEN_MUTE=1      start with the sound off
 namespace game
 
 @derive(Copy, Eq)
@@ -48,26 +61,76 @@ priv fn load_fonts() -> scene.Fonts needs { std.sys.Fs, Host } fails { std.sys.I
     move fonts
 }
 
+/// Gives the host a sculpted model from its file, with textures of the same number.
+priv fn load_model(id: u64, file: str, until: [f32; 4]) -> scene.Asset needs { std.sys.Fs, std.sys.Env, Host } fails { std.sys.IoError, std.Malformed } {
+    let a = scene.Asset.parse(std.sys.Fs.read(file)?)?
+    let only = env_num("ASHEN_LEVEL", 9.0).to_u64()
+    for l in 0..a.levels.len() {
+        let m = if only < a.levels.len() { only } else { l }
+        Host.model(id.to_u32(), l.to_u32(), until[l], a.levels[m].verts, a.levels[m].idx)
+    }
+    for m in a.maps { if Host.paint(id.to_u32(), m.kind, m.w, m.h, m.levels, m.blocks) != 0 { fail std.Malformed { at: 0 } } }
+    Host.dress(id.to_u32(), id.to_u32(), 1.0)
+    move a
+}
+
+/// Gives the host the sculpted champions and the marching troops.
+priv fn load_cast() needs { std.sys.Fs, std.sys.Env, Host } fails { std.sys.IoError, std.Malformed } {
+    for id in 0..sim.HEROES { let _ = load_model(id, scene.model_file(id), scene.HERO_UNTIL)? }
+    for kind in 0..scene.TROOP_KINDS {
+        let whole = load_model(scene.TROOP_MODEL + kind, scene.troop_file(kind), scene.TROOP_UNTIL)?
+        if kind != scene.TROOP_SPEAR { continue }
+        for id in [scene.SCRAP_HELM, scene.SCRAP_SHIELD] {
+            for l in 0..2u64 {
+                let piece = scene.scrap_of(whole.levels[l], id)
+                Host.model(id.to_u32(), l.to_u32(), scene.SCRAP_UNTIL[l], piece.verts, piece.idx)
+            }
+            Host.dress(id.to_u32(), scene.TROOP_MODEL.to_u32(), 1.0)
+        }
+    }
+    for kind in 0..scene.BEASTS { let _ = load_model(scene.BEAST_MODEL + kind, scene.beast_file(kind), scene.beast_until(kind))? }
+}
+
 priv fn upload_map(w: sim.World, team: sim.Team) needs { Host } {
     let px = scene.map_picture(w.map, w.found[team.ix()])
     Host.texture(1, sim.SIZE.to_u32(), sim.SIZE.to_u32(), 4, px)
 }
 
+/// Two opposite keys as one number: 1, -1, or 0 for neither or both.
+priv fn pull(keys: u64, plus: u64, minus: u64) -> f32 {
+    (if keys & plus != 0 { 1.0 } else { 0.0 }) - (if keys & minus != 0 { 1.0 } else { 0.0 })
+}
+
 /// Turns keys and mouse into the same orders the bots give.
-priv fn orders_from(i: Input, yaw: f32) -> sim.Orders {
-    let f = (if i.on(KEY_W) { 1.0 } else { 0.0 }) - (if i.on(KEY_S) { 1.0 } else { 0.0f32 })
-    let r = (if i.on(KEY_D) { 1.0 } else { 0.0 }) - (if i.on(KEY_A) { 1.0 } else { 0.0f32 })
+priv fn orders_from(i: Input, yaw: f32, shopping: bool) -> sim.Orders {
+    // In the shop the arrows choose goods and the clicks buy them.
+    let up = if shopping { KEY_W } else { KEY_W | KEY_UP }
+    let down = if shopping { KEY_S } else { KEY_S | KEY_DOWN }
+    let left = if shopping { KEY_A } else { KEY_A | KEY_LEFT }
+    let right = if shopping { KEY_D } else { KEY_D | KEY_RIGHT }
+    let f = pull(i.down, up, down)
+    let r = pull(i.down, right, left)
     let ahead = sim.from_angle(yaw)
     let walk = ahead.mul(f).add(sim.v2(ahead.y, 0.0 - ahead.x).mul(r)).norm()
     sim.Orders {
         walk, aim: if walk.len2() > 0.01 { walk.angle() } else { yaw },
-        light: i.hit(KEY_LEFT_CLICK), heavy: i.hit(KEY_RIGHT_CLICK), guard: i.on(KEY_SHIFT), dash: i.hit(KEY_SPACE),
+        light: !shopping && i.hit(KEY_LEFT_CLICK), heavy: !shopping && i.hit(KEY_RIGHT_CLICK), guard: i.on(KEY_SHIFT), dash: i.hit(KEY_SPACE),
         skill: if i.hit(KEY_R) { 3 } else if i.hit(KEY_E) { 2 } else if i.hit(KEY_Q) { 1 } else { 0 },
-        buy: if i.hit(KEY_1) { 1 } else if i.hit(KEY_2) { 2 } else if i.hit(KEY_3) { 3 } else { 0 },
+        use_item: i.hit(KEY_F),
     }
 }
 
-priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, NoWindow } {
+/// The same frame of input as the shop reads it.
+priv fn shop_input(i: Input) -> scene.ShopInput {
+    let slot: u64 = 0
+    for n in 0..6u64 { if i.hit(KEY_1 << n.to_u32()) { slot = n + 1 } }
+    scene.ShopInput {
+        x: i.mouse_x, y: i.mouse_y, click: i.hit(KEY_LEFT_CLICK), accept: i.hit(KEY_RETURN), slot,
+        dx: pull(i.pressed, KEY_RIGHT, KEY_LEFT), dy: pull(i.pressed, KEY_DOWN, KEY_UP),
+    }
+}
+
+priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, NoWindow } {
     let shot = std.sys.Env.var("ASHEN_SHOT")
     let shooting = shot is .Some(_)
     let code = Host.open(1280, 720, if shooting { 1 } else { 0 })
@@ -87,7 +150,11 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         Host.mesh(k.to_u32(), m.verts, m.idx)
     }
     Host.mesh(scene.M_TERRAIN.to_u32(), land.verts, land.idx)
+    load_cast()?
+    Host.texture(2, scene.GRID.to_u32(), scene.GRID.to_u32(), 1, scene.height_picture(ground))
+    load_scenery()?
     let stage = scene.Stage.new(move ground, move fonts)
+    stage.frame.flatten_small()
     upload_map(w, side)
 
     if shot is .Some(path) {
@@ -95,12 +162,18 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         return
     }
     let screen: Screen = .Select
+    let stood: u64 = 0
+    let director = sound.Director.new(seed)
+    let volumes = Volumes { muted: std.sys.Env.var("ASHEN_MUTE") is .Some(_) }
+    volumes.tell(mut director)
+    director.music(.Title)
     let yaw: f32 = 0.785
     let pitch: f32 = 0.40
     let dist: f32 = 10.5
     let debt: f32 = 0.0
     let held = sim.Orders {}
     let known: u32 = 0
+    let shop = scene.Shop {}
     let end_t: f32 = 0.0
     let input = Input {}
     let smoke = env_num("ASHEN_SMOKE", 0.0).to_f32()
@@ -123,11 +196,13 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         stage.time += dt
         stage.frame.clear()
         let alpha: f32 = 1.0
+        volumes.keys(input, screen is .Pause, mut director)
         match screen {
             .Select => {
-                if input.hit(KEY_D) { id = (id + 1) % 6 }
-                if input.hit(KEY_A) { id = (id + 5) % 6 }
+                if input.hit(KEY_D | KEY_RIGHT) { id = (id + 1) % 6 }
+                if input.hit(KEY_A | KEY_LEFT) { id = (id + 5) % 6 }
                 if input.hit(KEY_T) { side = side.foe() }
+                if input.hit(KEY_D | KEY_A | KEY_T) { director.ui(sound.UI_MOVE) }
                 if input.hit(KEY_ESC) { return }
                 stage.showcase(w, id, side)
                 scene.draw_select(mut stage.frame, stage.fonts, id, side, sw, sh, k)
@@ -140,11 +215,14 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                     stage.notes.clear()
                     upload_map(w, side)
                     known = 0
+                    shop = scene.Shop {}
                     yaw = if side is .Jade { 0.785 } else { 0.785 - sim.PI }
                     pitch = 0.40
                     debt = 0.0
                     end_t = 0.0
                     screen = .Play
+                    director.begin()
+                    director.ui(sound.UI_OK)
                     Host.grab(1)
                 }
             }
@@ -153,10 +231,22 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                 pitch = sim.clampf(pitch + input.mouse_dy * 0.0024, 0.10, 1.15)
                 dist = sim.clampf(dist - input.wheel * 0.5, 6.0, 17.0)
                 // Presses wait for the next step; keys that are down speak for themselves.
-                let now = orders_from(input, yaw)
+                let now = orders_from(input, yaw, shop.open)
+                if screen is .Play && (input.hit(KEY_B) || (shop.open && (input.hit(KEY_ESC) || w.winner is .Some(_)))) {
+                    shop.open = !shop.open && w.winner is .None
+                    director.ui(sound.UI_MOVE)
+                    Host.grab(if shop.open { 0 } else { 1 })
+                    // The key that closed the shop has done its work.
+                    input.pressed &= ~KEY_ESC
+                } else if shop.open {
+                    let trade = shop.steer(shop_input(input), w, seat, sw, sh, k)
+                    now.buy = trade.buy
+                    now.sell = trade.sell
+                }
                 held = sim.Orders {
                     light: held.light || now.light, heavy: held.heavy || now.heavy, dash: held.dash || now.dash,
-                    skill: std.num.max(held.skill, now.skill), buy: std.num.max(held.buy, now.buy), ..now
+                    skill: std.num.max(held.skill, now.skill), use_item: held.use_item || now.use_item,
+                    buy: std.num.max(held.buy, now.buy), sell: std.num.max(held.sell, now.sell), ..now
                 }
                 debt = sim.fmin(debt + dt, 0.1)
                 while debt >= sim.DT {
@@ -165,6 +255,7 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                     held = sim.Orders { walk: held.walk, aim: held.aim, guard: held.guard }
                     w.step()
                     stage.after_step(w, seat.to_u8())
+                    director.listen(w, seat, ears(stage.cam))
                 }
                 alpha = debt / sim.DT
                 if w.found[side.ix()] != known {
@@ -178,9 +269,11 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                     scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, k)
                     scene.draw_minimap(mut stage.frame, w, seat, sw, sh, k, yaw)
                     scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, k)
+                    if shop.open { scene.draw_shop(mut stage.frame, stage.fonts, w, seat, shop, sw, sh, k) }
                     if input.down & KEY_TAB != 0 { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, k) }
                     if input.hit(KEY_ESC) {
                         screen = .Pause
+                        director.pause(true)
                         Host.grab(0)
                     }
                     if w.winner is .Some(_) {
@@ -192,79 +285,214 @@ priv fn run() needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                     }
                 } else {
                     scene.draw_end(mut stage.frame, stage.fonts, w, seat, sw, sh, k)
-                    if input.hit(KEY_RETURN) || input.hit(KEY_ESC) { screen = .Select }
+                    if input.hit(KEY_RETURN) || input.hit(KEY_ESC) {
+                        screen = .Select
+                        director.leave()
+                    }
                 }
             }
             .Pause => {
                 stage.follow(w, seat, yaw, pitch, dist, 1.0, false)
                 stage.world(w, seat, 1.0)
                 scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, k)
+                volumes.draw(mut stage, sw, sh, k)
                 if input.hit(KEY_ESC) || input.hit(KEY_LEFT_CLICK) {
                     screen = .Play
+                    director.pause(false)
                     Host.grab(1)
                 }
-                if input.hit(KEY_BACK) { screen = .Select }
+                if input.hit(KEY_BACK) {
+                    screen = .Select
+                    director.leave()
+                }
             }
         }
-        if present(mut stage, sw, sh) == 0 { frames += 1 }
+        if scene.standing(w) != stood {
+            stood = scene.standing(w)
+            upload_still(stage, w)
+        }
+        wire.send(mut director.out)
+        let drawn = present(mut stage, sw, sh)
+        if drawn == 0 { frames += 1 }
+        // A GPU that refuses frames won't come round, and a black window helps nobody.
+        if drawn < 0 { fail NoWindow { code: 6 } }
     }
 }
 
+/// Uploads the scenery kits, sculpted or built here, and the tiles they wear.
+priv fn load_scenery() needs { std.sys.Fs, Host } fails { std.sys.IoError, std.Malformed } {
+    let means: Vec<scene.V3> = []
+    for t in 0..scene.TILES {
+        let tile = scene.Tile.parse(std.sys.Fs.read("assets/tiles/${scene.tile_file(t)}.abt")?)?
+        let set = (scene.TILE_SET + t).to_u32()
+        let _ = Host.paint(set, 0, tile.size, tile.size, tile.levels, tile.colour)
+        let _ = Host.paint(set, 1, tile.size, tile.size, tile.levels, tile.normal)
+        means.push(tile.mean)
+    }
+    for k in 0..scene.KIT {
+        let id = (scene.KIT_BASE + k).to_u32()
+        let until = scene.kit_levels(k)
+        let file = scene.kit_file(k)
+        let spans: f32 = 0.0
+        let made = if file.is_empty() { scene.kit_built(k) } else {
+            let a = scene.Asset.parse(std.sys.Fs.read("assets/$file.abm")?)?
+            std.mem.take(mut a.levels)
+        }
+        for level in 0..made.len() {
+            if scene.kit_wear(k) is .Some(w) {
+                // Every level spans as many repeats as the first, since a model has one span.
+                let (verts, idx, span) = scene.dress(made[level].verts, made[level].idx, w, means[w.tile], if level == 0 { 0.0 } else { spans })
+                spans = span
+                Host.model(id, level.to_u32(), until[level], verts, idx)
+            } else { Host.model(id, level.to_u32(), until[level], made[level].verts, made[level].idx) }
+        }
+        if scene.leafy(k) {
+            Host.dress(id, (scene.TILE_SET + scene.T_LEAVES).to_u32(), 1.0)
+            Host.painted(id)
+            Host.cutout(id)
+        }
+        if scene.kit_wear(k) is .Some(w) {
+            Host.dress(id, (scene.TILE_SET + w.tile).to_u32(), spans)
+            Host.painted(id)
+        }
+    }
+}
+
+/// Gives the host the scenery that stands still. See `ab_scenery`.
+priv fn upload_still(stage: scene.Stage, w: sim.World) needs { Host } {
+    let f = stage.still(w)
+    Host.scenery(scene.globals(stage.cam, 0.0, 1280.0, 720.0, stage.focus, 1.0), f.insts, f.ranges, f.bodies, f.bones)
+}
+
 priv fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } {
+    stage.frame.snow(stage.cam, stage.time)
     stage.frame.seal()
     let g = scene.globals(stage.cam, stage.time, sw, sh, stage.focus, 1.0)
-    Host.present(g, stage.frame.insts, stage.frame.ranges, stage.frame.quads)
+    g.lamps = stage.frame.lamps(stage.focus)
+    Host.present(g, stage.frame.insts, stage.frame.ranges, stage.frame.quads, stage.frame.bodies, stage.frame.bones)
+}
+
+/// Moves unit `i` to ASHEN_X and ASHEN_Y, to look at any place and not just where the match has led.
+priv fn stand(mut w: sim.World, i: u64) needs { std.sys.Env } {
+    let at = w.units[i].pos
+    let spot = sim.v2(env_num("ASHEN_X", at.x.to_f64()).to_f32(), env_num("ASHEN_Y", at.y.to_f64()).to_f32())
+    w.units[i].pos = spot
+    w.units[i].prev = spot
+}
+
+/// Brings the other five champions round the player's and has each cast skill `n` with him.
+priv fn together(mut w: sim.World, seat: u64, n: u8) {
+    let mid = w.units[w.heroes[seat].unit.ix.to_u64()].pos
+    for h in 0..sim.HEROES {
+        if h == seat { continue }
+        let i = w.heroes[h].unit.ix.to_u64()
+        let a = h.to_f32() * sim.TAU / 5.0
+        w.units[i].alive = true
+        w.units[i].hp = w.units[i].max_hp
+        w.units[i].pos = mid.add(sim.from_angle(a).mul(3.6))
+        w.units[i].prev = w.units[i].pos
+        w.heroes[h].bot = false
+        w.heroes[h].fury = 100.0
+        w.heroes[h].cool = [0.0, 0.0, 0.0]
+        w.act(i, .Idle, 0, 0.0)
+        w.heroes[h].orders = sim.Orders { aim: a + sim.PI, skill: n }
+    }
 }
 
 /// Plays quickly to the wanted moment and draws it.
-priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, side: sim.Team, seat: u64) needs { Host, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, side: sim.Team, seat: u64) needs { Host, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, NoWindow } {
     let what = std.sys.Env.var("ASHEN_SCREEN") ?? "play"
     let at = env_num("ASHEN_AT", 60.0).to_f32()
     let cast = env_num("ASHEN_FURY", 0.0).to_u64().to_u8()
+    let since = env_num("ASHEN_SINCE", 0.75).to_f32()
     let sw: f32 = 1280.0
     let sh: f32 = 720.0
+    let crowd = env_num("ASHEN_CROWD", if what == "crowd" { 60.0 } else { 0.0 }).to_u64()
     stage.time = 3.0
-    if what == "select" {
+    if crowd > 0 {
+        for level in 0..3u64 {
+            let (verts, idx) = scene.dummy(scene.HERO_CUTS[level], false)
+            Host.model(scene.STAND_IN_HERO.to_u32(), level.to_u32(), scene.CUT_UNTIL[level], verts, idx)
+            let (small, small_idx) = scene.dummy(scene.TROOP_CUTS[level], true)
+            Host.model(scene.STAND_IN_TROOP.to_u32(), level.to_u32(), scene.CUT_UNTIL[level], small, small_idx)
+        }
+        let pictures = scene.plate_pictures()
+        for kind in 0..3u64 { let _ = Host.paint(scene.STAND_IN_SET, kind.to_u32(), scene.STAND_IN_TEXELS, scene.STAND_IN_TEXELS, scene.STAND_IN_LEVELS, pictures[kind]) }
+        Host.dress(scene.STAND_IN_TROOP.to_u32(), scene.STAND_IN_SET, 1.0)
+        let (post, post_idx) = scene.pillar()
+        Host.model(scene.STAND_IN_PILLAR.to_u32(), 0, 0.0, post, post_idx)
+        Host.dress(scene.STAND_IN_PILLAR.to_u32(), scene.STAND_IN_SET, 1.0)
+        Host.painted(scene.STAND_IN_PILLAR.to_u32())
+    }
+    if what == "crowd" {
+        stage.parade(env_num("ASHEN_DIST", 9.0).to_f32())
+    } else if what == "select" {
+        stage.time = env_num("ASHEN_AT", 3.0).to_f32()
         stage.showcase(w, id, side)
         scene.draw_select(mut stage.frame, stage.fonts, id, side, sw, sh, 1.0)
     } else {
         while (w.time < at || what == "end") && w.winner is .None {
             let i = w.heroes[seat].unit.ix.to_u64()
-            if cast > 0 && w.time > at - 0.75 && w.heroes[seat].bot {
+            if cast > 0 && w.time > at - since && w.heroes[seat].bot {
                 w.heroes[seat].bot = false
                 w.heroes[seat].fury = 100.0
                 w.heroes[seat].cool = [0.0, 0.0, 0.0]
                 w.act(i, .Idle, 0, 0.0)
+                stand(mut w, i)
+                if env_num("ASHEN_ALL", 0.0) > 0.0 { together(mut w, seat, cast) }
                 w.heroes[seat].orders = sim.Orders { aim: w.units[i].facing, skill: cast }
             }
             w.step()
             stage.after_step(w, seat.to_u8())
             stage.time = w.time
         }
+        // A skill carries him on from where it was cast.
+        if cast == 0 { stand(mut w, w.heroes[seat].unit.ix.to_u64()) }
         let u = w.units[w.heroes[seat].unit.ix.to_u64()]
         let yaw = env_num("ASHEN_YAW", u.facing.to_f64()).to_f32()
         upload_map(w, side)
         stage.follow(w, seat, yaw, env_num("ASHEN_PITCH", 0.42).to_f32(), env_num("ASHEN_DIST", 10.5).to_f32(), 1.0, true)
+        let builds = env_num("ASHEN_TIME", 0.0).to_u64()
+        if builds > 0 {
+            let began = std.perf.now_ns()
+            for _ in 0..builds {
+                stage.frame.clear()
+                stage.world(w, seat, 1.0)
+                stage.stand_ins(crowd)
+                stage.frame.seal()
+            }
+            std.sys.Stdio.eprintln("cpu: building the world ${(std.perf.now_ns() - began) / builds / 1000} us")
+            stage.frame.clear()
+        }
         stage.world(w, seat, 1.0)
         if what == "end" { scene.draw_end(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
-        else if what == "pause" { scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, 1.0) }
+        else if what == "pause" {
+            scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, 1.0)
+            Volumes {}.draw(mut stage, sw, sh, 1.0)
+        }
         else {
             stage.labels(w, seat, 1.0, sw, sh, 1.0)
             scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0)
             scene.draw_minimap(mut stage.frame, w, seat, sw, sh, 1.0, yaw)
             scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, 1.0)
             if what == "board" { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
+            if what == "shop" { scene.draw_shop(mut stage.frame, stage.fonts, w, seat, scene.Shop { open: true, at: env_num("ASHEN_ITEM", 0.0).to_u64() % scene.SPOTS }, sw, sh, 1.0) }
         }
     }
+    stage.stand_ins(crowd)
+    upload_still(stage, w)
     let _ = Host.capture(path)
     let r = present(mut stage, sw, sh)
     std.sys.Stdio.write_out(if r == 1 { "wrote $path\n" } else { "could not write $path\n" })?
+    if r != 1 { fail NoWindow { code: 6 } }
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
-    provide { Host } {
-        try {
-            run()?
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Threads } {
+    provide { Host, Speaker } {
+        // Captures are silent and never touch a sound device.
+        let wire = Wire.open(std.sys.Env.var("ASHEN_SHOT") is .Some(_))
+        let status: u8 = try {
+            run(wire)?
             0
         } catch {
             std.sys.IoError { .. } => {
@@ -272,13 +500,15 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
                 1
             }
             std.Malformed { .. } => {
-                std.sys.Stdio.eprintln("assets/font.txt is damaged.")
+                std.sys.Stdio.eprintln("A file in assets is damaged.")
                 1
             }
             NoWindow { code } => {
-                std.sys.Stdio.eprintln("Couldn't start Metal (code $code).")
+                std.sys.Stdio.eprintln(if code == 6 { "The GPU won't draw the game (code 6)." } else { "Couldn't start Metal (code $code)." })
                 1
             }
         }
+        wire.close()
+        status
     }
 }

@@ -1,0 +1,284 @@
+/// Luo Qing's parts and her program. `tools.sculpt.luo.main` takes the same words as Wei Shan's.
+namespace tools.sculpt
+
+const LUO_PARTS: u64 = 32
+
+priv fn luo_on_head(move m: Raw) -> Raw {
+    m.place(scene.Mat.at(LUO_HEAD).scale(LUO_SIZE, LUO_SIZE, LUO_SIZE))
+    m.weigh({ s =>
+        let q = s.p.sub(LUO_HEAD).mul(1.0 / LUO_SIZE)
+        // The jaw takes what lies below the line of the lips, less toward the ear.
+        let j = step(LUO_MOUTH + 0.0012, LUO_MOUTH - 0.0012, q.y + step(0.078, 0.030, q.x) * 0.030) * step(-0.020, 0.045, q.x) * step(-0.155, -0.125, q.y + 0.35 * hi(q.x, 0.0) - 0.02) * step(0.074, 0.060, ab(q.z))
+        let n = step(-0.100, -0.175, q.y + 0.35 * hi(q.x - 0.02, 0.0)) * step(-0.115, -0.080, q.x)
+        let c = step(-0.165, -0.215, q.y)
+        Skin { bone: [scene.B_HEAD.to_u8(), scene.B_JAW.to_u8(), scene.B_NECK.to_u8(), scene.B_CHEST.to_u8()], pull: [(1.0 - j) * (1.0 - n), j * (1.0 - n), n * (1.0 - c), n * c] }
+    })
+    move m
+}
+priv fn luo_near(move m: Raw) -> Raw {
+    m.last = 1
+    move m
+}
+priv fn luo_half(move m: Raw, cell: f32) -> Raw {
+    m.halve(cell)
+    move m
+}
+priv fn luo_both(move m: Raw) -> Raw {
+    m.pair()
+    move m
+}
+/// Hair moves with the head alone.
+priv fn luo_crown(move m: Raw) -> Raw {
+    m.place(scene.Mat.at(LUO_HEAD).scale(LUO_SIZE, LUO_SIZE, LUO_SIZE))
+    m.bind(scene.B_HEAD)
+    move m
+}
+
+fn luo_raw(k: u64) -> Raw {
+    match k {
+        0 => {
+            let m = luo_face()
+            m.rooted(LUO_INK, { q => luo_hairline(q) })
+            luo_half(luo_on_head(move m), 0.0019)
+        }
+        1 => luo_on_head(whites(LUO_SOCKET))
+        30 | 31 => {
+            let m = luo_on_head(if k == 30 { irises(LUO_SOCKET, v(0.085, 0.037, 0.017)) } else { lid_caps(LUO_SOCKET, LUO_SKIN, LUO_INK) })
+            m.bind(if k == 30 { scene.B_IRIS } else { scene.B_LIDS })
+            move m
+        }
+        2 => luo_near(luo_half(luo_crown(luo_brows()), 0.0014))
+        3 => luo_crown(luo_hair())
+        4 => luo_ponytail()
+        5 => luo_crown(luo_clasp())
+        6 => luo_ribbon()
+        7 => luo_half(luo_throat(), 0.0028)
+        8 => luo_half(luo_shirt(), 0.0030)
+        9 => luo_half(luo_cuirass(), 0.0026)
+        10 => luo_half(luo_jacket(), 0.0040)
+        11 => luo_half(luo_collar(), 0.0028)
+        12 => luo_near(luo_pin())
+        13 => luo_both(luo_arm_and_fist())
+        14 => luo_both(luo_bracer())
+        15 => luo_belt()
+        16 => luo_half(luo_girdle(), 0.0030)
+        17 => luo_near(luo_buckle())
+        18 => luo_both(luo_tassets(0))
+        19 => luo_both(luo_tassets(2))
+        20 => luo_half(luo_tassets(4), 0.0027)
+        21 => luo_half(luo_trousers(), 0.0040)
+        22 => luo_both(luo_boot())
+        23 => luo_sash_tail(1.0)
+        28 => luo_sash_tail(2.0)
+        29 => luo_sash_birds()
+        24 | 25 => luo_front_end(k - 24)
+        26 => luo_both(luo_blade())
+        _ => luo_both(luo_hilt())
+    }
+}
+/// The pairs of tassets are numbered next to each other.
+priv fn luo_piece(k: u64) -> Raw {
+    let m = luo_raw(k)
+    if k == 18 || k == 19 { m.swap = 1 }
+    move m
+}
+
+fn luo_draft(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..LUO_PARTS]
+    let parts = std.tasks.par_map_dynamic(which, 1, { k => luo_piece(k) })
+    for k in 0..parts.len() { if parts[k].care < 0.0 { std.sys.Stdio.write_out("part $k has holes\n")? } }
+    let l = draft(parts, 32)
+    std.sys.Stdio.write_out("${l.idx.len() / 3} triangles\n")?
+    let all: Vec<scene.Level> = []
+    all.push(move l)
+    std.sys.Fs.write(path, pack(scene.Asset { levels: move all, maps: [] }))?
+}
+
+fn luo_poses() -> Vec<Vec<scene.Mat>> {
+    let out: Vec<Vec<scene.Mat>> = []
+    let all = scene.luo_stances()
+    for k in 0..all.len() {
+        if k < 4 || k % 2 == 0 { out.push(luo_settled(all[k], v(0.0, 0.0, 0.0))) }
+        if k < 4 || k % 2 == 1 { out.push(luo_settled(all[k], v(-5.0, 1.0, 3.0))) }
+    }
+    out.push(looking(out[0], scene.LUO_EYES, 0.0, 1.0))
+    out.push(looking(out[0], scene.LUO_EYES, 0.0, -1.0))
+    out.push(looking(out[0], scene.LUO_EYES, 1.0, 0.0))
+    move out
+}
+fn luo_settled(s: scene.Stance, wind: scene.V3) -> Vec<scene.Mat> {
+    let swing = scene.Swing.new()
+    let strands = scene.luo_strands()
+    let now = s.solve_as(scene.luo_build())
+    for _ in 0..240u64 {
+        now = s.solve_as(scene.luo_build())
+        swing.step(strands, mut now, scene.luo_build(), wind, 0.0, 1.0 / 60.0)
+    }
+    [m for m in now]
+}
+
+fn luo_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..LUO_PARTS]
+    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(luo_piece(k), 1.0) })
+    let poses = if quick { eye_poses(scene.LUO_EYES) } else { luo_poses() }
+    let a = dress("luo", pieces, poses, Plan { counts: [45000, 12000, 4500, 0], tell: quick }, texels)?
+    let bytes = pack(a)
+    std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
+    std.sys.Fs.write(path, bytes)?
+}
+
+fn luo_check(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let a = scene.Asset.parse(std.sys.Fs.read(path)?)?
+    let poses = luo_poses()
+    for l in 0..a.levels.len() {
+        let f = faults(a.levels[l])
+        std.sys.Stdio.write_out("level $l: ${f.turned} turned, ${f.needles} needles; pixels that see inside, per thousand:")?
+        for p in poses {
+            let (all, bad) = peeks(a.levels[l], p)
+            std.sys.Stdio.write_out(" ${tools.hundredths(bad.to_f64() * 1000.0 / all.to_f64())}")?
+        }
+        std.sys.Stdio.write_out("\n")?
+    }
+}
+
+/// `what` holds one of body, face, torso, hand, sabre, back, feathers, dive, eddy, idle or levels.
+fn luo_show(model: str, path: str, what: str, level: u64, reference: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let l = a.levels[std.num.min(level, a.levels.len() - 1)]
+    let pics: Vec<image.Image> = []
+    let size: u64 = 800
+    let clay = what.contains("clay")
+    let gaps = what.contains("gaps")
+    let team = if what.contains("cinder") { v(0.360, 0.030, 0.022) } else { v(0.070, 0.400, 0.270) }
+    let plain = View { eye: v(0.0, 0.0, 0.0), at: v(0.0, 0.0, 0.0), clay, gaps, w: size, h: size, team, fov: 0.42 }
+    let drawn: Option<(scene.Stance, u64, u64, u64)> = if what.contains("feathers") { .Some((scene.luo_feathers(), 960, 240, 576)) }
+        else if what.contains("dive") { .Some((scene.luo_dive(), 0, 290, 560)) }
+        else if what.contains("eddy") { .Some((scene.luo_eddy(), 440, 60, 660)) } else { .None }
+    if what.contains("levels") {
+        for one in a.levels { pics.push(picture(one, a.maps, luo_settled(scene.luo_feathers(), v(-1.0, 0.0, 0.8)), View { eye: v(5.4, 1.4, 0.6), at: v(0.0, 1.0, 0.0), ..plain })) }
+        pics.push(picture(a.levels[a.levels.len() - 1], a.maps, luo_settled(scene.luo_idle(0.0), v(-1.0, 0.0, 0.8)), View { eye: v(-4.0, 1.6, 3.6), at: v(0.0, 1.0, 0.0), ..plain }))
+    } else if drawn is .Some(d) {
+        let pose = luo_settled(d.0, if what.contains("dive") { v(-9.0, 1.5, 0.6) } else { v(-1.8, 0.8, 3.0) })
+        pics.push(crop(tools.open_picture(std.sys.Fs.read(reference)?)?, d.1, d.2, d.3, size)?)
+        let eyes_: [scene.V3; 3] = if what.contains("dive") { [v(1.2, 1.2, 5.4), v(4.2, 1.5, 3.2), v(-3.6, 1.9, 3.8)] } else { [v(5.4, 1.35, 0.3), v(3.4, 1.6, 4.0), v(-4.2, 1.8, 3.2)] }
+        for eye in eyes_ { pics.push(picture(l, a.maps, pose, View { eye, at: v(0.0, if what.contains("eddy") { 1.35 } else { 1.05 }, 0.0), fov: 0.46, ..plain })) }
+    } else {
+        let idle = if what.contains("blink") { looking([scene.Mat.id(); 60], scene.LUO_EYES, 1.0, 0.0) } else if what.contains("idle") || what.contains("face") || what.contains("back") { luo_settled(scene.luo_idle(0.0), v(-0.9, 0.0, 0.7)) } else { [] }
+        let see: Vec<(scene.V3, scene.V3)> = if what.contains("face") {
+            let at = v(0.05, 1.70, 0.0)
+            [(v(1.10, 1.73, 0.0), at), (v(0.80, 1.73, 0.74), at), (v(0.05, 1.75, 1.10), at), (v(0.72, 1.90, -0.72), at)]
+        } else if what.contains("hand") { [(v(0.55, 1.10, 1.05), v(0.0, 1.06, 0.68)), (v(0.0, 1.10, 1.5), v(0.0, 1.06, 0.68)), (v(0.60, 0.95, 0.30), v(0.0, 1.02, 0.68)), (v(-0.3, 1.0, -0.1), v(0.0, 1.02, 0.68))]
+        } else if what.contains("sabre") { [(v(0.4, 1.3, 2.9), v(0.4, 1.0, 0.66)), (v(0.15, 1.3, 1.5), v(0.1, 1.0, 0.66)), (v(0.4, 2.9, 0.7), v(0.4, 1.0, 0.66)), (v(0.9, 1.3, 1.7), v(0.75, 1.0, 0.66))]
+        } else if what.contains("torso") { [(v(2.1, 1.45, 0.0), v(0.0, 1.32, 0.0)), (v(1.6, 1.55, 1.5), v(0.0, 1.32, 0.0)), (v(0.0, 1.45, 2.1), v(0.0, 1.32, 0.0)), (v(-1.6, 1.65, 1.5), v(0.0, 1.32, 0.0))]
+        } else if what.contains("legs") { [(v(2.4, 0.9, 0.0), v(0.0, 0.55, 0.0)), (v(1.7, 0.9, 1.7), v(0.0, 0.55, 0.0)), (v(0.0, 0.9, 2.4), v(0.0, 0.55, 0.0)), (v(-1.7, 0.9, 1.7), v(0.0, 0.55, 0.0))]
+        } else { [(v(5.6, 1.35, 0.0), v(0.0, 1.12, 0.0)), (v(3.9, 1.35, 3.9), v(0.0, 1.12, 0.0)), (v(0.0, 1.35, 5.6), v(0.0, 1.12, 0.0)), (v(-4.2, 1.7, 3.6), v(0.0, 1.12, 0.0))] }
+        for s in see { pics.push(picture(l, a.maps, idle, View { eye: s.0, at: s.1, ..plain })) }
+    }
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 2))?)?
+}
+
+/// Frames of her moves as the sim plays them, and how true they are: where each blade points as a blow lands,
+/// and how far a planted foot slides.
+fn luo_strip(model: str, path: str, what: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let cast = scene.Cast.new()
+    let seat: u64 = 1
+    for h in mut w.heroes { h.bot = false }
+    let i = w.heroes[seat].unit.ix.to_u64()
+    for _ in 0..90u64 { w.step() }
+    // Out on the middle lane, with nobody near.
+    w.units[i].pos = if what == "run" { sim.v2(52.0, 52.0) } else { sim.v2(58.0, 58.0) }
+    w.units[i].prev = w.units[i].pos
+    let aim: f32 = 0.785
+    w.units[i].facing = aim
+    let (long, frames): (f32, u64) = match what { "chain" => (1.65, 20), "feathers" => (2.3, 20), "death" => (1.0, 10), "launched" => (1.5, 10), "eddy" => (0.65, 10), "dive" => (0.45, 10), "run" => (0.80, 10), _ => (0.8, 10) }
+    let warm: u64 = 40
+    let pics: Vec<image.Image> = []
+    let next: f32 = 0.0
+    let old: [scene.V3; 2] = [v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.0)]
+    let (slide, down) = (0.0f32, 0u64)
+    let was_hits: u8 = 0
+    std.sys.Stdio.write_out("$what:")?
+    for n in 0..warm + (long / sim.DT).to_u64() {
+        let first = n == warm
+        let o = sim.Orders { aim }
+        match what {
+            "run" => { o.walk = sim.from_angle(aim) }
+            "guard" => {
+                o.guard = true
+                if n > warm + 14 { o.walk = sim.from_angle(aim + 1.2) }
+            }
+            "chain" => { o.light = n >= warm }
+            "dive" => { if first { o.skill = 1 } }
+            "eddy" => { if first { o.skill = 2 } }
+            "feathers" => { if first {
+                w.heroes[seat].fury = 100.0
+                o.skill = 3
+            } }
+            "dash" => { o.dash = first }
+            "stagger" => { if first { w.act(i, .Stagger, 0, 0.42) } }
+            "launched" => { if first {
+                w.units[i].vz = 6.6
+                w.units[i].z = 0.05
+                w.act(i, .Launched, 0, 3.0)
+            } }
+            "death" => { if first { w.act(i, .Dead, 0, 0.0) } }
+            // h0 to h4: a heavy after that many light cuts.
+            _ => { if first {
+                w.heroes[seat].combo = (what.byte(1) - 48)
+                w.heroes[seat].combo_t = 1.0
+                o.heavy = true
+            } }
+        }
+        w.heroes[seat].orders = o
+        w.step()
+        let u = w.units[i]
+        let base = scene.Mat.at(scene.lift(u.pos, u.z)).rot_y(u.facing)
+        cast.step(seat, 1, u, w.move_of(u), base, w.time, sim.DT)
+        if n < warm { continue }
+        let bones = cast.bones(seat, base, 1.0)
+        for side in 0..2u64 {
+            let b = if side == 0 { scene.B_LEG_R + 3 } else { scene.B_LEG_L + 3 }
+            let p = bones[b].point(luo_place(b).t)
+            if p.y < 0.045 && old[side].y < 0.045 && n > warm + 5 {
+                slide += v(p.x - old[side].x, 0.0, p.z - old[side].z).length() / sim.DT
+                down += 1
+            }
+            old[side] = p
+        }
+        if u.act is .Light | .Heavy | .Skill && u.hits > was_hits {
+            std.sys.Stdio.write_out(" ${tools.hundredths(u.act_t.to_f64())} s")?
+            for b in [scene.B_ARM_R + 3, scene.B_ARM_L + 3] {
+                let tip = base.back().point(bones[b].after(luo_place(b)).point(GRIP.mul(LUO_HAND).add(v(0.80, 0.0, 0.0))))
+                std.sys.Stdio.write_out(" (${tools.hundredths(tip.x.to_f64())}, ${tools.hundredths(tip.y.to_f64())}, ${tools.hundredths(tip.z.to_f64())})")?
+            }
+            std.sys.Stdio.write_out(";")?
+        }
+        was_hits = u.hits
+        let t = (n - warm).to_f32() * sim.DT
+        if t + 0.001 >= next && pics.len() < frames {
+            next += long / frames.to_f32()
+            // From her right front, as she goes.
+            let to = scene.lift(sim.from_angle(aim), 0.0)
+            let mid = scene.lift(u.pos, 1.10)
+            let eye = mid.add(v(0.0 - to.z, 0.0, to.x).mul(4.4)).add(to.mul(3.0)).add(v(0.0, 0.9, 0.0))
+            pics.push(picture(a.levels[1], a.maps, [m for m in bones], View { eye, at: mid.add(v(0.0, 0.10, 0.0)), fov: 0.62, w: 400, h: 400 }))
+        }
+    }
+    std.sys.Stdio.write_out(" feet slide ${tools.hundredths((slide / hi(down.to_f32(), 1.0)).to_f64())} m/s\n")?
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 5))?)?
+}
+
+namespace tools.sculpt.luo
+
+pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args[0] == "bake" { tools.sculpt.luo_bake(args[1], std.num.parse_u64(args[2])?, args.len() > 3)? }
+        if args[0] == "check" { tools.sculpt.luo_check(args[1])? }
+        if args[0] == "strip" { for k in 3..args.len() { tools.sculpt.luo_strip(args[1], "${args[2]}/${args[k]}.png", args[k])? } }
+        if args[0] == "draft" { tools.sculpt.luo_draft(args[1])? }
+        if args[0] == "show" { tools.sculpt.luo_show(args[1], args[2], args[3], std.num.parse_u64(args[4])?, args[5])? }
+    }
+}

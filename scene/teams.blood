@@ -1,0 +1,9 @@
+/// The two sides' colours, for everything that shows whose it is: flags, sails, doors, roof trim, and
+/// the cloth of the troops.
+namespace scene
+
+/// Linear light. Jade is about three times as bright as cinder, so that the sides can be told apart
+/// without seeing red and green; keep that ratio when changing either.
+pub fn team_color(t: sim.Team) -> V3 {
+    match t { .Jade => v3(0.070, 0.400, 0.270), .Cinder => v3(0.360, 0.030, 0.022), .Wild => v3(0.35, 0.30, 0.18) }
+}

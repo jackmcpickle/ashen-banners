@@ -1,0 +1,42 @@
+/// The skeletons of the jungle's inhabitants. Bandits, clay guardians and the sleeper stand on the skeleton
+/// that people share, each with proportions of his own. The wolf and the serpent have their own.
+namespace scene
+
+pub const BEAST_WOLF: u64 = 0
+pub const BEAST_BANDIT: u64 = 1
+pub const BEAST_CLAY: u64 = 2
+pub const BEAST_SLEEPER: u64 = 3
+pub const BEAST_SERPENT: u64 = 4
+
+/// How much larger than they are sculpted they stand in the game.
+pub fn beast_scale(kind: u64) -> f32 { match kind { BEAST_CLAY => 1.42, BEAST_SLEEPER => 2.55, _ => 1.0 } }
+
+/// The proportions of those who stand like people.
+pub fn beast_build(kind: u64) -> Build {
+    match kind {
+        BEAST_CLAY => Build { shoulder: v3(-0.010, 1.520, 0.345), collar: v3(0.0, 1.500, 0.110), hip: v3(0.0, 0.9625, 0.165), head: v3(0.010, 1.660, 0.0), foot_out: 0.3398, upper_arm: 0.345, forearm: 0.320, hand: 1.45 }
+        BEAST_SLEEPER => Build { shoulder: v3(-0.020, 1.540, 0.315), collar: v3(0.0, 1.520, 0.090), hip: v3(0.0, 0.9625, 0.135), foot_out: 0.3098, upper_arm: 0.325, forearm: 0.295, hand: 1.15 }
+        _ => Build {}
+    }
+}
+
+/// At rest: how each of those on two legs stands.
+pub fn beast_rest(kind: u64) -> Stance {
+    match kind {
+        BEAST_CLAY => Stance {
+            hips: v3(-0.02, 0.925, 0.0), turn: v3(-0.12, 0.05, 0.0), chest: v3(0.05, 0.14, 0.0), look: v3(0.0, 0.12, 0.0)
+            foot_r: v3(-0.12, 0.10, 0.36), foot_l: v3(0.16, 0.10, -0.33), step_r: sim.v2(-0.45, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.45, 0.35)
+            arms: v3(0.20, 0.86, 0.56), aim: v3(0.2, 0.3, 0.0), hold: sim.v2(0.0, 0.0), elbows: sim.v2(0.95, 0.95), free: 1.0, palm: v3(0.24, 0.84, -0.56), drop: 1.0, palm_r: v3(0.22, 0.84, 0.58)
+        }
+        BEAST_SLEEPER => Stance {
+            hips: v3(-0.02, 0.940, 0.0), turn: v3(-0.20, 0.03, 0.0), chest: v3(0.02, 0.12, 0.0), look: v3(0.0, 0.14, 0.0)
+            foot_r: v3(-0.16, 0.10, 0.33), foot_l: v3(0.17, 0.10, -0.28), step_r: sim.v2(-0.55, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.55, 0.35)
+            arms: v3(0.36, 1.245, 0.60), aim: v3(0.0, -1.55, 0.0), hold: sim.v2(-0.06, 0.3), elbows: sim.v2(1.05, 1.0), free: 1.0, palm: v3(0.20, 1.02, -0.46)
+        }
+        _ => Stance {
+            hips: v3(-0.06, 0.84, 0.0), turn: v3(-0.30, 0.14, 0.0), chest: v3(-0.10, 0.28, 0.05), look: v3(0.10, 0.10, 0.08)
+            foot_r: v3(-0.30, 0.10, 0.27), foot_l: v3(0.24, 0.10, -0.21), step_r: sim.v2(-0.80, 0.0), step_l: sim.v2(0.10, 0.0), knees: sim.v2(0.65, 0.35)
+            arms: v3(0.26, 1.02, 0.44), aim: v3(0.20, 0.65, 0.4), hold: sim.v2(0.0, 0.3), elbows: sim.v2(1.0, 0.9), free: 1.0, palm: v3(0.38, 1.10, -0.32)
+        }
+    }
+}

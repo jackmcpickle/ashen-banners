@@ -1,0 +1,220 @@
+/// How the wolf stands and moves. Its legs are worked out from where its paws are, so that they stay where
+/// they are set down.
+namespace scene
+
+pub const WOLF_TAIL: u64 = 25
+
+/// Where its joints are in the first pose; every bone but those of the legs is unturned there. Front legs are
+/// numbered as arms, each from the shoulder down: upper leg, lower leg, pastern, toes. So are hind legs.
+pub fn wolf_joint(b: u64) -> V3 {
+    if b >= B_ARM_L && b < B_LEG_R || b >= B_LEG_L && b < B_WEAPON {
+        let p = wolf_joint(other_side(b))
+        return v3(p.x, p.y, 0.0 - p.z)
+    }
+    match b {
+        0 => v3(-0.500, 0.860, 0.0), 1 => v3(-0.160, 0.890, 0.0), 2 => v3(0.160, 0.880, 0.0), 3 => v3(0.460, 0.900, 0.0), 4 => v3(0.760, 0.870, 0.0), 24 => v3(0.844, 0.784, 0.0)
+        5 => v3(0.320, 0.800, 0.140), 6 => v3(0.245, 0.555, 0.150), 7 => v3(0.320, 0.270, 0.150), 8 => v3(0.355, 0.060, 0.150)
+        13 => v3(-0.500, 0.760, 0.125), 14 => v3(-0.400, 0.540, 0.145), 15 => v3(-0.690, 0.300, 0.140), 16 => v3(-0.630, 0.060, 0.140)
+        25 => v3(-0.690, 0.890, 0.0), 26 => v3(-0.930, 0.700, 0.0), 27 => v3(-1.110, 0.500, 0.0), _ => v3(0.0, 0.0, 0.0)
+    }
+}
+
+/// Where a paw is: from its place in the first pose, and how far its heel is raised.
+@derive(Copy)
+pub struct Paw { x: f32 = 0.0, y: f32 = 0.0, z: f32 = 0.0, tilt: f32 = 0.0 }
+
+@derive(Copy)
+pub struct WolfPose {
+    /// How far the hips are from where they stand, and how the back lies: turned left, nose up.
+    at: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+    yaw: f32 = 0.0
+    pitch: f32 = 0.0
+    /// How far the back bends to the left and hollows, from hips to shoulders.
+    bend: f32 = 0.0
+    arch: f32 = 0.0
+    /// Neck up, head left and up, and jaw open.
+    neck: f32 = 0.0
+    turn: f32 = 0.0
+    nod: f32 = 0.0
+    gape: f32 = 0.05
+    /// The tail raised, and swung to the left.
+    tail: f32 = 0.0
+    wag: f32 = 0.0
+    /// Front right, front left, hind right, hind left.
+    paws: [Paw; 4] = [Paw {}, Paw {}, Paw {}, Paw {}]
+    /// The whole animal rolled on to its right side and pitched over, about its middle, and then raised.
+    roll: f32 = 0.0
+    flip: f32 = 0.0
+    lift: f32 = 0.0
+}
+
+priv fn Paw.mix(a: Paw, b: Paw, t: f32) -> Paw { Paw { x: sim.mix(a.x, b.x, t), y: sim.mix(a.y, b.y, t), z: sim.mix(a.z, b.z, t), tilt: sim.mix(a.tilt, b.tilt, t) } }
+pub fn WolfPose.mix(a: WolfPose, b: WolfPose, t: f32) -> WolfPose {
+    let paws = a.paws
+    for k in 0..4u64 { paws[k] = a.paws[k].mix(b.paws[k], t) }
+    WolfPose {
+        at: a.at.mix(b.at, t), yaw: sim.mix(a.yaw, b.yaw, t), pitch: sim.mix(a.pitch, b.pitch, t), bend: sim.mix(a.bend, b.bend, t), arch: sim.mix(a.arch, b.arch, t)
+        neck: sim.mix(a.neck, b.neck, t), turn: sim.mix(a.turn, b.turn, t), nod: sim.mix(a.nod, b.nod, t), gape: sim.mix(a.gape, b.gape, t), tail: sim.mix(a.tail, b.tail, t), wag: sim.mix(a.wag, b.wag, t)
+        paws, roll: sim.mix(a.roll, b.roll, t), flip: sim.mix(a.flip, b.flip, t), lift: sim.mix(a.lift, b.lift, t)
+    }
+}
+
+/// A bone from `a` to `b`, whose Z stays as near to the animal's right as it goes.
+priv fn wolf_bone(a: V3, b: V3, right: V3) -> Mat {
+    let y = a.sub(b).norm()
+    let z = right.sub(y.mul(right.dot(y))).norm()
+    Mat { x: y.cross(z), y, z, t: a }
+}
+
+/// The frame of joint `b` as joint `a`, whose frame is `m`, carries it.
+priv fn wolf_next(m: Mat, a: u64, b: u64) -> Mat {
+    let d = wolf_joint(b).sub(wolf_joint(a))
+    m.move_by(d.x, d.y, d.z)
+}
+/// Every bone's way from its first place to where it is now.
+pub fn WolfPose.solve(p: WolfPose) -> [Mat; 60] {
+    let now: [Mat; 60] = [Mat.id(); 60]
+    now[B_HIPS] = Mat.at(wolf_joint(0).add(p.at)).rot_y(p.yaw).rot_z(p.pitch)
+    now[B_SPINE] = wolf_next(now[B_HIPS], 0, 1).rot_y(p.bend * 0.5).rot_z(p.arch * 0.5)
+    now[B_CHEST] = wolf_next(now[B_SPINE], 1, 2).rot_y(p.bend * 0.5).rot_z(p.arch * 0.5)
+    now[B_NECK] = wolf_next(now[B_CHEST], 2, 3).rot_y(p.turn * 0.55).rot_z(p.neck)
+    now[B_HEAD] = wolf_next(now[B_NECK], 3, 4).rot_y(p.turn * 0.45).rot_z(p.nod)
+    now[B_JAW] = wolf_next(now[B_HEAD], 4, 24).rot_z(0.0 - p.gape)
+    now[WOLF_TAIL] = wolf_next(now[B_HIPS], 0, 25).rot_y(p.wag).rot_z(0.0 - p.tail * 0.6)
+    now[WOLF_TAIL + 1] = wolf_next(now[WOLF_TAIL], 25, 26).rot_y(p.wag).rot_z(0.0 - p.tail * 0.5)
+    now[WOLF_TAIL + 2] = wolf_next(now[WOLF_TAIL + 1], 26, 27).rot_y(p.wag).rot_z(0.0 - p.tail * 0.4)
+    let out: [Mat; 60] = [Mat.id(); 60]
+    for b in [B_HIPS, B_SPINE, B_CHEST, B_NECK, B_HEAD, B_JAW, WOLF_TAIL, WOLF_TAIL + 1, WOLF_TAIL + 2] {
+        let j = wolf_joint(b)
+        out[b] = now[b].move_by(0.0 - j.x, 0.0 - j.y, 0.0 - j.z)
+    }
+    for k in 0..4u64 {
+        let first: u64 = [B_ARM_R, B_ARM_L, B_LEG_R, B_LEG_L][k]
+        let from = if k < 2 { out[B_CHEST] } else { out[B_HIPS] }
+        let (a, b, c, d) = (wolf_joint(first), wolf_joint(first + 1), wolf_joint(first + 2), wolf_joint(first + 3))
+        let paw = d.add(v3(p.paws[k].x, p.paws[k].y, p.paws[k].z))
+        let ankle = Mat.at(paw).rot_z(0.0 - p.paws[k].tilt).point(c.sub(d))
+        let top = from.point(a)
+        // Elbows point back, and knees forward.
+        let (mid, end) = reach(top, ankle, b.sub(a).length(), c.sub(b).length(), from.x.mul(if k < 2 { -1.0 } else { 1.0 }))
+        let foot = paw.add(end.sub(ankle))
+        let side = v3(0.0, 0.0, 1.0)
+        out[first] = wolf_bone(top, mid, from.z).after(wolf_bone(a, b, side).back())
+        out[first + 1] = wolf_bone(mid, end, from.z).after(wolf_bone(b, c, side).back())
+        out[first + 2] = wolf_bone(end, foot, from.z).after(wolf_bone(c, d, side).back())
+        out[first + 3] = Mat.at(foot).rot_z(0.0 - p.paws[k].tilt * 0.35).move_by(0.0 - d.x, 0.0 - d.y, 0.0 - d.z)
+    }
+    let middle = v3(-0.05, 0.78, 0.0).add(p.at)
+    let all = Mat.at(middle.add(v3(0.0, p.lift, 0.0))).rot_x(p.roll).rot_z(p.flip).move_by(0.0 - middle.x, 0.0 - middle.y, 0.0 - middle.z)
+    for b in 0..28u64 { out[b] = all.after(out[b]) }
+    out
+}
+
+const WOLF_BOUND: f32 = 2.30
+
+/// A paw in a gallop. For the first part of its turn it is on the ground and goes back as fast as the wolf goes on.
+priv fn wolf_footfall(turn: f32, high: f32) -> Paw {
+    let p = turn - std.f32.floor(turn)
+    let down: f32 = 0.23
+    let half = WOLF_BOUND * down * 0.5
+    if p < down { return Paw { x: half - p * WOLF_BOUND, tilt: 0.75 * std.f32.smoothstep(0.55, 1.0, p / down) } }
+    let q = (p - down) / (1.0 - down)
+    Paw { x: 0.0 - half + 2.0 * half * eased(q) - 0.12 * std.f32.sin(q * sim.PI) * (1.0 - q), y: high * std.f32.sin(sim.PI * std.f32.pow(q, 0.8)), tilt: 0.75 + 0.75 * std.f32.sin(sim.fmin(q * 1.6, 1.0) * sim.PI) - 0.75 * eased(q) }
+}
+
+/// At a run: hind paws together, then a stretch, then the front ones.
+priv fn wolf_run(stride: f32, luck: f32) -> WolfPose {
+    let t = stride / WOLF_BOUND + luck
+    let a = t * sim.TAU
+    let gather = std.f32.sin(a - 0.6)
+    WolfPose {
+        at: v3(0.0, -0.075 + 0.045 * std.f32.sin(a * 1.0 + 2.6), 0.0), pitch: 0.13 * std.f32.sin(a + 1.9), arch: 0.26 * gather, neck: -0.05 - 0.10 * std.f32.sin(a + 1.9), nod: 0.10 - 0.07 * gather, gape: 0.22
+        tail: 0.75 + 0.18 * gather, wag: 0.06 * std.f32.sin(a), bend: 0.05 * std.f32.sin(a)
+        paws: [wolf_footfall(t + 0.42, 0.20), wolf_footfall(t + 0.55, 0.20), wolf_footfall(t + 0.95, 0.17), wolf_footfall(t + 0.05, 0.17)]
+    }
+}
+
+/// Waiting: low, watching, its weight going from paw to paw.
+pub fn wolf_ready(luck: f32, time: f32) -> WolfPose {
+    let b = std.f32.sin(time * 2.3 + luck * 40.0)
+    let look = std.f32.sin(time * 0.55 + luck * 23.0)
+    let low = 0.05 + 0.05 * luck
+    let p = WolfPose {
+        at: v3(-0.02, 0.0 - low + 0.006 * b, 0.02 * look), pitch: -0.05 - 0.05 * luck, arch: 0.05, bend: 0.08 * look, neck: -0.12 + 0.015 * b, turn: 0.38 * look, nod: 0.16, gape: 0.07 + 0.03 * b
+        tail: -0.05 + 0.06 * b, wag: 0.14 * std.f32.sin(time * 1.4 + luck * 17.0)
+    }
+    p.paws[0].x = 0.10 - 0.16 * luck
+    p.paws[1].x = -0.08 + 0.18 * luck
+    p.paws[2].x = -0.06 + 0.10 * luck
+    p.paws[3].x = 0.12 - 0.12 * luck
+    p
+}
+
+/// Through `beats`, each a moment and the pose for it.
+priv fn wolf_play(beats: [(f32, WolfPose)], t: f32) -> WolfPose {
+    let last = beats.len() - 1
+    if t >= beats[last].0 { return beats[last].1 }
+    let k: u64 = 0
+    while k + 1 < last && beats[k + 1].0 <= t { k += 1 }
+    let (a, b) = (beats[k], beats[k + 1])
+    a.1.mix(b.1, eased((t - a.0) / sim.fmax(b.0 - a.0, 0.001)))
+}
+
+/// Crouch, spring, and jaws that shut as the sim says; then it tears, and drops back.
+priv fn wolf_bite(ready: WolfPose, side: f32, at: f32, dur: f32, t: f32) -> WolfPose {
+    let crouch = WolfPose { at: v3(-0.16, -0.17, 0.0), pitch: 0.05, arch: 0.30, bend: 0.12 * side, neck: 0.05, nod: 0.05, gape: 0.12, tail: 0.3, paws: ready.paws, ..ready }
+    let spring = WolfPose { at: v3(0.42, 0.13, 0.0), pitch: 0.24, arch: -0.20, neck: 0.20, nod: 0.20, gape: 0.80, tail: 1.0, turn: 0.0, ..ready }
+    spring.paws = [Paw { x: 0.62, y: 0.36, tilt: 0.9 }, Paw { x: 0.54, y: 0.30, tilt: 1.1 }, Paw { x: 0.02, y: 0.04, tilt: 0.7 }, Paw { x: 0.10, y: 0.04, tilt: 0.7 }]
+    let shut = WolfPose { at: v3(0.66, 0.06, 0.0), pitch: 0.08, arch: -0.12, neck: 0.02, nod: -0.10, gape: 0.02, ..spring }
+    shut.paws = [Paw { x: 0.72, y: 0.16, tilt: 0.5 }, Paw { x: 0.66, y: 0.12, tilt: 0.6 }, Paw { x: 0.38, y: 0.05, tilt: 0.6 }, Paw { x: 0.46, y: 0.05, tilt: 0.6 }]
+    let tear = WolfPose { at: v3(0.50, -0.12, 0.04 * side), pitch: -0.06, bend: 0.22 * side, turn: 0.65 * side, neck: -0.18, nod: -0.05, gape: 0.05, tail: 0.5, ..ready }
+    tear.paws = [Paw { x: 0.62 }, Paw { x: 0.52 }, Paw { x: 0.40 }, Paw { x: 0.52 }]
+    let back = WolfPose { at: v3(0.22, -0.08, 0.0), bend: -0.10 * side, turn: -0.30 * side, neck: 0.0, gape: 0.20, ..tear }
+    back.paws = [Paw { x: 0.30, y: 0.10, tilt: 0.4 }, Paw { x: 0.30 }, Paw { x: 0.20, y: 0.08, tilt: 0.4 }, Paw { x: 0.26 }]
+    wolf_play([(0.0, ready), (at * 0.55, crouch), (at * 0.86, spring), (at, shut), (at + 0.12, tear), (at + 0.32, back), (dur, ready)], t)
+}
+
+/// On its right side with its legs stretched out, `limp` of the way to slack.
+priv fn wolf_lying(limp: f32) -> WolfPose {
+    let p = WolfPose { roll: 1.48, lift: -0.60, neck: -0.10 - 0.20 * limp, nod: 0.10 - 0.2 * limp, turn: -0.15, gape: 0.18 + 0.12 * limp, tail: 0.1, wag: 0.1, bend: -0.10 }
+    p.paws = [Paw { x: 0.10, y: 0.12, tilt: 0.3 }, Paw { x: 0.22, y: 0.06, tilt: 0.6 }, Paw { x: -0.12, y: 0.10, tilt: 0.3 }, Paw { x: 0.04, y: 0.04, tilt: 0.5 }]
+    p
+}
+
+/// How a wolf stands at this moment. See `troop_pose` for `turn`, `luck` and `from`.
+pub fn wolf_pose(u: sim.Unit, turn: u64, luck: f32, from: WolfPose, time: f32) -> WolfPose {
+    let ready = wolf_ready(luck, time)
+    let t = u.act_t
+    let side: f32 = if turn % 2 == 0 { 1.0 } else { -1.0 }
+    let p = match u.act {
+        .Run => wolf_run(u.stride, luck)
+        .Light | .Heavy | .Skill => wolf_bite(ready, side, u.act_dur * 0.42, u.act_dur, t)
+        .Stagger => {
+            let hit = WolfPose { at: v3(-0.14, -0.10, 0.10 * side), yaw: 0.25 * side, bend: 0.45 * side, pitch: 0.10, neck: 0.25, turn: 0.55 * side, nod: 0.30, gape: 0.45, tail: -0.4, ..ready }
+            hit.paws[0].z = 0.10 * side
+            hit.paws[1].z = 0.12 * side
+            return wolf_play([(0.0, from), (0.07, hit), (sim.fmax(u.act_dur, 0.2) * 0.6, hit.mix(ready, 0.35)), (sim.fmax(u.act_dur, 0.2), ready)], t)
+        }
+        .Launched => {
+            let air = WolfPose { bend: 0.4 * side, arch: 0.25, gape: 0.5, neck: 0.2, roll: 2.3, flip: 0.35, lift: -0.15, ..ready }
+            air.paws = [Paw { x: 0.18, y: 0.25, tilt: 0.8 }, Paw { x: -0.06, y: 0.16, tilt: 0.4 }, Paw { x: 0.12, y: 0.18, tilt: 0.8 }, Paw { x: -0.14, y: 0.08, tilt: 0.5 }]
+            let fall = sim.fmin(t * 1.4, 1.0) * std.f32.smoothstep(1.1, 0.0, if u.vz < 0.0 { u.z } else { 9.0 })
+            return from.mix(air, eased(t / 0.18)).mix(wolf_lying(0.0), fall)
+        }
+        .Down => { return wolf_play([(0.0, from), (0.08, wolf_lying(0.0)), (sim.fmax(u.act_dur - 0.34, 0.1), wolf_lying(0.0)), (u.act_dur, WolfPose { at: v3(-0.05, -0.20, 0.0), ..ready })], t) }
+        .Dead => {
+            let buckle = WolfPose { at: v3(0.06, -0.26, 0.0), pitch: -0.24, bend: 0.2 * side, neck: -0.25, nod: -0.25, turn: 0.4 * side, gape: 0.40, ..from }
+            let flat = wolf_lying(1.0)
+            flat.yaw = 0.25 * side
+            let settled = WolfPose { lift: flat.lift + 0.035, ..flat }
+            return wolf_play([(0.0, from), (0.16, buckle), (0.44, flat), (0.52, settled), (0.62, flat)], t)
+        }
+        _ => ready
+    }
+    if u.since_hit < 0.25 {
+        let k = 1.0 - u.since_hit / 0.25
+        p.bend += 0.28 * k * side
+        p.neck += 0.16 * k
+    }
+    if t < 0.15 { from.mix(p, eased(t / 0.15)) } else { p }
+}

@@ -1,0 +1,56 @@
+/// Bows: limbs that give, a string that follows the hand, and the arrow on it. For whoever carries one.
+namespace scene
+
+/// A bow in the weapon's frame: it lies along X, is held at the middle, and shoots toward -Y.
+@derive(Copy)
+pub struct Bow {
+    /// Where the limbs begin to bend, their upper tip, and how far behind the grip the string rests.
+    bend: f32
+    tip: V3
+    nock: f32
+    /// How far the limbs turn for each metre of draw, and at most.
+    give: f32 = 0.80
+    most: f32 = 0.42
+    /// Where the arrow's nock is in the first pose, clear of the body. The arrow lies along X.
+    arrow_at: V3
+    /// Its bones: the upper limb and then the lower, the string's two halves, and the arrow.
+    limbs: u64
+    cords: u64
+    arrow: u64
+}
+
+/// A bone that hides what hangs on it.
+pub const BONE_HIDDEN: Mat = Mat { x: V3 { x: 0.0, y: 0.0, z: 0.0 }, y: V3 { x: 0.0, y: 0.0, z: 0.0 }, z: V3 { x: 0.0, y: 0.0, z: 0.0 }, t: V3 { x: 0.0, y: 1.0, z: 0.0 } }
+
+/// Sets the bow's bones from those of the body. `draw` is how far the string follows the right hand, from 0 to 1.
+pub fn Bow.string(b: Bow, mut bones: [Mat; 60], build: Build, draw: f32, arrow: bool) {
+    let first = build.place(B_WEAPON)
+    let tool = bones[B_WEAPON].after(first)
+    let palm = bones[B_ARM_R + 3].point(build.place(B_ARM_R + 3).point(v3(0.030, -0.145, -0.030).mul(build.hand)))
+    let rest = v3(0.0, b.nock, 0.0)
+    let nock = rest.mix(tool.back().point(palm), draw)
+    // The limbs give as the string is drawn.
+    let give = sim.clampf((nock.y - b.nock) * b.give, 0.0, b.most)
+    for k in 0..2u64 {
+        let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+        let hinge = v3(side * b.bend, 0.0, 0.0)
+        let bent = Mat.at(hinge).rot_z(side * give).move_by(0.0 - hinge.x, 0.0, 0.0)
+        let tip = v3(side * b.tip.x, b.tip.y, 0.0)
+        bones[b.limbs + k] = tool.after(bent).after(first.back())
+        bones[b.cords + k] = tool.after(strung(tip, rest, bent.point(tip), nock)).after(first.back())
+    }
+    let from = tool.point(nock)
+    let way = tool.point(v3(0.020, 0.0, 0.016)).sub(from).norm()
+    bones[b.arrow] = if arrow { along(way, from).move_by(0.0 - b.arrow_at.x, 0.0 - b.arrow_at.y, 0.0 - b.arrow_at.z) } else { BONE_HIDDEN }
+}
+
+/// Takes the straight line from `a0` to `b0` to the one from `a` to `b`, stretching it to fit.
+priv fn strung(a0: V3, b0: V3, a: V3, b: V3) -> Mat {
+    let (f, g) = (b0.sub(a0), b.sub(a))
+    let now = along(g.norm(), a)
+    Mat { x: now.x.mul(g.length() / f.length()), ..now }.after(along(f.norm(), a0).back())
+}
+priv fn along(x: V3, t: V3) -> Mat {
+    let z = x.cross(if sim.fabs(x.y) > 0.9 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 1.0, 0.0) }).norm()
+    Mat { x, y: z.cross(x), z, t }
+}

@@ -1,0 +1,119 @@
+/// Turns the scenery kits into models: compact vertices, with the shade of corners baked in.
+namespace scene
+
+/// Where the kits' model numbers begin. The ones below belong to characters.
+pub const KIT_BASE: u64 = 128
+/// A prop's `mesh` from here up is a kit piece.
+pub const KIT_MESH: u64 = 1000
+
+/// Mesh `m` as a model that takes the instance's colour wherever the mesh was tinted.
+pub fn to_model(m: Mesh) -> (Vec<Point>, Vec<u32>) {
+    let shade = bake(m)
+    let out: Vec<Point> = Vec.with_capacity<Point>(m.verts.len())
+    for i in 0..m.verts.len() {
+        let v = m.verts[i]
+        let painted = v.mat >= PAINTED
+        let surface = if painted { v.mat - PAINTED } else { v.mat }
+        out.push(point(v3(v.px, v.py, v.pz), v3(v.nx, v.ny, v.nz), Coat { col: v3(v.r, v.g, v.b), surface, dye: if painted { 0.0 } else { 1.0 }, open: shade[i] }, [0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]))
+    }
+    (move out, m.idx.clone())
+}
+
+const CELLS_MAX: f32 = 72.0
+
+/// How open each vertex is to the sky, 0 to 1. Walks out from it through a coarse grid of the cells
+/// that the mesh's own surface fills.
+pub fn bake(m: Mesh) -> Vec<f32> {
+    let lo = v3(1000.0, 1000.0, 1000.0)
+    let hi = lo.mul(-1.0)
+    for v in m.verts {
+        lo = v3(sim.fmin(lo.x, v.px), sim.fmin(lo.y, v.py), sim.fmin(lo.z, v.pz))
+        hi = v3(sim.fmax(hi.x, v.px), sim.fmax(hi.y, v.py), sim.fmax(hi.z, v.pz))
+    }
+    let size = hi.sub(lo)
+    let cell = sim.fmax(sim.fmax(size.x, sim.fmax(size.y, size.z)) / CELLS_MAX, 0.02)
+    let nx = (size.x / cell).to_u64() + 3
+    let ny = (size.y / cell).to_u64() + 3
+    let nz = (size.z / cell).to_u64() + 3
+    let full = Vec.filled<bool>(nx * ny * nz, false)
+    for t in 0..m.idx.len() / 3 {
+        let a = m.at(m.idx[t * 3])
+        let b = m.at(m.idx[t * 3 + 1])
+        let c = m.at(m.idx[t * 3 + 2])
+        let long = sim.fmax(b.sub(a).length(), sim.fmax(c.sub(a).length(), c.sub(b).length()))
+        let n = std.num.min((long / cell * 1.4).to_u64() + 1, 60)
+        for i in 0..n + 1 {
+            for j in 0..n + 1 - i { full[voxel(lo, cell, nx, ny, a.add(b.sub(a).mul(i.to_f32() / n.to_f32())).add(c.sub(a).mul(j.to_f32() / n.to_f32())))] = true }
+        }
+    }
+    let ways: Vec<V3> = []
+    for k in 0..20u64 {
+        let h = 1.0 - (k.to_f32() + 0.5) / 10.0
+        let s = std.f32.sqrt(1.0 - h * h)
+        ways.push(v3(std.f32.cos(k.to_f32() * 2.4) * s, h, std.f32.sin(k.to_f32() * 2.4) * s))
+    }
+    let out: Vec<f32> = Vec.with_capacity<f32>(m.verts.len())
+    for v in m.verts {
+        let p = v3(v.px, v.py, v.pz)
+        let n = v3(v.nx, v.ny, v.nz)
+        let seen: f32 = 0.0
+        let all: f32 = 0.0
+        for w in ways {
+            let face = w.dot(n)
+            if face < 0.15 { continue }
+            all += face
+            let open: f32 = 1.0
+            for step in [2.0f32, 3.2, 4.8, 7.0] {
+                let q = p.add(n.mul(cell * 0.9)).add(w.mul(cell * step))
+                if q.x < lo.x || q.y < lo.y || q.z < lo.z || q.x > hi.x || q.y > hi.y || q.z > hi.z { break }
+                if full[voxel(lo, cell, nx, ny, q)] {
+                    open = (step - 2.0) * 0.11
+                    break
+                }
+            }
+            seen += face * open
+        }
+        out.push(0.22 + 0.78 * (if all > 0.0 { seen / all } else { 1.0 }))
+    }
+    move out
+}
+
+priv fn Mesh.at(m: Mesh, i: u32) -> V3 {
+    let v = m.verts[i.to_u64()]
+    v3(v.px, v.py, v.pz)
+}
+
+/// What isn't worth a place in the shadow maps: small things, far things, and the ground, whose cliffs
+/// have crags in front of them that cast the shadow instead.
+pub fn Frame.flatten_small(mut f: Frame) {
+    for m in [M_TERRAIN, M_GRASS, M_FLOWERS, M_FERN, M_LILIES, M_REEDS, M_RANGE] { f.mesh_flat[m] = true }
+    for k in [K_PEBBLES, K_PLUMES, K_SEDGE, K_ROAD, K_QUAY, K_SETTS, K_SLITS, K_MASK, K_LEAVES, K_PEAK, K_PEAK + 1, K_PEAK + 2, K_FALLS, K_SPIRE, K_SPIRE + 1, K_SPIRE + 2, K_ROOTS, K_FAR_CROWN, K_FAR_CROWN + 1, K_FAR_CROWN + 2, K_FAR_CROWN + 3, K_FAR_CROWN + 4] { f.model_flat[KIT_BASE + k] = true }
+}
+
+/// Which cell of a grid that starts at `lo`, with one to spare all round, holds `p`.
+priv fn voxel(lo: V3, cell: f32, nx: u64, ny: u64, p: V3) -> u64 {
+    ((p.z - lo.z) / cell + 1.0).to_u64() * nx * ny + ((p.y - lo.y) / cell + 1.0).to_u64() * nx + ((p.x - lo.x) / cell + 1.0).to_u64()
+}
+
+/// Puts a prop in the frame, whether it's a mesh or a piece of a kit, `a` of it showing.
+pub fn Frame.put_prop(mut f: Frame, mesh: u64, m: Mat, col: V3, a: f32, glow: f32) {
+    if mesh >= KIT_MESH { f.put_model(mesh - KIT_MESH + KIT_BASE, [bone(m)], col, a, glow, 0.0) } else { f.solid[mesh].push(inst(m, col, a, [glow, 0.0, 0.0, 0.0])) }
+}
+
+/// A piece that's built here, at all its levels.
+pub fn kit_built(id: u64) -> Vec<Level> {
+    let out: Vec<Level> = []
+    for level in 0..kit_levels(id).len() {
+        if id >= K_FAR_CROWN && id < K_FAR_CROWN + 5 {
+            out.push(mass(id))
+            continue
+        }
+        if leafy(id) {
+            out.push(grown(id, level))
+            continue
+        }
+        let (verts, idx) = to_model(kit_part(id, level))
+        out.push(Level { verts: move verts, idx: move idx })
+    }
+    move out
+}

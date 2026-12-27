@@ -1,0 +1,395 @@
+/// Pictures for textured models: baking what the full sculpt looks like onto the thinned mesh, and
+/// packing it as the blocks that the GPU reads.
+namespace tools.sculpt
+
+/// Colour in linear light, and the tilt of the normal, each texel three and two numbers.
+pub struct Sheet { size: u64, col: Vec<scene.V3>, tilt: Vec<sim.V2>, set: Vec<bool> }
+
+/// What one part leaves on the sheet: texels by number.
+pub struct Print { at: Vec<u32>, col: Vec<scene.V3>, tilt: Vec<sim.V2> }
+
+/// A low mesh with a chart and three normals for every triangle.
+pub struct Low { raw: Raw, chart: Vec<u32>, soft: Vec<scene.V3> }
+
+/// How far off the sculpt may be from the thinned mesh, in metres.
+const APART: f32 = 0.012
+
+/// Looks from each texel of the part's charts at the full sculpt.
+pub fn print(low: Low, full: Raw, charts: [Chart], scale: f32, size: u64, apart: f32, unit: f32) -> Print {
+    let out = Print { at: [], col: [], tilt: [] }
+    let tree = Tree.of(full)
+    let taken: Map<u32, f32> = Map.new<u32, f32>()
+    let flat: Vec<Flat> = []
+    if low.raw.sheet.x > 0.0 && low.chart.len() > 0 {
+        let first: u32 = NONE
+        for c in low.chart { first = std.num.min(first, c) }
+        for k in 0..2u64 { flat.push(flatten(full, charts[first.to_u64() + k], scale, if k == 0 { 1.0 } else { -1.0 })) }
+    }
+    for t in 0..low.raw.tri.len() / 3 {
+        let c = charts[low.chart[t].to_u64()]
+        let s: [Spot; 3] = [low.raw.spot[low.raw.tri[t * 3].to_u64()], low.raw.spot[low.raw.tri[t * 3 + 1].to_u64()], low.raw.spot[low.raw.tri[t * 3 + 2].to_u64()]]
+        let q: [sim.V2; 3] = [sim.v2(0.0, 0.0), sim.v2(0.0, 0.0), sim.v2(0.0, 0.0)]
+        for e in 0..3u64 {
+            let (x, y) = c.lay(s[e], low.raw.sheet)
+            q[e] = sim.v2(c.u + x * c.dense * scale, c.v + y * c.dense * scale)
+        }
+        let (d1, d2) = (q[1].sub(q[0]), q[2].sub(q[0]))
+        let area = d1.x * d2.y - d1.y * d2.x
+        if ab(area) < 1.0e-6 { continue }
+        let (e1, e2) = (s[1].p.sub(s[0].p), s[2].p.sub(s[0].p))
+                let x0 = hi(lo(q[0].x, lo(q[1].x, q[2].x)) - 1.0, 0.0).to_u64()
+        let x1 = std.num.min((hi(q[0].x, hi(q[1].x, q[2].x)) + 2.0).to_u64(), size)
+        let y0 = hi(lo(q[0].y, lo(q[1].y, q[2].y)) - 1.0, 0.0).to_u64()
+        let y1 = std.num.min((hi(q[0].y, hi(q[1].y, q[2].y)) + 2.0).to_u64(), size)
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = sim.v2(x.to_f32() + 0.5, y.to_f32() + 0.5).sub(q[0])
+                let b = (p.x * d2.y - p.y * d2.x) / area
+                let g = (d1.x * p.y - d1.y * p.x) / area
+                // How far outside the triangle, as a share of it.
+                let off = hi(hi(-b, -g), b + g - 1.0)
+                if off * std.f32.sqrt(ab(area)) > 1.2 { continue }
+                let id = (y * size + x).to_u32()
+                if off > 0.0 { if taken.lookup(id) is .Some(_) { continue } }
+                if off <= 0.0 { if taken.lookup(id) is .Some(was) { if was <= 0.0 { continue } } }
+                let (b2, g2) = (sat(b), sat(g))
+                let a2 = hi(1.0 - b2 - g2, 0.0)
+                let from = s[0].p.mul(a2).add(s[1].p.mul(b2)).add(s[2].p.mul(g2)).mul(1.0 / (a2 + b2 + g2))
+                let n = low.soft[t * 3].mul(a2).add(low.soft[t * 3 + 1].mul(b2)).add(low.soft[t * 3 + 2].mul(g2)).norm()
+                let (col, way) = if flat.len() > 0 { flat[if front_of(low.raw, t) { 0u64 } else { 1 }].see(full, x, y, charts[low.chart[t].to_u64()]) } else { tree.see(full, from, n, apart, unit) }
+                taken.insert(id, off)
+                out.at.push(id)
+                out.col.push(col)
+                out.tilt.push(tilt_of(way, n, e1, e2, d1, d2))
+            }
+        }
+    }
+    move out
+}
+
+/// One side of a sheet laid out flat: the uppermost triangle at each texel, and the place in it.
+struct Flat { w: u64, h: u64, tri: Vec<u32>, b: Vec<f32>, g: Vec<f32> }
+
+/// Sheets are baked through their own flat places, so that folds can't hide each other.
+priv fn flatten(m: Raw, c: Chart, scale: f32, face: f32) -> Flat {
+    let k = c.dense * scale
+    let (w, h) = ((c.w * k).to_u64() + 3, (c.h * k).to_u64() + 3)
+    let f = Flat { w, h, tri: Vec.filled<u32>(w * h, NONE), b: Vec.filled<f32>(w * h, 0.0), g: Vec.filled<f32>(w * h, 0.0) }
+    for t in 0..m.tri.len() / 3 {
+        let s: [Spot; 3] = [m.spot[m.tri[t * 3].to_u64()], m.spot[m.tri[t * 3 + 1].to_u64()], m.spot[m.tri[t * 3 + 2].to_u64()]]
+        if (s[0].face + s[1].face + s[2].face) * face < 2.5 { continue }
+        let q: [sim.V2; 3] = [sim.v2(0.0, 0.0), sim.v2(0.0, 0.0), sim.v2(0.0, 0.0)]
+        for e in 0..3u64 { q[e] = sim.v2(s[e].u * c.w * k + 1.0, s[e].v * c.h * k + 1.0) }
+        let (d1, d2) = (q[1].sub(q[0]), q[2].sub(q[0]))
+        let area = d1.x * d2.y - d1.y * d2.x
+        if ab(area) < 1.0e-6 { continue }
+        for y in hi(lo(q[0].y, lo(q[1].y, q[2].y)), 0.0).to_u64()..std.num.min((hi(q[0].y, hi(q[1].y, q[2].y)) + 1.0).to_u64(), h) {
+            for x in hi(lo(q[0].x, lo(q[1].x, q[2].x)), 0.0).to_u64()..std.num.min((hi(q[0].x, hi(q[1].x, q[2].x)) + 1.0).to_u64(), w) {
+                let p = sim.v2(x.to_f32() + 0.5, y.to_f32() + 0.5).sub(q[0])
+                let b = (p.x * d2.y - p.y * d2.x) / area
+                let g = (d1.x * p.y - d1.y * p.x) / area
+                if b < -0.01 || g < -0.01 || b + g > 1.01 { continue }
+                // Stitches come after the cloth, and lie on it.
+                f.tri[y * w + x] = t.to_u32()
+                f.b[y * w + x] = b
+                f.g[y * w + x] = g
+            }
+        }
+    }
+    move f
+}
+/// The colour and facing at a texel of the whole texture.
+priv fn Flat.see(f: Flat, m: Raw, x: u64, y: u64, c: Chart) -> (scene.V3, scene.V3) {
+    let i = std.num.min(hi(x.to_f32() - c.u + 1.0, 1.0).to_u64(), f.w - 2)
+    let j = std.num.min(hi(y.to_f32() - c.v + 1.0, 1.0).to_u64(), f.h - 2)
+    let at = j * f.w + i
+    // The rim may miss by a texel.
+    for o in [0i64, 1, -1, f.w.to_i64(), -(f.w.to_i64())] {
+        let k = (at.to_i64() + o).to_u64()
+        if f.tri[k] == NONE { continue }
+        let t = f.tri[k].to_u64() * 3
+        let w = [1.0 - f.b[k] - f.g[k], f.b[k], f.g[k]]
+        let (col, way) = (v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.0))
+        for e in 0..3u64 {
+            col = col.add(m.coat[m.tri[t + e].to_u64()].col.mul(w[e]))
+            way = way.add(m.spot[m.tri[t + e].to_u64()].n.mul(w[e]))
+        }
+        return (col, way.norm())
+    }
+    (v(0.1, 0.1, 0.1), v(0.0, 1.0, 0.0))
+}
+
+/// The numbers that make `tilted` in game/native/shade.inc turn the normal `n` into `way`.
+priv fn tilt_of(way: scene.V3, n: scene.V3, e1: scene.V3, e2: scene.V3, d1: sim.V2, d2: sim.V2) -> sim.V2 {
+    let (a, b) = (e2.cross(n), n.cross(e1))
+    let hand: f32 = if e1.cross(e2).dot(n) < 0.0 { -1.0 } else { 1.0 }
+    let t = a.mul(d1.x).add(b.mul(d2.x)).mul(hand)
+    let u = a.mul(d1.y).add(b.mul(d2.y)).mul(hand)
+    let size = hi(t.dot(t), u.dot(u))
+    if size < 1.0e-20 { return sim.v2(0.0, 0.0) }
+    let k = 1.0 / std.f32.sqrt(size)
+    t = t.mul(k)
+    u = u.mul(k)
+    let det = t.dot(u.cross(n))
+    if ab(det) < 0.05 { return sim.v2(0.0, 0.0) }
+    let q = v(way.dot(u.cross(n)), t.dot(way.cross(n)), t.dot(u.cross(way))).mul(1.0 / det)
+    if q.z < 0.05 { q.z = 0.05 }
+    q = q.norm()
+    // The shader keeps a tenth of the slope in hand, so stay inside what it can show.
+    let long = std.f32.sqrt(q.x * q.x + q.y * q.y)
+    let cap = lo(long, 0.95) / hi(long, 0.0001)
+    sim.v2(q.x * cap, q.y * cap)
+}
+
+/// The colour and facing of the sculpt where a line along `n` through `p` first meets it from outside.
+/// Fine shade is worked into the colour.
+fn Tree.see(t: Tree, full: Raw, p: scene.V3, n: scene.V3, apart: f32, unit: f32) -> (scene.V3, scene.V3) {
+    let top = p.add(n.mul(apart))
+    let hit = t.strike(top, n.mul(-1.0), apart * 2.2)
+    if hit.tri == NONE || full.norm[hit.tri.to_u64()].dot(n) < 0.0 {
+        // Something else lay in between, or nothing did: look out from below.
+        let under = t.strike(p.sub(n.mul(apart * 0.25)), n, apart * 1.2)
+        if under.tri != NONE { hit = under }
+    }
+    if hit.tri == NONE {
+        // A deep fold the thin mesh bridges.
+        hit = t.strike(top, n.mul(-1.0), apart * 6.0)
+    }
+    if hit.tri == NONE { return (full.coat[0].col, n) }
+    let k = hit.tri.to_u64() * 3
+    let w = [1.0 - hit.u - hit.v, hit.u, hit.v]
+    let (col, way) = (v(0.0, 0.0, 0.0), full.norm[hit.tri.to_u64()].mul(0.8))
+    let at = v(0.0, 0.0, 0.0)
+    for e in 0..3u64 {
+        let i = full.tri[k + e].to_u64()
+        col = col.add(full.coat[i].col.mul(w[e]))
+        way = way.add(full.spot[i].n.mul(w[e]))
+        at = at.add(full.spot[i].p.mul(w[e]))
+    }
+    way = way.norm()
+    let f = frame(at, way, if ab(way.y) < 0.8 { v(0.0, 1.0, 0.0) } else { v(1.0, 0.0, 0.0) })
+    let open: f32 = 0.0
+    for r in 0..14u64 {
+        let r2 = (r.to_f32() + 0.5) / 14.0
+        let (s, c) = std.f32.sin_cos(r.to_f32() * 2.3999632)
+        let q = std.f32.sqrt(r2)
+        open += sat(t.shoot(at.add(way.mul(0.0008 * unit)), f.dir(v(c * q, std.f32.sqrt(1.0 - r2), s * q)), 0.016 * unit) / (0.016 * unit))
+    }
+    (col.mul(0.35 + 0.65 * open / 14.0), way)
+}
+
+/// Lays the prints on one sheet, and spreads their edges into the gaps between charts.
+pub fn lay_out(prints: [Print], size: u64) -> Sheet {
+    let n = size * size
+    let s = Sheet { size, col: Vec.filled<scene.V3>(n, v(0.0, 0.0, 0.0)), tilt: Vec.filled<sim.V2>(n, sim.v2(0.0, 0.0)), set: Vec.filled<bool>(n, false) }
+    for p in prints {
+        for k in 0..p.at.len() {
+            let i = p.at[k].to_u64()
+            s.col[i] = p.col[k]
+            s.tilt[i] = p.tilt[k]
+            s.set[i] = true
+        }
+    }
+    for _ in 0..30u64 {
+        let more: Vec<(u64, scene.V3)> = []
+        for i in 0..n {
+            if s.set[i] { continue }
+            let (x, y) = (i % size, i / size)
+            let (sum, many) = (v(0.0, 0.0, 0.0), 0.0f32)
+            for d in 0..4u64 {
+                if (d == 0 && x == 0) || (d == 1 && x + 1 == size) || (d == 2 && y == 0) || (d == 3 && y + 1 == size) { continue }
+                let j = match d { 0 => i - 1, 1 => i + 1, 2 => i - size, _ => i + size }
+                if s.set[j] {
+                    sum = sum.add(s.col[j])
+                    many += 1.0
+                }
+            }
+            if many > 0.0 { more.push((i, sum.mul(1.0 / many))) }
+        }
+        for m in more {
+            s.col[m.0] = m.1
+            s.set[m.0] = true
+        }
+    }
+    move s
+}
+
+/// Half the size, each texel the mean of four.
+pub fn Sheet.half(s: Sheet) -> Sheet {
+    let size = s.size / 2
+    let out = Sheet { size, col: [], tilt: [], set: [] }
+    for y in 0..size {
+        for x in 0..size {
+            let (sum, way, many, all) = (v(0.0, 0.0, 0.0), sim.v2(0.0, 0.0), 0.0f32, v(0.0, 0.0, 0.0))
+            for k in 0..4u64 {
+                let i = (y * 2 + k / 2) * s.size + x * 2 + k % 2
+                all = all.add(s.col[i].mul(0.25))
+                if s.set[i] {
+                    sum = sum.add(s.col[i])
+                    many += 1.0
+                }
+                way = way.add(s.tilt[i].mul(0.25))
+            }
+            out.col.push(if many > 0.0 { sum.mul(1.0 / many) } else { all })
+            out.tilt.push(way)
+            out.set.push(many > 0.0)
+        }
+    }
+    move out
+}
+
+// Blocks. Each holds 16 texels: BC1 in 8 bytes of colour, BC5 in two halves of 8 bytes for X and Y.
+
+priv fn curved(x: f32) -> f32 { if x < 0.0031308 { x * 12.92 } else { 1.055 * std.f32.pow(x, 1.0 / 2.4) - 0.055 } }
+
+/// All sizes down to 4 texels, as `Host.paint` wants them: colour if `normals` is false.
+pub fn blocks(s: Sheet, normals: bool) -> scene.Picture {
+    let out: Vec<u8> = []
+    let levels: u32 = 0
+    let now = Sheet { size: s.size, col: s.col.clone(), tilt: s.tilt.clone(), set: s.set.clone() }
+    while true {
+        for by in 0..now.size / 4 {
+            for bx in 0..now.size / 4 {
+                let at = (by * now.size + bx) * 4
+                if normals {
+                    let (x, y): ([f32; 16], [f32; 16]) = ([0.0; 16], [0.0; 16])
+                    for k in 0..16u64 {
+                        let t = now.tilt[at + k / 4 * now.size + k % 4]
+                        x[k] = t.x * 0.5 + 0.5
+                        y[k] = t.y * 0.5 + 0.5
+                    }
+                    one_channel(x, mut out)
+                    one_channel(y, mut out)
+                } else {
+                    let c: [scene.V3; 16] = [v(0.0, 0.0, 0.0); 16]
+                    for k in 0..16u64 {
+                        let q = now.col[at + k / 4 * now.size + k % 4]
+                        c[k] = v(curved(sat(q.x)), curved(sat(q.y)), curved(sat(q.z)))
+                    }
+                    colours(c, mut out)
+                }
+            }
+        }
+        levels += 1
+        if now.size <= 4 { break }
+        now = now.half()
+    }
+    scene.Picture { kind: if normals { 1 } else { 0 }, w: s.size.to_u32(), h: s.size.to_u32(), levels, blocks: move out }
+}
+
+priv fn pack565(c: scene.V3) -> u32 { (sat(c.x) * 31.0 + 0.5).to_u32() << 11 | (sat(c.y) * 63.0 + 0.5).to_u32() << 5 | (sat(c.z) * 31.0 + 0.5).to_u32() }
+fn open565(p: u32) -> scene.V3 { v((p >> 11).to_f32() / 31.0, (p >> 5 & 63).to_f32() / 63.0, (p & 31).to_f32() / 31.0) }
+
+priv fn colours(c: [scene.V3; 16], mut out: Vec<u8>) {
+    let mid = v(0.0, 0.0, 0.0)
+    for q in c { mid = mid.add(q.mul(1.0 / 16.0)) }
+    // The line through the colours along which they differ most.
+    let axis = v(0.5, 0.7, 0.4)
+    for _ in 0..6u64 {
+        let next = v(0.0, 0.0, 0.0)
+        for q in c { next = next.add(q.sub(mid).mul(q.sub(mid).dot(axis))) }
+        if next.length() < 1.0e-9 { break }
+        axis = next.norm()
+    }
+    let (low, high) = (1.0e9f32, -1.0e9f32)
+    for q in c {
+        low = lo(low, q.sub(mid).dot(axis))
+        high = hi(high, q.sub(mid).dot(axis))
+    }
+    let (a, b) = (mid.add(axis.mul(high)), mid.add(axis.mul(low)))
+    let best: (f32, u32, u32, u32) = (1.0e9, 0, 0, 0)
+    for turn in 0..3u64 {
+        let (pa, pb) = (pack565(a), pack565(b))
+        if pa < pb { std.mem.swap(mut pa, mut pb) }
+        if pa == pb {
+            if best.0 > 1.0e8 { best = (0.0, pa, pb, 0) }
+            break
+        }
+        let (ca, cb) = (open565(pa), open565(pb))
+        let pal = [ca, cb, ca.mix(cb, 1.0 / 3.0), ca.mix(cb, 2.0 / 3.0)]
+        let (bits, err) = (0u32, 0.0f32)
+        // Least squares for better ends: weights of `a` in each texel.
+        let (aa, ab_, bb, xa, xb) = (0.0f32, 0.0f32, 0.0f32, v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.0))
+        for k in 0..16u64 {
+            let (at, far) = (0u64, 1.0e9f32)
+            for j in 0..4u64 {
+                let d = c[k].sub(pal[j])
+                let e = d.x * d.x * 0.6 + d.y * d.y + d.z * d.z * 0.4
+                if e < far {
+                    far = e
+                    at = j
+                }
+            }
+            err += far
+            bits |= at.to_u32() << (k * 2).to_u32()
+            let w = [1.0f32, 0.0, 0.6666667, 0.3333333][at]
+            aa += w * w
+            ab_ += w * (1.0 - w)
+            bb += (1.0 - w) * (1.0 - w)
+            xa = xa.add(c[k].mul(w))
+            xb = xb.add(c[k].mul(1.0 - w))
+        }
+        if err < best.0 { best = (err, pa, pb, bits) }
+        let det = aa * bb - ab_ * ab_
+        if turn == 2 || ab(det) < 0.0001 { break }
+        a = xa.mul(bb / det).sub(xb.mul(ab_ / det))
+        b = xb.mul(aa / det).sub(xa.mul(ab_ / det))
+    }
+    for x in [best.1, best.2] {
+        out.push((x & 255).to_u8())
+        out.push((x >> 8).to_u8())
+    }
+    for k in 0..4u32 { out.push((best.3 >> (k * 8) & 255).to_u8()) }
+}
+
+priv fn one_channel(x: [f32; 16], mut out: Vec<u8>) {
+    let (low, high) = (1.0f32, 0.0f32)
+    for q in x {
+        low = lo(low, q)
+        high = hi(high, q)
+    }
+    let (a, b) = ((sat(high) * 255.0 + 0.5).to_u32(), (sat(low) * 255.0 + 0.5).to_u32())
+    out.push(a.to_u8())
+    out.push(b.to_u8())
+    let bits: u64 = 0
+    if a > b {
+        for k in 0..16u64 {
+            // Eight steps from `a` down to `b`, numbered 0, 2 to 7, then 1.
+            let t = std.f32.round((a.to_f32() - x[k] * 255.0) / (a - b).to_f32() * 7.0)
+            let j = hi(lo(t, 7.0), 0.0).to_u64()
+            let code: u64 = if j == 0 { 0 } else if j == 7 { 1 } else { j + 1 }
+            bits |= code << (k * 3)
+        }
+    }
+    for k in 0..6u64 { out.push((bits >> (k * 8) & 255).to_u8()) }
+}
+
+/// Reads the largest size back, for pictures: colour in linear light, or tilt in x and y.
+pub fn unpack(m: scene.Picture) -> Vec<scene.V3> {
+    let (w, h) = (m.w.to_u64(), m.h.to_u64())
+    let out = Vec.filled<scene.V3>(w * h, v(0.0, 0.0, 0.0))
+    let step_: u64 = if m.kind == 0 { 8 } else { 16 }
+    for by in 0..h / 4 {
+        for bx in 0..w / 4 {
+            let at = (by * (w / 4) + bx) * step_
+            for k in 0..16u64 {
+                let to = (by * 4 + k / 4) * w + bx * 4 + k % 4
+                if m.kind == 0 {
+                    let (a, b) = (open565(m.blocks[at].to_u32() | m.blocks[at + 1].to_u32() << 8), open565(m.blocks[at + 2].to_u32() | m.blocks[at + 3].to_u32() << 8))
+                    let j = (m.blocks[at + 4 + k / 4].to_u64() >> (k % 4 * 2)) & 3
+                    let q = [a, b, a.mix(b, 1.0 / 3.0), a.mix(b, 2.0 / 3.0)][j]
+                    out[to] = v(flat(q.x), flat(q.y), flat(q.z))
+                } else { out[to] = v(half_block(m.blocks, at, k) * 2.0 - 1.0, half_block(m.blocks, at + 8, k) * 2.0 - 1.0, 0.0) }
+            }
+        }
+    }
+    move out
+}
+priv fn flat(x: f32) -> f32 { if x < 0.04045 { x / 12.92 } else { std.f32.pow((x + 0.055) / 1.055, 2.4) } }
+priv fn half_block(b: [u8], at: u64, k: u64) -> f32 {
+    let bits: u64 = 0
+    for j in 0..6u64 { bits |= b[at + 2 + j].to_u64() << (j * 8) }
+    let code = bits >> (k * 3) & 7
+    let t: f32 = if code == 0 { 0.0 } else if code == 1 { 1.0 } else { (code - 1).to_f32() / 7.0 }
+    mix(b[at].to_f32(), b[at + 1].to_f32(), t) / 255.0
+}

@@ -1,0 +1,544 @@
+/// What Han Lian wears, and her bow.
+namespace tools.sculpt
+
+const HAN_GREEN: scene.V3 = scene.V3 { x: 0.0042, y: 0.0140, z: 0.0125 }
+const HAN_WINE: scene.V3 = scene.V3 { x: 0.1250, y: 0.0110, z: 0.0330 }
+const HAN_BLACK: scene.V3 = scene.V3 { x: 0.0165, y: 0.0160, z: 0.0210 }
+const HAN_BELT: f32 = 1.080
+
+priv fn han_leather(c: scene.V3, s: Spot) -> Paint { Paint { col: c.mul(1.0 + 1.6 * s.edge - 0.70 * s.dent), mat: scene.PLAIN, gloss: 0.32 } }
+/// Gold thread and thin edging. It shares cloth's material, as a border between two costs many triangles.
+priv fn han_gilt(s: Spot) -> Paint { Paint { col: GOLD.mul(1.05 + 0.7 * s.edge - 0.6 * s.dent), mat: scene.PLAIN, gloss: 0.42 } }
+/// Deep green silk with clouds woven in.
+priv fn han_silk(s: Spot) -> Paint {
+    let q = s.p.mul(15.0)
+    let curl = std.f32.sin(q.y * 1.7 + 3.0 * noise(q) + 2.0 * std.f32.sin(q.z * 1.3 + q.x))
+    let c = HAN_GREEN.mul(1.0 + 0.9 * s.edge - 0.75 * s.dent)
+    let cloud = c.mix(c.mul(1.8), step(0.70, 0.95, curl) * 0.6)
+    // Each cloud is outlined in gold thread.
+    Paint { col: cloud.mix(GOLD.mul(0.62), 0.75 * bump(0.62, 0.13, curl)), mat: scene.PLAIN, gloss: 0.16 }
+}
+
+/// Above 0 to the left of the line where the right front of the robe crosses over the left.
+priv fn han_lap(p: scene.V3) -> f32 { hi((p.z + 0.030 - 0.34 * (1.470 - p.y)) * 0.94, 0.0 - p.x) }
+fn han_robe() -> Raw {
+    let at = luo_place(scene.B_ARM_R + 1)
+    let m = solid(Room { lo: v(-0.22, 1.00, -0.44), hi: v(0.20, 1.78, 0.44), cell: 0.0030, slack: 3.4 }, { p =>
+        let q = luo_arm_line(into(at, half(p)))
+        let t = 0.0 - q.y
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let edge = luo_throat_edge(p.sub(v(0.0, -0.022, 0.0)))
+        let base = luo_trunk(p)
+        let lap = han_lap(p)
+        let crease_ = 0.0022 * std.f32.sin((p.y + 0.4 * ab(p.z)) * 90.0 + 3.0 * noise(p.mul(12.0))) * step(1.30, 1.18, p.y)
+        // One front lies over the other.
+        let body = base - 0.0100 - crease_ - (if p.x > 0.0 { 0.0040 * step(0.004, -0.004, lap) * step(1.475, 1.455, p.y) * step(0.0, 0.040, p.x) } else { 0.0 })
+        let sleeve = rim(r - 0.0570 - 0.055 * t - 0.0028 * std.f32.sin(t * 85.0 + std.f32.atan2(q.x, q.z) * 2.0), ab(t - 0.050) - 0.105, 0.006)
+        let d = blend(body, sleeve, 0.035)
+        d = hi(hi(d, 0.0 - edge), 1.035 - p.y)
+        // A broad band round the neck, on down the lap.
+        let band = hi(ab(base - 0.0125) - 0.0070, hi(ab(edge - 0.0125) - 0.0135, p.y - 1.640 - 0.10 * p.x))
+        let down = hi(hi(ab(base - 0.0150) - 0.0060, ab(lap + 0.0110) - 0.0120), hi(hi(p.y - 1.480, 1.035 - p.y), 0.030 - p.x))
+        join(d, join(band, down))
+    })
+    m.paint({ s =>
+        let p = s.p
+        let q = luo_arm_line(into(at, half(p)))
+        let t = 0.0 - q.y
+        if t > 0.040 && p.z * p.z > 0.0256 { return if t > 0.138 { han_silk(s) } else { dull(HAN_BLACK, s) } }
+        let edge = luo_throat_edge(p.sub(v(0.0, -0.022, 0.0)))
+        let lap = han_lap(p)
+        let on_lap = p.x > 0.028 && p.y < 1.480
+        if edge < 0.0270 && p.y > 1.440 { return if ab(edge - 0.0235) < 0.0026 { han_gilt(s) } else { dull(HAN_BLACK.mul(1.2), s) } }
+        if on_lap && ab(lap + 0.0110) < 0.0125 { return if ab(ab(lap + 0.0110) - 0.0098) < 0.0025 { han_gilt(s) } else { dull(HAN_BLACK.mul(1.2), s) } }
+        han_silk(s)
+    })
+    m.weigh({ s =>
+        if s.p.z >= 0.0 { luo_robe_skin(s.p) } else {
+            let k = luo_robe_skin(half(s.p))
+            for i in 0..4u64 { k.bone[i] = scene.other_side(k.bone[i].to_u64()).to_u8() }
+            k
+        }
+    })
+    m.fine = 1.9
+    move m
+}
+
+fn han_bracer() -> Raw {
+    let top = scene.luo_build().upper_arm + 0.040
+    let m = solid(Room { lo: v(-0.080, -0.570, -0.080), hi: v(0.080, -0.300, 0.080), cell: 0.0022, slack: 1.6 }, { q =>
+        let t = 0.0 - q.y - top
+        let a = std.f32.atan2(q.x, q.z)
+        let base = std.f32.sqrt(q.x * q.x + q.z * q.z) - luo_bracer_wide(t) + 0.0015
+        // Leather wound round at a slant, between two bands.
+        let (_, x) = every(t + 0.010 * std.f32.sin(a), 0.034)
+        let d = hi(base - 0.0022 * step(0.0, 0.004, ab(ab(x) - 0.017)), ab(t - 0.098) - 0.112)
+        for at in [0.004f32, 0.040, 0.186] { d = join(d, trim(base - 0.0010, ab(t - at + 0.006 * std.f32.cos(a)) - 0.0050, 0.0100, 0.0052)) }
+        d
+    })
+    m.paint({ s =>
+        let t = 0.0 - s.p.y - top
+        let a = std.f32.atan2(s.p.x, s.p.z)
+        for at in [0.004f32, 0.040, 0.186] { if ab(t - at + 0.006 * std.f32.cos(a)) < 0.0062 { return han_gilt(s) } }
+        han_leather(if t < 0.036 { HAN_GREEN } else { HAN_BLACK }, s)
+    })
+    m.place(luo_place(scene.B_ARM_R + 1))
+    m.bind(scene.B_ARM_R + 2)
+    m.care = 0.9
+    move m
+}
+
+/// The waist: a black girdle with gold points, a wine red belt, and the buckle.
+fn han_waist() -> Raw {
+    let m = solid(Room { lo: v(-0.17, 1.00, -0.21), hi: v(0.17, 1.19, 0.21), cell: 0.0028, slack: 1.7 }, { p =>
+        let base = luo_trunk(p)
+        let a = ab(std.f32.atan2(p.z, p.x))
+        // Its upper edge rises to a point on either side of the buckle.
+        let top = p.y - 1.118 - 0.028 * bump(0.42, 0.34, a)
+        let d = hi(hi(base - 0.0165, top), 1.030 - p.y)
+        d = join(d, trim(base - 0.0150, top * 0.85, 0.0085, 0.0060))
+        join(d, rim(base - 0.0235 - 0.0012 * std.f32.sin(p.y * 330.0), ab(p.y - HAN_BELT) - 0.0170, 0.004))
+    })
+    m.paint({ s =>
+        let a = ab(std.f32.atan2(s.p.z, s.p.x))
+        if (s.p.y - 1.118 - 0.028 * bump(0.42, 0.34, a)) * 0.85 > -0.0092 { return han_gilt(s) }
+        if ab(s.p.y - HAN_BELT) < 0.0180 { return dull(HAN_WINE, s) }
+        han_leather(HAN_BLACK, s)
+    })
+    m.weigh({ s => luo_trunk_skin(s.p) })
+    move m
+}
+fn han_buckle() -> Raw {
+    let at = v(luo_front(HAN_BELT, 0.0) + 0.030, HAN_BELT, 0.0)
+    let gem = outline([.Corner { x: 0.0, y: 0.044 }, .Corner { x: 0.036, y: 0.0 }, .Corner { x: 0.0, y: -0.052 }, .Corner { x: -0.036, y: 0.0 }], 1)
+    let m = solid(Room { lo: at.sub(v(0.075, 0.070, 0.055)), hi: at.add(v(0.045, 0.065, 0.055)), cell: 0.0017, slack: 1.8 }, { p =>
+        let q = p.sub(at)
+        let e = gem.edge(q.z, q.y)
+        // A cut stone in a deep frame.
+        let frame_ = hi(hi(e, 0.0 - e - 0.0100), ab(q.x) - 0.0120)
+        join(frame_, hi(hi(e + 0.0060, 0.0 - q.x - 0.0120), q.x * 0.9 + (e + 0.0440) * 0.36 - 0.0120 - 0.0040))
+    })
+    m.paint({ s =>
+        let q = s.p.sub(at)
+        if gem.edge(q.z, q.y) > -0.0108 { return gold(s) }
+        Paint { col: v(0.050, 0.030, 0.026).mul(1.0 + 3.0 * s.edge), mat: scene.METAL, gloss: 0.9 }
+    })
+    m.bind(scene.B_SPINE)
+    m.fine = 1.5
+    move m
+}
+
+/// The green plates over the hips, right and left, edged in gold and drawn down to a point.
+priv fn han_peplum_at(u: f32, w: f32) -> scene.V3 {
+    let a = 1.72 + (u - 0.5) * 2.72
+    let long = 0.105 + 0.030 * bump(0.30, 0.30, u) + 0.020 * u
+    scene.luo_hip(a, 1.062 - long * w, 0.026 + 0.030 * w * w)
+}
+fn han_peplum() -> Raw {
+    let m = cloth(steps(96, [0.035, 0.965]), steps(32, [0.90]), 0.0080, { u, w => han_peplum_at(u, w) })
+    m.paint({ s =>
+        if s.u < 0.035 || s.u > 0.965 || s.v > 0.90 || s.face == 0.0 { return han_gilt(s) }
+        // A vine of gold thread.
+        let vine = ab(s.v - 0.50 - 0.18 * std.f32.sin(s.u * 26.0))
+        if s.face > 0.0 && vine < 0.030 { han_gilt(s) } else { Paint { gloss: 0.26, ..han_silk(s) } }
+    })
+    m.weigh({ s =>
+        let on = 0.35 * s.v * step(0.5, 1.0, ab(s.p.z) / 0.16)
+        Skin { bone: [scene.B_HIPS.to_u8(), scene.B_LEG_R.to_u8(), 0, 0], pull: [1.0 - on, on, 0.0, 0.0] }
+    })
+    m.pair()
+    m.fine = 1.3
+    move m
+}
+
+priv fn han_coat_at(u: f32, w: f32, k: u64) -> scene.V3 {
+    let (mid, wide, long) = scene.han_coat(k)
+    let a = mid + (u - 0.5) * wide * (1.0 + 0.10 * w)
+    // The sides are cut away to a point behind.
+    let back = if k == 0 { u } else if k == 1 { 1.0 - u } else { 0.5 + 0.5 * (1.0 - 2.0 * ab(u - 0.5)) }
+    let fold = std.f32.sin(u * wide * 8.0 + k.to_f32()) * 0.012 * step(0.0, 0.9, w)
+    scene.luo_hip(a, 1.050 - long * w * (0.62 + 0.42 * back), 0.016 + fold)
+}
+fn han_coat(k: u64) -> Raw {
+    let m = cloth(steps(60, [0.05, 0.10, 0.12, 0.88, 0.90, 0.95]), steps(68, [0.90, 0.915, 0.955]), 0.0055, { u, w => han_coat_at(u, w, k) })
+    m.paint({ s =>
+        let hem = s.u < 0.05 || s.u > 0.95 || s.v > 0.955 || s.face == 0.0
+        let line = (s.u > 0.10 && s.u < 0.12) || (s.u > 0.88 && s.u < 0.90) || (s.v > 0.90 && s.v < 0.915 && s.u > 0.10 && s.u < 0.90)
+        if hem || (line && s.v < 0.915) { return han_gilt(s) }
+        let c = Paint { gloss: 0.16, ..dull(HAN_GREEN.mul(1.1), s) }
+        Paint { col: c.col.mul((if s.face > 0.0 { 1.0 } else { 0.6 }) * (0.85 + 0.20 * std.f32.sin(s.u * 9.0))), ..c }
+    })
+    let b = (scene.HAN_COAT + k * 2).to_u8()
+    m.weigh({ s =>
+        let low = step(0.32, 0.68, s.v)
+        let top = step(0.20, 0.0, s.v)
+        Skin { bone: [b, b + 1, scene.B_HIPS.to_u8(), 0], pull: [(1.0 - low) * (1.0 - top), low * (1.0 - top), top, 0.0] }
+    })
+    m.care = 1.6
+    move m
+}
+
+priv fn han_sash_at(u: f32, w: f32, k: u64) -> scene.V3 {
+    let q = w * (1.0 - 0.18 * (if k == 1 { u } else { 1.0 - u }) * w)
+    let at = scene.han_sash(k, q)
+    let wide = [0.034f32, 0.028, 0.044][k] + [0.050f32, 0.034, 0.052][k] * step(0.0, 0.75, q)
+    let x = (u - 0.5) * 2.0
+    let fold = 0.011 * std.f32.sin(u * 8.0 + q * 3.0 + k.to_f32() * 1.3) * (1.0 - 0.45 * q)
+    // Its front faces ahead before her and back behind her.
+    at.add(if k == 2 { v(0.0 - fold, 0.0, 0.0 - x * wide) } else { v(fold, 0.0, x * wide) })
+}
+/// The sash's ends, in the side's colour: before her, and one behind to know her by from there.
+fn han_sash(k: u64) -> Raw {
+    let m = cloth(steps(18, [0.06, 0.94]), steps(48, [0.965]), 0.0050, { u, w => han_sash_at(u, w, k) })
+    m.paint({ s =>
+        let hem = s.u < 0.06 || s.u > 0.94 || s.v > 0.965 || s.face == 0.0
+        let fold = 0.84 + 0.18 * std.f32.sin(s.u * 8.0 + s.v * 3.0 + k.to_f32() * 1.3)
+        Paint { col: v(0.95, 0.95, 0.95).mul((if hem { 0.60 } else { fold }) * (0.88 + 0.24 * rough(s.p.mul(24.0), 2))), mat: scene.PLAIN, gloss: 0.08, dye: 1.0 }
+    })
+    m.weigh({ s => han_sash_skin(s.v, k) })
+    m.care = 1.6
+    move m
+}
+priv fn han_sash_skin(w: f32, k: u64) -> Skin {
+    let first = [scene.HAN_SASH, scene.HAN_SHORT, scene.HAN_REAR][k].to_u8()
+    let top = step(0.10, 0.0, w)
+    let (n, next) = if k == 1 { (0u8, step(0.32, 0.68, w)) } else { luo_link(w * 3.0) }
+    let last: u8 = if k == 1 { 1 } else { 2 }
+    Skin { bone: [first + n, first + lo(n.to_f32() + 1.0, last.to_f32()).to_u8(), scene.B_HIPS.to_u8(), 0], pull: [(1.0 - next) * (1.0 - top), next * (1.0 - top), top, 0.0] }
+}
+/// A crane in gold thread on the long end before and the one behind: neck, wings swept up, and a trailing tail.
+fn han_cranes() -> Raw {
+    let lines: [[[f32; 3]; 5]; 9] = [
+        [[-0.02, 1.42, 0.006], [0.12, 1.33, 0.030], [0.24, 1.26, 0.060], [0.36, 1.12, 0.050], [0.36, 0.94, 0.046]], [[0.36, 0.96, 0.046], [0.32, 0.76, 0.048], [0.14, 0.58, 0.056], [0.06, 0.38, 0.075], [0.12, 0.16, 0.130]]
+        [[0.10, 0.32, 0.060], [0.14, 0.12, 0.170], [0.22, -0.08, 0.180], [0.34, -0.26, 0.110], [0.46, -0.42, 0.010]]
+        [[0.16, 0.16, 0.110], [-0.14, 0.28, 0.105], [-0.44, 0.52, 0.090], [-0.70, 0.84, 0.060], [-0.86, 1.20, 0.008]], [[0.14, 0.06, 0.090], [-0.18, 0.12, 0.080], [-0.48, 0.28, 0.070], [-0.74, 0.50, 0.048], [-0.92, 0.80, 0.008]]
+        [[0.16, -0.04, 0.080], [-0.14, -0.04, 0.066], [-0.42, 0.06, 0.056], [-0.66, 0.22, 0.038], [-0.84, 0.42, 0.008]], [[0.36, -0.24, 0.060], [0.52, -0.34, 0.052], [0.64, -0.50, 0.040], [0.70, -0.66, 0.026], [0.70, -0.82, 0.006]]
+        [[0.24, -0.20, 0.034], [0.16, -0.52, 0.026], [0.06, -0.84, 0.022], [-0.02, -1.14, 0.020], [-0.16, -1.36, 0.008]], [[0.32, -0.24, 0.034], [0.28, -0.56, 0.026], [0.22, -0.90, 0.022], [0.16, -1.22, 0.020], [0.04, -1.46, 0.008]]
+    ]
+    let m = Raw.new()
+    for k in [0u64, 2] {
+        let wide = [0.164f32, 0.0, 0.186][k]
+        let long = [0.80f32, 0.0, 0.76][k]
+        let size: f32 = 0.066
+        for l in lines {
+            let line: Vec<Knot> = []
+            for q in l { line.push(Knot { p: v(q[0], q[1], 0.0), r: q[2], q: 0.01, up: v(0.0, 0.0, 1.0) }) }
+            let flat: Vec<Knot> = []
+            for q in curve(line, 4).k { flat.push(Knot { p: v(0.5 + q.p.x * size / wide, 0.70 - q.p.y * size * 1.5 / long, 0.0), r: q.r * size * 1.1, ..q }) }
+            let one = strokes(flat, 0.0062, { u, w => han_sash_at(u, w, k) })
+            one.paint({ _ => Paint { col: GOLD.mul(1.7), mat: scene.PLAIN, gloss: 0.38 } })
+            one.weigh({ s => han_sash_skin(s.v, k) })
+            m.add(move one)
+        }
+    }
+    m.last = 1
+    m.care = 2.5
+    move m
+}
+
+/// The jade ring on its cord, and the tassel under it.
+fn han_jade() -> Raw {
+    let hook = scene.HAN_HOOK
+    let (mid, low) = (hook.add(scene.HAN_RING), hook.add(scene.HAN_FRINGE))
+    let out = v(0.90, 0.0, -0.42).norm()
+    let at = frame(mid, out, v(0.0, 1.0, 0.0))
+    let m = solid(Room { lo: v(low.x - 0.110, low.y - 0.020, low.z - 0.055), hi: v(mid.x + 0.060, hook.y + 0.020, hook.z + 0.055), cell: 0.0021, slack: 1.6 }, { p =>
+        let q = into(at, p)
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let d = rim(ab(r - 0.0250) - 0.0115, ab(q.y) - 0.0070, 0.006)
+        d = join(d, limb(p, hook, mid.add(v(-0.005, 0.034, 0.0)), 0.0032, 0.0032))
+        d = join(d, egg(p.sub(hook.mix(mid, 0.38)), v(0.0110, 0.0140, 0.0110)))
+        let end = mid.add(v(0.004, -0.052, 0.0))
+        d = join(d, limb(p, mid.add(v(0.0, -0.034, 0.0)), end, 0.0032, 0.0032))
+        d = join(d, limb(p, end, end.add(v(0.003, -0.024, 0.0)), 0.0110, 0.0125))
+        let w = p.sub(end.mix(low, 0.55))
+        let a = std.f32.atan2(w.z, w.x)
+        let t = sat((end.y - 0.020 - p.y) / 0.115)
+        let axis = end.mix(low, sat((end.y - p.y) / (end.y - low.y)))
+        let far = std.f32.sqrt((p.x - axis.x) * (p.x - axis.x) + (p.z - axis.z) * (p.z - axis.z))
+        join(d, rim(far - 0.0115 - 0.0090 * t - 0.0012 * std.f32.sin(a * 13.0), ab(p.y - (end.y + low.y) * 0.5 + 0.010) - 0.0520, 0.004))
+    })
+    m.paint({ s =>
+        let q = into(at, s.p)
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        if r < 0.0375 && r > 0.0130 && ab(q.y) < 0.0085 { return Paint { col: v(0.120, 0.330, 0.225).mul(1.0 + 0.4 * s.edge - 0.5 * s.dent), mat: scene.PLAIN, gloss: 0.88 } }
+        if s.p.y < mid.y - 0.077 { return dull(HAN_WINE.mul(1.2), s) }
+        if s.p.sub(hook.mix(mid, 0.38)).length() < 0.0150 { return Paint { col: v(0.180, 0.012, 0.018), mat: scene.PLAIN, gloss: 0.8 } }
+        han_gilt(s)
+    })
+    let b = scene.HAN_JADE.to_u8()
+    m.weigh({ s =>
+        let k = step(mid.y + 0.010, mid.y - 0.055, s.p.y)
+        Skin { bone: [b, b + 1, 0, 0], pull: [1.0 - k, k, 0.0, 0.0] }
+    })
+    move m
+}
+
+/// The height of the ground under the arch of her foot, `x` ahead of the ankle: she stands on a heel.
+priv fn han_arch(x: f32) -> f32 { 0.0105 + 0.0400 * step(0.105, 0.010, x) }
+priv fn han_shoe(p: scene.V3) -> f32 {
+    let f = p.sub(v(0.0, 0.0, scene.luo_build().foot_out))
+    let d = seg(f, v(-0.026, 0.088, 0.0), v(0.050, 0.070, 0.003), 0.0370, 0.0380)
+    d = blend(d, seg(f, v(0.055, 0.060, 0.004), v(0.128, 0.034, 0.003), 0.0390, 0.0280), 0.025)
+    d = blend(d, seg(f, v(0.125, 0.032, 0.003), v(0.196, 0.024, 0.0), 0.0265, 0.0095), 0.020)
+    d = blend(d, seg(f, v(-0.004, 0.125, 0.0), v(0.026, 0.085, 0.0), 0.0440, 0.0410), 0.03)
+    hi(d, (han_arch(f.x) - f.y) * 0.9)
+}
+/// The sole follows the arch, down to a square heel.
+priv fn han_sole(p: scene.V3) -> f32 {
+    let f = p.sub(v(0.0, 0.0, scene.luo_build().foot_out))
+    let wide = mix(0.0380, 0.0060, sat((f.x - 0.070) / 0.140) * sat((f.x - 0.070) / 0.140)) - 0.0080 * bump(0.015, 0.05, f.x)
+    let x = f.x - lo(hi(f.x, -0.030), 0.200)
+    let flat = std.f32.sqrt(x * x + f.z * f.z) - wide
+    let high = han_arch(f.x)
+    let d = rim(flat * 0.9, (ab(f.y - high + 0.0015) - 0.0070) * 0.9, 0.002)
+    let taper = 0.10 * f.y
+    join(d, block(v(f.x + 0.0400, f.y - 0.0260, f.z), v(0.0180 + taper, 0.0260, 0.0200 + taper), 0.004))
+}
+fn han_boot() -> Raw {
+    let shin = luo_place(scene.B_LEG_R + 1)
+    let m = solid(Room { lo: v(-0.13, -0.01, 0.08), hi: v(0.24, 0.60, 0.38), cell: 0.0027, slack: 3.5 }, { p =>
+        let s = into(shin, p)
+        let t = 0.0 - s.y
+        let a = std.f32.atan2(s.z, s.x)
+        let base = std.f32.sqrt((s.x + 0.008) * (s.x + 0.008) + s.z * s.z) - luo_calf(t, a)
+        let sag = 0.0030 * std.f32.sin(t * 130.0 + std.f32.cos(a) * 2.2) * step(0.33, 0.36, t) * step(0.41, 0.39, t)
+        let top = luo_boot_top(t, a)
+        let shaft = rim(base - sag, hi(top, t - 0.400), 0.004)
+        // A plate that comes to a point below the knee, edged in gold.
+        let plate = han_boot_plate(t, a)
+        shaft = join(shaft, hi(hi(base - 0.0060, 0.0 - base), plate))
+        shaft = join(shaft, trim(base - 0.0050, plate, 0.0150, 0.0062))
+        join(blend(shaft, han_shoe(p), 0.014), han_sole(p))
+    })
+    m.paint({ z =>
+        let s = into(shin, z.p)
+        let t = 0.0 - s.y
+        let a = std.f32.atan2(s.z, s.x)
+        let f = z.p.sub(v(0.0, 0.0, scene.luo_build().foot_out))
+        let base = std.f32.sqrt((s.x + 0.008) * (s.x + 0.008) + s.z * s.z) - luo_calf(t, a)
+        let plate = han_boot_plate(t, a)
+        if f.y > 0.150 && plate < 0.001 && plate > -0.0158 && base > 0.0022 { return han_gilt(z) }
+        // Gold along the sole, over the toe and down the heel's edges.
+        let up = f.y - han_arch(f.x)
+        if up > 0.0040 && up < 0.0150 + 0.35 * hi(f.x - 0.150, 0.0) { return han_gilt(z) }
+        if f.y < 0.050 && f.x < -0.010 && ab(ab(f.z) - 0.0205) < 0.0055 { return han_gilt(z) }
+        if up <= 0.0040 { return dull(v(0.012, 0.009, 0.008), z) }
+        han_leather(HAN_BLACK, z)
+    })
+    m.weigh({ z =>
+        let t = 0.0 - luo_place_in(scene.B_LEG_R + 1, z.p).y
+        let w = step(0.330, 0.395, t)
+        let toe = step(0.100, 0.150, z.p.x) * w
+        let b = scene.B_LEG_R.to_u8()
+        Skin { bone: [b + 1, b + 2, b + 3, 0], pull: [1.0 - w, w - toe, toe, 0.0] }
+    })
+    move m
+}
+/// Below 0 on the knee plate: high at the sides of the knee, and down to a point in front.
+priv fn han_boot_plate(t: f32, a: f32) -> f32 { hi(luo_boot_top(t, a), (t - 0.052 - 0.085 * step(1.5, 0.0, ab(a))) * 0.75) }
+
+/// The quiver, slung aslant behind her right shoulder, and the arrows in it.
+priv fn han_quiver_frame() -> scene.Mat { frame(v(-0.215, 1.330, 0.060), v(-0.10, 1.0, 0.42), v(1.0, 0.0, 0.0)) }
+fn han_quiver() -> Raw {
+    let at = han_quiver_frame()
+    let m = solid(Room { lo: v(-0.080, -0.270, -0.080), hi: v(0.080, 0.230, 0.080), cell: 0.0028 }, { q =>
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let wide = 0.0480 + 0.030 * (q.y + 0.25) * 0.4
+        let d = cut(rim(r - wide, ab(q.y + 0.020) - 0.225, 0.006), hi(r - wide + 0.0100, 0.10 - q.y))
+        for y in [-0.225f32, -0.090, 0.110, 0.196] { d = join(d, trim(r - wide - 0.0005, ab(q.y - y) - 0.0070, 0.0140, 0.0055)) }
+        d
+    })
+    m.paint({ s =>
+        for y in [-0.225f32, -0.090, 0.110, 0.196] { if ab(s.p.y - y) < 0.0082 { return han_gilt(s) } }
+        han_leather(HAN_BLACK.mul(1.15), s)
+    })
+    for i in 0..7u64 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 2.399)
+        let r = 0.0135 * std.f32.sqrt(i.to_f32())
+        let up = 0.330 + 0.030 * dice(i.to_i32(), 2, 4)
+        let foot = v(c * r, 0.080, s * r)
+        let head = v(c * r * 1.7, up, s * r * 1.7)
+        let shaft: Vec<Knot> = []
+        for j in 0..5u64 { shaft.push(Knot { p: foot.mix(head, j.to_f32() / 4.0), r: 0.0046, q: 0.0046, up: v(1.0, 0.0, 0.0) }) }
+        let one = han_sweep(shaft, 5)
+        one.paint({ z => if z.v > 0.90 { han_gilt(z) } else { Paint { col: v(0.120, 0.060, 0.025), mat: scene.PLAIN, gloss: 0.25 } } })
+        m.add(move one)
+        for n in 0..3u64 {
+            let (s2, c2) = std.f32.sin_cos(n.to_f32() * sim.TAU / 3.0 + i.to_f32())
+            let vane = v(c2, 0.0, s2)
+            m.add(han_feather(foot.mix(head, 0.93).add(vane.mul(0.012)), foot.mix(head, 0.45).add(vane.mul(0.014)), vane.cross(v(0.0, 1.0, 0.0)), 0.0150, 0.0))
+        }
+    }
+    m.place(at)
+    m.bind(scene.B_CHEST)
+    m.care = 0.8
+    m.afar = 3.0
+    move m
+}
+
+// The bow lies along X and shoots toward -Y; see scene/bow.blood.
+
+priv fn han_limb_line(side: f32) -> Vec<Knot> {
+    let k: Vec<Knot> = []
+    for w in [[0.000f32, 0.000, 0.0185, 0.0165], [0.090, -0.004, 0.0190, 0.0170], [0.200, -0.052, 0.0220, 0.0180], [0.310, -0.092, 0.0235, 0.0170], [0.430, -0.085, 0.0215, 0.0155], [0.540, -0.020, 0.0190, 0.0140], [0.620, 0.070, 0.0160, 0.0125], [0.665, 0.132, 0.0110, 0.0100]] {
+        k.push(Knot { p: v(w[0] * side, w[1], 0.0), r: w[3], q: w[2], up: v(0.0, 1.0, 0.0) })
+    }
+    curve(k, 5).k
+}
+/// The knot `t` of the way along a line, and which way the line runs there.
+priv fn han_on_line(k: [Knot], t: f32) -> (Knot, scene.V3) {
+    let x = sat(t) * (k.len() - 1).to_f32()
+    let i = std.num.min(x.to_u64(), k.len() - 2)
+    let f = x - i.to_f32()
+    let (a, b) = (k[i], k[i + 1])
+    (Knot { p: a.p.mix(b.p, f), r: mix(a.r, b.r, f), q: mix(a.q, b.q, f), up: a.up }, b.p.sub(a.p).norm())
+}
+priv fn han_limb_skin(p: scene.V3) -> Skin {
+    let k = step(0.060, 0.220, ab(p.x))
+    Skin { bone: [scene.B_WEAPON.to_u8(), (if p.x > 0.0 { scene.HAN_LIMBS } else { scene.HAN_LIMBS + 1 }).to_u8(), 0, 0], pull: [1.0 - k, k, 0.0, 0.0] }
+}
+fn han_bow_stave() -> Raw {
+    let (top, low) = (polyline(han_limb_line(1.0)), polyline(han_limb_line(-1.0)))
+    let m = solid(Room { lo: v(-0.700, -0.135, -0.040), hi: v(0.700, 0.165, 0.040), cell: 0.0028, slack: 1.6 }, { p =>
+        let c = if p.x > 0.0 { top.oval(p) } else { low.oval(p) }
+        // Cord round the grip.
+        c + 0.0012 * std.f32.sin(p.x * 420.0) * step(0.075, 0.060, ab(p.x))
+    })
+    m.paint({ s =>
+        if ab(s.p.x) < 0.070 { return dull(v(0.030, 0.018, 0.014), s) }
+        let grain = noise(v(s.p.x * 10.0, s.p.y * 90.0, s.p.z * 90.0))
+        Paint { col: v(0.020, 0.015, 0.030).mul(0.7 + 0.8 * grain + 1.2 * s.edge), mat: scene.PLAIN, gloss: 0.62 }
+    })
+    m.weigh({ s => han_limb_skin(s.p) })
+    m.place(scene.first_place(scene.B_WEAPON))
+    m.care = 1.2
+    m.afar = 2.0
+    move m
+}
+/// Gold on each limb: scrolls that wind round it from two cuffs and end in points that lift clear.
+fn han_bow_gold() -> Raw {
+    let limb_ = han_limb_line(1.0)
+    // Where each starts and ends along the limb, its angle there, how far it winds, its width, and how far its tip lifts.
+    let scrolls: [[f32; 6]; 6] = [
+        [0.17, 0.47, 0.9, 1.5, 0.0200, 0.022], [0.17, 0.42, 4.0, 1.5, 0.0200, 0.014], [0.17, 0.34, 2.6, -1.2, 0.0130, 0.003]
+        [0.90, 0.52, 4.2, -1.7, 0.0210, 0.026], [0.90, 0.60, 1.1, -1.5, 0.0200, 0.012], [0.90, 0.72, 2.6, 1.2, 0.0130, 0.003]
+    ]
+    let all: Vec<Curve> = []
+    for w in scrolls {
+        let k: Vec<Knot> = []
+        for i in 0..25u64 {
+            let t = i.to_f32() / 24.0
+            let (at, along) = han_on_line(limb_, mix(w[0], w[1], t))
+            let (s, c) = std.f32.sin_cos(w[2] + w[3] * t)
+            let out = v(0.0 - along.y, along.x, 0.0).mul(c).add(v(0.0, 0.0, s))
+            let lift_ = 0.0010 + w[5] * step(0.70, 1.0, t)
+            k.push(Knot { p: at.p.add(v(0.0 - along.y, along.x, 0.0).mul(c * (at.q + lift_))).add(v(0.0, 0.0, s * (at.r + lift_ * 0.3))), r: w[4] * (0.35 + 0.65 * bump(0.35, 0.60, t)) * (1.0 - 0.85 * step(0.72, 1.0, t)), q: 0.0060, up: out })
+        }
+        all.push(polyline(move k))
+    }
+    let cuffs: Vec<(Knot, scene.V3)> = [han_on_line(limb_, 0.155), han_on_line(limb_, 0.185), han_on_line(limb_, 0.885), han_on_line(limb_, 0.915)]
+    let m = solid(Room { lo: v(0.060, -0.170, -0.046), hi: v(0.690, 0.160, 0.046), cell: 0.0024, slack: 1.8 }, { p =>
+        let d: f32 = 9.0
+        for c in all { d = if d > 8.0 { c.oval(p) } else { blend(d, c.oval(p), 0.004) } }
+        for (at, along) in cuffs {
+            let q = p.sub(at.p)
+            let x = q.dot(along)
+            let y = q.dot(v(0.0 - along.y, along.x, 0.0)) * at.r / at.q
+            d = blend(d, rim(std.f32.sqrt(y * y + q.z * q.z) - at.r - 0.0050, ab(x) - 0.0065, 0.003), 0.004)
+        }
+        d
+    })
+    m.paint({ s => gold(s) })
+    m.weigh({ s => han_limb_skin(s.p) })
+    // The lower limb is the upper one turned over.
+    let other = m.clone()
+    for s in mut other.spot {
+        s.p.x = 0.0 - s.p.x
+        s.n.x = 0.0 - s.n.x
+    }
+    for n in mut other.norm { n.x = 0.0 - n.x }
+    for t in 0..other.tri.len() / 3 { other.tri.swap(t * 3 + 1, t * 3 + 2) }
+    other.weigh({ s => han_limb_skin(s.p) })
+    m.add(move other)
+    m.place(scene.first_place(scene.B_WEAPON))
+    m.care = 0.9
+    move m
+}
+/// A white wing at each tip.
+fn han_bow_wings() -> Raw {
+    let m = Raw.new()
+    for side in [1.0f32, -1.0] {
+        for i in 0..7u64 {
+            let o = i.to_f32() / 6.0
+            let from = v(side * mix(0.600, 0.655, o), mix(0.010, 0.128, o), 0.004 * (o - 0.5))
+            // The foremost feather is the longest, and stands straight out from the limb.
+            let long = mix(0.370, 0.150, o)
+            let turn = mix(0.42, 0.98, o)
+            let to = from.add(v(side * std.f32.cos(turn) * long, std.f32.sin(turn) * long, 0.0))
+            let bend = v(side * 0.45, -1.0, 0.0).norm()
+            let one = han_feather(from.add(v(0.0, 0.0, 0.010 * (if i % 2 == 0 { 1.0 } else { -1.0 }))), to, v(0.0, 0.0, 1.0), 0.0350, 0.0)
+            for s in mut one.spot { s.p = s.p.add(bend.mul(0.030 * 4.0 * s.v * (1.0 - s.v) * (1.0 - 0.5 * o))) }
+            m.add(move one)
+        }
+    }
+    m.weigh({ s => han_limb_skin(s.p) })
+    m.place(scene.first_place(scene.B_WEAPON))
+    m.care = 1.0
+    m.afar = 6.0
+    move m
+}
+fn han_cord() -> Raw {
+    let b = scene.HAN_BOW
+    let m = Raw.new()
+    for k in 0..2u64 {
+        let x: f32 = if k == 0 { b.tip.x } else { 0.0 - b.tip.x }
+        let line: Vec<Knot> = []
+        for j in 0..9u64 { line.push(Knot { p: v(x, b.tip.y, 0.0).mix(v(0.0, b.nock, 0.0), j.to_f32() / 8.0), r: 0.0042, q: 0.0042, up: v(0.0, 0.0, 1.0) }) }
+        let one = han_sweep(line, 4)
+        one.bind(scene.HAN_CORDS + k)
+        m.add(move one)
+    }
+    m.paint({ _ => Paint { col: v(0.62, 0.60, 0.56), mat: scene.PLAIN, gloss: 0.2 } })
+    m.place(scene.first_place(scene.B_WEAPON))
+    m.last = 1
+    m.care = 40.0
+    move m
+}
+fn han_arrow() -> Raw {
+    let at = scene.HAN_BOW.arrow_at
+    let line: Vec<Knot> = []
+    for j in 0..10u64 { line.push(Knot { p: at.add(v(0.0895 * j.to_f32(), 0.0, 0.0)), r: 0.0052, q: 0.0052, up: v(0.0, 1.0, 0.0) }) }
+    let m = han_sweep(line, 5)
+    m.paint({ _ => Paint { col: v(0.120, 0.060, 0.025), mat: scene.PLAIN, gloss: 0.3 } })
+    let head: Vec<Knot> = []
+    for w in [[0.780f32, 0.006], [0.800, 0.0200], [0.835, 0.0130], [0.900, 0.0008]] { head.push(Knot { p: at.add(v(w[0], 0.0, 0.0)), r: w[1], q: w[1] * 0.45, up: v(0.0, 1.0, 0.0) }) }
+    let tip = han_sweep(head, 4)
+    tip.paint({ _ => Paint { col: v(0.40, 0.42, 0.44), mat: scene.METAL, gloss: 0.7 } })
+    m.add(move tip)
+    for n in 0..3u64 {
+        let (s, c) = std.f32.sin_cos(n.to_f32() * sim.TAU / 3.0)
+        let vane = v(0.0, c, s)
+        m.add(han_feather(at.add(v(0.165, 0.0, 0.0)).add(vane.mul(0.008)), at.add(v(0.015, 0.0, 0.0)).add(vane.mul(0.016)), vane.cross(v(1.0, 0.0, 0.0)), 0.0140, 0.0))
+    }
+    m.bind(scene.HAN_ARROW)
+    m.last = 1
+    m.care = 1.0
+    move m
+}
+fn han_bow_tassel() -> Raw {
+    let at = v(-0.470, -0.045, 0.0)
+    let m = solid(Room { lo: at.add(v(-0.035, -0.230, -0.035)), hi: at.add(v(0.035, 0.012, 0.035)), cell: 0.0024, slack: 1.6 }, { p =>
+        let q = p.sub(at)
+        let t = 0.0 - q.y
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let d = join(hi(r - 0.0030, ab(t - 0.050) - 0.050), egg(q.add(v(0.0, 0.066, 0.0)), v(0.012, 0.011, 0.009)))
+        d = join(d, rim(r - 0.0105, ab(t - 0.102) - 0.010, 0.003))
+        join(d, rim(r - 0.0110 - 0.10 * hi(t - 0.112, 0.0) - 0.0012 * std.f32.sin(std.f32.atan2(q.z, q.x) * 13.0), ab(t - 0.163) - 0.055, 0.004))
+    })
+    m.paint({ s => if ab(at.y - s.p.y - 0.102) < 0.011 { han_gilt(s) } else { dull(HAN_WINE.mul(1.3), s) } })
+    m.place(scene.first_place(scene.B_WEAPON))
+    m.bind(scene.HAN_TASSEL)
+    m.last = 1
+    move m
+}

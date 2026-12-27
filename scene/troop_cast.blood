@@ -1,0 +1,99 @@
+/// The marching troops in a match. Unlike the champions of cast.blood they keep no stance and no springs: a
+/// pose is worked out afresh each frame from the unit and the few numbers of its `TroopMark`.
+namespace scene
+
+/// Their models and texture sets, one for each kind and both sides.
+pub const TROOP_MODEL: u64 = 8
+pub const TROOP_KINDS: u64 = 3
+pub fn troop_file(kind: u64) -> str { match kind { TROOP_SPEAR => "assets/spear.abm", TROOP_ARCHER => "assets/archer.abm", _ => "assets/captain.abm" } }
+
+/// The smallest share of the picture's half height that each level serves.
+pub const TROOP_UNTIL: [f32; 4] = [0.30, 0.10, 0.0, 0.0]
+
+pub fn troop_kind_of(k: sim.Kind) -> u64 { match k { .Archer => TROOP_ARCHER, .Captain => TROOP_CAPTAIN, _ => TROOP_SPEAR } }
+
+/// What a soldier is doing, and what he was doing before, by slot. When the slot's unit is another, all of it
+/// starts again.
+@derive(Copy)
+pub struct TroopMark {
+    gen: u32 = 0xffffffff
+    act: sim.Act = sim.Act.Idle
+    was: sim.Act = sim.Act.Idle
+    /// How many things he has done.
+    turn: u8 = 0
+    /// How long he has been doing this, by the sim's clock when we last saw it and by ours.
+    seen: f32 = 0.0
+    since: f32 = 0.0
+    /// When he left off what he did before, and how long that would have taken.
+    was_t: f32 = 0.0
+    was_dur: f32 = 0.0
+    dur: f32 = 0.0
+    /// How long he has been in the match, counted from when we first saw him.
+    age: f32 = 99.0
+}
+
+/// Call once after every sim step, for every living soldier.
+pub fn TroopMark.step(mut m: TroopMark, u: sim.Unit, dt: f32) {
+    if m.gen != u.gen { m = TroopMark { gen: u.gen, act: u.act, was: u.act, since: 9.0, age: 0.0, dur: u.act_dur, turn: (u.gen % 2).to_u8() } }
+    else if u.act != m.act || (u.act_t < m.seen && !(u.act is .Idle | .Run)) {
+        m.was = m.act
+        m.was_t = m.since
+        m.was_dur = m.dur
+        m.act = u.act
+        m.dur = u.act_dur
+        m.since = 0.0
+        // The sim lets him stand for a step between two blows, which is nothing done.
+        if !(u.act is .Idle | .Run) { m.turn = (m.turn + 1) % 128 }
+    } else { m.since += dt }
+    m.seen = u.act_t
+    m.age += dt
+}
+
+/// A number from 0 to 1 that is this soldier's own.
+pub fn troop_luck(slot: u64, gen: u32) -> f32 {
+    let n = slot.to_u32() * 73 + gen * 151 + 17
+    (n % 233).to_f32() / 233.0
+}
+
+/// The unit as its own act has it `alpha` of the way through the last step, and as it was when it left off what it
+/// did before. The sim's clock runs on between standing and running, and ours starts again.
+pub fn TroopMark.clocks(m: TroopMark, u: sim.Unit, alpha: f32) -> (sim.Unit, sim.Unit) {
+    let now = u
+    now.act_t = sim.fmax(m.since - (1.0 - alpha) * sim.DT, 0.0)
+    now.stride = u.stride - u.pos.sub(u.prev).length() * (1.0 - alpha)
+    let old = now
+    old.act = m.was
+    old.act_t = if m.was is .Run | .Idle { 9.0 } else { m.was_t }
+    old.act_dur = m.was_dur
+    old.since_hit = 9.0
+    (now, old)
+}
+/// Death and falls start from the pose they broke off; the rest only ease out of it.
+pub fn TroopMark.eases(m: TroopMark, now: sim.Unit) -> bool { now.act_t < 0.26 || now.act is .Dead | .Stagger | .Launched | .Down }
+/// Which turn the act before this one was.
+pub fn TroopMark.turn_before(m: TroopMark) -> u64 { if m.act is .Idle | .Run { m.turn.to_u64() } else { (m.turn.to_u64() + 127) % 128 } }
+
+/// His pose, `alpha` of the way from the step before to the last one.
+pub fn TroopMark.pose(m: TroopMark, u: sim.Unit, slot: u64, time: f32, alpha: f32) -> TroopPose {
+    let kind = troop_kind_of(u.kind)
+    let luck = troop_luck(slot, u.gen)
+    let (now, old) = m.clocks(u, alpha)
+    let from = if m.eases(now) { troop_pose(kind, old, m.turn_before(), luck, troop_ready(kind, luck, time), time) } else { TroopPose { s: Stance {} } }
+    troop_pose(kind, now, m.turn.to_u64(), luck, from, time)
+}
+/// How large he is.
+pub fn troop_size(kind: u64, slot: u64, gen: u32) -> f32 {
+    let k = troop_luck(slot * 7 + 3, gen) * 2.0 - 1.0
+    match kind { TROOP_CAPTAIN => 1.15 + 0.02 * k, TROOP_ARCHER => 0.95 + 0.035 * k, _ => 0.96 + 0.035 * k }
+}
+
+/// Draws a soldier who stands at `base`.
+pub fn draw_troop(mut f: Frame, m: TroopMark, u: sim.Unit, slot: u64, base: Mat, time: f32, alpha: f32, flash: f32) {
+    let kind = troop_kind_of(u.kind)
+    let k = troop_size(kind, slot, u.gen)
+    let at = base.scale(k, k, k)
+    let bones = m.pose(u, slot, time, alpha).solve(kind, u.team is .Cinder)
+    let out: Vec<Bone> = Vec.with_capacity<Bone>(troop_bone_count(kind))
+    for b in 0..troop_bone_count(kind) { out.push(bone(at.after(bones[b]))) }
+    f.put_model(TROOP_MODEL + kind, out, team_color(u.team), 1.0, 0.0, flash)
+}

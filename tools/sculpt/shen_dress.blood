@@ -1,0 +1,482 @@
+/// What Shen Yu wears: a pale crossed tunic, a violet-blue robe over it with a cape in two tiers, sleeves to his knees
+/// lined in the same pale silk, and skirts to his ankles.
+namespace tools.sculpt
+
+const SHEN_BLUE: scene.V3 = scene.V3 { x: 0.0185, y: 0.0160, z: 0.0520 }
+const SHEN_NIGHT: scene.V3 = scene.V3 { x: 0.0090, y: 0.0080, z: 0.0210 }
+const SHEN_SILK: scene.V3 = scene.V3 { x: 0.400, y: 0.360, z: 0.365 }
+const SHEN_VIOLET: scene.V3 = scene.V3 { x: 0.150, y: 0.030, z: 0.330 }
+const SHEN_BRAID: scene.V3 = scene.V3 { x: 0.160, y: 0.096, z: 0.040 }
+
+/// Old bronze gilt, brown in its carving.
+fn shen_gold(s: Spot) -> Paint {
+    let old = rough(s.p.mul(24.0), 3)
+    let c = v(0.250, 0.150, 0.062).mul(0.60 + 0.70 * old + 1.6 * s.edge).mix(v(0.030, 0.015, 0.009), sat(s.dent * 1.7))
+    Paint { col: c, mat: scene.METAL, gloss: 0.50 }
+}
+/// Matt cloth. Everything he wears is of this one material, so that borders are a matter of colour alone.
+fn shen_cloth(c: scene.V3, s: Spot) -> Paint { Paint { col: c.mul(0.90 + 0.7 * s.edge - 0.55 * s.dent), mat: scene.PLAIN, gloss: 0.02 } }
+
+/// A knot of cloud: three curls round a boss, `size` across, in the plane of X and Y with its face toward +Z.
+pub struct ShenCloud { curls: Vec<Curve> }
+pub fn ShenCloud.new() -> ShenCloud {
+    let curls: Vec<Curve> = []
+    for w in [[0.00f32, 0.25, 0.23, -0.4, 1.35], [-0.27, -0.10, 0.22, 1.9, 1.35], [0.27, -0.10, 0.22, 1.2, -1.35], [0.00, -0.30, 0.15, 3.0, 1.10]] {
+        curls.push(polyline(scroll(v(w[0], w[1], 0.05), w[2], 0.03, w[3], w[4], 0.075, 0.050, 0.075)))
+    }
+    ShenCloud { curls: move curls }
+}
+pub fn ShenCloud.at(c: ShenCloud, p: scene.V3) -> f32 {
+    // A lobed plate under the curls, so that nothing hovers.
+    let d: f32 = 9.0
+    for w in [[0.00f32, 0.25, 0.27], [-0.27, -0.10, 0.26], [0.27, -0.10, 0.26], [0.00, -0.30, 0.20]] {
+        let one = rim(shen_len(p.x - w[0], p.y - w[1]) - w[2], ab(p.z + 0.03) - 0.09, 0.03)
+        d = if d > 8.0 { one } else { blend(d, one, 0.03) }
+    }
+    for l in c.curls { d = join(d, l.oval(p)) }
+    blend(d, egg(p.sub(v(0.0, 0.0, 0.06)), v(0.11, 0.11, 0.09)), 0.02)
+}
+fn shen_cloud(at: scene.Mat, size: f32) -> Raw {
+    let c = ShenCloud.new()
+    let m = solid(Room { lo: v(-0.60, -0.58, -0.16), hi: v(0.60, 0.60, 0.20), cell: 0.017, slack: 1.8 }, { p => c.at(p) })
+    m.paint({ s => shen_gold(Spot { p: s.p.mul(size), ..s }) })
+    m.place(at.scale(size, size, size))
+    m.care = 1.3
+    m.fine = 1.6
+    move m
+}
+
+/// How far a place is outside the V of his collar, and of the robe that hangs open over the tunic.
+priv fn shen_neck(p: scene.V3) -> f32 { hi(ab(p.z) - 0.36 * (p.y - 1.425), 0.0 - p.x - 0.01) }
+priv fn shen_open(p: scene.V3) -> f32 { hi(ab(p.z) - 0.052 - 0.20 * hi(p.y - 1.14, 0.0), 0.0 - p.x) }
+
+fn shen_chest() -> Raw {
+    let m = solid(Room { lo: v(-0.07, 1.34, -0.16), hi: v(0.22, 1.76, 0.16), cell: 0.0030 }, { p =>
+        let q = half(p)
+        let d = blend(shen_trunk(p), seg(q, v(0.098, 1.530, 0.018), v(0.040, 1.560, 0.140), 0.010, 0.009), 0.014)
+        hi(carve(d, ball(q.sub(v(0.118, 1.536, 0.0)), 0.014), 0.018), shen_neck(p) - 0.025)
+    })
+    m.paint({ s => Paint { col: shen_face().skin.mul(1.0 - 0.4 * s.dent), mat: scene.SKIN } })
+    m.weigh({ s => trunk_skin(s.p) })
+    move m
+}
+
+/// The tunic, crossed left over right, with a dark collar and a gold line beside it.
+fn shen_tunic() -> Raw {
+    let m = solid(Room { lo: v(-0.22, 1.04, -0.24), hi: v(0.26, 1.76, 0.24), cell: 0.0031, slack: 1.6 }, { p =>
+        let n = shen_neck(p)
+        // The collar lies thicker, and stands a little round his neck behind.
+        let d = shen_trunk(p) - 0.007 - 0.0060 * step(0.036, 0.032, n)
+        // The edge of the upper side runs down to his right.
+        let cross_ = p.z - 0.080 + 0.42 * (p.y - 1.24)
+        d -= 0.0050 * step(-0.002, 0.002, 0.0 - cross_) * step(1.44, 1.40, p.y)
+        d = hi(d, 0.0 - n)
+        let back = hi(ab(shen_len(p.x + 0.026, p.z) - 0.092) - 0.0075, hi(p.x - 0.010, ab(p.y - 1.628 + p.x * 0.10) - 0.034))
+        hi(blend(hi(d, hi(ab(p.z) - 0.150, -0.045 - p.x)), back, 0.012), 1.055 - p.y)
+    })
+    m.paint({ s =>
+        let n = shen_neck(s.p)
+        let cross_ = s.p.z - 0.080 + 0.42 * (s.p.y - 1.24)
+        if n < 0.0335 || s.p.x < 0.012 { return shen_cloth(SHEN_NIGHT, s) }
+        if n < 0.0400 || (s.p.y < 1.42 && cross_ < 0.0 && cross_ > -0.0065) { return shen_cloth(SHEN_BRAID, s) }
+        shen_cloth(SHEN_SILK, s)
+    })
+    m.weigh({ s => trunk_skin(s.p) })
+    move m
+}
+
+/// The trunk's pull hands over to the arm's across his shoulder.
+fn shen_robe_skin(p: scene.V3) -> Skin {
+    let q = shen_on(scene.B_ARM_R + 1, p)
+    let t = 0.0 - q.y
+    // His flank lies on the inner side of the arm and stays with the chest.
+    let a = step(-0.02, 0.10, t) * step(0.095, 0.180, p.z) * step(-0.125, -0.072, q.z) * step(0.170, 0.125, shen_len(q.x, q.z))
+    let k = trunk_skin(p)
+    let first = scene.B_ARM_R.to_u8()
+    if a <= 0.001 { return k }
+    let e = step(0.26, 0.34, t) * 0.4
+    Skin { bone: [scene.B_CHEST.to_u8(), first, first + 1, first + 2], pull: [(1.0 - a) * (1.0 - k.pull[3]), (1.0 - a) * k.pull[3], a * (1.0 - e), a * e] }
+}
+
+/// The robe's body and upper sleeves as one surface: how far a place is from it.
+priv fn shen_robe_at(p: scene.V3) -> f32 {
+    let q = shen_on(scene.B_ARM_R + 1, half(p))
+    let t = 0.0 - q.y
+    let a = std.f32.atan2(q.x, q.z)
+    let wide = 0.074 + 0.062 * t + 0.0040 * std.f32.sin(t * 60.0 + std.f32.cos(a) * 2.6) * step(0.10, 0.20, t)
+    let sleeve = rim(shen_len(q.x, q.z) - wide, ab(t - 0.13) - 0.200, 0.014)
+    blend(shen_trunk(p) - 0.020, sleeve, 0.045)
+}
+fn shen_robe() -> Raw {
+    let m = solid(Room { lo: v(-0.26, 1.02, -0.62), hi: v(0.26, 1.72, 0.62), cell: 0.0044, slack: 1.6 }, { p =>
+        let open = 0.0 - shen_open(p)
+        let d = hi(hi(shen_robe_at(p), open), 1.060 - p.y)
+        // The facing down each side of the opening stands up a little.
+        join(d, hi(hi(shen_robe_at(p) - 0.0065, open), hi(0.0 - open - 0.030, 1.060 - p.y)))
+    })
+    m.paint({ s =>
+        let open = shen_open(s.p)
+        if s.p.x > 0.0 && open < 0.0310 { return shen_cloth(if open < 0.0060 || open > 0.0250 { SHEN_BRAID } else { SHEN_NIGHT }, s) }
+        shen_cloth(SHEN_BLUE, s)
+    })
+    m.weigh({ s =>
+        if s.p.z >= 0.0 { shen_robe_skin(s.p) } else {
+            let k = shen_robe_skin(half(s.p))
+            for i in 0..4u64 { k.bone[i] = scene.other_side(k.bone[i].to_u64()).to_u8() }
+            k
+        }
+    })
+    move m
+}
+
+/// How far a place is from a tier of the cape, 0 being the lower one, and from its edge.
+priv fn shen_tier(r: u64, p: scene.V3) -> f32 {
+    let t = 0.0 - shen_on(scene.B_ARM_R + 1, p).y
+    shen_robe_at(p) - (if r == 0 { 0.013 } else { 0.027 }) - 0.20 * hi(t + 0.02, 0.0)
+}
+priv fn shen_tier_edge(r: u64, p: scene.V3) -> f32 {
+    let q = shen_on(scene.B_ARM_R + 1, p)
+    // Longer in front and behind than over the arm, and open beneath it.
+    hi(hi(0.0 - q.y - (if r == 0 { 0.185 } else { 0.095 }), 0.092 + 0.18 * hi(1.58 - p.y, 0.0) - p.z) * 0.9, (0.0 - q.z - 0.045) * 0.9)
+}
+
+/// The two tiers of the cape on his right shoulder, each flaring over what is below and edged in gold.
+fn shen_cape() -> Raw {
+    let all = Raw.new()
+    for r in 0..2u64 {
+        let one = solid(Room { lo: v(-0.24, 1.18, 0.04), hi: v(0.26, 1.78, 0.56), cell: 0.0036, slack: 1.7 }, { p =>
+            let (d, e) = (shen_tier(r, p), shen_tier_edge(r, p))
+            join(hi(hi(d, 0.0 - d - 0.0150), e), trim(d - 0.0010, e, 0.0150, 0.0060))
+        })
+        one.paint({ s =>
+            let e = shen_tier_edge(r, s.p)
+            if e > -0.0155 || (e < -0.0260 && e > -0.0310) { return shen_cloth(SHEN_BRAID, s) }
+            shen_cloth(SHEN_BLUE.mul(if r == 0 { 0.85 } else { 1.05 }), s)
+        })
+        one.line({ s => shen_tier(r, s.p) < -0.0065 })
+        let pad = scene.B_PAD_R.to_u8()
+        one.weigh({ s =>
+            let a = step(0.02, 0.20, 0.0 - shen_on(scene.B_ARM_R + 1, s.p).y) * 0.70
+            let c = step(0.20, 0.10, s.p.z)
+            Skin { bone: [pad, scene.B_ARM_R.to_u8() + 1, scene.B_CHEST.to_u8(), 0], pull: [(1.0 - a) * (1.0 - c), a * (1.0 - c), c, 0.0] }
+        })
+        if r == 0 { all = move one } else { all.add(move one) }
+    }
+    all.pair()
+    move all
+}
+
+/// The cloud of gold that pins the cape before his right shoulder.
+fn shen_brooch() -> Raw {
+    let (y, z) = (1.500f32, 0.122f32)
+    let x: f32 = 0.40
+    for _ in 0..40u64 { x -= (shen_robe_at(v(x, y, z)) - 0.024) * 0.8 }
+    let m = shen_cloud(frame(v(x, y, z), v(-0.20, 1.0, -0.10), v(0.0, 0.0, 0.0).add(v(0.40, 0.10, -1.0))).rot_y(0.0), 0.106)
+    m.weigh({ s => trunk_skin(s.p) })
+    m.pair()
+    move m
+}
+
+/// The great open bag of his right sleeve. `u` goes round it from the top, `w` from the elbow (0) to its mouth (1), and
+/// `inside` is how far within the outer face. Its mouth hangs from the wrist nearly to his knee.
+priv fn shen_bag(u: f32, w: f32, inside: f32) -> scene.V3 {
+    let t = mix(0.200, 0.535, w)
+    let mid = scene.SHEN.place(scene.B_ARM_R + 1).point(v(0.0, 0.0 - t, 0.0))
+    let turn = (u - 0.5) * sim.TAU * 0.995
+    let (sn, cs) = std.f32.sin_cos(turn)
+    // Squarer than round: broad at the foot, where it folds under.
+    let side = (if sn > 0.0 { 1.0 } else { -1.0 }) * std.f32.pow(ab(sn), 0.62)
+    let deep = 0.120 + (scene.SHEN_BAG - 0.090) * std.f32.pow(sat(w), 1.15)
+    let fall = if cs > 0.0 { std.f32.pow(cs, 0.72) * deep } else { cs * 0.070 }
+    let low = sat(fall / scene.SHEN_BAG)
+    let wide = 0.082 + 0.036 * w + 0.170 * w * w * bump(0.60, 0.70, low) - inside
+    // Folds run down it and swing from side to side, more toward the foot.
+    let fold = (0.034 * std.f32.sin(fall * 10.5 + w * 2.4) + 0.013 * std.f32.sin(fall * 23.0 + sn * 2.0 + w * 5.0)) * step(0.05, 0.45, low)
+    let back = scene.shen_sleeve(low).x - scene.shen_sleeve(0.0).x
+    v(mid.x + side * wide + fold + back, mid.y - fall + inside * cs, mid.z + 0.050 * low + 0.020 * std.f32.sin(sn * 3.0 + fall * 8.0) * low * w)
+}
+/// Two sheets, since both faces of one share their colour: indigo outside, and pale silk within, which shows in the
+/// mouth and turns out round it in a narrow edge. It starts well past the elbow, where nobody can see so far in.
+const SHEN_TURN: f32 = 0.86
+priv fn shen_silk_at(u: f32, w: f32) -> scene.V3 {
+    if w < SHEN_TURN { return shen_bag(1.0 - u, 0.36 + 0.64 * w / SHEN_TURN, 0.0300) }
+    let q = (w - SHEN_TURN) / (1.0 - SHEN_TURN)
+    shen_bag(1.0 - u, 1.0 + 0.012 * std.f32.sin(q * sim.PI) - 0.085 * q, 0.0300 - 0.0480 * step(0.0, 0.22, q))
+}
+fn shen_sleeve_part(lining: bool) -> Raw {
+    let m = if lining { cloth(steps(64, []), steps(44, [0.940]), 0.0040, { u, w => shen_silk_at(u, w) }) } else { cloth(steps(64, []), steps(26, []), 0.0040, { u, w => shen_bag(u, w * 0.985, 0.0) }) }
+    m.paint({ s =>
+        let shade = 0.86 + 0.20 * std.f32.sin(s.u * 34.0 + s.v * 5.0)
+        // Gold binds the turned edge.
+        let line = lining && s.v > 0.940
+        Paint { col: (if line { SHEN_BRAID } else if lining { SHEN_SILK } else { SHEN_BLUE }).mul(shade), mat: scene.PLAIN, gloss: 0.02 }
+    })
+    let b = scene.SHEN_SLEEVE.to_u8()
+    let arm_ = scene.B_ARM_R.to_u8()
+    m.weigh({ s =>
+        let q = shen_on(scene.B_ARM_R + 1, s.p)
+        let e = step(0.230, 0.340, 0.0 - q.y)
+        // How far down the bag, in lengths of its bones.
+        let down = (scene.shen_sleeve(0.0).y - s.p.y) / scene.SHEN_BAG
+        let along = step(0.300, 0.480, 0.0 - q.y + 0.6 * hi(down, 0.0))
+        let free = step(-0.08, 0.30, down) * along
+        if free <= 0.001 { return Skin { bone: [arm_ + 1, arm_ + 2, 0, 0], pull: [1.0 - e, e, 0.0, 0.0] } }
+        let x = lo(hi(down * 4.0 - 0.5, 0.0), 2.999)
+        let k = x.to_u64().to_u8()
+        let t = step(0.15, 0.85, x - k.to_f32())
+        Skin { bone: [arm_ + 2, b + k, b + k + 1, 0], pull: [1.0 - free, free * (1.0 - t), free * t, 0.0] }
+    })
+    m.pair()
+    m.swap = 4
+    m.care = 2.6
+    move m
+}
+
+/// A broad dark sash, a strap edged in gold over it.
+fn shen_belt() -> Raw {
+    let m = solid(Room { lo: v(-0.24, 1.010, -0.28), hi: v(0.24, 1.240, 0.28), cell: 0.0032, slack: 1.7 }, { p =>
+        let a = std.f32.atan2(p.z, p.x)
+        let y = p.y - 1.150 + 0.012 * std.f32.sin(a + 0.5)
+        let lay = y / 0.036
+        let k = lay - std.f32.floor(lay)
+        let sash = rim(shen_trunk(p) - 0.031 - 0.0060 * std.f32.sqrt(hi(4.0 * k * (1.0 - k), 0.0)), ab(y) - 0.072, 0.012)
+        join(sash, rim(shen_trunk(p) - 0.0450, ab(p.y - 1.118) - 0.024, 0.004))
+    })
+    m.paint({ s =>
+        let e = ab(s.p.y - 1.118)
+        if shen_trunk(s.p) > 0.0400 && e < 0.0245 { return shen_cloth(if e > 0.0165 { SHEN_BRAID } else { SHEN_VIOLET.mul(0.55) }, s) }
+        shen_cloth(SHEN_NIGHT, s)
+    })
+    m.weigh({ s => trunk_skin(s.p) })
+    move m
+}
+fn shen_buckle() -> Raw {
+    let m = shen_cloud(scene.Mat { x: v(0.0, 0.0, -1.0), y: v(0.0, 1.0, 0.0), z: v(1.0, 0.0, 0.0), t: v(0.186, 1.120, 0.0) }, 0.112)
+    m.bind(scene.B_HIPS)
+    move m
+}
+
+/// A plaited cord with a ring and a tassel at its end, on the right.
+fn shen_cord_part() -> Raw {
+    let line: Vec<Knot> = [Knot { p: scene.shen_cord(k.to_f32() / 20.0, 1.0), r: 0.012, q: 0.012, up: v(1.0, 0.0, 0.0) } for k in 0..21u64]
+    let c = polyline(move line)
+    let long: f32 = 0.533
+    let m = solid(Room { lo: v(0.165, 0.550, -0.015), hi: v(0.410, 1.125, 0.190), cell: 0.0026, slack: 1.8 }, { p =>
+        let n = c.near(p)
+        let r = shen_len(n.side, n.rise)
+        let a = std.f32.atan2(n.side, n.rise)
+        let y = n.t * long
+        let cord = hi(r - 0.0092 - 0.0022 * std.f32.sin(y * 260.0 + a * 2.0), hi(y - 0.330, ab(n.past) - 0.004))
+        // The ring lies along the cord.
+        let hoop = shen_len(shen_len(n.side, y - 0.352) - 0.0235, n.rise) - 0.0078
+        let cap = rim(r - 0.0125, ab(y - 0.392) - 0.0130, 0.004)
+        let q = sat((y - 0.400) / 0.130)
+        let foot = if n.t > 0.99 { n.past - 0.004 * std.f32.sin(a * 5.0) } else { -0.02 }
+        let threads = rim(r - 0.0115 - 0.0200 * std.f32.pow(q, 0.8) - 0.0016 * std.f32.sin(a * 12.0), hi(0.400 - y, foot), 0.004)
+        join(join(cord, hoop), join(cap, threads))
+    })
+    m.paint({ s =>
+        let n = c.near(s.p)
+        let y = n.t * long
+        if (y > 0.322 && y < 0.386 && shen_len(shen_len(n.side, y - 0.352) - 0.0235, n.rise) < 0.0095) || ab(y - 0.392) < 0.0125 { return shen_gold(s) }
+        shen_cloth(SHEN_VIOLET.mul(0.75 + 0.50 * noise(v(std.f32.atan2(n.side, n.rise) * 7.0, y * 30.0, 1.0))), s)
+    })
+    let b = scene.SHEN_CORD.to_u8()
+    m.weigh({ s =>
+        let x = step(0.0, 0.10, c.near(s.p).t)
+        Skin { bone: [scene.B_HIPS.to_u8(), b, 0, 0], pull: [1.0 - x, x, 0.0, 0.0] }
+    })
+    m.pair()
+    m.swap = 1
+    m.afar = 1.4
+    move m
+}
+
+/// A long ribbon at his side, in his side's colour on both faces.
+fn shen_ribbon_part() -> Raw {
+    let m = cloth(steps(8, []), steps(30, []), 0.0040, { u, w =>
+        let mid = scene.shen_ribbon(w, 1.0)
+        let a: f32 = 0.62 + 0.10 * w
+        let (sn, cs) = std.f32.sin_cos(a)
+        let wide = 0.026 + 0.020 * w
+        let fold = 0.012 * std.f32.sin(u * 5.0 + w * 9.0) * step(0.0, 0.3, w)
+        mid.add(v(0.0 - sn, 0.0, cs).mul((u - 0.5) * 2.0 * wide)).add(v(cs, 0.0, sn).mul(fold))
+    })
+    m.paint({ s =>
+        let c: f32 = if s.v > 0.965 { 1.0 } else { 0.62 + 0.14 * std.f32.sin(s.u * 5.0 + s.v * 9.0) }
+        Paint { col: v(c, c, c), mat: scene.PLAIN, gloss: 0.05, dye: 1.0 }
+    })
+    let b = scene.SHEN_RIBBON.to_u8()
+    m.weigh({ s =>
+        let low = step(0.34, 0.66, s.v)
+        let top = step(0.10, 0.0, s.v)
+        Skin { bone: [scene.B_HIPS.to_u8(), b, b + 1, 0], pull: [top, (1.0 - top) * (1.0 - low), low, 0.0] }
+    })
+    m.pair()
+    m.swap = 2
+    m.care = 1.8
+    move m
+}
+
+/// Deep folds of two sizes, no two alike: from -1 to 1.
+priv fn shen_pleat(u: f32, wide: f32, seed: f32) -> f32 {
+    let x = (u - 0.5) * wide
+    0.62 * std.f32.sin(x * 9.0 + seed + 1.3 * std.f32.sin(x * 2.3 + seed)) + 0.38 * std.f32.sin(x * 17.0 + seed * 2.0 + 0.9 * std.f32.sin(x * 5.0))
+}
+priv fn shen_hang(k: u64, u: f32, w: f32, out: f32, more: f32) -> scene.V3 {
+    let (mid, wide, long, off) = scene.shen_skirt(k)
+    // Down is v, so u must run this way round for the front to face out.
+    let a = mid + (u - 0.5) * wide * (1.0 + 0.06 * w)
+    let seed = k.to_f32() * 1.7 + 0.4
+    let fold = shen_pleat(u, wide, seed) * 0.050 * step(0.0, 0.70, w)
+    // The coat's front corners fall in long points.
+    let point = if k == 0 { 0.10 * bump(0.5, 0.5, u) } else if k == 3 { 0.05 * bump(0.5, 0.6, u) } else { 0.10 * (if k == 1 { step(0.45, 0.0, u) } else { step(0.55, 1.0, u) }) }
+    scene.shen_fall(a, 1.080 - (long * (0.90 + point) + more) * w, off + fold + out)
+}
+/// A part of the skirt with a gold hem and clouds worked along its foot.
+fn shen_skirt_part(k: u64) -> Raw {
+    let (_, wide, long, _) = scene.shen_skirt(k)
+    let pale = k == 0
+    let edge = 0.040 / wide
+    let hems: Vec<f32> = if pale { [edge, edge * 1.7, 1.0 - edge * 1.7, 1.0 - edge] } else { [edge, 1.0 - edge] }
+    let feet: Vec<f32> = if pale { [0.945, 0.965] } else { [0.960] }
+    let m = cloth(steps(60, hems), steps(44, feet), 0.0050, { u, w => shen_hang(k, u, w, 0.0, 0.0) })
+    let seed = k.to_f32() * 1.7 + 0.4
+    m.paint({ s =>
+        let side = lo(s.u, 1.0 - s.u)
+        let hem = if pale { (side > edge && side < edge * 1.7) || (s.v > 0.945 && s.v < 0.965 && side > edge) } else { side < edge || s.v > 0.960 }
+        let deep = 0.5 - 0.5 * shen_pleat(s.u, wide, seed)
+        let ground = if pale { SHEN_SILK } else { SHEN_NIGHT.mul(1.6).mix(SHEN_BLUE.mul(1.35), step(0.10, 0.90, s.v)) }
+        Paint { col: (if hem { SHEN_BRAID } else { ground }).mul((1.10 - 0.55 * deep * s.v) * (if s.face < 0.0 { 0.7 } else { 1.0 })), mat: scene.PLAIN, gloss: 0.05 }
+    })
+    let width = wide * 0.40
+    let n: u64 = if pale { 2 } else { 4 }
+    for i in 0..n {
+        let cu = (i.to_f32() + 0.5) / n.to_f32()
+        let size: f32 = if pale { 0.030 } else { 0.036 - 0.006 * (i % 2).to_f32() }
+        let flip: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+        for line in [crest(sim.v2(0.0, 0.0), size, size * 3.6, 0.80, size * 0.20, 1.0), crest(sim.v2(size * 1.5, size * 1.3), size * 0.65, size * 2.6, 0.95, size * 0.15, 1.0)] {
+            let flat: Vec<Knot> = []
+            for q in line {
+                let u = cu + flip * q.p.x / width
+                if u < edge * 2.0 || u > 1.0 - edge * 2.0 { continue }
+                flat.push(Knot { p: v(u, lo(1.0 - (0.115 + q.p.y) / long, 0.935), 0.0), ..q })
+            }
+            if flat.len() < 3 { continue }
+            let one = strokes(flat, 0.0036, { u, w => shen_hang(k, u, w, 0.0, 0.0) })
+            one.paint({ _ => Paint { col: if pale { v(0.215, 0.185, 0.235) } else { SHEN_BRAID.mul(1.1) }, mat: scene.PLAIN, gloss: 0.05 } })
+            m.adorn(move one)
+        }
+    }
+    let b = (scene.SHEN_SKIRT + k * 2).to_u8()
+    m.weigh({ s => shen_wrap(k, b, s) })
+    if k == 1 {
+        m.pair()
+        m.swap = 2
+    }
+    m.care = 2.0
+    move m
+}
+/// In front the cloth goes with the legs, so that a leg stepping out carries it along instead of parting it.
+priv fn shen_wrap(k: u64, b: u8, s: Spot) -> Skin {
+    let o = shen_skirt_skin(b, s.v)
+    let near: f32 = if k == 1 { step(0.78, 0.25, s.u) } else if k == 0 { step(0.10, 0.45, ab(s.u - 0.5)) * 0.6 } else { 0.0 }
+    let pull = 0.72 * near * step(0.12, 0.42, s.v)
+    if pull <= 0.001 { return o }
+    // Its hip end stays where it is sewn; that bone gives way to the leg.
+    let low = step(0.50, 0.75, s.v)
+    let leg = if s.p.z > 0.0 { scene.B_LEG_R } else { scene.B_LEG_L }
+    let rest = 1.0 - pull
+    Skin { bone: [b, b + 1, leg.to_u8(), leg.to_u8() + 1], pull: [(o.pull[0] + o.pull[1]) * rest, o.pull[2] * rest, pull * (1.0 - low), pull * low] }
+}
+priv fn shen_skirt_skin(b: u8, w: f32) -> Skin {
+    let low = step(0.32, 0.68, w)
+    let top = step(0.10, 0.0, w)
+    Skin { bone: [scene.B_HIPS.to_u8(), b, b + 1, 0], pull: [top, (1.0 - top) * (1.0 - low), low, 0.0] }
+}
+/// A plain silk underskirt beneath part `k` of the coat, whose edge shows below it.
+fn shen_under(k: u64) -> Raw {
+    let m = cloth(steps(30, []), steps(30, [0.960]), 0.0050, { u, w =>
+        // The coat's own folds, a finger's breadth further in, so that neither comes through the other.
+        shen_hang(k, u, w, -0.030, 0.050)
+    })
+    m.paint({ s => Paint { col: (if s.v > 0.960 { SHEN_BRAID } else { SHEN_SILK.mul(0.80) }).mul(0.96 - 0.20 * s.v), mat: scene.PLAIN, gloss: 0.05 } })
+    let b = (scene.SHEN_SKIRT + k * 2).to_u8()
+    m.weigh({ s => shen_wrap(k, b, s) })
+    if k == 1 {
+        m.pair()
+        m.swap = 2
+    }
+    m.care = 1.4
+    move m
+}
+
+/// A narrow edge in his side's colour below the back of the coat, so that he can be placed from behind.
+fn shen_edge() -> Raw {
+    let m = cloth(steps(48, []), steps(8, []), 0.0050, { u, w => shen_hang(3, u, 0.80 + 0.20 * w, -0.0120, 0.036) })
+    m.paint({ s => Paint { col: v(1.0, 1.0, 1.0).mul(0.80 + 0.06 * std.f32.sin(s.u * 30.0)), mat: scene.PLAIN, gloss: 0.02, dye: 1.0 } })
+    let b = (scene.SHEN_SKIRT + 6).to_u8()
+    m.weigh({ s => shen_skirt_skin(b, 0.80 + 0.20 * s.v) })
+    m.care = 1.6
+    move m
+}
+
+fn shen_trousers() -> Raw {
+    let m = solid(Room { lo: v(-0.24, 0.40, -0.40), hi: v(0.24, 1.12, 0.40), cell: 0.0050, slack: 1.8 }, { p =>
+        let q = shen_on(scene.B_LEG_R, half(p))
+        let t = 0.0 - q.y
+        let leg = rim(shen_len(q.x, q.z) - 0.098 + 0.030 * step(0.30, 0.52, t) - 0.005 * std.f32.sin(t * 44.0), ab(t - 0.24) - 0.300, 0.02)
+        leg = hi(leg, (0.005 - ab(p.z)) * step(0.10, 0.13, t) - step(0.13, 0.10, t))
+        hi(blend(leg, egg(p.sub(v(-0.006, 0.985, 0.0)), v(0.126, 0.110, 0.168)), 0.05), p.y - 1.060)
+    })
+    m.paint({ s => shen_cloth(SHEN_NIGHT, s) })
+    m.weigh({ s => leg_skin(v(s.p.x, s.p.y - 0.029, s.p.z)) })
+    move m
+}
+
+/// Tall dark boots with gold edges and a turned-up toe.
+priv fn shen_calf(t: f32) -> f32 { 0.071 + 0.013 * bump(0.13, 0.17, t) - 0.018 * step(0.22, 0.38, t) }
+fn shen_boot() -> Raw {
+    let m = solid(Room { lo: v(-0.15, -0.010, 0.10), hi: v(0.29, 0.54, 0.42), cell: 0.0030, slack: 1.6 }, { p =>
+        let s = shen_on(scene.B_LEG_R + 1, p)
+        let t = 0.0 - s.y
+        let a = std.f32.atan2(s.z, s.x)
+        let base = shen_len(s.x, s.z) - shen_calf(t)
+        // A guard on the shin that rises to a point at the knee.
+        let guard = hi(ab(a) * 0.075 - 0.075 + 0.10 * hi(t - 0.10, 0.0), hi(0.050 - 0.0 - t + 0.35 * ab(a) * 0.075, t - 0.270))
+        let leg = rim(base, ab(t - 0.225) - 0.180, 0.006)
+        leg = join(leg, hi(hi(base - 0.0080, 0.0 - base - 0.010), guard))
+        leg = join(leg, trim(base - 0.0020, guard, 0.0110, 0.0120))
+        leg = join(leg, trim(base - 0.0010, ab(t - 0.335) - 0.0120, 0.0240, 0.0090))
+        let f = p.sub(v(0.0, 0.0, scene.SHEN.foot_out))
+        let foot = seg(f, v(-0.045, 0.056, 0.0), v(0.060, 0.050, 0.004), 0.052, 0.050)
+        foot = blend(foot, seg(f, v(0.070, 0.044, 0.004), v(0.172, 0.046, 0.003), 0.050, 0.026), 0.03)
+        foot = blend(foot, seg(f, v(0.172, 0.046, 0.003), v(0.205, 0.072, 0.003), 0.024, 0.008), 0.02)
+        foot = blend(foot, egg(f.sub(v(0.0, 0.105, 0.0)), v(0.064, 0.060, 0.057)), 0.03)
+        foot = join(foot, hi(foot - 0.0050, hi(f.y - 0.040 - 0.35 * hi(f.x - 0.130, 0.0), 0.030 - f.x) * 0.9))
+        let wide = 0.055 - 0.016 * bump(-0.030, 0.07, f.x - 0.060) - 0.10 * hi(f.x - 0.130, 0.0)
+        let flat = shen_len(hi(ab(f.x - 0.060) - 0.100, 0.0), f.z - 0.003) - wide
+        join(hi(blend(leg, foot, 0.012), 0.010 - f.y), rim(flat, ab(f.y - 0.011) - 0.0115, 0.003))
+    })
+    m.paint({ z =>
+        let s = shen_on(scene.B_LEG_R + 1, z.p)
+        let t = 0.0 - s.y
+        let a = std.f32.atan2(s.z, s.x)
+        let base = shen_len(s.x, s.z) - shen_calf(t)
+        let guard = hi(ab(a) * 0.075 - 0.075 + 0.10 * hi(t - 0.10, 0.0), hi(0.050 - t + 0.35 * ab(a) * 0.075, t - 0.270))
+        let f = z.p.sub(v(0.0, 0.0, scene.SHEN.foot_out))
+        let dark = Paint { gloss: 0.30, mat: scene.METAL, ..shen_cloth(SHEN_NIGHT.mul(1.35), z) }
+        if f.y > 0.12 && base > 0.0030 && ((guard > -0.0115 && guard < 0.002) || ab(t - 0.335) < 0.0130) { return Paint { gloss: 0.30, ..shen_gold(z) } }
+        if f.x > 0.032 && f.y > 0.022 && f.y < 0.041 + 0.35 * hi(f.x - 0.130, 0.0) { return Paint { gloss: 0.30, ..shen_gold(z) } }
+        dark
+    })
+    m.weigh({ z =>
+        let t = 0.0 - shen_on(scene.B_LEG_R + 1, z.p).y
+        let w = step(0.330, 0.400, t)
+        let toe = step(0.105, 0.155, z.p.x) * w
+        let b = scene.B_LEG_R.to_u8()
+        Skin { bone: [b + 1, b + 2, b + 3, 0], pull: [1.0 - w, w - toe, toe, 0.0] }
+    })
+    m.pair()
+    move m
+}

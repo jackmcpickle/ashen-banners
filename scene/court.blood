@@ -1,0 +1,223 @@
+/// The crane court: the round floor inside each fortress, the bronze crane let into its middle, and the
+/// terrace round its back that the halls stand on. Floor and crane share a frame whose origin is the
+/// middle of the court, with +x toward the bell and +z to the right of someone who walks that way.
+namespace scene
+
+/// How far the floor reaches from its middle, and how high it lies.
+pub const FLOOR_R: f32 = 19.7
+pub const FLOOR_Y: f32 = 0.145
+/// The terrace: its front, measured from the fortress's heart, its height above the floor's ground, and
+/// how far it goes to each side of straight back.
+pub const TERRACE_R: f32 = 18.3
+pub const TERRACE_Y: f32 = 0.80
+pub const TERRACE_A: f32 = 1.43
+/// Where the floor's rings of paving meet. Narrow ones are borders.
+const RINGS: [f32; 11] = [0.0, 5.15, 7.45, 7.75, 10.35, 10.60, 13.40, 13.70, 16.60, 16.85, 19.7]
+const INLAY: V3 = V3 { x: 0.560, y: 0.380, z: 0.200 }
+
+/// Which ring a place on the floor lies in.
+priv fn band_at(r: f32) -> u64 {
+    for k in 1..RINGS.len() { if r < RINGS[k] { return k - 1 } }
+    RINGS.len() - 2
+}
+
+/// Where a place on the floor falls on a tile `size` across: courses run round the court, a whole number
+/// of repeats to each ring. `about` is the middle of the triangle it belongs to.
+pub fn round_course(p: V3, about: V3, size: f32) -> sim.V2 {
+    let k = band_at(std.f32.sqrt(about.x * about.x + about.z * about.z))
+    if k == 0 { return sim.v2(p.x, p.z).mul(1.0 / size) }
+    let toward = sim.v2(about.x, about.z).angle()
+    let a = toward + sim.wrap_angle(sim.v2(p.x, p.z).angle() - toward)
+    let turns = std.f32.round(sim.TAU * (RINGS[k] + RINGS[k + 1]) * 0.5 / size)
+    sim.v2(a / sim.TAU * turns, std.f32.sqrt(p.x * p.x + p.z * p.z) / size)
+}
+
+/// The floor. Its tile brings the colour, so this is only shade: dark in the middle, pale borders.
+priv fn court_floor(mut m: Mesh, close: bool) {
+    let n: u64 = if close { 72 } else { 36 }
+    for k in 0..RINGS.len() - 1 {
+        let border = k > 1 && RINGS[k + 1] - RINGS[k] < 0.4
+        let shade: f32 = if k == 0 { 0.50 } else if border { [1.30f32, 0.55][k / 2 % 2] } else { 0.86 }
+        let first = m.verts.len().to_u32()
+        for i in 0..n + 1 { for e in 0..2u64 {
+            let (s, c) = std.f32.sin_cos((i % n).to_f32() / n.to_f32() * sim.TAU)
+            let r = RINGS[k + e]
+            let worn = noise(c * r * 0.33 + 9.0, s * r * 0.33 + 9.0) * 0.6 + noise(c * r * 1.2 + 31.0, s * r * 1.2 + 31.0) * 0.4
+            m.own(v3(0.97, 0.985, 1.03).mul(shade * (0.80 + worn * 0.40)), STONE)
+            let _ = m.vert(v3(c * r, FLOOR_Y, s * r), v3(0.0, 1.0, 0.0))
+        } }
+        for i in 0..n.to_u32() {
+            let a = first + i * 2
+            for j in [a, a + 3, a + 1] { m.idx.push(j) }
+            if k > 0 { for j in [a, a + 2, a + 3] { m.idx.push(j) } }
+        }
+    }
+    // The rim turns down into the road.
+    m.own(v3(0.8, 0.8, 0.82), STONE)
+    m.pipe(Mat.id(), FLOOR_R + 0.10, FLOOR_R, -0.10, FLOOR_Y, n)
+}
+
+/// `(u, v)`, right and up in the picture, as a place on the floor.
+priv fn laid(u: f32, v: f32, y: f32) -> V3 { v3(v, y, u) }
+
+/// A rounded strip along `path`, half sunk in the floor.
+priv fn bead(mut m: Mesh, path: [(f32, f32)], wide: [f32], sides: u64) {
+    let line: Vec<V3> = []
+    for (u, v) in path { line.push(laid(u, v, FLOOR_Y * 5.0)) }
+    m.tube(Mat.id().scale(1.0, 0.2, 1.0), line, wide, sides)
+}
+
+/// One feather from `(u, v)`, `l` long and `w` to each side, pointing along `a`: a ridge that falls away
+/// to edges under the floor.
+priv fn quill(mut m: Mesh, u: f32, v: f32, a: f32, l: f32, w: f32, high: f32) {
+    let (s, c) = std.f32.sin_cos(a)
+    let f = Mat { x: laid(c, s, 0.0), y: v3(0.0, 1.0, 0.0), z: laid(-s, c, 0.0), t: laid(u, v, FLOOR_Y) }
+    let (root, tip) = (f.point(v3(0.0, high, 0.0)), f.point(v3(l, 0.002, 0.0)))
+    let ridge = f.point(v3(l * 0.72, high, 0.0))
+    let below = f.point(v3(l * 0.5, -9.0, 0.0))
+    for k in [-1.0f32, 1.0] {
+        let (p, q) = (f.point(v3(l * 0.12, -0.006, w * 0.8 * k)), f.point(v3(l * 0.80, -0.006, w * k)))
+        m.tri(root, p, ridge, below)
+        m.tri(p, q, ridge, below)
+        m.tri(ridge, q, tip, below)
+    }
+}
+
+/// A straight strip let into the floor, from `x0` to `x1` and `z0` to `z1` of `f`.
+priv fn Mesh.bar(mut m: Mesh, f: Mat, x0: f32, x1: f32, z0: f32, z1: f32, y0: f32, y1: f32) {
+    m.block(f.move_by((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5), sim.fabs(x1 - x0) * 0.5, sim.fabs(z1 - z0) * 0.5, y0, y1, 1.0, 1.0)
+}
+
+/// A bank of cloud: three curls on a trailing line.
+priv fn floor_cloud(mut m: Mesh, u: f32, v: f32, k: f32) {
+    bead(mut m, [(u - 1.15 * k, v - 0.10), (u - 0.55 * k, v - 0.26), (u + 0.10 * k, v - 0.20), (u + 0.75 * k, v - 0.28), (u + 1.25 * k, v - 0.12)], [0.02, 0.085, 0.105, 0.085, 0.02], 5)
+    for (x, y, r, turn) in [(-0.45f32, 0.02f32, 0.24f32, 1.0f32), (0.10, 0.16, 0.34, -1.0), (0.66, 0.0, 0.25, 1.0)] {
+        let path: Vec<(f32, f32)> = []
+        let wide: Vec<f32> = []
+        for i in 0..11u64 {
+            let t = i.to_f32() / 10.0
+            let (s, c) = std.f32.sin_cos(-1.2 * turn + t * 7.6 * turn)
+            path.push((u + x * k + c * r * (1.0 - t * 0.80), v + y + s * r * (1.0 - t * 0.80)))
+            wide.push(r * 0.21 * (1.0 - t * 0.45))
+        }
+        bead(mut m, path, wide, 5)
+    }
+}
+
+/// A white crane in flight inside two bronze rings, with a fretted block at each quarter and a pair of
+/// lines running out from it.
+priv fn crane_inlay(mut m: Mesh, close: bool) {
+    let sides: u64 = if close { 5 } else { 3 }
+    let n: u64 = if close { 64 } else { 28 }
+    m.own(INLAY, METAL)
+    for (r, w) in [(4.95f32, 0.115f32), (4.15, 0.065)] {
+        let path: Vec<(f32, f32)> = []
+        let wide: Vec<f32> = []
+        for i in 0..n + 1 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() / n.to_f32() * sim.TAU)
+            path.push((c * r, s * r))
+            wide.push(w)
+        }
+        bead(mut m, path, wide, sides)
+    }
+    for k in 0..4u64 {
+        let f = Mat.id().rot_y(k.to_f32() * sim.PI * 0.5)
+        m.own(v3(0.085, 0.082, 0.086), STONE)
+        m.bar(f, 4.02, 5.18, -0.98, 0.98, 0.0, FLOOR_Y + 0.022)
+        m.own(INLAY, METAL)
+        let top = FLOOR_Y + 0.036
+        // Its frame, then the lines that run out to the third border.
+        for (a, b, c, d) in [(4.02f32, 4.11f32, -0.98f32, 0.98f32), (5.09, 5.18, -0.98, 0.98), (4.02, 5.18, -0.98, -0.89), (4.02, 5.18, 0.89, 0.98)] { m.bar(f, a, b, c, d, 0.0, top) }
+        for z in [-0.60f32, -0.36, 0.36, 0.60] { m.bar(f, 5.18, 13.40, z - 0.035, z + 0.035, 0.0, FLOOR_Y + 0.014) }
+        if !close { continue }
+        // The fret: a square spiral to each side.
+        for s in [-1.0f32, 1.0] { for (a, b, c, d) in [(4.24f32, 4.32f32, 0.10f32, 0.76f32), (4.24, 4.96, 0.68, 0.76), (4.88, 4.96, 0.10, 0.76), (4.46, 4.96, 0.10, 0.18), (4.46, 4.54, 0.10, 0.52), (4.46, 4.74, 0.44, 0.52)] { m.bar(f, a, b, s * c, s * d, 0.0, top) } }
+    }
+    let white = v3(0.900, 0.790, 0.600)
+    let dark = v3(0.300, 0.190, 0.095)
+    // The far wing, half hidden, then legs, tail, near wing, body and neck.
+    m.own(white.mul(0.50), STONE)
+    for k in 0..7u64 {
+        let t = k.to_f32() / 6.0
+        quill(mut m, 0.55 + t * 0.55, 0.45 + t * 0.95, 1.95 - t * 0.55, 1.35 + t * 0.55, 0.15, 0.016)
+    }
+    m.own(dark, STONE)
+    bead(mut m, [(-0.75, -0.62), (-1.60, -1.20), (-2.55, -1.62), (-3.05, -1.70)], [0.075, 0.050, 0.040, 0.018], sides)
+    bead(mut m, [(-0.55, -0.78), (-1.35, -1.50), (-2.20, -2.02), (-2.72, -2.14)], [0.075, 0.050, 0.040, 0.018], sides)
+    for k in 0..6u64 {
+        let t = k.to_f32() / 5.0
+        m.own(if k % 2 == 0 { white.mul(0.80) } else { dark.mul(2.2) }, STONE)
+        quill(mut m, -0.70 + t * 0.10, -0.62 + t * 0.34, 3.50 - t * 0.42, 1.10 - sim.fabs(t - 0.5) * 0.4, 0.13, 0.020)
+    }
+    // Long feathers along the near wing's leading edge, then two shorter rows over their roots.
+    for row in 0..(if close { 3u64 } else { 1 }) {
+        let count: u64 = [17u64, 14, 11][row]
+        for k in 0..count {
+            let t = k.to_f32() / (count - 1).to_f32()
+            let (u, v) = wing_edge(t)
+            let long = (1.30 + 1.15 * std.f32.sin(t * 2.3)) * [1.0f32, 0.62, 0.32][row]
+            let a = 3.98 - t * 0.92
+            m.own(white.mul([0.62f32, 0.80, 1.0][row] * (0.84 + (k % 2).to_f32() * 0.26)), STONE)
+            quill(mut m, u, v, a, long, (0.150 + t * 0.02) * [1.0f32, 0.92, 0.80][row], 0.022 + row.to_f32() * 0.012)
+            if row == 0 && t > 0.42 {
+                let (s, c) = std.f32.sin_cos(a)
+                m.own(dark, STONE)
+                quill(mut m, u + c * long * 0.70, v + s * long * 0.70, a, long * 0.36, 0.158, 0.028)
+            }
+        }
+    }
+    m.own(white.mul(1.12), STONE)
+    let edge: Vec<(f32, f32)> = []
+    for k in 0..8u64 { edge.push(wing_edge(k.to_f32() / 7.0)) }
+    bead(mut m, edge, [0.20, 0.19, 0.17, 0.15, 0.13, 0.11, 0.09, 0.04], sides)
+    bead(mut m, [(-0.95, -0.62), (-0.50, -0.42), (0.05, -0.12), (0.55, 0.18), (0.95, 0.42), (1.20, 0.66)], [0.08, 0.24, 0.36, 0.38, 0.28, 0.17], if close { 9 } else { 5 })
+    bead(mut m, [(1.10, 0.52), (1.48, 0.66), (1.70, 0.95), (1.66, 1.28), (1.76, 1.56), (1.98, 1.68)], [0.19, 0.155, 0.130, 0.115, 0.110, 0.10], if close { 7 } else { 4 })
+    m.own(white.mul(1.12), STONE)
+    bead(mut m, [(1.80, 1.62), (2.00, 1.70), (2.20, 1.66)], [0.10, 0.150, 0.09], if close { 7 } else { 4 })
+    m.own(v3(0.560, 0.045, 0.030), STONE)
+    bead(mut m, [(1.88, 1.76), (2.02, 1.80), (2.16, 1.75)], [0.035, 0.085, 0.035], sides)
+    m.own(INLAY.mul(0.8), METAL)
+    quill(mut m, 2.20, 1.66, -0.16, 0.62, 0.055, 0.020)
+    m.own(INLAY.mul(1.1), METAL)
+    floor_cloud(mut m, 2.35, -0.95, 1.05)
+    if close {
+        floor_cloud(mut m, 2.30, 2.75, 0.62)
+        floor_cloud(mut m, -2.65, -0.45, 0.72)
+    }
+}
+
+/// The front edge of the crane's near wing, from the shoulder at 0 to the tip at 1.
+priv fn wing_edge(t: f32) -> (f32, f32) { (0.75 - 2.75 * t, 0.42 + std.f32.sin(t * 1.75) * 2.15 + t * 0.35) }
+
+/// The terrace round the back of the court, in the frame of the fortress's heart with +x straight back:
+/// a stone front under a coping, and a top that runs in under the wall.
+priv fn terrace(mut m: Mesh, close: bool) {
+    let n: u64 = if close { 66 } else { 22 }
+    let y = TERRACE_Y
+    // From the ground up the front, over the coping and back to the wall.
+    let line = [(TERRACE_R - 0.10, -0.40f32, 0.80f32), (TERRACE_R - 0.10, 0.14, 0.80), (TERRACE_R, 0.17, 1.0), (TERRACE_R, y - 0.14, 1.0), (TERRACE_R - 0.09, y - 0.12, 1.22), (TERRACE_R - 0.09, y - 0.02, 1.22), (TERRACE_R - 0.06, y, 1.22), (TERRACE_R + 0.45, y, 1.10), (21.6, y - 0.005, 0.92)]
+    for k in 0..line.len() - 1 {
+        let (r0, y0, a) = line[k]
+        let (r1, y1, b) = line[k + 1]
+        let out = v3(y0 - y1, r1 - r0, 0.0).norm()
+        m.own(PAVE.mul((a + b) * 0.5), STONE)
+        let first = m.verts.len().to_u32()
+        for i in 0..n + 1 {
+            let (s, c) = std.f32.sin_cos((i.to_f32() / n.to_f32() * 2.0 - 1.0) * TERRACE_A)
+            let facing = v3(out.x * c, out.y, out.x * s)
+            let _ = m.vert(v3(c * r0, y0, s * r0), facing)
+            let _ = m.vert(v3(c * r1, y1, s * r1), facing)
+        }
+        for i in 0..n.to_u32() {
+            let q = first + i * 2
+            for j in [q, q + 3, q + 1, q, q + 2, q + 3] { m.idx.push(j) }
+        }
+    }
+    for s in [-1.0f32, 1.0] {
+        let (b, c) = std.f32.sin_cos(s * TERRACE_A)
+        m.own(PAVE, STONE)
+        let (near, far) = (v3(c * TERRACE_R, 0.0, b * TERRACE_R), v3(c * 21.6, 0.0, b * 21.6))
+        let (low, high) = (v3(0.0, -0.4, 0.0), v3(0.0, y, 0.0))
+        m.quad(near.add(low), far.add(low), far.add(high), near.add(high), v3(9.0, 0.0, 0.0))
+    }
+}

@@ -11,104 +11,290 @@ pub struct Stage {
     /// Camera focus, eased toward the hero.
     focus: V3
     time: f32
+    /// When the camera last moved, and how long the frame before it took; 0 settles everything.
+    last: f32 = 0.0
+    dt: f32 = 0.0
+    /// The camera's own room to move: distance now, and extra height to see over the ground.
+    reach: f32 = 10.5
+    rise: f32 = 0.0
+    /// How much of each prop is showing: less while it stands between the camera and the hero.
+    shown: Vec<f32>
+    /// The same for units, by slot.
+    bodies: Vec<f32>
+    /// When the bell broke, below 0 until then. The match stands still from that moment, so the fall
+    /// has to keep its own time.
+    fell: f32 = -1.0
+    cast: Cast
+    /// What each soldier and beast is doing, by slot.
+    troops: Vec<TroopMark>
+    track: SerpentTrack
 }
 
 pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
+    let n = ground.props.len()
     Stage {
         ground: move ground, fonts: move fonts, frame: Frame.new(), fx: Effects.new(), notes: [],
         cam: Camera.look(v3(0.0, 10.0, 0.0), v3(1.0, 9.0, 0.0), 1.0), focus: v3(0.0, 0.0, 0.0), time: 0.0,
+        shown: Vec.filled<f32>(n, 1.0), bodies: Vec.filled<f32>(sim.MAX_UNITS, 1.0),
+        cast: Cast.new(), troops: Vec.filled<TroopMark>(sim.MAX_UNITS, TroopMark {}), track: SerpentTrack {},
     }
 }
 
 /// Call once after every sim step, while its events are still there.
 pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
     s.fx.listen(w, s.ground, seat)
-    s.fx.step(sim.DT)
+    s.fx.step(s.ground, sim.DT)
     listen_news(mut s.notes, w, w.heroes[seat.to_u64()].team, seat)
     for n in mut s.notes { n.t += sim.DT }
     s.notes.drop_front(s.notes.find_index(|n| n.t <= 4.2) ?? s.notes.len())
+    for i in 0..sim.MAX_UNITS { if w.units[i].alive && (w.units[i].kind.troop() || beast_kind_of(w.units[i].kind) is .Some(_)) { s.troops[i].step(w.units[i], sim.DT) } }
+    for u in w.units { if u.alive && u.kind is .Serpent { s.track.step(u) } }
+    for k in 0..sim.HEROES {
+        let u = w.units[w.heroes[k].unit.ix.to_u64()]
+        s.cast.step(k, w.heroes[k].id.to_u64(), u, w.move_of(u), Mat.at(lift(u.pos, s.height(w, u.pos) + u.z)).rot_y(u.facing), w.time, sim.DT)
+    }
 }
 
-priv fn Stage.height(s: Stage, w: sim.World, p: sim.V2) -> f32 { s.ground.at(p) + (if w.map.tile_at(p) is .Water { 0.12 } else { 0.0 }) }
+priv fn Stage.height(s: Stage, w: sim.World, p: sim.V2) -> f32 { s.ground.at(p) }
+
+/// How much of the way from the focus to an eye `d` away stays above the ground, 0 to 1.
+priv fn Stage.clear_way(s: Stage, back: V3, pitch: f32, d: f32) -> f32 {
+    let (sp, cp) = std.f32.sin_cos(pitch)
+    for k in 1..13u64 {
+        let l = k.to_f32() / 12.0
+        let p = s.focus.sub(back.mul(cp * d * l)).add(v3(0.0, sp * d * l, 0.0))
+        if s.ground.at(sim.v2(p.x, -p.z)) + 0.45 > p.y { return (k - 1).to_f32() / 12.0 }
+    }
+    1.0
+}
 
 /// Follows `seat` from behind, `yaw` and `pitch` set by the mouse.
 pub fn Stage.follow(mut s: Stage, w: sim.World, seat: u64, yaw: f32, pitch: f32, dist: f32, alpha: f32, snap: bool) {
+    s.dt = if snap { 0.0 } else { sim.clampf(s.time - s.last, 0.001, 0.1) }
+    s.last = s.time
     let u = w.units[w.heroes[seat].unit.ix.to_u64()]
     let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
     let want = lift(p, s.height(w, p) + 1.7 + u.z * 0.4)
-    s.focus = if snap || want.sub(s.focus).length() > 12.0 { want } else { s.focus.mix(want, 0.28) }
+    let far = snap || want.sub(s.focus).length() > 12.0
+    s.focus = if far { want } else { s.focus.mix(want, 1.0 - std.f32.exp(-s.dt * 20.0)) }
     let back = lift(sim.from_angle(yaw), 0.0)
-    let eye = s.focus.sub(back.mul(std.f32.cos(pitch) * dist)).add(v3(0.0, std.f32.sin(pitch) * dist, 0.0))
-    // Stay above the hills and treetops behind you.
-    let floor_h = s.ground.at(sim.v2(eye.x, 0.0 - eye.z)) + 0.7
-    eye.y = sim.fmax(eye.y, floor_h)
+    // Look over a bank or a cliff behind you if a little height will do it; otherwise come closer.
+    let rise: f32 = 0.0
+    let room = s.clear_way(back, pitch, dist)
+    while room < 1.0 && rise < 0.50 && pitch + rise < 1.10 {
+        rise += 0.10
+        room = s.clear_way(back, pitch + rise, dist)
+    }
+    let near = sim.fmax(dist * room, 3.2)
+    if far {
+        s.rise = rise
+        s.reach = near
+    } else {
+        s.rise = sim.mix(s.rise, rise, 1.0 - std.f32.exp(-s.dt * 6.0))
+        // In fast, out slowly.
+        s.reach = sim.mix(s.reach, near, 1.0 - std.f32.exp(-s.dt * (if near < s.reach { 14.0 } else { 3.5 })))
+    }
+    let (sp, cp) = std.f32.sin_cos(pitch + s.rise)
+    let eye = s.focus.sub(back.mul(cp * s.reach)).add(v3(0.0, sp * s.reach, 0.0))
+    // Close in, step to the right, so that the hero's back doesn't fill the view.
+    let right = v3(-back.z, 0.0, back.x)
+    let aside = right.mul(std.f32.smoothstep(8.5, 3.5, s.reach) * 0.95)
+    eye = eye.add(aside)
+    eye.y = sim.fmax(eye.y, s.ground.at(sim.v2(eye.x, -eye.z)) + 0.6)
     let k = s.fx.shake
     let jolt = v3(std.f32.sin(s.time * 71.0) * k, std.f32.sin(s.time * 83.0) * k, 0.0)
-    s.cam = Camera.look(eye.add(jolt), s.focus.add(back.mul(2.2)).add(jolt), 0.98)
+    s.cam = Camera.look(eye.add(jolt), s.focus.add(back.mul(2.2)).add(aside).add(jolt), 0.98)
+}
+
+/// Whether something round the upright at `at`, `girth` wide and `top` high, hides the hero from
+/// the camera or crowds the lens.
+priv fn Stage.hides(s: Stage, at: V3, girth: f32, top: f32) -> bool {
+    let e = s.cam.eye
+    let way = s.focus.sub(e)
+    let flat = v3(way.x, 0.0, way.z)
+    let span = flat.length()
+    let dir = flat.mul(1.0 / sim.fmax(span, 0.01))
+    let to = v3(at.x - e.x, 0.0, at.z - e.z)
+    let ahead = to.dot(dir)
+    // Shoulders of the view in front of the lens, then the line to the hero.
+    let near_lens = to.length() - girth
+    // Close to the lens, anything tall whose far side still rises well above the picture's lower edge.
+    let low = top < 1.8 && at.y < 2.5
+    if (!low || near_lens < 2.4) && near_lens < 9.0 && (ahead > -girth || near_lens < 1.0) {
+        let (down, across) = (0.0 - s.cam.fwd.y, std.f32.sqrt(sim.fmax(1.0 - s.cam.fwd.y * s.cam.fwd.y, 0.01)))
+        let half = std.f32.tan(s.cam.fov * 0.5) * 0.62
+        let slope = (down + across * half) / sim.fmax(across - down * half, 0.15)
+        return top + at.y > e.y - 0.4 - (to.length() + girth) * slope
+    }
+    if ahead < 0.0 || ahead > span - 0.5 { return false }
+    let side = sim.fabs(to.dot(v3(-dir.z, 0.0, dir.x)))
+    if side > girth + 0.55 { return false }
+    // The sight line's height where it leaves the thing, on the hero's side.
+    let near = sim.clampf((ahead + girth) / span, 0.0, 1.0)
+    // Something low may cover the hero's legs, but no more.
+    at.y + top > sim.mix(e.y, s.focus.y - (if low { 0.75 } else { 0.9 }), near)
+}
+
+priv fn Stage.ease_to(s: Stage, now: f32, want: f32) -> f32 {
+    if s.dt <= 0.0 { return want }
+    let v = sim.mix(now, want, 1.0 - std.f32.exp(-s.dt * 10.0))
+    if sim.fabs(v - want) < 0.02 { want } else { v }
+}
+
+/// Whether a wall stands between `eye` and all of what's within `r` of `at`, and as high above it.
+pub fn Screen.covers(w: Screen, eye: V3, at: V3, r: f32) -> bool {
+    let e = sim.v2(eye.x, -eye.z)
+    let q = sim.v2(at.x, -at.z).sub(e)
+    let (a, b) = (w.a.sub(e), w.b.sub(e))
+    // Turned so that `b` lies to the left of `a`.
+    if a.x * b.y < a.y * b.x { std.mem.swap(mut a, mut b) }
+    if a.x * q.y - a.y * q.x < r * a.length() || q.x * b.y - q.y * b.x < r * b.length() { return false }
+    // How much of the way there the wall stands, at the nearest and at the farthest.
+    let d = q.length()
+    let along = b.sub(a)
+    let near = sim.fabs(a.x * b.y - a.y * b.x) / sim.fmax(along.length(), 0.01)
+    let far = sim.fmax(a.length(), b.length())
+    if d - r < far { return false }
+    let rise = at.y + r - eye.y
+    sim.fmax(eye.y + rise * near / d, eye.y + rise * far / d) < w.top
+}
+
+pub fn Stage.scenery(mut s: Stage) {
+    let c = s.cam
+    // Towers near enough to hide much.
+    let walls: Vec<Screen> = []
+    for w in s.ground.screens {
+        let mid = lift(w.a.add(w.b).mul(0.5), 0.0)
+        if mid.sub(c.eye).length() < 32.0 && c.sees(mid, 4.0, 40.0) { walls.push(w) }
+    }
+    for p in s.ground.vista { if c.sees(p.m.t, p.r, 245.0) { s.frame.put_prop(p.mesh, p.m, p.col, 1.0, 0.0) } }
+    let focus = v3(s.focus.x, 0.0, s.focus.z)
+    for cy in 0..CELLS {
+        for cx in 0..CELLS {
+            let cell = cy * CELLS + cx
+            let first = s.ground.starts[cell]
+            let end = s.ground.starts[cell + 1]
+            if first == end { continue }
+            let mid = v3((cx.to_f32() + 0.5) * CELL_M, 3.0, (cy.to_f32() + 0.5) * -CELL_M)
+            // Casters just out of view stay in, so that their shadows don't pop.
+            let near = v3(mid.x, 0.0, mid.z).sub(focus).length() < 26.0
+            if !near && !c.sees(mid, CELL_M + 3.0, 125.0) { continue }
+            for i in first..end {
+                let p = s.ground.props[i]
+                let d = p.m.t.sub(c.eye).length()
+                if d > p.far { continue }
+                if !(near && p.girth > 0.0) && !c.sees(p.m.t, p.r, 125.0) { continue }
+                if d > 26.0 && walls.any(|w| w.covers(c.eye, p.m.t, p.r)) { continue }
+                let show: f32 = 1.0
+                if p.girth > 0.0 && (d < 26.0 || s.shown[i] < 1.0) {
+                    show = s.ease_to(s.shown[i], if s.hides(p.m.t, p.girth, p.top) { 0.0 } else { 1.0 })
+                    s.shown[i] = show
+                }
+                // Small things grow in over the last stretch instead of popping.
+                let grown = sim.fmin((p.far - d) / (p.far * 0.18), 1.0)
+                let m = if grown < 1.0 && p.far < 90.0 { p.m.scale(grown, grown, grown) } else { p.m }
+                // Ferns against the lens thin out.
+                if p.mesh == M_FERN && d < 5.5 { show = std.f32.smoothstep(3.0, 5.5, d) }
+                if p.distant == 0 || d < DISTANT_M - FADE_M { s.frame.put_prop(p.mesh, m, p.col, show, p.glow) }
+                else if d > DISTANT_M + FADE_M { s.frame.put_prop(p.distant, m, p.col, show, p.glow) }
+                else {
+                    // One takes over from the other: first the leaves come in over the far shape, which then
+                    // thins out behind them, so that nothing ever shows through.
+                    let near = sim.clampf((DISTANT_M + FADE_M - d) / FADE_M, 0.0, 1.0)
+                    let far = sim.clampf((d - DISTANT_M + FADE_M) / FADE_M, 0.0, 1.0)
+                    s.frame.put_prop(p.mesh, m, p.col, show * near, p.glow)
+                    s.frame.put_prop(p.distant, m, p.col, show * far, p.glow)
+                }
+                if p.halo > 0.0 && d < 70.0 { halo(mut s.frame, c, p.m.point(v3(0.0, p.lamp, 0.0)), p.halo, p.col, 0.40 * show) }
+            }
+        }
+    }
+}
+
+/// Makes everything drawn since `marks` was taken show only `a` of itself.
+priv fn thin(mut f: Frame, marks: Vec<u64>, a: f32) {
+    for k in 0..MESHES { for i in marks[k]..f.solid[k].len() { f.solid[k][i].color[3] = a } }
+    for k in 0..MODELS { for i in marks[MESHES + k]..f.waiting[k].len() { f.waiting[k][i].color[3] = a } }
 }
 
 /// Fills the frame with the world as seen by the current camera.
 pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
     let c = s.cam
-    let water = Mat.at(v3(0.0, 0.0 - 0.28, 0.0))
-    s.frame.put(M_TERRAIN, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
-    s.frame.put(M_WATER, water, v3(1.0, 1.0, 1.0), 0.0, 0.0)
+    let plain = v3(1.0, 1.0, 1.0)
+    s.frame.put(M_TERRAIN, Mat.id(), plain, 0.0, 0.0)
+    s.frame.put(M_RANGE, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
+    s.frame.put(M_WATER, Mat.at(v3(0.0, RIVER, 0.0)), plain, 0.0, 0.0)
+    s.scenery()
     let focus = v3(s.focus.x, 0.0, s.focus.z)
-    for p in s.ground.props {
-        // Keep casters just out of view so that their shadows don't pop.
-        let near = p.m.t.sub(focus).length() < 26.0
-        if near || c.sees(p.m.t, p.r, 105.0) {
-            // Nothing leafy may stand between the camera and the hero.
-            let to = p.m.t.sub(c.eye)
-            let ahead = to.dot(c.fwd)
-            let span = s.focus.sub(c.eye).length()
-            let tall = p.mesh == M_PINE || p.mesh == M_MAPLE || p.mesh == M_BAMBOO || p.mesh == M_GATE || p.mesh == M_BUSH || p.mesh == M_BANNER
-            if tall && ahead < span - 1.0 {
-                let flat = v3(c.fwd.x, 0.0, c.fwd.z).norm()
-                let side = sim.fabs(v3(to.x, 0.0, to.z).dot(v3(0.0 - flat.z, 0.0, flat.x)))
-                if side < p.r * 0.75 + 0.5 || ahead < p.r + 3.5 { continue }
-            }
-            s.frame.put(p.mesh, p.m, p.col, p.glow, 0.0)
-            if p.mesh == M_LANTERN && ahead < 60.0 { halo(mut s.frame, c, p.m.point(v3(0.0, 1.45, 0.0)), 1.5, p.col, 0.42) }
-            if p.mesh == M_WELL && ahead < 70.0 { halo(mut s.frame, c, p.m.point(v3(0.0, 0.8, 0.0)), 3.6, p.col, 0.35) }
-        }
-    }
+    let me = w.units[w.heroes[seat].unit.ix.to_u64()]
+    let marks: Vec<u64> = []
+    let fallen = false
     for i in 0..sim.MAX_UNITS {
         let u = w.units[i]
         if !u.alive { continue }
         let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
         let h = s.height(w, p)
         let at = lift(p, h + u.z)
-        let big: f32 = if u.kind is .Citadel { 15.0 } else if u.kind is .Tower { 9.0 } else if u.kind.boss() { 6.0 } else { 1.8 }
-        if !c.sees(at, big, 120.0) && at.sub(focus).length() > 24.0 { continue }
-        if u.kind is .Tower | .Citadel {
-            // A building between the camera and the hero steps aside.
-            let to = at.sub(c.eye)
-            let flat = v3(c.fwd.x, 0.0, c.fwd.z).norm()
-            let side = sim.fabs(v3(to.x, 0.0, to.z).dot(v3(0.0 - flat.z, 0.0, flat.x)))
-            if to.dot(flat) < s.focus.sub(c.eye).dot(flat) + 1.0 && side < (if u.kind is .Tower { 3.4 } else { 6.5 }) { continue }
+        let big: f32 = if u.kind is .Citadel { 10.5 } else if u.kind is .Tower { 9.0 } else if u.kind.boss() { 6.0 } else { 1.8 }
+        if !c.sees(at, big, 125.0) && at.sub(focus).length() > 24.0 { continue }
+        let mine = u.kind is .Hero && u.hero.to_u64() == seat
+        // Buildings in the way fade, and so do bodies that press against the lens.
+        let show: f32 = 1.0
+        if !mine {
+            let blocks = match u.kind {
+                .Tower => s.hides(at, 2.6, 9.0), .Citadel => s.hides(at, 3.8, 10.2), .Wall => s.hides(at, 2.0, 3.2), .Sleeper | .Serpent => s.hides(at, 1.6, 5.0)
+                // A captain's banner would fill the view.
+                _ => at.add(v3(0.0, 1.0, 0.0)).sub(c.eye).length() < (if u.kind is .Captain { 4.4 } else { 2.6 })
+            }
+            show = s.ease_to(s.bodies[i], if blocks { 0.0 } else { 1.0 })
+            s.bodies[i] = show
+        }
+        if u.kind is .Citadel && u.act is .Dead {
+            if s.fell < 0.0 { s.fell = s.time - (if s.dt <= 0.0 { 8.0 } else { 0.0 }) }
+            u.dead_t = s.time - s.fell
+            fallen = true
+        }
+        if show < 1.0 {
+            marks.clear()
+            for k in 0..MESHES { marks.push(s.frame.solid[k].len()) }
+            for k in 0..MODELS { marks.push(s.frame.waiting[k].len()) }
         }
         let sink: f32 = if u.act is .Dead && !u.kind.fixed() && !(u.kind is .Hero) { sim.fmax(u.dead_t - 1.1, 0.0) * 0.8 } else { 0.0 }
-        draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time)
+        s.frame.rim = if !(u.kind is .Hero) { 0.0 } else if mine { 3.0 } else if u.team is .Jade { 1.0 } else { 2.0 }
+        let seat_of = u.hero.to_u64()
+        if u.kind is .Hero {
+            s.cast.draw(mut s.frame, seat_of, w.heroes[seat_of].id.to_u64(), Mat.at(at).rot_y(u.facing), team_color(u.team), alpha, show, if u.flash > 0.0 { 0.30 } else { 0.0 })
+            if w.heroes[seat_of].id == 3 {
+                let bones = s.cast.bones(seat_of, Mat.at(at).rot_y(u.facing), alpha)
+                s.fx.magic.hold(u.hero, shen_mouth(bones), bones[B_WEAPON].point(SHEN.place(B_WEAPON).point(v3(-0.95, 0.0, 0.0))))
+            }
+        } else if u.kind.troop() { draw_troop(mut s.frame, s.troops[i], u, i, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, alpha, sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.30) }
+        else if beast_kind_of(u.kind) is .Some(kind) { draw_beast(mut s.frame, c, kind, s.troops[i], s.track, u, i, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time, alpha, sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.30) }
+        else { draw_unit(mut s.frame, w, u, Mat.at(at.sub(v3(0.0, sink, 0.0))).rot_y(u.facing), s.time) }
+        s.frame.rim = 0.0
+        if show < 1.0 { thin(mut s.frame, marks, show) }
         let ground_at = lift(p, h + 0.07)
         if !u.kind.fixed() && !(u.act is .Dead) { shade(mut s.frame, ground_at, u.radius * 1.9) }
+        if u.kind.boss() { slam_warning(mut s.frame, s.ground, w, u, s.time) }
         if u.kind is .Hero && !(u.act is .Dead) {
-            let mine = u.hero.to_u64() == seat
             foot_ring(mut s.frame, ground_at, 1.05, if mine { v3(1.0, 0.85, 0.45) } else { team_ui(u.team) }, if mine { 0.6 } else { 0.9 })
-            if u.shield_t > 0.0 && u.shield > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 1.0, 0.0)), 1.9, v3(0.6, 0.75, 1.0), 0.45) }
-            if u.bless_t > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 0.8, 0.0)), 1.8, v3(1.0, 0.8, 0.35), 0.22) }
+            if u.shield_t > 0.0 && u.shield > 0.0 {
+                // Bao Tie's own shield is amber; anyone else's, and what he's lent, is a pair of rings.
+                if w.heroes[u.hero.to_u64()].id == 2 { stonehide(mut s.frame, at, s.time, sim.clampf(u.shield / 200.0, 0.2, 1.0)) } else { ward(mut s.frame, at, s.time) }
+            }
+            if u.bless_t > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 0.3, 0.0)), 1.3, v3(1.0, 0.8, 0.35), 0.16) }
         }
         if u.kind is .Tower && !(u.act is .Dead) {
-            halo(mut s.frame, c, at.add(v3(0.0, 9.0, 0.0)), 2.2, team_ui(u.team), 0.75)
+            halo(mut s.frame, c, at.add(v3(0.0, 9.0, 0.0)), 2.0, team_ui(u.team), 0.65 * show)
             // Show the reach of a tower you're about to walk under.
-            let me = w.units[w.heroes[seat].unit.ix.to_u64()]
-            if u.team != me.team && me.pos.dist(u.pos) < u.reach + 7.0 { foot_ring(mut s.frame, lift(p, h + 0.35), (u.reach + 2.2) / 0.86, v3(0.9, 0.13, 0.05), 0.5) }
+            if u.team != me.team && me.pos.dist(u.pos) < u.reach + 7.0 { reach_line(mut s.frame, s.ground, w, u.pos, u.reach + 2.2, v3(1.0, 0.16, 0.06), 1.0, s.time) }
         }
-        if u.kind is .Citadel && !(u.act is .Dead) { halo(mut s.frame, c, at.add(v3(0.0, 14.7, 0.0)), 3.0, team_ui(u.team), 0.8) }
-        if u.burn_t > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 0.9, 0.0)), 0.9, v3(1.0, 0.35, 0.08), 0.5) }
+        if u.burn_t > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 0.7, 0.0)), 0.7, v3(1.0, 0.35, 0.08), 0.35) }
     }
-    draw_shots(mut s.frame, w, s.ground, c, alpha)
-    s.fx.draw(mut s.frame, c)
+    mist(mut s.frame, c, s.time)
+    if !fallen { s.fell = -1.0 }
+    draw_shots(mut s.frame, w, s.ground, c, alpha, s.fx.magic)
+    s.fx.draw(mut s.frame, s.ground, c)
 }
 
 /// Health bars and jumping numbers.
@@ -121,7 +307,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
         if !hero && !hurt { continue }
         if u.kind is .Wall | .Seal && u.since_hit > 6.0 { continue }
         let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
-        let top: f32 = match u.kind { .Hero => 2.55, .Captain => 2.75, .Clay => 3.2, .Sleeper => 6.4, .Serpent => 5.2, .Tower => 10.2, .Citadel => 16.0, .Wall => 3.6, .Seal => 3.0, _ => 2.15 }
+        let top: f32 = match u.kind { .Hero => 2.55, .Captain => 3.35, .Clay => 3.2, .Sleeper => 6.4, .Serpent => 5.2, .Tower => 10.2, .Citadel => 11.0, .Wall => 3.6, .Seal => 3.0, _ => 2.15 }
         let at = lift(p, s.ground.at(p) + u.z + top)
         if at.sub(s.cam.eye).length() > (if hero || u.kind.fixed() { 62.0 } else { 34.0 }) { continue }
         if s.cam.project(at, sw, sh) is .Some(q) {
@@ -146,29 +332,30 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
     }
 }
 
-/// The champion on show on the title screen, standing at the fountain of the side they fight for.
+/// The champion on show on the title screen, standing in the court of their side.
 pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
     let jade = team is .Jade
-    let spot = if jade { sim.v2(27.0, 27.0) } else { sim.mirror(sim.v2(27.0, 27.0)) }
+    // In the middle of the court, with the bell behind.
+    let spot = heart_of(jade)
     let h = s.ground.at(spot)
-    let face: f32 = if jade { 0.785 } else { 0.785 - sim.PI }
+    let face = back_of(jade) + sim.PI
     let at = lift(spot, h)
-    // Look back at the keep past the champion's shoulder, with the champion right of centre.
+    // The champion stands right of centre, clear of the panel.
     let fwd = lift(sim.from_angle(face), 0.0)
-    let side = v3(0.0 - fwd.z, 0.0, fwd.x)
-    let eye = at.add(fwd.mul(4.9)).add(side.mul(0.9)).add(v3(0.0, 1.75, 0.0))
-    s.focus = at
-    s.cam = Camera.look(eye, at.add(side.mul(0.0 - 0.55)).add(v3(0.0, 1.35, 0.0)), 0.80)
+    s.portrait(at, fwd, 1.95 * hero_size(id))
+    s.dt = 0.0
+    s.last = s.time
     // Units other than buildings stay out of the picture.
-    let c = s.cam
     s.frame.put(M_TERRAIN, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
-    for p in s.ground.props { if c.sees(p.m.t, p.r, 105.0) { s.frame.put(p.mesh, p.m, p.col, p.glow, 0.0) } }
+    s.frame.put(M_RANGE, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
+    s.scenery()
+    mist(mut s.frame, s.cam, s.time)
     for u in w.units { if u.alive && u.kind is .Tower | .Citadel { draw_unit(mut s.frame, w, u, Mat.at(lift(u.pos, s.ground.at(u.pos))).rot_y(u.facing), s.time) } }
-    let team_c = team_color(team)
-    let k = hero_look(id, team_c)
-    let sway = std.f32.sin(s.time * 1.7) * 0.05 + 0.08
-    let p = Pose { lean: 0.0 - 0.02 + std.f32.sin(s.time * 1.8) * 0.02, ra: 0.75, ry: 0.35, re: 0.55, wp: if id == 1 { 0.0 - 0.2 } else { 0.55 }, la: 0.15, ly: 0.25, le: 0.35, rl: 0.14, ll: 0.0 - 0.12, twist: 0.12 }
-    let r = draw_body(mut s.frame, Mat.at(at).rot_y(face + 0.12), p, k, 0.0)
-    dress_hero(mut s.frame, id, r, k, sway, s.time, 0.0)
-    foot_ring(mut s.frame, at.add(v3(0.0, 0.05, 0.0)), 1.2, hero_glow(id), 0.7)
+    let base = Mat.at(at).rot_y(face + 0.12)
+    let u = sim.Unit {}
+    s.cast.step(0, id, u, sim.Move {}, base, s.time, sim.DT)
+    s.frame.rim = if jade { 1.0 } else { 2.0 }
+    s.cast.draw(mut s.frame, 0, id, base, team_color(team), 1.0, 1.0, 0.0)
+    s.frame.rim = 0.0
+    foot_ring(mut s.frame, at.add(v3(0.0, 0.06, 0.0)), 1.2, hero_glow(id), 0.45)
 }

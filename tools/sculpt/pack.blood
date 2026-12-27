@@ -1,0 +1,116 @@
+/// Squeezes models. See scene/unpack.blood, which reads this back.
+namespace tools.sculpt
+
+pub struct Packer { low: u64, range: u32, held: u8, many: u64, out: Vec<u8>, guess: Vec<u16> }
+
+pub fn Packer.new(columns: u64) -> Packer { Packer { low: 0, range: 0xffffffff, held: 0, many: 0, out: [], guess: Vec.filled<u16>(columns * 256, 1024) } }
+
+/// Sends the top byte on, once no carry can change it.
+priv fn Packer.shift(mut p: Packer) {
+    if p.low < 0xff000000 || p.low > 0xffffffff {
+        let carry = (p.low >> 32).to_u8()
+        if p.many > 0 {
+            p.out.push(((p.held.to_u32() + carry.to_u32()) & 255).to_u8())
+            for _ in 1..p.many { p.out.push(((255 + carry.to_u32()) & 255).to_u8()) }
+        }
+        p.held = (p.low >> 24 & 255).to_u8()
+        p.many = 0
+    }
+    p.many += 1
+    p.low = (p.low & 0xffffff) << 8
+}
+
+pub fn Packer.byte(mut p: Packer, column: u64, x: u8) {
+    let node: u64 = 1
+    let base = column * 256
+    for k in 0..8u32 {
+        let g = p.guess[base + node].to_u32()
+        let bound = (p.range >> scene.GUESS_BITS) * g
+        if (x.to_u32() >> (7 - k)) & 1 == 0 {
+            p.range = bound
+            p.guess[base + node] = (g + ((2048 - g) >> scene.GUESS_PACE)).to_u16()
+            node = node * 2
+        } else {
+            p.low += bound.to_u64()
+            p.range -= bound
+            p.guess[base + node] = (g - (g >> scene.GUESS_PACE)).to_u16()
+            node = node * 2 + 1
+        }
+        while p.range < 0x1000000 {
+            p.range = p.range << 8
+            p.shift()
+        }
+    }
+}
+
+/// Stores `x` as its step from `last`, both under 65536.
+pub fn Packer.word(mut p: Packer, column: u64, last: u32, x: u32) {
+    let up = (x + 0x10000 - last) & 0xffff
+    let z = if up < 0x8000 { up * 2 } else { (0x10000 - up) * 2 - 1 }
+    let high = z >> 8
+    p.byte(column, high.to_u8())
+    p.byte(column + 1 + std.num.min(high, 3).to_u64(), (z & 255).to_u8())
+}
+
+pub fn Packer.finish(move p: Packer) -> Vec<u8> {
+    for _ in 0..5u64 { p.shift() }
+    move p.out
+}
+
+/// The bytes of a model's file. See scene/asset.blood for their order.
+pub fn pack(a: scene.Asset) -> Vec<u8> {
+    let (low, high) = (v(1.0e9, 1.0e9, 1.0e9), v(-1.0e9, -1.0e9, -1.0e9))
+    for l in a.levels { for q in l.verts {
+        low = min3(low, v(q.x, q.y, q.z))
+        high = max3(high, v(q.x, q.y, q.z))
+    } }
+    let o = std.bytes.Bytes.new()
+    o.push_str("ABM3")
+    o.push_u32_le(a.levels.len().to_u32())
+    o.push_u32_le(a.maps.len().to_u32())
+    for x in [low.x, low.y, low.z, high.x, high.y, high.z] { o.push_u32_le(x.to_bits()) }
+    let mapped = a.maps.len() > 0
+    let size = max3(high.sub(low), v(0.0001, 0.0001, 0.0001))
+    for l in a.levels {
+        let p = Packer.new(scene.COLUMNS)
+        let was: [u32; 5] = [0; 5]
+        let old = scene.Point { x: 0.0, y: 0.0, z: 0.0, normal: [0; 4], color: [0; 4], surface: [0; 4], bones: [0; 4], weights: [0; 4] }
+        for q in l.verts {
+            let d = v(q.x, q.y, q.z).sub(low)
+            let place = [d.x / size.x, d.y / size.y, d.z / size.z]
+            for k in 0..3u64 {
+                let x = (sat(place[k]) * scene.STEPS + 0.5).to_u32()
+                p.word(k * 5, was[k], x)
+                was[k] = x
+            }
+            for k in 0..2u64 {
+                if mapped {
+                    let x = q.color[k * 2].to_u32() | q.color[k * 2 + 1].to_u32() << 8
+                    p.word(15 + k * 5, was[3 + k], x)
+                    was[3 + k] = x
+                } else { for j in 0..2u64 { p.byte(15 + k * 2 + j, q.color[k * 2 + j]) } }
+            }
+            for k in 0..4u64 {
+                p.byte(25 + k, ((q.normal[k].to_i32() - old.normal[k].to_i32()) & 255).to_u8())
+                p.byte(29 + k, q.surface[k] ^ old.surface[k])
+                p.byte(33 + k, q.bones[k] ^ old.bones[k])
+                p.byte(37 + k, ((q.weights[k].to_i32() - old.weights[k].to_i32()) & 255).to_u8())
+            }
+            old = q
+        }
+        // Corners count back from the newest vertex, which most often is the next one.
+        let next: u32 = 0
+        for k in 0..l.idx.len() {
+            p.word(41 + k % 3 * 5, 0, next - l.idx[k])
+            if l.idx[k] == next { next += 1 }
+        }
+        let bytes = p.finish()
+        for x in [l.verts.len().to_u32(), l.idx.len().to_u32(), bytes.len().to_u32()] { o.push_u32_le(x) }
+        o.push_bytes(bytes)
+    }
+    for m in a.maps {
+        for x in [m.kind, m.w, m.h, m.levels, m.blocks.len().to_u32()] { o.push_u32_le(x) }
+        o.push_bytes(m.blocks)
+    }
+    std.bytes.Bytes.into_vec(move o)
+}

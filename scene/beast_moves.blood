@@ -1,0 +1,135 @@
+/// How those of the jungle who go on two legs stand and fight: bandits, quick and crooked, and clay guardians,
+/// slow and heavy. The sleeper has a file of his own.
+namespace scene
+
+/// A heavy walk: `long` metres to a double step, one foot always down.
+priv fn beast_walk(stride: f32, long: f32) -> Stance {
+    let turn = stride / long
+    let (rx, ry, rh) = footfall(turn, long, 0.62, 0.13, 0.34)
+    let (lx, ly, lh) = footfall(turn + 0.5, long, 0.62, 0.13, 0.34)
+    let (s, c) = std.f32.sin_cos((turn - 0.31) * sim.TAU)
+    Stance {
+        // He sinks as each foot takes his weight, and rolls over it.
+        hips: v3(0.0, 0.885 - 0.030 * std.f32.cos(2.0 * std.f32.atan2(s, c) - 0.5), 0.060 * c), turn: v3(-0.24 * s, 0.10, 0.10 * c), chest: v3(0.42 * s, 0.16, -0.14 * c), look: v3(0.0, 0.10, 0.0)
+        foot_r: v3(rx, ry, 0.25), foot_l: v3(lx, ly, -0.25), step_r: sim.v2(-0.18, rh), step_l: sim.v2(0.18, lh), knees: sim.v2(0.25, 0.25)
+    }
+}
+
+pub fn beast_ready(kind: u64, luck: f32, time: f32) -> Stance {
+    let p = beast_rest(kind)
+    let lean = luck * 2.0 - 1.0
+    if kind == BEAST_CLAY {
+        // He hardly moves: a slow swell, as if the clay were breathing.
+        let b = std.f32.sin(time * 1.1 + luck * 40.0)
+        p.chest.y += 0.025 * b
+        p.palm.y += 0.010 * b
+        p.palm_r.y += 0.010 * b
+        p.look.x += 0.22 * std.f32.sin(time * 0.4 + luck * 20.0)
+        p.chest.x += 0.08 * lean
+        return p
+    }
+    let b = std.f32.sin(time * 2.4 + luck * 40.0)
+    p.hips = p.hips.add(v3(0.0, 0.014 * b - 0.03 * luck, 0.05 * std.f32.sin(time * 1.1 + luck * 23.0)))
+    p.chest = p.chest.add(v3(0.16 * lean, 0.03 * b, 0.0))
+    p.look.x += 0.30 * std.f32.sin(time * 0.8 + luck * 31.0)
+    // The blade weaves.
+    p.arms = p.arms.add(v3(0.03 * std.f32.sin(time * 1.9 + luck * 9.0), 0.04 * lean + 0.02 * b, 0.0))
+    p.aim.x += 0.25 * std.f32.sin(time * 1.5 + luck * 12.0)
+    p.foot_r.x -= 0.10 * luck
+    p.palm.y += 0.06 * lean
+    p
+}
+
+priv fn beast_run(kind: u64, stride: f32, luck: f32) -> Stance {
+    if kind == BEAST_CLAY {
+        let turn = stride / beast_scale(kind) + luck * 1.5
+        let swing = std.f32.sin((turn / 1.55 - 0.31) * sim.TAU)
+        return Stance { drop: 1.0, free: 1.0, palm_r: v3(0.20 - 0.24 * swing, 0.86, 0.58), palm: v3(0.20 + 0.24 * swing, 0.86, -0.58), elbows: sim.v2(1.0, 1.0), arms: v3(0.2, 0.9, 0.55), hold: sim.v2(0.0, 0.0), ..beast_walk(turn, 1.55) }
+    }
+    let turn = stride + luck * 3.4
+    let swing = std.f32.sin((turn / RUN_LONG - RUN_DOWN * 0.5) * sim.TAU)
+    // Bent low, the blade trailing out behind him.
+    let s = run_body(turn)
+    s.hips.y -= 0.04
+    s.chest.y += 0.14
+    s.look.y = 0.02
+    Stance { arms: v3(-0.12 - 0.14 * swing, 0.98, 0.50), aim: v3(2.60, -0.20 + 0.15 * swing, 0.0), hold: sim.v2(0.0, 0.3), elbows: sim.v2(1.1, 0.8), free: 1.0, palm: v3(0.28 + 0.26 * swing, 1.16, -0.32), ..s }
+}
+
+priv fn bandit_cut(which: u64, ready: Stance, at: f32, dur: f32, t: f32) -> Stance {
+    let feet = Stance { foot_r: v3(0.92, 0.10, 0.14), foot_l: v3(-0.14, 0.12, -0.24), step_r: sim.v2(-0.05, 0.0), step_l: sim.v2(0.95, 0.25), knees: sim.v2(0.25, 0.55), ..ready }
+    let (wind, hit, past): (Stance, Stance, Stance) = if which == 0 { (
+        // A hack from behind the head, thrown with the whole back.
+        Stance { hips: v3(-0.12, 0.84, 0.0), turn: v3(-0.45, -0.05, 0.0), chest: v3(-0.50, -0.20, 0.08), arms: v3(-0.10, 1.80, 0.34), aim: v3(-0.30, 2.45, 0.0), palm: v3(0.40, 1.40, -0.30), elbows: sim.v2(1.4, 1.0), ..ready },
+        Stance { hips: v3(0.50, 0.70, 0.0), turn: v3(0.45, 0.22, 0.0), chest: v3(0.35, 0.36, 0.0), look: v3(0.0, 0.10, 0.0), arms: v3(1.22, 1.20, 0.04), aim: v3(0.0, 0.02, 0.0), palm: v3(-0.12, 1.15, -0.48), ..feet },
+        Stance { hips: v3(0.52, 0.64, 0.0), turn: v3(0.60, 0.30, 0.0), chest: v3(0.45, 0.50, 0.0), look: v3(0.0, 0.05, 0.0), arms: v3(0.96, 0.74, -0.12), aim: v3(0.45, -0.70, 0.0), palm: v3(-0.16, 1.20, -0.46), ..feet },
+    ) } else { (
+        // Up from the hip with the back of the blade leading.
+        Stance { hips: v3(-0.10, 0.74, 0.0), turn: v3(-0.50, 0.20, 0.0), chest: v3(-0.60, 0.30, 0.0), arms: v3(-0.16, 0.82, 0.50), aim: v3(-2.20, -0.45, 1.9), palm: v3(0.36, 1.20, -0.25), ..ready },
+        Stance { hips: v3(0.48, 0.74, 0.0), turn: v3(0.35, 0.10, 0.0), chest: v3(0.35, 0.10, 0.0), look: v3(0.0, 0.10, 0.0), arms: v3(1.20, 1.18, 0.05), aim: v3(-0.05, 0.10, 1.9), palm: v3(-0.10, 1.10, -0.48), ..feet },
+        Stance { hips: v3(0.46, 0.82, 0.0), turn: v3(0.60, 0.0, 0.0), chest: v3(0.70, -0.10, 0.0), look: v3(0.05, 0.05, 0.0), arms: v3(0.62, 1.66, -0.30), aim: v3(1.25, 0.75, 1.9), palm: v3(-0.16, 1.05, -0.46), ..feet },
+    ) }
+    play([Beat { t: 0.0, s: ready }, Beat { t: at * 0.62, s: wind }, Beat { t: at, s: hit }, Beat { t: at + 0.10, s: past }, Beat { t: at + 0.28, s: past }, Beat { t: dur, s: ready }], t)
+}
+
+/// Both fists over his head and down, or one great swing. He is slow to start, and still when he has struck.
+priv fn clay_blow(which: u64, ready: Stance, at: f32, dur: f32, t: f32) -> Stance {
+    let feet = Stance { foot_r: v3(0.88, 0.10, 0.28), foot_l: v3(-0.10, 0.10, -0.32), step_r: sim.v2(-0.15, 0.0), step_l: sim.v2(0.60, 0.05), knees: sim.v2(0.35, 0.45), ..ready }
+    let (wind, hit, past): (Stance, Stance, Stance) = if which == 0 { (
+        Stance { hips: v3(-0.10, 0.90, 0.0), turn: v3(-0.10, -0.12, 0.0), chest: v3(0.0, -0.32, 0.0), look: v3(0.0, -0.10, 0.0), palm_r: v3(0.02, 2.06, 0.24), palm: v3(0.02, 2.06, -0.24), elbows: sim.v2(1.3, 1.3), ..ready },
+        Stance { hips: v3(0.50, 0.72, 0.0), turn: v3(0.05, 0.34, 0.0), chest: v3(0.05, 0.52, 0.0), look: v3(0.0, 0.10, 0.0), palm_r: v3(0.72, 1.74, 0.15), palm: v3(0.72, 1.74, -0.15), elbows: sim.v2(1.0, 1.0), ..feet },
+        Stance { hips: v3(0.52, 0.66, 0.0), turn: v3(0.05, 0.42, 0.0), chest: v3(0.05, 0.64, 0.0), look: v3(0.0, 0.05, 0.0), palm_r: v3(0.80, 1.52, 0.15), palm: v3(0.80, 1.52, -0.15), elbows: sim.v2(1.0, 1.0), ..feet },
+    ) } else { (
+        Stance { hips: v3(-0.10, 0.84, 0.0), turn: v3(-0.50, 0.05, 0.0), chest: v3(-0.65, 0.05, 0.0), look: v3(0.0, 0.10, 0.0), palm_r: v3(-0.24, 1.46, 0.84), palm: v3(0.46, 1.24, -0.28), elbows: sim.v2(1.6, 0.9), ..ready },
+        Stance { hips: v3(0.48, 0.74, 0.0), turn: v3(0.40, 0.14, 0.0), chest: v3(0.45, 0.22, 0.0), look: v3(0.0, 0.10, 0.0), palm_r: v3(0.62, 1.42, 0.68), palm: v3(-0.10, 1.10, -0.60), elbows: sim.v2(1.5, 0.9), ..feet },
+        Stance { hips: v3(0.48, 0.73, 0.0), turn: v3(0.65, 0.14, 0.0), chest: v3(0.80, 0.24, 0.0), look: v3(0.0, 0.10, 0.0), palm_r: v3(0.78, 1.32, 0.10), palm: v3(-0.16, 1.05, -0.58), elbows: sim.v2(1.5, 0.9), ..feet },
+    ) }
+    play([Beat { t: 0.0, s: ready }, Beat { t: at * 0.66, s: wind }, Beat { t: at * 0.80, s: wind }, Beat { t: at, s: hit }, Beat { t: at + 0.12, s: past }, Beat { t: at + 0.46, s: past }, Beat { t: dur, s: ready }], t)
+}
+
+/// How bright the light inside a clay guardian is: an ember at rest, a flare just before he strikes, and out as
+/// he dies.
+pub fn clay_light(u: sim.Unit, luck: f32, time: f32) -> f32 {
+    let calm = 0.34 + 0.10 * std.f32.sin(time * 1.7 + luck * 30.0)
+    match u.act {
+        .Light | .Heavy | .Skill => {
+            let at = u.act_dur * 0.42
+            calm + 1.9 * std.f32.smoothstep(at * 0.35, at * 0.92, u.act_t) * std.f32.smoothstep(at + 0.34, at + 0.02, u.act_t)
+        }
+        .Dead => calm * std.f32.smoothstep(0.9, 0.1, u.act_t)
+        _ => calm
+    }
+}
+
+/// How one of them stands at this moment. See `troop_pose` for `turn`, `luck` and `from`.
+pub fn beast_stance(kind: u64, u: sim.Unit, turn: u64, luck: f32, from: Stance, time: f32) -> Stance {
+    let ready = beast_ready(kind, luck, time)
+    let t = u.act_t
+    let (at, dur) = (u.act_dur * 0.42, u.act_dur)
+    let clay = kind == BEAST_CLAY
+    let p = match u.act {
+        .Idle | .Guard | .Dash => ready
+        .Run => beast_run(kind, u.stride, luck)
+        .Light | .Heavy | .Skill => if clay { clay_blow(turn % 2, ready, at, dur, t) } else { bandit_cut(turn % 2, ready, at, dur, t) }
+        .Dead if kind == BEAST_BANDIT && luck > 0.5 => { return troop_topple(from, if turn % 2 == 0 { 1.0 } else { -1.0 }, t) }
+        _ => {
+            let loose = if clay { Stance { drop: 1.0, palm_r: v3(0.10, 1.10, 0.72), palm: v3(0.10, 1.10, -0.72), free: 1.0, ..ready } } else { Stance { arms: v3(-0.05, 1.10, 0.62), aim: v3(-1.0, 0.3, 0.0), elbows: sim.v2(1.1, 1.0), palm: v3(0.18, 1.20, -0.55), ..ready } }
+            let lying = if clay { loose } else { Stance { arms: v3(0.06, 1.00, 0.52), aim: v3(0.0, 1.42, 1.57), elbows: sim.v2(0.9, 0.9), palm: v3(0.10, 1.12, -0.46), ..ready } }
+            let s = Manner { idle: ready, run: loose, guard: loose, loose, lying }.stance(u, from, time) ?? ready
+            if clay {
+                // His hands are empty, and he is too thick to lie as flat as a man.
+                s.drop = 1.0
+                if !(u.act is .Dead) { s.palm_r = loose.palm_r }
+                s.lift += 0.10 * sim.clampf(sim.fabs(s.whole.y), 0.0, 1.0)
+            }
+            return s
+        }
+    }
+    if u.since_hit < 0.28 {
+        let k = (1.0 - u.since_hit / 0.28) * (if clay { 0.25 } else if u.act is .Light { 0.5 } else { 1.0 })
+        p.chest = p.chest.add(v3(0.25 * k * (if luck > 0.5 { 1.0 } else { -1.0 }), -0.35 * k, 0.0))
+        p.hips.x -= 0.05 * k
+    }
+    let over: f32 = if clay { 0.26 } else { 0.18 }
+    if t < over { from.unwound(p).mix(p, eased(t / over)) } else { p }
+}

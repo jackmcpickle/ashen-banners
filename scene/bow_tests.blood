@@ -1,0 +1,20 @@
+/// Bows, bent and strung.
+namespace scene
+
+test "a drawn string meets the hand, its halves still reach the tips, and the arrow goes when it is loosed" {
+    let b = Bow { bend: 0.09, tip: v3(0.61, 0.13, 0.0), nock: 0.15, arrow_at: v3(-0.4, 2.75, 0.0), limbs: 28, cords: 30, arrow: 32 }
+    let s = Stance { arms: v3(0.56, 1.45, -0.05), aim: v3(0.0, 1.50, 0.0), hold: sim.v2(-0.3, 0.0), drop: 1.0, palm_r: v3(0.18, 1.55, 0.03) }
+    let bones = s.solve()
+    b.string(mut bones, Build {}, 1.0, true)
+    let first = first_place(B_WEAPON)
+    let palm = bones[B_ARM_R + 3].point(first_place(B_ARM_R + 3).point(v3(0.030, -0.145, -0.030)))
+    for k in 0..2u64 {
+        let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+        assert bones[b.cords + k].point(first.point(v3(0.0, b.nock, 0.0))).sub(palm).length() < 0.001
+        let tip = first.point(v3(side * b.tip.x, b.tip.y, 0.0))
+        assert bones[b.cords + k].point(tip).sub(bones[b.limbs + k].point(tip)).length() < 0.001
+    }
+    assert bones[b.arrow].point(b.arrow_at).sub(palm).length() < 0.001
+    b.string(mut bones, Build {}, 0.0, false)
+    assert bones[b.arrow].x.length() == 0.0
+}

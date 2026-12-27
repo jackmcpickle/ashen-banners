@@ -1,0 +1,137 @@
+/// The leaf sheet that trees and bushes wear: four cells, each a spray to be cut out along its edge, or
+/// bark. The last cell is half bark, half willow. Colours are pale and neutral, since every tree brings its own.
+namespace tools.sculpt
+
+/// A place on the sheet, `u` and `w` 0..1. Cells, by row: a broadleaf spray and a fir frond, then maple
+/// leaves, and bark beside hanging willow.
+priv fn leaves_at(u: f32, w: f32) -> Speck {
+    let (x, y) = (fract(u * 2.0) * 2.0 - 1.0, fract(w * 2.0) * 2.0 - 1.0)
+    match (if u < 0.5 { 0u64 } else { 1 }) + (if w < 0.5 { 0u64 } else { 2 }) {
+        0 => spray_at(x, y), 1 => frond_at(x, y), 2 => maple_at(x, y), _ => if x < 0.0 { bark_at(x * 2.0 + 1.0, y) } else { withy_at(x * 2.0 - 1.0, y) }
+    }
+}
+
+priv fn bare() -> Speck { Speck { h: 0.0, col: v(0.70, 0.70, 0.62), a: 0.0 } }
+
+/// Leaves overlapping round a hub, thinning toward the rim.
+priv fn spray_at(x: f32, y: f32) -> Speck {
+    let best = bare()
+    let top: f32 = -1.0
+    for k in 0..84i32 {
+        let t = (k.to_f32() + 0.5) / 84.0
+        if t > 0.55 && dice(k, 1, 301) < 0.22 { continue }
+        let a = k.to_f32() * 2.39996 + (dice(k, 2, 301) - 0.5) * 0.7
+        let d = std.f32.sqrt(t) * 0.74
+        let turn = a + (dice(k, 3, 301) - 0.5) * 1.5
+        let (s, c) = std.f32.sin_cos(turn)
+        let (dx, dy) = (x - std.f32.cos(a) * d, y - std.f32.sin(a) * d)
+        let long = 0.27 + dice(k, 4, 301) * 0.10
+        let along = (dx * c + dy * s) / long + 0.5
+        if along <= 0.0 || along >= 1.0 { continue }
+        let across = (dy * c - dx * s) / long
+        let half = 0.23 * std.f32.sin(std.f32.exp(std.f32.ln(along) * 0.80) * sim.PI)
+        if ab(across) > half { continue }
+        // Which lies on top is chance, though outer ones tend to lie lower.
+        let z = dice(k, 5, 301) + (1.0 - t) * 0.5
+        if z <= top { continue }
+        top = z
+        let rib = step(0.030, 0.0, ab(across)) * 0.10
+        let fold: f32 = if across > 0.0 { 0.06 } else { -0.05 }
+        let tone = 0.56 + z * 0.22 + along * 0.12 + rib + fold
+        best = Speck { h: 0.0, col: v(0.96, 1.0, 0.82).mix(v(1.0, 0.98, 0.70), dice(k, 6, 301)).mul(tone), a: 1.0 }
+    }
+    best
+}
+
+/// A fir frond along x, root at the left: side twigs that shorten toward the tip, combed with needles.
+priv fn frond_at(x: f32, y: f32) -> Speck {
+    let best = bare()
+    let top: f32 = -1.0
+    for k in 0..27i32 {
+        // The last is the stem itself.
+        let stem = k == 26
+        let side: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+        let t = if stem { 0.0 } else { (k / 2).to_f32() / 13.0 }
+        let from = -0.96 + t * 1.62
+        let long = if stem { 1.90 } else { (0.98 - t * 0.66) * (0.66 + dice(k, 1, 311) * 0.46) * (0.62 + step(0.0, 0.16, t) * 0.38) }
+        let (s, c) = std.f32.sin_cos(if stem { 0.0 } else { side * (0.98 - t * 0.25 + (dice(k, 2, 311) - 0.5) * 0.18) })
+        let (dx, dy) = (x - from, y)
+        let along = (dx * c + dy * s) / long
+        if along < 0.0 || along > 1.0 { continue }
+        let across = dy * c - dx * s
+        // Needles sweep forward from the twig, each its own length, with some gone.
+        let at = (along * long - ab(across) * 0.80) * 33.0 + dice(k, 3, 311)
+        let one = std.f32.floor(at).to_i32() * 2 + (if across > 0.0 { 1 } else { 0 })
+        let reach = 0.135 * (1.0 - along * along * along * 0.70) * (0.52 + dice(one, k, 313) * 0.62)
+        if ab(across) > reach { continue }
+        let comb = ab(fract(at) - 0.5) * 2.0
+        let needle = comb < 0.80 - ab(across) / reach * 0.45 && dice(k, one, 315) > 0.07
+        if !needle && ab(across) > 0.013 { continue }
+        let z = dice(k, 4, 311) + along * 0.3
+        if z <= top { continue }
+        top = z
+        let tone = 0.58 + z * 0.22 + ab(across) / reach * 0.14 - comb * 0.08
+        best = Speck { h: 0.0, col: if ab(across) < 0.012 { v(0.70, 0.56, 0.42).mul(0.8) } else { v(0.94, 1.0, 0.92).mul(tone) }, a: 1.0 }
+    }
+    best
+}
+
+/// Maple leaves, seven-pointed, in a loose handful.
+priv fn maple_at(x: f32, y: f32) -> Speck {
+    let best = bare()
+    let top: f32 = -1.0
+    for k in 0..34i32 {
+        let t = (k.to_f32() + 0.5) / 34.0
+        if t > 0.6 && dice(k, 1, 317) < 0.20 { continue }
+        let a = k.to_f32() * 2.39996
+        let d = std.f32.sqrt(t) * 0.74
+        let (dx, dy) = (x - std.f32.cos(a) * d, y - std.f32.sin(a) * d)
+        let size = 0.21 + dice(k, 2, 317) * 0.06
+        let r = len2(dx, dy) / size
+        if r > 1.0 { continue }
+        let turn = sim.wrap_angle(sim.v2(dx, dy).angle() - a - (dice(k, 3, 317) - 0.5) * 1.6)
+        // Points at sevenths of a turn, the one at the stalk missing.
+        let lobe = ab(fract(turn / sim.TAU * 7.0 + 0.5) - 0.5) * 2.0
+        let edge = (1.0 - lobe * 0.66) * (0.66 + 0.34 * std.f32.cos(turn * 0.5))
+        if r > edge { continue }
+        let z = dice(k, 4, 317) + (1.0 - t) * 0.4
+        if z <= top { continue }
+        top = z
+        best = Speck { h: 0.0, col: v(1.0, 0.94, 0.88).mul(0.58 + z * 0.24 + step(0.10, 0.0, lobe) * 0.10 + r * 0.06), a: 1.0 }
+    }
+    best
+}
+
+/// Bark with long furrows, running along y. It fills its cell and beyond, so that nothing shows at the join.
+priv fn bark_at(x: f32, y: f32) -> Speck {
+    let (u, w) = (x * 0.5 + 0.5, y * 0.5 + 0.5)
+    let furrow = 1.0 - ab(loop_noise(u * 9.0 + loop_noise(u * 4.0, w * 5.0, 4, 331) * 1.4, w * 3.0, 9, 333) * 2.0 - 1.0)
+    let grit = loop_rough(u, w, 24, 3, 337)
+    Speck { h: 0.0, col: v(0.98, 0.95, 0.92).mul(0.50 + (1.0 - step(0.72, 0.98, furrow)) * 0.26 + grit * 0.26), a: 1.0 }
+}
+
+/// Willow withies that hang from the cell's top edge, each set with narrow leaves, ending at their own heights.
+priv fn withy_at(x: f32, y: f32) -> Speck {
+    let best = bare()
+    let top: f32 = -1.0
+    let fall = y * 0.5 + 0.5
+    for k in 0..7i32 {
+        let long = 0.62 + dice(k, 1, 341) * 0.36
+        let mid = -0.72 + k.to_f32() * 0.24 + (dice(k, 2, 341) - 0.5) * 0.14 + std.f32.sin(fall * 4.0 + dice(k, 3, 341) * 6.0) * 0.05
+        let across = x - mid
+        if fall < 0.015 || fall > long || ab(across) > 0.24 { continue }
+        let side: i32 = if across > 0.0 { 1 } else { 0 }
+        // The cell is a quarter as wide as it is tall, so a leaf's slant is in both measures.
+        let at = (fall - ab(across) * 0.16) * 26.0 + side.to_f32() * 0.5 + dice(k, 4, 341)
+        let one = std.f32.floor(at).to_i32()
+        let reach = 0.20 * (0.60 + dice(one * 2 + side, k, 343) * 0.50) * (1.0 - fall / long * 0.45)
+        let s = ab(across) / reach
+        let leaf = s < 1.0 && ab(fract(at) - 0.5) < 0.40 * std.f32.sin((0.12 + s * 0.88) * sim.PI)
+        if !leaf && ab(across) > 0.016 { continue }
+        let z = dice(one, k, 345)
+        if z <= top { continue }
+        top = z
+        best = Speck { h: 0.0, col: v(0.98, 1.0, 0.80).mul(0.62 + z * 0.24 + s * 0.10), a: 1.0 }
+    }
+    best
+}

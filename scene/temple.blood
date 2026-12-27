@@ -1,0 +1,259 @@
+/// The Temple of the Last Bell: the kit for the court inside each fortress. The great bell under its
+/// pavilion is what the sim calls the citadel, and falls when that does. Both sides build alike; cloth
+/// and roof ridges take the instance's colour, and every lamp burns amber.
+namespace scene
+
+const LACQUER: V3 = V3 { x: 0.270, y: 0.042, z: 0.026 }
+const PAVE: V3 = V3 { x: 0.215, y: 0.220, z: 0.245 }
+/// Where the bell's mouth hangs, over the top step of the dais.
+const BELL_Y: f32 = 1.95
+const DAIS: f32 = 0.96
+
+/// The round dais: three broad steps all the way round, so that nobody needs a stair.
+priv fn dais(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    let n: u64 = if close { 40 } else { 16 }
+    for (r, y) in [(3.72f32, 0.0f32), (3.32, 0.32), (2.95, 0.64)] {
+        m.own(PAVE.mul(0.92), STONE)
+        m.drum(o, r, r - 0.02, y - (if y == 0.0 { 0.5 } else { 0.0 }), y + 0.25, n, true)
+        m.own(PAVE.mul(1.25), STONE)
+        m.drum(o, r + 0.05, r + 0.02, y + 0.23, y + 0.32, n, true)
+    }
+    if !close { return }
+    // Pillar feet.
+    m.own(PAVE.mul(1.35), STONE)
+    for (x, z) in pillars() { m.loft(o.move_by(x, DAIS, z), [ring(-0.02, 0.30, 0.30), ring(0.10, 0.31, 0.31), ring(0.20, 0.24, 0.24)], 12) }
+}
+
+/// Twelve pillars in four clusters of three, open in the middle of each side.
+priv fn pillars() -> [(f32, f32); 12] {
+    let (a, b) = (1.88f32, 1.18f32)
+    [(a, a), (a, b), (b, a), (-a, a), (-a, b), (-b, a), (a, -a), (a, -b), (b, -a), (-a, -a), (-a, -b), (-b, -a)]
+}
+
+/// Pillars, beams and the two swept roofs.
+priv fn pavilion(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    let top: f32 = 5.55
+    for (x, z) in pillars() {
+        m.own(LACQUER, WOODEN)
+        m.pipe(o.move_by(x, 0.0, z), 0.185, 0.165, DAIS, top, if close { 12 } else { 5 })
+        if !close { continue }
+        m.own(GILT, METAL)
+        for y in [DAIS + 0.20, 2.05f32, 4.75] { m.pipe(o.move_by(x, 0.0, z), 0.205, 0.198, y, y + 0.15, 12) }
+    }
+    for k in 0..4u64 {
+        let f = o.rot_y(k.to_f32() * sim.PI * 0.5)
+        m.own(LACQUER.mul(0.85), WOODEN)
+        m.block(f.move_by(1.88, 0.0, 0.0), 0.11, 2.30, 4.95, 5.25, 1.0, 1.0)
+        m.block(f.move_by(1.88, 0.0, 0.0), 0.16, 2.45, 5.42, 5.72, 1.0, 1.0)
+        if !close { continue }
+        m.own(GILT.mul(0.9), METAL)
+        m.slab(f.move_by(2.02, 0.0, 0.0), 0.030, 0.62, 5.00, 5.52, 0.03)
+        for s in [-1.0f32, 1.0] {
+            wall_curl(mut m, f.move_by(2.06, 5.26, s * 0.30).rot_y(sim.PI * 0.5), 0.20, s, 0.24)
+            // Brackets that carry the eaves, stepped outward.
+            for z in [0.62f32, 1.53, 2.15] { for j in 0..3u64 {
+                m.own(if j == 1 { GILT.mul(0.75) } else { LACQUER.mul(1.15) }, WOODEN)
+                m.block(f.move_by(2.00 + j.to_f32() * 0.24, 5.50 + j.to_f32() * 0.13, s * z), 0.20, 0.075, 0.0, 0.12, 1.0, 1.0)
+            } }
+            // Cloth between the pillars of a cluster.
+            m.tint(1.0, CLOTH)
+            m.blade(f.move_by(1.90, 4.92, s * 1.53).rot_y(sim.PI * 0.5), [v3(-0.19, 0.0, 0.0), v3(0.19, 0.0, 0.0), v3(0.19, -1.45, 0.0), v3(0.0, -1.75, 0.0), v3(-0.19, -1.45, 0.0)], 0.020)
+            hung_lamp(mut m, f.move_by(3.05, 5.30, s * 1.75))
+        }
+    }
+    // The beam and the chain that hold the bell.
+    m.own(LACQUER.mul(0.7), WOODEN)
+    m.block(o, 2.0, 0.17, 5.28, 5.62, 1.0, 1.0)
+    let from = m.verts.len()
+    roof(mut m, o, 3.75, 5.72, 7.05, 1.55, 0.80, if close { 13 } else { 0 })
+    m.own(v3(0.105, 0.040, 0.026), WOODEN)
+    m.block(o, 1.50, 1.50, 6.85, 7.75, 1.0, 1.0)
+    if close { for k in 0..4u64 { window(mut m, o.rot_y(k.to_f32() * sim.PI * 0.5).move_by(1.51, 0.0, 0.0), 1.05, 7.12, 7.58, 7) } }
+    roof(mut m, o, 2.55, 7.55, 9.40, 0.12, 0.62, if close { 9 } else { 0 })
+    slated(mut m, from)
+    m.own(GILT, METAL)
+    m.loft(o, [ring(9.25, 0.24, 0.24), ring(9.42, 0.30, 0.30), ring(9.54, 0.13, 0.13), ring(9.74, 0.21, 0.21), ring(9.90, 0.12, 0.12), ring(10.25, 0.0, 0.0)], if close { 12 } else { 5 })
+}
+
+/// A hexagonal hanging lantern; `at` is where its cord is tied.
+priv fn hung_lamp(mut m: Mesh, at: Mat) {
+    m.own(IRON, METAL)
+    m.pipe(at, 0.010, 0.010, -0.30, 0.45, 3)
+    m.lamp(v3(0.95, 0.50, 0.14))
+    m.drum(at, 0.115, 0.145, -0.74, -0.40, 6, false)
+    m.own(GILT.mul(0.7), METAL)
+    m.drum(at, 0.20, 0.03, -0.41, -0.28, 6, false)
+    m.drum(at, 0.10, 0.14, -0.80, -0.73, 6, false)
+}
+
+/// What is left standing when the bell has fallen: broken pillars, and roof timbers across the steps.
+priv fn wreck(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    let rng = sim.Rng.new(431)
+    for (x, z) in pillars() {
+        let tall = rng.span(0.5, 2.7)
+        let at = o.move_by(x, DAIS, z).rot_z(rng.span(-0.10, 0.10)).rot_x(rng.span(-0.10, 0.10))
+        m.own(LACQUER.mul(0.8), WOODEN)
+        m.pipe(at, 0.185, 0.175, 0.0, tall, if close { 10 } else { 5 })
+        // Splintered ends.
+        m.own(v3(0.250, 0.150, 0.085), WOODEN)
+        for k in 0..4u64 {
+            let a = k.to_f32() * 1.57 + 0.4
+            m.drum(at.move_by(std.f32.cos(a) * 0.09, tall - 0.04, std.f32.sin(a) * 0.09), 0.080, 0.0, 0.0, rng.span(0.15, 0.50), 4, false)
+        }
+    }
+    for k in 0..7u64 {
+        let a = k.to_f32() * 0.898 + 0.3
+        let d = 1.9 + (k % 3).to_f32() * 0.35
+        let at = o.move_by(std.f32.cos(a) * d, 1.10 + (k % 2).to_f32() * 0.22, std.f32.sin(a) * d).rot_y(a * 1.9).rot_z(rng.span(-0.28, 0.28))
+        m.own(LACQUER.mul(rng.span(0.5, 0.9)), WOODEN)
+        m.block(at.rot_z(sim.PI * 0.5), 0.12, 0.12, -1.2, 1.1, 1.0, 1.0)
+    }
+    // Slabs of roof that came down whole, tiles up.
+    for k in 0..4u64 {
+        let a = k.to_f32() * 1.57 + 0.75
+        let at = o.move_by(std.f32.cos(a) * 2.35, 1.02, std.f32.sin(a) * 2.35).rot_y(-a).rot_z(-0.46 + (k % 2).to_f32() * 0.14)
+        m.own(SLATE.mul(1.1), ROOF)
+        m.block(at, 0.95, 1.15, -0.05, 0.06, 1.0, 1.0)
+        m.own(SLATE.mul(0.7), ROOF)
+        if close { for j in 0..6u64 { m.tube(at, [v3(-0.95, 0.09, (j.to_f32() - 2.5) * 0.40), v3(0.95, 0.09, (j.to_f32() - 2.5) * 0.40)], [0.055, 0.055], 5) } }
+        m.tint(1.0, ROOF)
+        m.tube(at, [v3(-0.98, 0.09, 1.18), v3(0.0, 0.10, 1.18), v3(0.98, 0.22, 1.20)], [0.09, 0.09, 0.05], if close { 6 } else { 3 })
+    }
+}
+
+/// A stone lantern on a tall square pedestal, under a small bronze roof.
+priv fn court_lamp(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    m.own(PAVE.mul(1.15), STONE)
+    m.slab(o, 0.40, 0.40, -0.4, 0.16, 0.04)
+    m.block(o, 0.30, 0.30, 0.16, 1.05, 0.90, 0.90)
+    m.slab(o, 0.36, 0.36, 1.05, 1.18, 0.03)
+    m.lamp(v3(1.0, 0.54, 0.15))
+    m.block(o, 0.215, 0.215, 1.20, 1.66, 1.08, 1.08)
+    m.own(v3(0.120, 0.082, 0.040), METAL)
+    if close {
+        for k in 0..4u64 {
+            let f = o.rot_y(k.to_f32() * sim.PI * 0.5)
+            m.block(f.move_by(0.235, 0.0, 0.235), 0.026, 0.026, 1.18, 1.68, 1.0, 1.0)
+            m.block(f.move_by(0.240, 0.0, 0.0), 0.012, 0.012, 1.18, 1.68, 1.0, 1.0)
+            m.block(f.move_by(0.238, 1.43, 0.0), 0.012, 0.225, -0.012, 0.012, 1.0, 1.0)
+            let out: Vec<V3> = []
+            for j in 0..4u64 { for i in 0..5u64 { out.push(f.point(slope(0.47, 1.66, 2.02, 0.05, 0.12, i.to_f32() * 0.5 - 1.0, j.to_f32() / 3.0))) } }
+            m.sheet(out, 5, false, v3(0.0, 0.0, 0.0))
+            m.tri(f.point(v3(0.47, 1.74, 0.47)), f.point(v3(0.47, 1.74, -0.47)), f.point(v3(0.0, 1.64, 0.0)), v3(0.0, 9.0, 0.0))
+        }
+        m.own(GILT, METAL)
+        m.loft(o, [ring(1.99, 0.055, 0.055), ring(2.06, 0.085, 0.085), ring(2.15, 0.045, 0.045), ring(2.24, 0.0, 0.0)], 8)
+    } else { m.block(o, 0.47, 0.47, 1.68, 2.05, 0.12, 0.12) }
+}
+
+/// Fallen maple leaves, three metres across, each a flat five-pointed star.
+priv fn fallen_leaves(mut m: Mesh) {
+    let rng = sim.Rng.new(709)
+    for k in 0..30u64 {
+        let a = k.to_f32() * 2.39996
+        let d = std.f32.sqrt(k.to_f32() / 30.0) * 1.6 * rng.span(0.7, 1.1)
+        let c = v3(std.f32.cos(a) * d, rng.span(0.056, 0.070), std.f32.sin(a) * d)
+        let r = rng.span(0.055, 0.095)
+        let turn = rng.span(0.0, 6.0)
+        m.tint(rng.span(0.65, 1.25), LEAF)
+        let mid = m.vert(c, v3(0.0, 1.0, 0.0))
+        for j in 0..5u64 {
+            let b = turn + j.to_f32() * 1.2566
+            let p = m.vert(c.add(v3(std.f32.cos(b - 0.36) * r * 0.42, 0.0, std.f32.sin(b - 0.36) * r * 0.42)), v3(0.0, 1.0, 0.0))
+            let q = m.vert(c.add(v3(std.f32.cos(b) * r, 0.008, std.f32.sin(b) * r)), v3(0.0, 1.0, 0.0))
+            let s = m.vert(c.add(v3(std.f32.cos(b + 0.36) * r * 0.42, 0.0, std.f32.sin(b + 0.36) * r * 0.42)), v3(0.0, 1.0, 0.0))
+            for i in [mid, q, p, mid, s, q] { m.idx.push(i) }
+        }
+    }
+}
+
+/// A hall 7 m along z and 2 m deep that backs against a wall, facing +x: a plinth, pillars, lit doors with
+/// carved roundels, and a slate roof.
+priv fn hall(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    m.own(PAVE.mul(1.15), STONE)
+    m.slab(o, 0.95, 3.46, 0.0, 0.51, 0.03)
+    m.own(v3(0.120, 0.042, 0.028), WOODEN)
+    m.block(o.move_by(-0.30, 0.0, 0.0), 0.62, 3.25, 0.50, 3.35, 1.0, 1.0)
+    for k in 0..6u64 {
+        let z = (k.to_f32() - 2.5) * 1.25
+        m.own(LACQUER, WOODEN)
+        m.pipe(o.move_by(0.70, 0.0, z), 0.125, 0.115, 0.50, 3.25, if close { 10 } else { 4 })
+        if !close { continue }
+        m.own(GILT, METAL)
+        for y in [0.55f32, 2.80] { m.pipe(o.move_by(0.70, 0.0, z), 0.145, 0.140, y, y + 0.11, 10) }
+    }
+    for k in 0..5u64 {
+        let z = (k.to_f32() - 2.0) * 1.25
+        window(mut m, o.move_by(0.33, 0.0, z), 0.46, 0.72, 2.55, if close { 4 } else { 1 })
+        if !close { continue }
+        m.own(GILT, METAL)
+        m.drum(o.move_by(0.37, 1.62, z).rot_z(-sim.PI * 0.5), 0.25, 0.22, 0.0, 0.04, 14, true)
+        wall_curl(mut m, o.move_by(0.42, 1.62, z).rot_y(sim.PI * 0.5), 0.17, 1.0, 0.24)
+        if k % 2 == 0 { hung_lamp(mut m, o.move_by(1.05, 2.95, z)) }
+    }
+    m.own(LACQUER.mul(0.8), WOODEN)
+    m.block(o.move_by(0.70, 0.0, 0.0), 0.10, 3.35, 3.00, 3.28, 1.0, 1.0)
+    let from = m.verts.len()
+    roof(mut m, o.scale(1.0, 1.0, 2.55), 1.62, 3.28, 4.85, 0.16, 0.36, if close { 13 } else { 0 })
+    slated(mut m, from)
+    m.tint(1.0, ROOF)
+    m.tube(o, [v3(0.0, 5.18, -0.85), v3(0.0, 4.92, -0.45), v3(0.0, 4.92, 0.45), v3(0.0, 5.18, 0.85)], [0.05, 0.13, 0.13, 0.05], if close { 7 } else { 4 })
+}
+
+/// Five steps up the terrace, 3.4 m wide along z, climbing toward -x from a metre out, between carved
+/// cheeks.
+priv fn court_stair(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    let rise = TERRACE_Y / 5.0
+    for j in 0..5u64 {
+        m.own(PAVE.mul(1.05 + (j * 5 % 3).to_f32() * 0.07), STONE)
+        m.block(o.move_by(0.38 - j.to_f32() * 0.10, 0.0, 0.0), 0.50 - j.to_f32() * 0.10, 1.70, if j == 0 { -0.3 } else { j.to_f32() * rise - 0.02 }, (j + 1).to_f32() * rise + 0.004, 1.0, 1.0)
+    }
+    for s in [-1.0f32, 1.0] {
+        m.own(PAVE.mul(1.25), STONE)
+        m.block(o.move_by(0.0, 0.0, s * 1.86), 0.12, 0.16, -0.3, TERRACE_Y + 0.34, 1.0, 1.0)
+        m.tube(o.scale(1.0, 1.0, 0.70), [v3(-0.10, 1.04, s * 2.657), v3(0.22, 0.86, s * 2.657), v3(0.56, 0.52, s * 2.657), v3(0.82, 0.30, s * 2.657), v3(0.95, 0.22, s * 2.657)], [0.20, 0.21, 0.22, 0.23, 0.20], if close { 8 } else { 4 })
+        m.block(o.move_by(0.40, 0.0, s * 1.86), 0.42, 0.15, -0.3, 0.22, 1.0, 1.0)
+        if close { wall_curl(mut m, o.move_by(0.90, 0.24, s * 2.02), 0.17, 1.0, 0.24) }
+    }
+}
+
+/// A balustrade post with a lotus bud, 1.1 m high. `K_RAIL` runs between two of them.
+priv fn bud_post(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    m.own(PAVE.mul(1.2), STONE)
+    m.slab(o, 0.19, 0.19, -0.3, 0.72, 0.03)
+    m.slab(o, 0.23, 0.23, 0.70, 0.80, 0.025)
+    m.own(v3(0.260, 0.180, 0.085), METAL)
+    m.loft(o, [ring(0.80, 0.08, 0.08), ring(0.86, 0.15, 0.15), ring(0.95, 0.165, 0.165), ring(1.05, 0.10, 0.10), ring(1.16, 0.0, 0.0)], if close { 12 } else { 5 })
+}
+
+/// The Last Bell under its pavilion. `fell` is how long ago it broke, below 0 while it still hangs.
+pub fn draw_bell(mut f: Frame, base: Mat, team: V3, time: f32, fell: f32, flash: f32) {
+    let plain = v3(1.0, 1.0, 1.0)
+    f.put_model(KIT_BASE + K_DAIS, [bone(base)], plain, 1.0, 0.0, flash)
+    if fell < 0.0 {
+        f.put_model(KIT_BASE + K_PAVILION, [bone(base)], team, 1.0, 0.0, flash)
+        // It stirs a little, and more when struck.
+        let sway = std.f32.sin(time * 1.1) * (0.012 + flash * 0.12)
+        f.put_model(KIT_BASE + K_BELL, [bone(base.move_by(0.0, 5.05, 0.0).rot_z(sway).move_by(0.0, BELL_Y - 5.05, 0.0))], plain, 1.0, 0.0, flash)
+        f.light(base.point(v3(0.0, 4.6, 0.0)), 2.2, v3(1.5, 0.78, 0.26))
+        return
+    }
+    // The bell drops, strikes the dais and rolls onto its side; the roof follows a moment later.
+    let land: f32 = 0.42
+    let drop = sim.fmin(fell / land, 1.0)
+    let roll = std.f32.smoothstep(land, land + 0.75, fell)
+    let y = sim.mix(BELL_Y, DAIS, drop * drop) + roll * 0.62
+    let rock = std.f32.sin(sim.fmax(fell - land - 0.6, 0.0) * 7.0) * std.f32.exp(sim.fmin(land + 0.6 - fell, 0.0) * 2.6) * 0.10
+    let at = base.rot_y(0.5).move_by(roll * 0.75, y, 0.0).rot_z(-roll * 1.02 + rock)
+    f.put_model(KIT_BASE + (if fell < land { K_BELL } else { K_BELL_BROKEN }), [bone(at)], plain, 1.0, 0.0, 0.0)
+    let sink = std.f32.smoothstep(0.25, 0.95, fell)
+    if sink < 1.0 { f.put_model(KIT_BASE + K_PAVILION, [bone(base.move_by(0.0, -sink * 4.2, 0.0).rot_z(sink * 0.16).scale(1.0, 1.0 - sink * 0.35, 1.0))], team, 1.0 - sink * sink, 0.0, 0.0) }
+    if sink > 0.3 { f.put_model(KIT_BASE + K_WRECK, [bone(base.move_by(0.0, (sink - 1.0) * 2.0, 0.0))], team, 1.0, 0.0, 0.0) }
+}

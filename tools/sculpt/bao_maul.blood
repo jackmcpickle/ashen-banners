@@ -1,0 +1,95 @@
+/// Bao Tie's siege maul. It lies along +X with its head at the far end. The faces that strike look along
+/// Y, and all four sides wear an ox's head: upright along the haft on the broad sides, across it on the others.
+namespace tools.sculpt
+
+const BAO_BUTT: f32 = -0.360
+/// The middle of the head, and half its size.
+const BAO_BLOCK: scene.V3 = scene.V3 { x: 0.780, y: 0.0, z: 0.0 }
+const BAO_HALF: scene.V3 = scene.V3 { x: 0.205, y: 0.275, z: 0.205 }
+
+fn bao_haft() -> Raw {
+    let thick = SHAFT * BAO_HAND
+    let m = solid(Room { lo: v(BAO_BUTT - 0.100, -0.085, -0.085), hi: v(0.600, 0.085, 0.085), cell: 0.0034, slack: 1.6 }, { p =>
+        let r = bao_len(p.y, p.z)
+        let a = std.f32.atan2(p.z, p.y)
+        // Bound in broad strips of leather.
+        let wind = (p.x + a * 0.0075) / 0.0470
+        let k = wind - std.f32.floor(wind)
+        let d = hi(r - thick + 0.0030 * step(0.12, 0.0, lo(k, 1.0 - k)), hi(p.x - 0.590, BAO_BUTT - p.x))
+        for c in [[-0.262f32, 0.018], [0.030, 0.020], [0.330, 0.030]] { d = join(d, rim(r - thick - 0.0085, ab(p.x - c[0]) - c[1], 0.004)) }
+        // The collar that the head sits on, in three steps.
+        d = join(d, rim(r - 0.056, ab(p.x - 0.545) - 0.045, 0.006))
+        d = join(d, rim(r - 0.071, ab(p.x - 0.566) - 0.016, 0.005))
+        // A ring at the butt, to hang it by.
+        d = join(d, rim(r - thick - 0.0090, ab(p.x - BAO_BUTT - 0.012) - 0.026, 0.004))
+        join(d, ring(v(p.x - BAO_BUTT + 0.046, p.z, p.y), 0.0390, 0.0135))
+    })
+    m.paint({ s =>
+        let (x, r) = (s.p.x, bao_len(s.p.y, s.p.z))
+        if x < BAO_BUTT + 0.039 || ab(x + 0.262) < 0.0185 || ab(x - 0.030) < 0.0205 || ab(x - 0.330) < 0.0305 || (x > 0.549 && r > 0.057) { return bao_gold(s) }
+        if x > 0.498 { return bao_iron(s) }
+        dull(v(0.062, 0.030, 0.018), s)
+    })
+    m.bind(scene.B_WEAPON)
+    m.care = 1.4
+    m.afar = 1.3
+    move m
+}
+
+/// The block: black iron planks, bound at both faces with iron bands and gold corners.
+priv fn bao_block(q: scene.V3, grow: f32) -> f32 {
+    // Its long edges are cut off broadly.
+    let (x, y, z) = (ab(q.x), ab(q.y), ab(q.z))
+    let sides = hi(hi(x - BAO_HALF.x, z - BAO_HALF.z), (x + z - BAO_HALF.x - BAO_HALF.z + 0.062) * 0.7071)
+    rim(sides - grow, y - BAO_HALF.y - grow * 0.6, 0.008)
+}
+fn bao_maul() -> Raw {
+    let m = solid(Room { lo: BAO_BLOCK.sub(v(0.250, 0.320, 0.250)), hi: BAO_BLOCK.add(v(0.250, 0.320, 0.250)), cell: 0.0050, slack: 1.7 }, { p =>
+        let q = p.sub(BAO_BLOCK)
+        let (x, y, z) = (ab(q.x), ab(q.y), ab(q.z))
+        let d = bao_block(q, 0.0)
+        // Seams between planks, and a sunk panel in each striking face.
+        for s in [-0.068f32, 0.068] { d = carve(d, block(v(hi(x, z) - 0.206, 0.0, lo(q.x + q.z, 9.0) - s), v(0.006, 0.6, 0.0022), 0.001), 0.003) }
+        d = carve(d, block(v(q.x, y - BAO_HALF.y, q.z), v(0.138, 0.011, 0.138), 0.003), 0.003)
+        // Bands round both ends.
+        let band = hi(bao_block(q, 0.0130), 0.0 - (y - BAO_HALF.y + 0.066))
+        d = join(d, hi(band, BAO_HALF.y - 0.070 - y))
+        // Corner pieces lap over the bands.
+        let corner = hi(bao_block(q, 0.0225), hi(BAO_HALF.y - 0.074 - y, 0.302 - x - z))
+        d = join(d, corner)
+        hi(d, 0.0 - block(v(q.x, y - BAO_HALF.y - 0.020, q.z), v(0.140, 0.022, 0.140), 0.002))
+    })
+    m.paint({ s =>
+        let q = s.p.sub(BAO_BLOCK)
+        let (x, y, z) = (ab(q.x), ab(q.y), ab(q.z))
+        let on = bao_block(q, 0.0)
+        if on > 0.0135 && x + z > 0.3005 && y > BAO_HALF.y - 0.0745 { return bao_gold(s) }
+        // A bright line along the inner rim of each band.
+        if on > 0.004 && ab(y - BAO_HALF.y + 0.061) < 0.0060 { return bao_gold(s) }
+        let i = bao_iron(s)
+        i.col = i.col.mul(if on > 0.004 { 1.30 } else { 0.95 })
+        i
+    })
+    for sx in [-1.0f32, 1.0] { for sy in [-1.0f32, 1.0] { for sz in [-1.0f32, 1.0] { for w in 0..2u64 {
+        // Rivets in the corner pieces, on both faces that meet there.
+        let (p, n) = if w == 0 { (v(sx * 0.122, sy * (BAO_HALF.y - 0.034), sz * (BAO_HALF.z + 0.0225)), v(0.0, 0.0, sz)) } else { (v(sx * (BAO_HALF.x + 0.0225), sy * (BAO_HALF.y - 0.034), sz * 0.125), v(sx, 0.0, 0.0)) }
+        let one = Raw.new()
+        one.stud(p.add(BAO_BLOCK), n, 0.0110, 0.0080, 8)
+        one.paint({ z_ => bao_iron(z_) })
+        m.adorn(move one)
+    } } } }
+    m.bind(scene.B_WEAPON)
+    m.care = 1.2
+    m.afar = 1.6
+    move m
+}
+/// The ox's head on the maul: 0 and 1 are the striking faces, and 2 stands for both broad sides.
+fn bao_badge(k: u64) -> Raw {
+    let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+    let (out, up): (scene.V3, scene.V3) = if k < 2 { (v(0.0, side, 0.0), v(0.0, 0.0, 1.0)) } else { (v(0.0, 0.0, 1.0), v(-1.0, 0.0, 0.0)) }
+    let far = if k < 2 { BAO_HALF.y - 0.010 } else { BAO_HALF.z - 0.001 }
+    let at = frame(BAO_BLOCK.add(out.mul(far)).sub(up.mul(0.030)), up, out)
+    let m = bao_ox(scene.BAO.place(scene.B_WEAPON).after(at), 0.245, scene.B_WEAPON)
+    if k == 2 { m.pair() }
+    move m
+}

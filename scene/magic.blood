@@ -1,0 +1,449 @@
+/// The magic of everyone but Wei Shan: Luo Qing's speed and feathers, Bao Tie's breaking rock, Shen Yu's
+/// lightning, Han Lian's quills and wind, and Gu Moran's fire with the dead in it. Like the water in water.blood, each spell is remembered with its place and age, kept in step with the
+/// champion, and drawn to the reach the blow really has.
+namespace scene
+
+// Shapes drawn by `shade_effect` in game/native/effects.inc: five ribbons, two marks and a feather.
+const SILK: f32 = 22.0
+const FLAME: f32 = 23.0
+const SPEED: f32 = 24.0
+const LIGHTNING: f32 = 25.0
+const WIND: f32 = 26.0
+const CRACKS: f32 = 15.0
+const STORM: f32 = 16.0
+const QUILL: f32 = 31.0
+
+const CRIMSON: V3 = V3 { x: 1.0, y: 0.045, z: 0.05 }
+const VIOLET: V3 = V3 { x: 0.42, y: 0.20, z: 1.0 }
+const SPECTRAL: V3 = V3 { x: 0.25, y: 1.0, z: 0.62 }
+const BREATH: V3 = V3 { x: 0.95, y: 0.97, z: 1.0 }
+const BLOOD_RED: V3 = V3 { x: 0.85, y: 0.03, z: 0.05 }
+
+/// A spell in progress. `dir` is where it was aimed, `reach` how far its blow goes. `mouth` and `butt` are
+/// where the two ends of Shen Yu's staff are now: the bell's mouth, and the foot.
+@derive(Copy)
+priv struct Spell { id: u64, skill: u8, seat: u8, at: V3, dir: f32, t: f32 = 0.0, life: f32, reach: f32, over: bool = false, mouth: V3, butt: V3 }
+
+/// A place a champion went through while a spell ran.
+@derive(Copy)
+priv struct Step { id: u64, seat: u8, at: V3, dir: f32, far: f32, t: f32 = 0.0 }
+
+/// A bolt from the sky that has just struck.
+@derive(Copy)
+priv struct Strike { from: V3, to: V3, wide: f32, t: f32 = 0.0 }
+
+/// An arrow of the Black Rain: it falls from `from` to `to`, then stands there a while.
+@derive(Copy)
+priv struct Shaft { from: V3, to: V3, t: f32 = 0.0 }
+
+pub struct Magic { spells: Vec<Spell>, steps: Vec<Step>, strikes: Vec<Strike>, rain: Vec<Shaft> }
+
+pub fn Magic.new() -> Magic { Magic { spells: [], steps: [], strikes: [], rain: [] } }
+
+const STRIKE_LIFE: f32 = 0.24
+const DARK_ARROW: f32 = 27.0
+/// How long an arrow falls, and how long it's there at all.
+const FALL: f32 = 0.30
+const SHAFT_LIFE: f32 = 0.85
+
+/// Lightning from `high` metres up onto `to`.
+pub fn Magic.strike(mut s: Magic, to: V3, high: f32, lean: f32) {
+    if s.strikes.len() < 24 { s.strikes.push(Strike { from: to.add(v3(lean, high, lean * 0.6)), to, wide: 0.28 + high * 0.065 }) }
+}
+
+/// How long the way behind a dive or a pyre shows.
+priv fn way_life(id: u64) -> f32 { if id == 1 { 0.34 } else { 0.85 } }
+
+/// Does a spell belong to the place where it was cast, and outlast the casting?
+priv fn stays(id: u64, skill: u8) -> bool { id == 2 || (id == 5 && skill == 2) }
+
+/// Tells the spells of `seat` where his staff is in this picture.
+pub fn Magic.hold(mut s: Magic, seat: u8, mouth: V3, butt: V3) {
+    for q in mut s.spells {
+        if q.seat != seat { continue }
+        q.mouth = mouth
+        q.butt = butt
+    }
+}
+
+/// Which way Gu Moran faced when he planted the lantern at `at`.
+pub fn Magic.planted(s: Magic, at: V3) -> f32 {
+    for q in s.spells { if q.id == 5 && q.skill == 2 && q.at.sub(at).length() < 2.5 { return q.dir } }
+    0.0
+}
+
+pub fn Magic.cast(mut s: Magic, id: u64, skill: u8, seat: u8, at: V3, dir: f32, reach: f32) {
+    let m = sim.skill_move(id, skill)
+    // Cracks stay open and glow for a while after the blow.
+    s.spells.push(Spell { id, skill, seat, at, dir, life: if id == 2 { m.at + 1.5 } else if stays(id, skill) { m.life + 1.0 } else { m.dur }, reach, mouth: at.add(v3(0.0, 1.9, 0.0)), butt: at })
+}
+
+/// Keeps the spells of `seat` where the champion is, and remembers the way.
+pub fn Magic.carry(mut s: Magic, id: u64, seat: u8, skill: u8, at: V3, dir: f32) {
+    for q in mut s.spells {
+        if q.seat != seat || q.over { continue }
+        // Rock breaks where the maul comes down, and stays there.
+        if !stays(q.id, q.skill) || (q.id == 2 && q.t < sim.skill_move(q.id, q.skill).at) { q.at = at }
+        if q.id != 5 || q.skill == 3 { q.dir = dir }
+    }
+    if (id == 1 && skill == 1) || (id == 5 && skill == 3) || (id == 4 && skill == 2) {
+        let far: f32 = 0.0
+        for k in s.steps { if k.seat == seat { far = sim.fmax(far, k.far + at.sub(k.at).length()) } }
+        s.steps.push(Step { id, seat, at, dir, far })
+    }
+}
+
+pub fn Magic.stop(mut s: Magic, seat: u8) { for q in mut s.spells { if q.seat == seat && !stays(q.id, q.skill) { q.over = true } } }
+
+pub fn Magic.step(mut s: Magic, dt: f32) {
+    for q in mut s.spells { q.t += dt }
+    s.spells.retain(|q| q.t < q.life && !q.over)
+    for k in mut s.strikes { k.t += dt }
+    s.strikes.retain(|k| k.t < STRIKE_LIFE)
+    for k in mut s.rain { k.t += dt }
+    s.rain.retain(|k| k.t < SHAFT_LIFE)
+    for k in mut s.steps { k.t += dt }
+    s.steps.retain(|k| k.t < way_life(k.id))
+}
+
+/// Looses one arrow of the Black Rain from `from` onto `to`.
+pub fn Magic.shaft(mut s: Magic, from: V3, to: V3) { if s.rain.len() < 220 { s.rain.push(Shaft { from, to }) } }
+
+/// The grains a spell throws off this step.
+pub fn Magic.shed(s: Magic, mut e: Effects, g: Ground, tick: u64) {
+    for q in s.spells {
+        let blow = sim.skill_move(q.id, q.skill).at
+        let first = q.t >= blow && q.t < blow + sim.DT
+        match (q.id, q.skill) {
+            // Dust kicked up where the dive began.
+            (1, 1) => { if q.t < sim.DT * 5.0 { e.dust(q.at, 1, 0.55, v3(0.42, 0.33, 0.27)) } }
+            (1, 2) => {
+                let a = eddy_turn(q.t) + (tick % 2).to_f32() * sim.PI
+                e.add(Spark { shape: STREAK, pos: q.at.add(round(a, q.reach * 0.9, 1.0)), vel: round(a + 1.4, 6.0, e.rng.span(0.5, 2.5)), fall: 4.0, life: 0.35, size: 0.13, col: EMBER })
+            }
+            (1, 3) => {
+                // Feathers fly out across the whole arc, and slow at its edge.
+                for k in 0..2u64 {
+                    let a = q.dir + e.rng.span(-1.3, 1.3)
+                    let d = lift(sim.from_angle(a), 0.0)
+                    let white = (tick + k) % 3 == 0
+                    let speed = (q.reach - 0.9) / 0.30
+                    let life = 0.30
+                    e.add(Spark { shape: QUILL, pos: q.at.add(d.mul(0.5)).add(v3(0.0, e.rng.span(0.7, 1.4), 0.0)), vel: v3(d.x * speed, e.rng.span(-1.0, 2.2), d.z * speed), life, size: e.rng.span(0.24, 0.40), col: if white { v3(1.0, 0.93, 0.80) } else { CRIMSON } })
+                }
+                if tick % 8 == 0 { e.plumes(q.at.add(v3(0.0, 1.2, 0.0)), q.dir, 1.1, 1, 11.0, if tick % 16 == 0 { v3(0.62, 0.05, 0.08) } else { v3(0.72, 0.66, 0.58) }, q.at.y) }
+            }
+            (2, 1) | (2, 3) => {
+                let art = q.skill == 3
+                if first {
+                    e.stones(q.at, if art { 20 } else { 11 }, if art { 9.5 } else { 7.0 }, if art { 0.40 } else { 0.26 }, v3(0.235, 0.195, 0.150))
+                    for _ in 0..(if art { 26u64 } else { 14 }) {
+                        let a = e.rng.span(0.0, sim.TAU)
+                        e.add(Spark { shape: STREAK, pos: q.at.add(round(a, e.rng.span(0.2, 1.4), 0.1)), vel: round(a, e.rng.span(1.0, 5.0), e.rng.span(5.0, 11.0)), fall: 15.0, life: 0.5, size: 0.42, col: EMBER })
+                    }
+                }
+                // The slam drives a column of dust up.
+                if art && q.t >= blow && q.t < blow + 0.22 { for _ in 0..4u64 {
+                    let a = e.rng.span(0.0, sim.TAU)
+                    let seed = e.rng.unit()
+                    e.add(Spark { shape: PUFF, pos: q.at.add(round(a, e.rng.span(0.3, 2.0), 0.3)), vel: round(a, e.rng.span(0.3, 1.6), e.rng.span(3.0, 7.5)), fall: 5.0, life: e.rng.span(0.7, 1.2), size: 0.60, grow: 1.3, col: v3(0.50, 0.40, 0.28), a: 0.55, p1: seed })
+                } }
+            }
+            // Backwing: white feathers beaten off her wings, circling where she was.
+            (4, 2) => {
+                if q.t < 0.25 { for _ in 0..2u64 {
+                    let a = e.rng.span(0.0, sim.TAU)
+                    let r = e.rng.span(0.5, 1.5)
+                    e.add(Spark { shape: QUILL, pos: q.at.add(round(a, r, e.rng.span(0.4, 2.0))), vel: round(a + 1.5, e.rng.span(2.0, 4.5), e.rng.span(-0.6, 1.4)), fall: 1.0, life: e.rng.span(0.6, 1.0), size: e.rng.span(0.26, 0.42), col: BREATH })
+                } }
+            }
+            (5, 3) => {
+                let a = q.t * -5.0 + e.rng.span(0.0, sim.TAU)
+                let p = q.at.add(round(a, q.reach * std.f32.sqrt(e.rng.unit()), 0.0))
+                let y = g.at(sim.v2(p.x, -p.z))
+                e.add(Spark { shape: STREAK, pos: v3(p.x, y + 0.15, p.z), vel: round(a + 1.3, 1.2, e.rng.span(1.5, 3.5)), life: 0.7, size: e.rng.span(0.10, 0.22), col: EMBER })
+            }
+            _ => {}
+        }
+    }
+}
+
+priv fn eddy_turn(t: f32) -> f32 { t * -13.0 }
+
+pub fn Magic.draw(s: Magic, mut f: Frame, g: Ground, c: Camera) {
+    for q in s.spells {
+        if !c.sees(q.at, q.reach + 1.0, 90.0) { continue }
+        let m = sim.skill_move(q.id, q.skill)
+        let show = std.f32.smoothstep(0.0, 0.08, q.t) * std.f32.smoothstep(0.0, 0.14, q.life - q.t)
+        match (q.id, q.skill) {
+            (1, 2) => razor_eddy(mut f, q, show)
+            (1, 3) => crossed_cuts(mut f, q, show)
+            (2, 1) | (2, 3) => {
+                let since = q.t - m.at
+                if since > 0.0 {
+                    painted(mut f, CRACKS, q.at, q.reach, v3(1.0, 1.0, 1.0), std.f32.smoothstep(0.0, 0.5, q.life - q.t), since, std.f32.fract(q.at.x * 0.31 + q.at.z * 0.17))
+                    f.light(q.at.add(v3(0.0, 0.7, 0.0)), 1.9, v3(1.0, 0.55, 0.16).mul(sim.clampf(1.0 - since * 1.6, 0.0, 1.0)))
+                }
+            }
+            (3, 1) => forked(mut f, q, show)
+            (3, 2) | (3, 3) => called_down(mut f, q, show)
+            (4, 1) => drawn_quills(mut f, q, show)
+            (4, 2) => wingbeat(mut f, q, show)
+            (4, 3) => black_arrow(mut f, q)
+            (5, 1) => reap(mut f, q, c)
+            (5, 3) => {
+                pyre_coils(mut f, q, show)
+                f.light(q.at.add(v3(0.0, 1.0, 0.0)), 1.9, v3(0.85, 0.34, 0.09).mul(show))
+            }
+            _ => {}
+        }
+    }
+    for k in s.strikes {
+        if !c.sees(k.to, 6.0, 90.0) { continue }
+        let mid = k.from.mix(k.to, 0.5)
+        let show = 1.0 - k.t / STRIKE_LIFE
+        // In two lengths, so that its bends stay sharp.
+        bolt(mut f, k.from, mid, k.wide, VIOLET, show, k.to.x)
+        bolt(mut f, mid, k.to, k.wide * 0.8, VIOLET, show, k.to.x + k.from.sub(mid).length() * 0.8)
+    }
+    for k in s.rain {
+        if !c.sees(k.to, 9.0, 80.0) { continue }
+        let way = k.to.sub(k.from).norm()
+        let falling = k.t < FALL
+        // It comes to rest with its point in the ground.
+        let tip = if falling { k.from.mix(k.to, k.t / FALL) } else { k.to.add(way.mul(0.22)) }
+        let up = way.cross(c.fwd).norm().mul(0.19)
+        let trail: f32 = if falling { 1.0 } else { sim.fmax(1.0 - (k.t - FALL) * 9.0, 0.0) }
+        // Once its trail is gone, only the arrow is drawn.
+        let start: f32 = if trail > 0.0 { 0.0 } else { 0.57 }
+        ribbon(mut f, DARK_ARROW, tip.sub(way.mul(3.6 * (1.0 - start))), tip, up, up, (start, 1.0), (1.0, std.f32.smoothstep(SHAFT_LIFE, SHAFT_LIFE - 0.25, k.t)))
+        let last = f.fx.len() - 1
+        f.fx[last].color = [trail, std.f32.fract(k.to.x * 0.73 + k.to.z * 0.41), 0.0, 1.0]
+    }
+    s.draw_ways(mut f, g, c)
+}
+
+/// Draws a ribbon through `n` stretches. `curve` gives, for 0 to 1 along it, the middle, the way to the upper
+/// edge, and the opacity; `long` is its length in metres, which sets how fast its texture runs.
+priv fn strip(mut f: Frame, shape: f32, col: V3, n: u64, long: f32, curve: f32 -> (V3, V3, f32)) {
+    let (at, up, show) = curve(0.0)
+    for i in 1..n + 1 {
+        let x = i.to_f32() / n.to_f32()
+        let (b, ub, sb) = curve(x)
+        ribbon(mut f, shape, at, b, up, ub, ((i - 1).to_f32() / n.to_f32() * long, x * long), (show, sb))
+        let last = f.fx.len() - 1
+        f.fx[last].color = [col.x, col.y, col.z, show]
+        at = b
+        up = ub
+        show = sb
+    }
+}
+
+/// Razor Eddy: two burning arcs from the tips of her sabres, one high and one low, right out at their reach.
+priv fn razor_eddy(mut f: Frame, q: Spell, show: f32) {
+    for k in 0..2u64 {
+        let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+        let head = eddy_turn(q.t) + k.to_f32() * sim.PI
+        strip(mut f, FLAME, EMBER, 18, 7.0, |x| {
+            let a = head + (1.0 - x) * 2.7
+            let fat = 0.02 + 0.17 * std.f32.sin(sim.fmin(x * 1.1, 1.0) * sim.PI * 0.75)
+            let r = q.reach - 0.10 - fat * 0.6
+            // Each arc tips the other way, so that the two cross.
+            let p = q.at.add(round(a, r, 1.05 + side * 0.42 * std.f32.sin(a - head + 0.8)))
+            (p, round(a, fat * 0.6, fat), show * std.f32.smoothstep(0.0, 0.5, x))
+        })
+    }
+    f.light(q.at.add(v3(0.0, 1.2, 0.0)), 1.7, v3(0.9, 0.36, 0.10).mul(show))
+}
+
+/// Thousand Feathers: her two blades cross before her, again and again.
+priv fn crossed_cuts(mut f: Frame, q: Spell, show: f32) {
+    let beat = std.f32.fract(q.t * 5.5)
+    let ahead = lift(sim.from_angle(q.dir), 0.0)
+    let out = v3(-ahead.z, 0.0, ahead.x)
+    for side in [1.0f32, -1.0] {
+        strip(mut f, SPEED, v3(1.0, 0.20, 0.16), 8, 3.0, |x| {
+            let y = (x - 0.5) * 2.0
+            let reach = 1.5 + 0.7 * (1.0 - y * y)
+            let p = q.at.add(ahead.mul(reach)).add(out.mul(side * y * 1.35)).add(v3(0.0, 1.10 + y * 0.62, 0.0))
+            let fat = 0.09 * (1.0 - y * y) + 0.01
+            (p, ahead.mul(fat).add(v3(0.0, fat * 0.4, 0.0)), show * std.f32.smoothstep(beat * 1.6 - 0.65, beat * 1.6, x) * (1.0 - beat) * 1.2)
+        })
+    }
+}
+
+/// Reap: a hook of red silk that sweeps the arc in front of him and is hauled in, with the dead caught in it.
+priv fn reap(mut f: Frame, q: Spell, c: Camera) {
+    let x = q.t / q.life
+    let show = std.f32.smoothstep(0.0, 0.12, x) * std.f32.smoothstep(1.0, 0.72, x)
+    let pull = sim.mix(1.0, 0.18, std.f32.smoothstep(0.42, 1.0, x))
+    let swept = std.f32.smoothstep(0.0, 0.45, x) * 3.0
+    // The outer strand runs right at the reach, and a fuller one trails nearer to him.
+    for n in 0..3u64 {
+        let high = n.to_f32()
+        let near: f32 = if n == 2 { 0.62 } else { 1.0 }
+        strip(mut f, SILK, BLOOD_RED, 22, 6.0, |k| {
+            let fat = (0.07 + 0.46 * std.f32.sin(sim.fmin(k * 1.15, 1.0) * sim.PI)) * (if n == 1 { 0.6 } else { 1.0 })
+            (reap_place(q, swept, pull * near, k, high * 0.7), v3(0.0, fat, 0.0), show * std.f32.smoothstep(0.0, 0.25, k))
+        })
+    }
+    for n in 0..4u64 {
+        let k = 0.16 + n.to_f32() * 0.17
+        let p = reap_place(q, swept, pull * (if n % 2 == 0 { 0.96 } else { 0.62 }), k, 0.5)
+        f.fx.push(inst(board(c, p.add(v3(0.0, 0.34, 0.0)), 0.64, 0.95), v3(1.15, 0.05, 0.05), show, [SPIRIT, 0.35, n.to_f32() * 0.27, 0.0]))
+    }
+}
+
+/// `k` of the way along the hook, `high` over its lower strand.
+priv fn reap_place(q: Spell, swept: f32, pull: f32, k: f32, high: f32) -> V3 {
+    // The last stretch turns in to his open hand.
+    let inward = std.f32.smoothstep(0.70, 1.0, k)
+    let out = lift(sim.from_angle(q.dir + 1.5 - swept * k), 0.0).mul(sim.mix(q.reach * pull * (0.95 - high * 0.05), 0.6, inward))
+    q.at.add(out).add(v3(0.0, 0.75 + high * 0.32 + 0.22 * std.f32.sin(k * 5.0 + q.t * 9.0), 0.0))
+}
+
+/// One bolt from `a` to `b`, `wide` metres to each side of its line. `at` picks where in the noise it runs.
+pub fn bolt(mut f: Frame, a: V3, b: V3, wide: f32, col: V3, show: f32, at: f32) {
+    let way = b.sub(a)
+    let side = way.cross(v3(0.3, 0.2, 1.0)).norm()
+    let up = way.cross(side).norm()
+    // Two bands at right angles, so that it's never seen edge on.
+    for n in 0..2u64 {
+        let across = (if n == 0 { side } else { up }).mul(wide)
+        ribbon(mut f, LIGHTNING, a, b, across, across.mul(0.55), (at, at + way.length() * 0.8), (show * (if n == 0 { 1.0 } else { 0.7 }), show * 0.7))
+        let last = f.fx.len() - 1
+        f.fx[last].color = [col.x, col.y, col.z, f.fx[last].color[3]]
+    }
+}
+
+/// Forked Bolt: a hand of lightning that springs from the bell across the arc the bolts will fly through.
+priv fn forked(mut f: Frame, q: Spell, show: f32) {
+    let m = sim.skill_move(3, 1)
+    let near = std.f32.smoothstep(m.at - 0.08, m.at, q.t) * std.f32.smoothstep(m.dur, m.at + 0.05, q.t)
+    if near <= 0.0 { return }
+    let from = q.mouth
+    for k in 0..5u64 {
+        let i = k.to_f32() - 2.0
+        let d = lift(sim.from_angle(q.dir + i * m.arc * 0.5), 0.0)
+        bolt(mut f, from, from.add(d.mul(4.2 - 0.30 * i * i)).add(v3(0.0, 0.30 * i, 0.0)), 0.50, v3(0.22, 0.34, 1.0), near * show, i * 7.0)
+    }
+    f.light(from, 1.6, v3(0.45, 0.55, 1.4).mul(near))
+}
+
+/// Static Field and Toll of Heaven: lightning runs down the staff, or up from the lifted bell.
+priv fn called_down(mut f: Frame, q: Spell, show: f32) {
+    if q.skill == 2 { bolt(mut f, q.mouth, q.butt, 0.24, VIOLET, show, 3.0) } else {
+        for k in 0..3u64 { bolt(mut f, q.mouth.add(round(k.to_f32() * 2.1, 1.6, 4.5)), q.mouth, 0.45, VIOLET, show, k.to_f32() * 5.0) }
+    }
+    f.light(q.mouth.mix(q.butt, 0.4), 1.6, v3(0.60, 0.35, 1.3).mul(show))
+}
+
+/// Fan of Quills: nine lines of spectral light spread from the string as she draws.
+priv fn drawn_quills(mut f: Frame, q: Spell, show: f32) {
+    let m = sim.skill_move(4, 1)
+    let grown = std.f32.smoothstep(0.0, m.at, q.t) * std.f32.smoothstep(m.at + 0.14, m.at, q.t)
+    if grown <= 0.0 { return }
+    let from = q.at.add(v3(0.0, 1.35, 0.0))
+    for k in 0..m.count.to_u64() {
+        let d = lift(sim.from_angle(q.dir + (k.to_f32() / (m.count - 1).to_f32() - 0.5) * m.arc * 2.0), 0.0)
+        let up = v3(0.0, 0.06, 0.0).add(v3(-d.z, 0.0, d.x).mul(0.06))
+        ribbon(mut f, SPEED, from.add(d.mul(0.5)), from.add(d.mul(0.6 + 2.6 * grown)), up, up, (0.0, 1.5), (0.0, grown * show))
+        let last = f.fx.len() - 1
+        f.fx[last].color = [SPECTRAL.x, SPECTRAL.y, SPECTRAL.z, 0.25]
+    }
+}
+
+/// Backwing: the air she beats aside curls round where she leapt.
+priv fn wingbeat(mut f: Frame, q: Spell, show: f32) {
+    for n in 0..3u64 {
+        let i = n.to_f32()
+        let turn = q.t * 9.0 + i * 2.1
+        strip(mut f, WIND, BREATH, 12, 5.0, |x| {
+            let a = turn + x * 3.4
+            let r = 0.9 + 0.8 * x + q.t * 1.5
+            (q.at.add(round(a, r, 0.3 + i * 0.6 + x * 0.5)), v3(0.0, 0.14 + 0.32 * std.f32.sin(x * sim.PI), 0.0), show * std.f32.sin(x * sim.PI))
+        })
+    }
+}
+
+/// Black Rain: the one arrow that calls the others goes straight up.
+priv fn black_arrow(mut f: Frame, q: Spell) {
+    let m = sim.skill_move(4, 3)
+    let since = q.t - m.at
+    if since < 0.0 || since > 0.4 { return }
+    let tip = q.at.add(v3(0.0, 2.2 + since * 32.0, 0.0))
+    let up = v3(0.17, 0.0, 0.10)
+    ribbon(mut f, SPEED, tip.sub(v3(0.0, 2.6, 0.0)), tip, up.mul(0.3), up, (0.0, 2.6), (0.0, 1.0 - since * 2.0))
+    let last = f.fx.len() - 1
+    f.fx[last].color = [VIOLET.x, VIOLET.y, VIOLET.z, 0.0]
+}
+
+/// Pyre Walk: two tongues of fire that coil up round his legs. The burning ground is painted under them.
+priv fn pyre_coils(mut f: Frame, q: Spell, show: f32) {
+    for n in 0..2u64 {
+        let turn = q.t * -4.2 + n.to_f32() * sim.PI
+        strip(mut f, FLAME, EMBER, 20, 7.0, |x| {
+            let a = turn + (1.0 - x) * 4.6
+            let r = 0.75 + 1.05 * std.f32.sin(x * sim.PI * 0.85)
+            let fat = 0.03 + 0.19 * std.f32.sin(x * sim.PI)
+            (q.at.add(round(a, r, 0.12 + x * 1.15)), round(a, fat * 0.4, fat), show * std.f32.smoothstep(0.0, 0.25, x) * std.f32.smoothstep(1.0, 0.85, x))
+        })
+    }
+}
+
+/// What a dive or a pyre leaves along its way.
+priv fn Magic.draw_ways(s: Magic, mut f: Frame, g: Ground, c: Camera) {
+    for k in 1..s.steps.len() {
+        let (a, b) = (s.steps[k - 1], s.steps[k])
+        if a.seat != b.seat || b.far < a.far || !c.sees(b.at, 4.0, 90.0) { continue }
+        let (sa, sb) = (1.0 - a.t / way_life(a.id), 1.0 - b.t / way_life(b.id))
+        let ahead = lift(sim.from_angle(b.dir), 0.0)
+        let out = v3(-ahead.z, 0.0, ahead.x)
+        if a.id == 4 {
+            // Pale wind along both sides of her leap.
+            for side in [1.0f32, -1.0] {
+                let off = out.mul(side * 0.55).add(v3(0.0, 1.0 + side * 0.25, 0.0))
+                ribbon(mut f, WIND, a.at.add(off), b.at.add(off), v3(0.0, 0.34, 0.0), v3(0.0, 0.34, 0.0), (a.far, b.far), (sa, sb))
+                let last = f.fx.len() - 1
+                f.fx[last].color = [BREATH.x, BREATH.y, BREATH.z, sa]
+            }
+        } else if a.id == 1 {
+            // Red streaks at the height of blade, belt, hand and heel.
+            for n in 0..6u64 {
+                let i = n.to_f32()
+                let off = out.mul(std.f32.sin(i * 2.4) * 0.75).add(v3(0.0, 0.25 + i * 0.24, 0.0))
+                let thin = 0.026 + 0.040 * std.f32.fract(i * 0.62)
+                let up = v3(0.0, thin, 0.0).add(out.mul(thin))
+                ribbon(mut f, SPEED, a.at.add(off), b.at.add(off), up, up, (a.far, b.far), (sa, sb))
+                let last = f.fx.len() - 1
+                f.fx[last].color = if n % 3 == 1 { [1.0, 0.62, 0.30, sa] } else { [CRIMSON.x, CRIMSON.y, CRIMSON.z, sa] }
+            }
+        } else {
+            // Low flames in his footprints, on both sides of the way.
+            for side in [1.0f32, -1.0] {
+                let (pa, pb) = (grounded(g, a.at.add(out.mul(side * 0.28))), grounded(g, b.at.add(out.mul(side * 0.28))))
+                let (ha, hb) = (v3(0.0, 0.05 + 0.17 * sa, 0.0), v3(0.0, 0.05 + 0.17 * sb, 0.0))
+                ribbon(mut f, FLAME, pa.add(ha), pb.add(hb), ha, hb, (a.far, b.far), (sa, sb))
+            }
+        }
+    }
+}
+
+priv fn grounded(g: Ground, p: V3) -> V3 { v3(p.x, g.at(sim.v2(p.x, -p.z)) + 0.03, p.z) }
+
+/// Stonehide: plates of amber that hang round him for as long as the shield holds. `left` is the share of
+/// the shield that's still there, and each lost part takes a plate.
+pub fn stonehide(mut f: Frame, at: V3, time: f32, left: f32) {
+    let n: u64 = 10
+    for k in 0..n {
+        let i = k.to_f32()
+        if i / n.to_f32() >= left { break }
+        let a = i * 2.399 + time * 0.5
+        let tall = 0.30 + 0.24 * std.f32.fract(i * 0.618)
+        let y = 0.45 + 1.45 * std.f32.fract(i * 0.377 + 0.1) + 0.05 * std.f32.sin(time * 1.7 + i)
+        // Low plates stand wider, so that his face and hands show between them.
+        let p = at.add(round(a, 1.30 - 0.18 * sim.fabs(y - 1.0), y))
+        f.solid[M_CRYSTAL].push(inst(Mat.at(p).rot_y(-a).rot_z(0.18 * std.f32.sin(i * 1.9)).scale(tall * 0.42, tall, tall * 0.60), v3(0.95, 0.40, 0.05), 0.88, [0.42, 0.0, METAL, 0.0]))
+    }
+    f.light(at.add(v3(0.0, 1.1, 0.0)), 1.2, v3(0.55, 0.28, 0.07))
+}

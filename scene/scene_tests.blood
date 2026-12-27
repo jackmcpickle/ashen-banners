@@ -22,12 +22,20 @@ priv fn stage_for(w: sim.World) -> Stage {
 priv fn drawable(f: Frame) -> bool {
     let next: u32 = 0
     let pass: u32 = 0
-    for r in f.ranges {
+    let body: u32 = 0
+    for sealed in f.ranges {
+        let r = Range { pass: sealed.pass % NO_SHADOW, ..sealed }
+        if r.pass == 4 || r.pass == 5 {
+            if pass == 2 || r.first != body || r.count == 0 || r.mesh.to_u64() >= MODELS { return false }
+            body += r.count
+            continue
+        }
         if r.first != next || r.count == 0 || r.mesh.to_u64() >= MESHES { return false }
         if r.pass == 2 { pass = 2 } else if pass == 2 { return false }
         next += r.count
     }
-    if next.to_u64() != f.insts.len() { return false }
+    if next.to_u64() != f.insts.len() || body.to_u64() != f.bodies.len() { return false }
+    for b in f.bodies { if b.bones == 0 || (b.bone + b.bones).to_u64() > f.bones.len() { return false } }
     for i in f.insts {
         for k in 0..4u64 {
             // Written so that NaN fails.
@@ -84,6 +92,85 @@ test "the GPU matrix and the label projection agree" {
     assert z / w > 0.0 && z / w < 1.0
 }
 
+test "the sharp shadow map holds the hero, and the wide one every corner of the field" {
+    let at = v3(80.0, 1.0, 0.0 - 70.0)
+    let g = globals(Camera.look(v3(72.0, 6.0, 0.0 - 70.0), at, 0.98), 0.0, SW, SH, at, 1.0)
+    assert in_map(g.light_vp, at)
+    let far = sim.SIZE.to_f32()
+    assert !in_map(g.light_vp, v3(far, 0.0, 0.0))
+    for x in [0.0f32, far] { for z in [0.0f32, 0.0 - far] { for y in [0.0f32, 20.0] { assert in_map(g.light_far, v3(x, y, z)) } } }
+}
+
+priv fn in_map(m: [f32; 16], p: V3) -> bool {
+    let x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]
+    let y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]
+    let z = m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]
+    sim.fabs(x) < 0.97 && sim.fabs(y) < 0.97 && z > 0.0 && z < 1.0
+}
+
+test "the lamps nearest the hero shine, brightest first, and the rest stay dark" {
+    let c = Camera.look(v3(0.0, 5.0, 0.0), v3(10.0, 0.0, 0.0), 1.0)
+    let f = Frame.new()
+    let here = v3(0.0, 0.0, 0.0)
+    assert f.lamps(here)[3] == 0.0
+    // Shade and rings underfoot are effects too, but give no light.
+    shade(mut f, here, 1.0)
+    foot_ring(mut f, here, 1.0, v3(1.0, 1.0, 1.0), 1.0)
+    assert f.lamps(here)[3] == 0.0
+    halo(mut f, c, v3(5.0, 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5)
+    let one = f.lamps(here)
+    assert close(one[0], 5.0) && one[3] > 1.0 && one[5] > one[4] && one[11] == 0.0
+    for k in 0..40u64 { halo(mut f, c, v3(8.0 + k.to_f32() * 2.0, 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5) }
+    let full = f.lamps(here)
+    assert close(full[0], 5.0) && close(full[8], 8.0)
+    for k in 0..LAMPS { assert full[k * 8 + 3] > 0.0 }
+    // A spell made of many glows is one lamp.
+    f.clear()
+    for _ in 0..50u64 { halo(mut f, c, v3(5.0, 1.0, 0.0), 1.5, v3(0.2, 1.0, 0.5), 0.5) }
+    let spell = f.lamps(here)
+    f.light(v3(30.0, 1.0, 0.0), 2.0, v3(1.0, 1.0, 1.0))
+    assert f.lamps(here)[0] == 30.0 && f.lamps(here)[11] > 0.0
+    assert spell[3] > 0.0 && spell[11] == 0.0 && spell[5] < 3.0
+}
+
+test "the height texture tells the river bed from the bank" {
+    let g = Ground { h: [0.0 - 0.75, 0.0, 0.5, 9.0], walk: [], vista: [], props: [], starts: [], screens: [] }
+    let px = height_picture(g)
+    assert px[0] == 64 && px[1] == 128 && px[2] == 170 && px[3] == 255
+}
+
+test "day turns to sunset and then night on the way to either temple, a little at a step" {
+    let last = hour(v3(80.0, 0.0, 0.0 - 80.0))
+    assert last.0 == 0.0 && last.1 == 0.0
+    for k in 0..81u64 {
+        let d = 80.0 - k.to_f32() * 0.75
+        let now = hour(v3(d, 0.0, 0.0 - d))
+        let other = hour(v3(160.0 - d, 0.0, d - 160.0))
+        assert close(now.0, other.0) && close(now.1, other.1)
+        assert now.0 >= last.0 && now.1 >= last.1 && now.0 - last.0 < 0.08 && now.1 - last.1 < 0.09
+        last = now
+    }
+    assert last.0 == 1.0 && last.1 == 1.0
+}
+
+test "wet paving is only looked for with the camera near a temple" {
+    assert paving_at(80.0) == 0.0 && paving_at(24.0) == 1.0 && paving_at(136.0) == 1.0
+}
+
+priv fn paving_at(x: f32) -> f32 {
+    globals(Camera.look(v3(x, 5.0, 0.0 - x), v3(x + 5.0, 1.0, 0.0 - x), 0.98), 0.0, SW, SH, v3(x, 1.0, 0.0 - x), 1.0).weather[2]
+}
+
+test "it snows on the pass, but not at the ford" {
+    let f = Frame.new()
+    f.snow(Camera.look(v3(80.0, 6.0, 0.0 - 80.0), v3(90.0, 2.0, 0.0 - 90.0), 1.0), 5.0)
+    assert f.fx.is_empty()
+    f.snow(Camera.look(v3(48.0, 6.0, 0.0 - 48.0), v3(40.0, 3.0, 0.0 - 40.0), 1.0), 5.0)
+    assert f.fx.len() > 100
+    // Flakes are no lamps.
+    assert f.lamps(v3(48.0, 0.0, 0.0 - 48.0))[3] == 0.0
+}
+
 test "depth runs from 0 at the near plane to 1 at the far one" {
     let m = view_proj(v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 1.0, 0.0), v3(1.0, 0.0, 0.0), 1.0, 1.0, 0.5, 200.0)
     let near = m[2] * 0.5 + m[14]
@@ -91,14 +178,106 @@ test "depth runs from 0 at the near plane to 1 at the far one" {
     assert close(near, 0.0) && close(far, 1.0)
 }
 
+/// Whether nothing has this mesh number any more, or scenery kits took its place.
+priv fn spare_mesh(id: u64) -> bool {
+    let few: Vec<u64> = [0, 1, 2, 4, 5, 13, 14, 16, 17, 18, 31, 34, 110, 111, 114, 115]
+    few.contains(id) || (id >= 6 && id <= 12) || id == 21 || id == 22 || (id >= 35 && id <= 105)
+}
+
+test "a spare mesh number has no mesh, so that drawing one would be noticed" {
+    let spare: Vec<u64> = [id for id in 0..MESHES if spare_mesh(id)]
+    assert spare.len() == 96
+    for id in spare { assert build_mesh(id).idx.is_empty() }
+}
+
 test "every mesh is whole: triangles, real corners, unit normals" {
     for id in 0..MESHES {
-        if id == M_TERRAIN { continue }
+        if id == M_TERRAIN || spare_mesh(id) || id == M_CRYSTAL { continue }
         let m = build_mesh(id)
         assert m.idx.len() > 0 && m.idx.len() % 3 == 0
         for i in m.idx { assert i.to_u64() < m.verts.len() }
         for v in m.verts { assert sim.fabs(v3(v.nx, v.ny, v.nz).length() - 1.0) < 0.01 }
     }
+}
+
+priv fn known(mat: f32) -> bool {
+    for k in [TINT, GLOW, CLOTH, SKIN, METAL, STONE, WOODEN, LEAF, SOIL, FLAG, PLAIN, ROOF, FALLS, HAIR, PATH] { if k == mat { return true } }
+    false
+}
+
+test "every vertex is made of something the shader knows, for any mesh number" {
+    for id in 0..512u64 { assert surface_guess(id) == 0.0 || known(surface_guess(id)) }
+    for id in 0..MESHES {
+        if id == M_TERRAIN { continue }
+        for v in build_mesh(id).verts { assert known(v.mat) || known(v.mat - PAINTED) }
+    }
+}
+
+test "fading instances get a range of their own, before the effects" {
+    let f = Frame.new()
+    for a in [1.0f32, 0.4, 1.0] { f.solid[M_PINE].push(inst(Mat.id(), v3(1.0, 1.0, 1.0), a, [0.0, 0.0, LEAF, 0.0])) }
+    foot_ring(mut f, v3(0.0, 0.0, 0.0), 1.0, v3(1.0, 1.0, 1.0), 1.0)
+    f.seal()
+    assert drawable(f) && f.ranges.len() == 3
+    assert f.ranges[0].pass == 0 && f.ranges[0].count == 2
+    assert f.ranges[1].pass == 3 && f.insts[f.ranges[1].first.to_u64()].color[3] < 1.0
+}
+
+test "a model's vertex keeps what it was given, and its weights add up" {
+    let coat = Coat { col: v3(0.25, 1.0, 0.0), surface: METAL, dye: 1.0, gloss: 0.5 }
+    let p = point(v3(1.0, 2.0, 3.0), v3(0.0, 0.0 - 1.0, 0.0), coat, [3, 4, 5, 0], [0.5, 0.3, 0.2, 0.0])
+    assert p.y == 2.0 && p.normal[1] == 0 - 127
+    assert p.color[0] == 128 && p.color[1] == 255 && p.color[3] == 255
+    assert p.surface[0] == 5 && p.surface[1] == 255
+    assert p.weights[0].to_u32() + p.weights[1].to_u32() + p.weights[2].to_u32() + p.weights[3].to_u32() == 255
+    assert p.weights[0] > p.weights[1] && p.weights[1] > p.weights[2]
+    assert point(v3(0.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), coat, [0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]).weights[0] == 255
+}
+
+test "a textured vertex carries its place in the picture instead of a colour" {
+    let coat = Coat { col: v3(0.0, 0.0, 0.0), surface: CLOTH, open: 1.0 }
+    let p = textured_point(v3(0.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), 1.0, 0.5, coat, [0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])
+    assert p.color[0] == 255 && p.color[1] == 255 && p.color[2] == 0 && p.color[3] == 128
+    assert p.normal[1] == 127 && p.normal[3] == 127
+}
+
+test "paint on a rigid vertex can't be taken for bones" {
+    let coat = Coat { col: v3(0.0, 0.0, 0.0), surface: STONE }
+    let p = painted_point(v3(0.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), 0.0, 0.0, coat, v3(0.25, 1.0, 0.0), 1.0)
+    // Both hosts stop at a first weight of 255, whatever follows it.
+    assert p.bones[0] == 0 && p.weights[0] == 255
+    assert p.bones[1] == 128 && p.bones[2] == 255 && p.bones[3] == 0 && p.weights[1] == 255
+}
+
+test "the stand-in's pictures hold every level of detail" {
+    let blocks: u64 = 0
+    for k in 0..STAND_IN_LEVELS { blocks += ((STAND_IN_TEXELS >> k) / 4 * ((STAND_IN_TEXELS >> k) / 4)).to_u64() }
+    let p = plate_pictures()
+    assert p[0].len() == blocks * 8 && p[1].len() == blocks * 16 && p[2].len() == blocks * 8
+}
+
+test "bodies are laid out by model, fading ones apart, and each finds its own bones" {
+    let f = Frame.new()
+    let still = bone(Mat.id())
+    f.put_model(7, [still, still], v3(1.0, 1.0, 1.0), 1.0, 0.0, 0.0)
+    f.put_model(3, [still], v3(1.0, 1.0, 1.0), 0.5, 0.0, 0.0)
+    f.rim = 2.0
+    f.put_model(7, [bone(Mat.at(v3(9.0, 0.0, 0.0))), still], v3(1.0, 1.0, 1.0), 1.0, 0.0, 0.0)
+    f.seal()
+    assert drawable(f) && f.ranges.len() == 2
+    assert f.ranges[0].mesh == 3 && f.ranges[0].pass == 5
+    assert f.ranges[1].mesh == 7 && f.ranges[1].pass == 4 && f.ranges[1].count == 2
+    let last = f.bodies[2]
+    assert last.misc[3] == 2.0 && f.bones[last.bone.to_u64()].row0[3] == 9.0
+    f.clear()
+    f.model_flat[3] = true
+    f.mesh_flat[M_BUSH] = true
+    f.put_model(3, [still], v3(1.0, 1.0, 1.0), 1.0, 0.0, 0.0)
+    f.put(M_BUSH, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
+    f.seal()
+    assert drawable(f) && f.ranges[0].pass == NO_SHADOW && f.ranges[1].pass == NO_SHADOW + 4
+    f.clear()
+    assert f.bodies.is_empty() && f.bones.is_empty()
 }
 
 test "text measures what it draws, and right-aligned text ends where asked" {
@@ -119,6 +298,7 @@ test "clocks pad their seconds" {
     assert clock(1510.0) == "25:10"
 }
 
+@timeout(ms: 120000)
 test "a match in full swing always makes a drawable frame" {
     let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
     let s = stage_for(w)
@@ -127,11 +307,19 @@ test "a match in full swing always makes a drawable frame" {
         s.after_step(w, 0)
         if t % 300 != 0 { continue }
         view(mut s, w, (t / 300) % 6)
+        for id in 0..MESHES { assert s.frame.solid[id].is_empty() || !spare_mesh(id) }
         draw_hud(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
         draw_minimap(mut s.frame, w, 0, SW, SH, 1.0, 0.0)
         draw_notes(mut s.frame, s.fonts, s.notes, SW, 1.0)
+        draw_board(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
         s.frame.seal()
-        assert s.frame.insts.len() > 100
+        // The quietest view faces the wall behind a fountain. A sculpted champion counts as one thing.
+        assert s.frame.insts.len() + s.frame.bodies.len() > 100
+        // The land, and the champion being followed, whatever else is in view: only they have the player's rim.
+        let mine: u64 = 0
+        for i in s.frame.insts { if i.misc[3] == 3.0 { mine += 1 } }
+        for b in s.frame.bodies { if b.misc[3] == 3.0 { mine += 1 } }
+        assert s.frame.solid[M_TERRAIN].len() == 1 && mine > 0
         assert drawable(s.frame)
     }
 }
@@ -154,4 +342,568 @@ test "every champion can be shown, and every screen laid out" {
     draw_end(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
     assert paused > 0 && s.frame.quads.len() > paused
     assert drawable(s.frame)
+}
+
+test "the hero stays in sight: what stands in the way thins out, and comes back" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    // Seat 1's own watchtower, between the camera and the hero.
+    let t = sim.tower_pos(.Jade, 1)
+    let i = w.heroes[1].unit.ix.to_u64()
+    let place = t.add(sim.v2(3.0, 2.6))
+    w.units[i].pos = place
+    w.units[i].prev = place
+    let slot = w.units.find_index(|u| u.kind is .Tower && u.pos.dist(t) < 0.1) ?? 0
+    s.time = 1.0
+    s.follow(w, 1, 0.75, 0.42, 10.5, 1.0, true)
+    s.world(w, 1, 1.0)
+    assert s.bodies[slot] == 0.0
+    // Seen from the other side it's solid again, but only after a moment.
+    s.time = 1.016
+    s.follow(w, 1, 0.75 + sim.PI, 0.42, 10.5, 1.0, false)
+    s.world(w, 1, 1.0)
+    assert s.bodies[slot] > 0.0 && s.bodies[slot] < 1.0
+    for k in 0..90u64 {
+        s.time = 1.05 + k.to_f32() * 0.016
+        s.follow(w, 1, 0.75 + sim.PI, 0.42, 10.5, 1.0, false)
+        s.world(w, 1, 1.0)
+    }
+    assert s.bodies[slot] == 1.0
+}
+
+test "the camera never sinks into the ground, wherever a hero stands" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let i = w.heroes[0].unit.ix.to_u64()
+    for c in 0..sim.SIZE * sim.SIZE {
+        if c % 97 != 0 || w.map.tiles[c].solid() { continue }
+        w.units[i].pos = sim.cell_center(c)
+        w.units[i].prev = w.units[i].pos
+        for k in 0..6u64 {
+            s.follow(w, 0, k.to_f32() * 1.05, 0.10, 17.0, 1.0, true)
+            assert s.cam.eye.y >= s.ground.at(sim.v2(s.cam.eye.x, -s.cam.eye.z)) + 0.5
+        }
+    }
+}
+
+test "what looks solid stands on solid ground, so no prop invents a wall" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let walls: u64 = 0
+    let stray: u64 = 0
+    for p in g.props {
+        let k = if p.mesh >= KIT_MESH { p.mesh - KIT_MESH } else { KIT }
+        let kit = k == K_MAPLE || k == K_PINE || k == K_GROVE || k == K_PEAK || k == K_PEAK + 1 || k == K_PEAK + 2 || k == K_JUNK || k == K_JUNK_C || k == K_CLOUD_PINE || k == K_DOCK
+        let wall = kit || k == K_WILLOW || p.mesh == M_SNAG || p.mesh == M_STAKES || p.mesh == M_GUARDIAN || p.mesh == M_SHRINE || p.mesh == M_CART || p.mesh == M_RICK
+        if !wall { continue }
+        walls += 1
+        if map.open_at(sim.v2(p.m.t.x, -p.m.t.z)) { stray += 1 }
+    }
+    assert walls > 500 && stray == 0
+}
+
+
+test "every scenery piece is whole at every level, and gets simpler with distance" {
+    for id in 0..KIT {
+        let until = kit_levels(id)
+        assert until.len() > 0 && until[until.len() - 1] == 0.0
+        if !kit_file(id).is_empty() { continue }
+        let last: u64 = 1000000
+        for made in kit_built(id) {
+            let (verts, idx) = (made.verts, made.idx)
+            assert idx.len() > 0 && idx.len() % 3 == 0 && idx.len() < last
+            last = idx.len()
+            for i in idx { assert i.to_u64() < verts.len() }
+            // A leaf card keeps its place on the sheet where others keep how open they are.
+            for v in verts { assert v.surface[0] >= 1 && v.surface[0] <= 15 && (leafy(id) || v.color[3] > 40) }
+        }
+    }
+}
+
+test "the bridge carries feet over the river, and wading never goes deep" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let mid = sim.v2(80.0, 80.0)
+    assert g.at(mid) > 0.9 && g.h[160 * GRID + 160] < RIVER
+    for c in 0..sim.SIZE * sim.SIZE { assert !(map.tiles[c] is .Water) || g.at(sim.cell_center(c)) >= RIVER - 0.37 }
+    // Each stone of the bridge sits on the road's rise.
+    let stones = bridge_stones()
+    assert stones.len() > 40
+    for (piece, m) in stones { assert piece == K_FOOT || sim.fabs(m.t.y - bridge_rise(m.t.x)) < 0.03 }
+}
+
+test "dressing a model doubles only the corners that two sides share, and keeps its shape" {
+    let m = Mesh.new()
+    m.own(v3(0.25, 0.25, 0.25), STONE)
+    m.block(Mat.id(), 1.0, 1.0, 0.0, 2.0, 1.0, 1.0)
+    let (verts, idx) = to_model(m)
+    let grey = v3(0.5, 0.5, 0.5)
+    let (out, order, span) = dress(verts, idx, Wear { tile: T_ROCK }, grey, 0.0)
+    assert order.len() == idx.len() && out.len() == verts.len() && span >= 2.0
+    for k in 0..idx.len() {
+        let (a, b) = (verts[idx[k].to_u64()], out[order[k].to_u64()])
+        assert a.x == b.x && a.y == b.y && a.z == b.z
+        // Half as bright as the tile's average, kept as a square root; whole weight on the one bone.
+        assert b.bones[0] == 0 && b.weights[0] == 255 && b.bones[1] > 176 && b.bones[1] < 184
+    }
+}
+
+test "a tile file is read whole or not at all" {
+    // Four texels square, one level: a white block, then flat normals.
+    let d: Vec<u8> = [0x41, 0x42, 0x54, 0x31, 4, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0]
+    for _ in 0..4u64 { d.push(0xff) }
+    for _ in 0..20u64 { d.push(0) }
+    let t = try Tile.parse(d)
+    let .Ok(good) = t else { return assert false }
+    assert good.colour.len() == 8 && good.normal.len() == 16 && close(good.mean.x, 1.0)
+    d.push(0)
+    assert (try Tile.parse(d)).is_err()
+}
+
+test "each quay is the other turned half round, and dry land where the lane runs" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    for k in 0..37u64 {
+        let (p, _) = bend_at(k.to_f32() - 18.0)
+        assert map.open_at(p) && sim.fabs(g.at(p)) < 0.2 && sim.fabs(g.at(sim.mirror(p))) < 0.2
+    }
+    let boats: u64 = 0
+    for p in g.props {
+        if p.mesh == KIT_MESH + K_SAMPAN {
+            boats += 1
+            assert !map.open_at(sim.v2(p.m.t.x, -p.m.t.z))
+        }
+    }
+    assert boats == 2
+}
+
+test "the sides differ by brightness as well as by hue" {
+    let eye = v3(0.2126, 0.7152, 0.0722)
+    let ratio = team_color(.Jade).dot(eye) / team_color(.Cinder).dot(eye)
+    assert ratio > 2.7 && ratio < 3.6
+}
+
+test "nothing solid in either fortress stands where a body can, and its gates are as wide as they were" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let count = Vec.filled<u64>(KIT, 0)
+    let bad = Vec.filled<u64>(KIT, 0)
+    for p in g.props {
+        if p.mesh < KIT_MESH { continue }
+        let k = p.mesh - KIT_MESH
+        count[k] += 1
+        // How far each reaches along x and z from its own middle, and that middle's x.
+        let (x, deep, half): (f32, f32, f32) = match k {
+            K_CURTAIN => (0.0, 1.0, 1.0), K_BASTION => (0.0, TOWER_D, TOWER_R), K_BASTION_WIDE => (0.0, TOWER_D, WEDGE_R), K_DOOR => (1.3, 1.3, 0.10), K_FIRE_BOWL => (0.0, 0.5, 0.5), K_BARRIER => (0.0, 0.6, 1.2)
+            K_HALL => (0.0, 0.95, 3.45), K_COURT_STAIR => (0.35, 0.45, 1.9), K_COURT_LAMP => (0.0, 0.3, 0.3), K_RED_MAPLE => (0.0, 0.3, 0.3), K_BUD => (0.0, 0.2, 0.2), _ => (0.0, 0.0, 0.0)
+        }
+        if deep == 0.0 { continue }
+        for i in 0..5u64 { for j in 0..9u64 {
+            let px = x + (i.to_f32() * 0.5 - 1.0) * deep
+            let pz = (j.to_f32() * 0.25 - 1.0) * half * (if k == K_BASTION_WIDE { 1.0 + px * WEDGE } else { 1.0 })
+            let q = p.m.point(v3(px, 0.0, pz))
+            if map.fits(sim.v2(q.x, -q.z), 0.45) { bad[k] += 1 }
+        } }
+    }
+    assert count[K_GATE_HALL] == 6 && count[K_DOOR] == 12 && count[K_BASTION] == 4 && count[K_BASTION_WIDE] == 4 && count[K_CURTAIN] > 60
+    // Which pieces, and how many of their places are open ground.
+    let wrong: str = ""
+    for k in 0..KIT { if bad[k] > 0 { wrong.push("$k:${bad[k]} ") } }
+    assert wrong == ""
+}
+
+test "every flag shows the emblem of the side whose colour it flies" {
+    let (g, _) = build_ground(sim.Map.new())
+    let (jade, cinder) = (team_color(.Jade), team_color(.Cinder))
+    let flags: u64 = 0
+    for p in g.props {
+        if p.mesh < KIT_MESH { continue }
+        let k = p.mesh - KIT_MESH
+        let green = k == K_PENNANT || k == K_JUNK || k == K_HANGING
+        if !green && k != K_PENNANT_C && k != K_JUNK_C && k != K_HANGING + 1 { continue }
+        flags += 1
+        assert p.col.x == (if green { jade.x } else { cinder.x })
+    }
+    assert flags > 60
+}
+
+priv fn Stage.pieces(s: Stage, piece: u64) -> u64 { s.frame.waiting[KIT_BASE + piece].len() }
+
+test "a broken bell falls in its own time, though the match has stopped" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let slot = w.units.find_index(|u| u.kind is .Citadel && u.team is .Jade) ?? 0
+    let i = w.heroes[0].unit.ix.to_u64()
+    w.units[i].pos = w.units[slot].pos.add(sim.v2(6.0, 5.0))
+    w.units[i].prev = w.units[i].pos
+    s.time = 5.0
+    s.follow(w, 0, 0.8, 0.4, 10.0, 1.0, true)
+    s.world(w, 0, 1.0)
+    assert s.pieces(K_BELL) >= 1 && s.pieces(K_BELL_BROKEN) == 0 && s.fell < 0.0
+    w.units[slot].act = .Dead
+    s.time = 5.016
+    s.frame.clear()
+    s.follow(w, 0, 0.8, 0.4, 10.0, 1.0, false)
+    s.world(w, 0, 1.0)
+    assert s.pieces(K_BELL_BROKEN) == 0 && close(s.fell, 5.016)
+    s.time = 8.0
+    s.frame.clear()
+    s.follow(w, 0, 0.8, 0.4, 10.0, 1.0, false)
+    s.world(w, 0, 1.0)
+    assert s.pieces(K_BELL_BROKEN) == 1 && s.pieces(K_WRECK) == 1
+}
+
+test "a champion pressed against the lens thins out, sculpted or not" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    for (other, id) in [(0u64, 0u64), (1, 1)] {
+        let s = stage_for(w)
+        let i = w.heroes[2].unit.ix.to_u64()
+        s.time = 1.0
+        s.follow(w, 2, 0.785, 0.4, 10.0, 1.0, true)
+        // Put the other champion where the camera is.
+        let e = s.cam.eye
+        let j = w.heroes[other].unit.ix.to_u64()
+        w.units[j].pos = sim.v2(e.x, -e.z)
+        w.units[j].prev = w.units[j].pos
+        w.units[j].z = sim.fmax(e.y - 1.0 - s.ground.at(w.units[j].pos), 0.0)
+        s.world(w, 2, 1.0)
+        assert w.units[i].alive && s.bodies[j] == 0.0
+        for b in s.frame.waiting[id] { assert b.color[3] == 0.0 }
+    }
+}
+
+test "every one of Wei Shan's forward blows points at the enemy as it lands, with both hands on the shaft" {
+    let idle = wei_stance(sim.Unit { act_t: 9.0 }, sim.Move {}, Stance {}, 0.0)
+    for k in 0..8u64 {
+        let heavy = k >= 5
+        let ix = if heavy { k - 5 } else { k }
+        let m = if heavy { sim.heavy_move(0, ix.to_u8()) } else { sim.light_move(0, ix.to_u8()) }
+        let u = sim.Unit { act: if heavy { .Heavy } else { .Light }, act_ix: ix.to_u8(), act_t: m.at, act_dur: m.dur }
+        let s = wei_stance(u, m, idle, 0.0)
+        let bones = s.solve()
+        let tool = bones[B_WEAPON].after(first_place(B_WEAPON))
+        assert tool.x.x > 0.95
+        for side in 0..2u64 {
+            let b = if side == 0 { B_ARM_R + 3 } else { B_ARM_L + 3 }
+            let z: f32 = if side == 0 { -0.020 } else { 0.020 }
+            let palm = bones[b].point(first_place(b).point(v3(0.0, -0.133, z)))
+            assert palm.sub(tool.point(v3(if side == 0 { s.hold.x } else { s.hold.y }, 0.0, 0.0))).length() < 0.015
+        }
+    }
+}
+
+test "a planted foot stays where it is while its owner runs over it" {
+    // Just after the right foot lands, until its heel begins to lift.
+    for k in 0..6u64 {
+        let a = 0.12 + k.to_f32() * 0.05
+        let (p, q) = (run_body(a), run_body(a + 0.05))
+        assert sim.fabs(p.foot_r.x - q.foot_r.x - 0.05) < 0.002
+    }
+}
+
+test "ground that can be walked on is never drawn as deep water" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let drowned: u64 = 0
+    for c in 0..sim.SIZE * sim.SIZE {
+        let p = sim.cell_center(c)
+        let (along, across) = bridge_place(p.x, p.y)
+        // The river runs on under the bridge, where feet are on the deck.
+        let deck = sim.fabs(along) < BRIDGE_L && sim.fabs(across) < BRIDGE_W + 0.10
+        if map.tiles[c].solid() || map.tiles[c] is .Water || deck { continue }
+        if g.h[(p.y * 2.0).to_u64() * GRID + (p.x * 2.0).to_u64()] < RIVER { drowned += 1 }
+    }
+    assert drowned == 0
+}
+
+test "jetties, and the boats beside them, lie where nobody can stand" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let (seen, bad) = (0u64, 0u64)
+    for p in g.props {
+        if p.mesh < KIT_MESH { continue }
+        let k = p.mesh - KIT_MESH
+        let (long, wide): (f32, f32) = if k == K_DOCK { (1.9, 1.0) } else if k == K_JUNK || k == K_JUNK_C { (3.6, 1.1) } else if k == K_SAMPAN { (2.2, 0.5) } else { (0.0, 0.0) }
+        if long == 0.0 { continue }
+        seen += 1
+        for i in 0..5u64 { for j in 0..3u64 {
+            let q = p.m.point(v3((i.to_f32() * 0.5 - 1.0) * long, 0.0, (j.to_f32() - 1.0) * wide))
+            if map.fits(sim.v2(q.x, -q.z), 0.45) { bad += 1 }
+        } }
+    }
+    assert seen >= 10
+    assert bad == 0
+}
+
+/// One number that changes if any bone moves.
+priv fn weighed(bones: [Mat; 60]) -> f32 {
+    let sum: f32 = 0.0
+    for k in 0..60u64 {
+        let m = bones[k]
+        let w = 1.0 + (k % 7).to_f32() * 0.3
+        sum += w * (m.t.x + 2.0 * m.t.y + 3.0 * m.t.z + m.x.y + 2.0 * m.y.z + 3.0 * m.z.x)
+    }
+    sum
+}
+
+test "Wei Shan stands and his cloth hangs as they did before anyone had two blades" {
+    let (stood, hung) = (0.0f32, 0.0f32)
+    let strands = wei_strands()
+    for s in wei_stances() {
+        let bones = s.solve()
+        stood += weighed(bones)
+        let swing = Swing.new()
+        for _ in 0..30u64 {
+            bones = s.solve()
+            swing.step(strands, mut bones, Build {}, v3(-3.0, 1.0, 2.0), 0.0, sim.DT)
+        }
+        hung += weighed(bones)
+    }
+    assert sim.fabs(stood - 837.1606) < 0.002
+    assert sim.fabs(hung - 2105.101) < 0.005
+}
+
+test "with a blade in each hand, the left one points its own way and leaves the right alone" {
+    let s = Stance { arms: v3(0.30, 1.20, 0.30), aim: v3(0.4, 0.2, 0.0), hold: sim.v2(0.0, 0.0), free: 1.0, palm: v3(0.30, 1.15, -0.30), aim_l: sim.v2(-0.7, 0.5), twin: 1.0 }
+    // Out of the left hand's reach.
+    let far = Stance { palm: v3(1.40, 1.15, -0.30), ..s }
+    let (a, b) = (s.solve(), far.solve())
+    let hand = a[B_ARM_L + 3].after(first_place(B_ARM_L + 3))
+    let way = v3(std.f32.cos(0.7) * std.f32.cos(0.5), std.f32.sin(0.5), std.f32.sin(0.7) * std.f32.cos(0.5))
+    assert hand.x.sub(way).length() < 0.001
+    assert a[B_WEAPON].t.sub(b[B_WEAPON].t).length() < 0.0001
+}
+
+test "what hangs behind keeps out of the back" {
+    let hang = Strand { bone: B_LOOSE, from: B_HEAD, joint: [v3(-0.10, 1.80, 0.0), v3(-0.12, 1.50, 0.0), v3(-0.12, 1.20, 0.0), v3(0.0, 0.0, 0.0)], n: 2, pace: 1.5, hang: 1.0 }
+    let least: [f32; 2] = [9.0, 9.0]
+    for k in 0..2u64 {
+        let swing = Swing.new()
+        for _ in 0..60u64 {
+            let bones = Stance {}.solve()
+            swing.step([Strand { trunk: if k == 0 { 0.0 } else { 0.18 }, ..hang }], mut bones, Build {}, v3(4.0, 0.0, 0.0), 0.0, sim.DT)
+        }
+        for p in swing.p { least[k] = sim.fmin(least[k], 0.0 - p.x) }
+    }
+    assert least[0] < 0.10
+    assert least[1] > 0.10
+}
+
+test "a wider build keeps its own proportions, and its hands still meet the shaft" {
+    let b = Build { shoulder: v3(-0.014, 1.580, 0.360), hip: v3(0.0, 0.9625, 0.145), upper_arm: 0.330, forearm: 0.285, foot_out: 0.3198, hand: 1.2 }
+    let s = Stance {}
+    let bones = s.solve_as(b)
+    for side in 0..2u64 {
+        let arm = if side == 0 { B_ARM_R } else { B_ARM_L }
+        let z: f32 = if side == 0 { -0.020 } else { 0.020 }
+        let at: [V3; 3] = [bones[arm + 1].point(b.place(arm + 1).t), bones[arm + 2].point(b.place(arm + 2).t), bones[arm + 3].point(b.place(arm + 3).t)]
+        assert sim.fabs(at[0].sub(at[1]).length() - b.upper_arm) < 0.0005
+        assert sim.fabs(at[1].sub(at[2]).length() - b.forearm) < 0.0005
+        let grip = bones[B_WEAPON].after(b.place(B_WEAPON)).point(v3(if side == 0 { s.hold.x } else { s.hold.y }, 0.0, 0.0))
+        assert bones[arm + 3].point(b.place(arm + 3).point(v3(0.0, -0.133, z).mul(b.hand))).sub(grip).length() < 0.012
+        let leg = if side == 0 { B_LEG_R } else { B_LEG_L }
+        assert bones[leg + 2].point(b.place(leg + 2).t).sub(if side == 0 { s.foot_r } else { s.foot_l }).length() < 0.002
+    }
+}
+
+/// How far the furthest edge of any ribbon or whirlpool lies from `at`, on the level.
+priv fn water_reach(f: Frame, at: V3) -> f32 {
+    let far: f32 = 0.0
+    for i in f.marks { far = sim.fmax(far, i.misc[3]) }
+    for i in f.fx {
+        if i.misc[0] < BAND || i.misc[0] >= SPIRIT { continue }
+        let (a, b) = (v3(i.row0[0], 0.0, i.row0[2]), v3(i.row1[0], 0.0, i.row1[2]))
+        let (ua, ub) = (v3(i.row0[3], 0.0, i.row2[3]), v3(i.row2[0], 0.0, i.row2[2]))
+        for p in [a.add(ua), a.sub(ua), b.add(ub), b.sub(ub)] { far = sim.fmax(far, p.sub(v3(at.x, 0.0, at.z)).length()) }
+    }
+    far
+}
+
+test "the water of a skill reaches as far as its blow, and no further" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let at = v3(60.0, s.ground.at(sim.v2(60.0, 60.0)), -60.0)
+    let c = Camera.look(at.add(v3(-8.0, 6.0, 0.0)), at, 0.98)
+    for skill in [1u8, 3] {
+        let q = Waters.new()
+        q.cast(0, skill, at, 0.0)
+        let far: f32 = 0.0
+        for _ in 0..20u64 {
+            q.carry(0, at, 0.0)
+            q.step(sim.DT)
+            s.frame.clear()
+            q.draw(mut s.frame, s.ground, c)
+            far = sim.fmax(far, water_reach(s.frame, at))
+        }
+        let reach = sim.skill_move(0, skill).range
+        assert far > reach - 0.2 && far < reach + 0.05
+    }
+}
+
+test "a charge leaves water along its whole way, within its reach on both sides, and it dries" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let at = v3(60.0, 0.0, -60.0)
+    let c = Camera.look(at.add(v3(-8.0, 6.0, 0.0)), at, 0.98)
+    let q = Waters.new()
+    q.cast(2, 2, at, 0.0)
+    for k in 0..24u64 {
+        q.carry(2, at.add(v3(k.to_f32() * 0.33, 0.0, 0.0)), 0.0)
+        q.step(sim.DT)
+    }
+    s.frame.clear()
+    q.draw(mut s.frame, s.ground, c)
+    assert s.frame.fx.len() > 40
+    let reach = sim.skill_move(0, 2).range
+    for i in s.frame.fx { assert sim.fabs(i.row0[2] + 60.0) + sim.fabs(i.row2[3]) < reach + 0.05 }
+    q.stop(2)
+    for _ in 0..60u64 { q.step(sim.DT) }
+    s.frame.clear()
+    q.draw(mut s.frame, s.ground, c)
+    assert s.frame.fx.is_empty()
+}
+
+test "a wall hides what stands wholly behind it, and nothing that shows beside or over it" {
+    let w = Screen { a: sim.v2(10.0, -3.0), b: sim.v2(10.0, 3.0), top: 8.0 }
+    let eye = v3(0.0, 5.0, 0.0)
+    for turned in [w, Screen { a: w.b, b: w.a, top: w.top }] {
+        assert turned.covers(eye, v3(40.0, 0.0, 0.0), 6.0)
+        // In front of it, beside it, half behind it, taller than it, and behind the camera.
+        assert !turned.covers(eye, v3(8.0, 0.0, 0.0), 1.0)
+        assert !turned.covers(eye, v3(40.0, 0.0, 30.0), 6.0)
+        assert !turned.covers(eye, v3(40.0, 0.0, 10.0), 6.0)
+        assert !turned.covers(eye, v3(40.0, 14.0, 0.0), 6.0)
+        assert !turned.covers(eye, v3(-40.0, 0.0, 0.0), 6.0)
+        // From high up, the ground beyond comes into view again.
+        assert !turned.covers(v3(0.0, 14.0, 0.0), v3(40.0, 0.0, 0.0), 6.0)
+    }
+}
+
+test "what hangs in front is held off the chest, not pulled through it" {
+    let braid = Strand { bone: B_LOOSE, from: B_HEAD, joint: [v3(0.12, 1.62, 0.0), v3(0.20, 1.50, 0.0), v3(0.20, 1.38, 0.0), v3(0.20, 1.26, 0.0)], n: 3, pace: 2.2, hang: 0.55, trunk: 0.18 }
+    let swing = Swing.new()
+    for _ in 0..60u64 {
+        let bones = Stance {}.solve()
+        // Running backwards, so that the air presses it to him.
+        swing.step([braid], mut bones, Build {}, v3(-4.0, 0.0, 0.0), 0.0, sim.DT)
+    }
+    for p in swing.p[0..3] { assert p.x > 0.10 }
+}
+
+test "a soldier in a slot that another has left starts afresh" {
+    let old = sim.Unit { gen: 4, kind: .Spear, act: .Dead, act_t: 1.4 }
+    let m = TroopMark {}
+    for _ in 0..90u64 { m.step(old, sim.DT) }
+    let young = sim.Unit { gen: 5, kind: .Spear, act: .Idle }
+    let clean = TroopMark {}
+    m.step(young, sim.DT)
+    clean.step(young, sim.DT)
+    let (a, b) = (m.pose(young, 7, 1.0, 1.0), clean.pose(young, 7, 1.0, 1.0))
+    assert a.s.hips.sub(b.s.hips).length() < 0.0001
+    assert a.s.arms.sub(b.s.arms).length() < 0.0001
+    assert a.s.lift == 0.0
+}
+
+test "an archer's arrow leaves the string when the sim lets it fly" {
+    let u = sim.Unit { gen: 1, kind: .Archer, act: .Light, act_dur: 1.7 }
+    let ready = troop_ready(TROOP_ARCHER, 0.6, 0.0)
+    u.act_t = 1.7 * 0.42 - 0.01
+    let before = troop_pose(TROOP_ARCHER, u, 0, 0.6, ready, 0.0)
+    u.act_t = 1.7 * 0.42 + 0.01
+    let after = troop_pose(TROOP_ARCHER, u, 0, 0.6, ready, 0.0)
+    assert before.arrow == 1.0 && before.draw > 0.95
+    assert after.arrow == 0.0 && after.draw < 0.15
+}
+
+test "the infantry's cuts reach as far as the sim says when they land" {
+    let u = sim.Unit { kind: .Spear, act: .Light, act_t: 1.25 * 0.42, act_dur: 1.25 }
+    for turn in 0..2u64 {
+        let bones = troop_pose(TROOP_SPEAR, u, turn, 0.6, troop_ready(TROOP_SPEAR, 0.6, 0.0), 0.0).solve(TROOP_SPEAR, false)
+        let point_ = bones[B_WEAPON].point(first_place(B_WEAPON).point(v3(0.83, 0.0, 0.0)))
+        assert point_.x > 1.9
+        assert point_.y > 0.8 && point_.y < 1.8
+    }
+}
+
+test "Gu Moran's forward blows point at the enemy as they land, with both hands on the shaft" {
+    let idle = gu_stance(sim.Unit { act_t: 9.0 }, sim.Move {}, Stance {}, 0.0)
+    for k in 0..8u64 {
+        let heavy = k >= 5
+        let ix = if heavy { k - 5 } else { k }
+        let m = if heavy { sim.heavy_move(5, ix.to_u8()) } else { sim.light_move(5, ix.to_u8()) }
+        let u = sim.Unit { act: if heavy { .Heavy } else { .Light }, act_ix: ix.to_u8(), act_t: m.at, act_dur: m.dur }
+        let s = gu_stance(u, m, idle, 0.0)
+        let bones = s.solve()
+        let tool = bones[B_WEAPON].after(first_place(B_WEAPON))
+        assert tool.x.x > 0.95
+        for side in 0..2u64 {
+            let b = if side == 0 { B_ARM_R + 3 } else { B_ARM_L + 3 }
+            let z: f32 = if side == 0 { -0.020 } else { 0.020 }
+            let palm = bones[b].point(first_place(b).point(v3(0.0, -0.133, z)))
+            assert palm.sub(tool.point(v3(if side == 0 { s.hold.x } else { s.hold.y }, 0.0, 0.0))).length() < 0.015
+        }
+    }
+}
+
+test "a wolf's paws stay where they are set down while it runs over them" {
+    let (down, worst) = (0u64, 0.0f32)
+    for k in 0..40u64 {
+        let (s, t) = (k.to_f32() * 0.06, k.to_f32() * 0.06 + 0.03)
+        let a = wolf_pose(sim.Unit { act: .Run, act_t: 9.0, stride: s }, 0, 0.0, WolfPose {}, 0.0).solve()
+        let b = wolf_pose(sim.Unit { act: .Run, act_t: 9.0, stride: t }, 0, 0.0, WolfPose {}, 0.0).solve()
+        for leg in [B_ARM_R, B_ARM_L, B_LEG_R, B_LEG_L] {
+            let (p, q) = (a[leg + 3].point(wolf_joint(leg + 3)), b[leg + 3].point(wolf_joint(leg + 3)))
+            if p.y < 0.061 && q.y < 0.061 {
+                down += 1
+                worst = sim.fmax(worst, sim.fabs(p.x - q.x - 0.03))
+            }
+        }
+    }
+    assert down > 10
+    assert worst < 0.012
+}
+
+test "the jungle's blows reach their mark as the sim lands them, and clay flares first" {
+    let bite = wolf_pose(sim.Unit { act: .Light, act_t: 1.1 * 0.42, act_dur: 1.1 }, 0, 0.5, wolf_ready(0.5, 0.0), 0.0).solve()
+    assert bite[B_HEAD].point(v3(1.24, 0.80, 0.0)).x > 1.8
+    let u = sim.Unit { act: .Light, act_dur: 1.6 }
+    let calm = clay_light(sim.Unit { act: .Idle }, 0.5, 0.0)
+    u.act_t = 1.6 * 0.42 - 0.05
+    assert clay_light(u, 0.5, 0.0) > calm * 3.0
+    u.act_t = 1.5
+    assert clay_light(u, 0.5, 0.0) < calm * 1.05
+}
+
+test "a crown far away costs no more than twice the triangles of the cards it stands in for, and stands as tall" {
+    for id in [K_MAPLE, K_GROVE, K_WILLOW, K_PINE, K_BUSH] {
+        let (near, far) = (grown(id, kit_levels(id).len() - 1), mass(far_crown(id)))
+        assert far.idx.len() < near.idx.len() * 2
+        let (a, b) = (0.0f32, 0.0f32)
+        for v in near.verts { a = sim.fmax(a, v.y) }
+        for v in far.verts { b = sim.fmax(b, v.y) }
+        assert sim.fabs(a - b) < 1.0
+    }
+}
+
+test "the serpent's body passes where its neck has been, and another serpent starts afresh" {
+    let track = SerpentTrack {}
+    let u = sim.Unit { gen: 1, kind: .Serpent, act: .Run, act_t: 9.0 }
+    // A quarter turn, then straight on.
+    for n in 0..260u64 {
+        if n < 60 { u.facing += sim.PI * 0.5 / 60.0 }
+        let go = sim.from_angle(u.facing).mul(4.6 * sim.DT)
+        u.pos = u.pos.add(go)
+        u.stride += go.length()
+        track.step(u)
+    }
+    let s = serpent_pose(u, track, 0, serpent_ready(0.0, 0.0), 0.0)
+    for k in 0..26u64 { assert sim.fabs(s.p[k + 1].sub(s.p[k]).length() - serpent_link(1)) < 0.01 }
+    // It never lies further to the side of its track than it swings.
+    let straight = 200.0 * 4.6 * sim.DT
+    for k in 4..24u64 { if 0.0 - s.p[k].x < straight - 2.0 { assert sim.fabs(s.p[k].z) < 1.35 } }
+    let young = sim.Unit { gen: 2, kind: .Serpent, pos: sim.v2(50.0, 50.0) }
+    let clean = SerpentTrack {}
+    track.step(young)
+    clean.step(young)
+    for i in 0..18u64 { assert track.at[i].dist(clean.at[i]) == 0.0 }
 }

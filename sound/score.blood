@@ -1,0 +1,394 @@
+/// The music. Nothing is a recording: a small band reads written phrases and plays them live, so
+/// pieces repeat without a seam, change on the bar, and come round a little different each time.
+///
+/// Phrases are strings, one character for each eighth of a bar and eight to the bar:
+///   0-9  notes of the five-note scale, 5 being an octave above 0;  v w x y z  the five below 0
+///   _    hold      .  rest
+/// Drum lines have sixteen characters to the bar: O great drum, o drum, x rim, . nothing.
+namespace sound
+
+@derive(Copy, Eq)
+pub enum Mood { Silent, Title, Calm, Fight, Peril, Victory, Defeat }
+
+/// Frames in a sixteenth: 75 beats a minute off the field, 90 on it.
+pub fn Mood.step(m: Mood) -> u64 { match m { .Title | .Defeat | .Silent => 9600, _ => 8000 } }
+pub fn Mood.on_field(m: Mood) -> bool { m is .Calm | .Fight | .Peril }
+priv fn Mood.heat(m: Mood) -> u8 { match m { .Fight => 1, .Peril => 2, _ => 0 } }
+
+/// One note for the mixer to play.
+@derive(Copy)
+pub struct Note {
+    who: u64
+    midi: f32 = 0.0
+    vel: f32 = 1.0
+    /// Seconds until the player lets go; 0 lets it ring.
+    len: f32 = 0.0
+    pan: f32 = 0.0
+    /// Seconds after the beat.
+    late: f32 = 0.0
+}
+
+@derive(Copy)
+pub struct Score {
+    mood: Mood = Mood.Silent
+    want: Mood = Mood.Silent
+    /// Sixteenths since the piece began.
+    tick: u64 = 0
+    /// Set when everything still sounding should be let go.
+    cut: bool = false
+    dice: Dice
+}
+
+pub const TITLE_BARS: u64 = 48
+pub const CALM_BARS: u64 = 64
+pub const FIGHT_BARS: u64 = 64
+pub const PERIL_BARS: u64 = 32
+const ENDING_BARS: u64 = 10
+
+// D F G A C, its darker cousin with the lowered second, and the bright one for victory.
+const PLAIN: [f32; 5] = [0.0, 3.0, 5.0, 7.0, 10.0]
+const DARK: [f32; 5] = [0.0, 1.0, 5.0, 7.0, 8.0]
+const BRIGHT: [f32; 5] = [0.0, 2.0, 4.0, 7.0, 9.0]
+const D4: f32 = 62.0
+
+// The banner theme: a rising fourth, a reach for the octave, and a fall back home.
+pub const THEME: [str; 4] = [
+    "0_2_3___5_4_3___2_3_2_0_z_0_____"
+    "0_2_3___5_6_7___6_5_4_3_5_______"
+    "7___6_5_6___5_3_4_3_2___3_______"
+    "5_4_3_2_3___2_0_z_0_2_y_0_______"
+]
+pub const CALM_AIRS: [str; 6] = [
+    "5_____4_3_______2___3_4_3_______"
+    "3___5___4_3_2_0_2_______........"
+    "7___6_5_6_______5_4_3_2_3_______"
+    "0___2_3_5_______4_3_2___0_______"
+    "....3_5_7_____6_5_______4_5_3___"
+    "2___3___5_____4_3_2_0___z_0_____"
+]
+/// What the zither does by itself.
+pub const CALM_FIGURES: [str; 6] = [
+    "0_2_3_5_....3_..2_3_5_7_5_......"
+    "v.x.0.2.3_......v.y.0.3.2_......"
+    "0_..3_2_0_..z_0_x_..0_2_3_......"
+    "5_3_2_0_....2_0_z_x_v_......0_2_"
+    "v.0.2.3.5.3.2.0.x.0.3.5.7.5.3.2."
+    "7_5_....6_5_3_..5_3_2_..3_0_...."
+]
+pub const FIGHT_AIRS: [str; 6] = [
+    "5__53_4_5_______7__76_5_3_______"
+    "5_6_7___8_7_6_5_7_______6_5_3_4_"
+    "3_3_5_3_2_0_2_3_5___4_3_2_______"
+    "0_0_2_3_5___3_2_3_3_5_6_7_______"
+    "8___7_6_5_6_7___5_3_4_3_2_3_0___"
+    "7_5_3_5_7_8_7_5_6___5_4_3_______"
+]
+/// Two bars for the lute, in sixteenths, against the root of the bar.
+pub const RIFFS: [str; 4] = [
+    "0.005.003.002.30.0.005.003.505.3"
+    "0.300.300.5.3.2.0.300.300.2.3.5."
+    "0.0.5.0.3.0.2.0.0.0.5.0.6.5.3.2."
+    "00.500.300.200.300.500.700.500.3"
+]
+pub const BEATS: [str; 5] = [
+    "O..o..O...o.o.x.O..o..O.o.o.oox."
+    "O.x.o.O.O.x.o.x.O.x.o.O.O.o.ooo."
+    "O..oO..oO..oO.o.O..oO..oO.o.oooo"
+    "O.ooO.ooO.ooO.O.O.ooO.ooOooooooo"
+    "O.......o.....x.O.......o...o.x."
+]
+pub const PERIL_AIRS: [str; 4] = [
+    "5_______6_5_4_3_4_______3_______"
+    "0___1_0_3___1_0_z_______0_______"
+    "5_6_5_4_3_4_5___8_______6_5_3___"
+    "3_4_3_1_0_1_3___5_______4_3_1_0_"
+]
+/// Four slow bars for the horns.
+pub const CALLS: [str; 3] = [
+    "0_______1_______0_______z_______"
+    "0___3___1_______0___z___0_______"
+    "5_______3_______1_______0_______"
+]
+/// The degree under each bar.
+const ROOTS: [[u64; 8]; 3] = [[0, 0, 2, 2, 1, 1, 3, 0], [0, 0, 4, 4, 1, 1, 0, 0], [0, 3, 2, 0, 1, 4, 3, 0]]
+
+pub fn Score.new(seed: u64) -> Score { Score { dice: Dice.new(seed) } }
+
+/// The pitch of a degree of a scale. `deg` counts from five below the root.
+priv fn pitch(scale: [f32; 5], deg: u64) -> f32 { scale[deg % 5] + 12.0 * ((deg / 5).to_f32() - 1.0) }
+
+/// A phrase character as a degree counted from five below the root.
+pub fn degree(c: u8) -> Option<u64> {
+    if c >= 48 && c <= 57 { return .Some((c - 48).to_u64() + 5) }
+    if c >= 118 && c <= 122 { return .Some((c - 118).to_u64()) }
+    .None
+}
+
+/// The note that starts at cell `i` of a phrase, and how many cells it lasts.
+pub fn read(phrase: str, i: u64) -> Option<(u64, u64)> {
+    let .Some(d) = degree(phrase.byte(i)) else { return .None }
+    let n: u64 = 1
+    while i + n < phrase.len() && phrase.byte(i + n) == 95 { n += 1 }
+    .Some((d, n))
+}
+
+pub fn Score.ask(mut s: Score, m: Mood) { s.want = m }
+
+/// Plays one sixteenth: pushes the notes that start in it.
+pub fn Score.step(mut s: Score, mut out: Vec<Note>) {
+    s.cut = false
+    s.turn(mut out)
+    let t = s.tick
+    match s.mood {
+        .Silent => {}
+        .Title => s.title(t, mut out)
+        .Calm => s.calm(t, mut out)
+        .Fight => s.fight(t, mut out)
+        .Peril => s.peril(t, mut out)
+        .Victory => s.victory(t, mut out)
+        .Defeat => s.defeat(t, mut out)
+    }
+    s.tick += 1
+    // An ending plays once, then the title comes in under the scores.
+    if s.mood is .Victory | .Defeat && s.tick >= ENDING_BARS * 16 {
+        s.mood = .Title
+        s.want = .Title
+        s.tick = 0
+    }
+}
+
+/// Changes piece, at a moment that suits both.
+priv fn Score.turn(mut s: Score, mut out: Vec<Note>) {
+    if s.want == s.mood { return }
+    if s.mood.on_field() && s.want.on_field() {
+        // Trouble arrives on the next bar line, after a roll. Calm waits for the end of the phrase.
+        let up = s.want.heat() > s.mood.heat()
+        if up && s.tick % 16 >= 10 && s.tick % 16 < 16 {
+            let k = (s.tick % 16 - 10).to_f32()
+            out.push(Note { who: TOM, midi: k, vel: 0.35 + k * 0.11, pan: 0.3 - k * 0.1 })
+        }
+        if s.tick % (if up { 16 } else { 64 }) != 0 { return }
+        if up {
+            out.push(Note { who: if s.want is .Peril { GREAT_GONG } else { GONG_SMALL }, vel: 0.9 })
+            out.push(Note { who: CYMBAL, vel: 0.8, pan: 0.3 })
+            out.push(Note { who: DRUM, vel: 1.1 })
+        } else {
+            out.push(Note { who: BELL, midi: D4 + 12.0, vel: 0.7, pan: 0.0 - 0.3 })
+            s.run_up(0.5, mut out)
+        }
+        s.mood = s.want
+        return
+    }
+    // Anything else starts a new piece on the next beat.
+    if !(s.mood is .Silent) && s.tick % 4 != 0 { return }
+    s.mood = s.want
+    s.tick = 0
+    s.cut = true
+}
+
+/// A sweep of the hand across the strings.
+priv fn Score.run_up(mut s: Score, vel: f32, mut out: Vec<Note>) {
+    for k in 0..13u64 { out.push(Note { who: ZITHER, midi: D4 + pitch(PLAIN, k), vel: vel * (0.45 + k.to_f32() * 0.04), pan: k.to_f32() * 0.07 - 0.45, late: k.to_f32() * 0.042 + s.dice.span(0.0, 0.006) }) }
+}
+
+/// Plays a phrase of eighths on one instrument. `t` counts sixteenths into it.
+priv fn Score.air(mut s: Score, phrase: str, t: u64, who: u64, scale: [f32; 5], up: f32, vel: f32, pan: f32, mut out: Vec<Note>) {
+    if t % 2 != 0 || t / 2 >= phrase.len() { return }
+    let .Some((deg, cells)) = read(phrase, t / 2) else { return }
+    let beat = s.mood.step().to_f32() / RATE
+    let plucked = who == ZITHER || who == LUTE || who == BELL
+    let long = cells.to_f32() * 2.0 * beat
+    let midi = D4 + up + pitch(scale, deg)
+    let late = s.dice.span(0.0, 0.012)
+    // High notes carry by themselves.
+    let v = vel * s.dice.span(0.86, 1.05) * (if t % 16 == 0 { 1.08 } else { 1.0 }) * (1.0 - sim.clampf((midi - 81.0) * 0.035, 0.0, 0.5))
+    // Now and then a quick neighbour leans into a long note.
+    if cells >= 3 && deg < 13 && s.dice.span(0.0, 1.0) < 0.35 {
+        out.push(Note { who, midi: D4 + up + pitch(scale, deg + 1), vel: v * 0.5, len: 0.075, pan, late })
+        late += 0.075
+    }
+    out.push(Note { who, midi, vel: v, len: if plucked { 0.0 } else { long * 0.96 }, pan, late })
+    // The lute can't hold a note, so it shivers.
+    if who == LUTE && cells >= 4 {
+        for k in 1..cells * 2 { out.push(Note { who, midi, vel: v * (0.34 + 0.12 * sin01(k.to_f32() * 0.11)), pan, late: late + k.to_f32() * beat }) }
+    }
+}
+
+priv fn Score.drums(mut s: Score, line: str, t: u64, vel: f32, mut out: Vec<Note>) {
+    let c = line.byte(t % line.len())
+    let v = vel * s.dice.span(0.82, 1.06) * (if t % 4 == 0 { 1.0 } else { 0.84 })
+    let k = (s.dice.bits() % 3).to_f32()
+    let late = s.dice.span(0.0, 0.007)
+    if c == 79 { out.push(Note { who: DRUM, midi: k, vel: v, late }) }
+    if c == 111 { out.push(Note { who: TOM, midi: k, vel: v, pan: if t % 8 < 4 { 0.25 } else { 0.0 - 0.2 }, late }) }
+    if c == 120 { out.push(Note { who: RIM, midi: k, vel: v, pan: 0.35, late }) }
+}
+
+/// Low held notes under everything, renewed every two bars before the last has gone.
+priv fn Score.ground(mut s: Score, t: u64, midi: f32, vel: f32, mut out: Vec<Note>) {
+    if t % 32 != 0 { return }
+    let len = s.mood.step().to_f32() / RATE * 32.0
+    out.push(Note { who: DRONE, midi, vel, len, pan: 0.0 - 0.15 })
+    out.push(Note { who: DRONE, midi: midi + 7.0, vel: vel * 0.6, len, pan: 0.2 })
+}
+
+/// Broken chords from the degree under the bar.
+priv fn Score.arpeggio(mut s: Score, t: u64, root: u64, vel: f32, mut out: Vec<Note>) {
+    if t % 2 != 0 { return }
+    let shape: [u64; 8] = [0, 3, 5, 7, 8, 7, 5, 3]
+    let k = t / 2 % 8
+    let deg = root + shape[k]
+    out.push(Note { who: ZITHER, midi: D4 + pitch(PLAIN, deg), vel: vel * (if k == 0 { 1.0 } else { s.dice.span(0.45, 0.62) }), pan: 0.0 - 0.35 + k.to_f32() * 0.05, late: s.dice.span(0.0, 0.014) })
+}
+
+priv fn Score.title(mut s: Score, t: u64, mut out: Vec<Note>) {
+    let bar = t / 16 % TITLE_BARS
+    let part = bar / 4
+    let at = t % 64
+    let line = part % 4
+    s.ground(t, 38.0, 0.9, mut out)
+    if t % 64 == 0 && part % 2 == 0 { out.push(Note { who: BELL, midi: D4 + 12.0, vel: 0.5, pan: 0.4 }) }
+    if part == 0 {
+        // Alone on the hill: strings tried one by one.
+        s.air(CALM_FIGURES[2], at, ZITHER, PLAIN, 0.0, 0.75, 0.0 - 0.2, mut out)
+        if t % 64 == 32 { out.push(Note { who: DRUM, vel: 0.4 }) }
+        return
+    }
+    let root = ROOTS[2][bar % 8]
+    if part <= 4 {
+        s.air(THEME[(part - 1) % 4], at, ZITHER, PLAIN, 0.0, 1.0, 0.0 - 0.15, mut out)
+        if at % 32 == 0 { out.push(Note { who: ZITHER, midi: D4 - 24.0 + pitch(PLAIN, root + 5), vel: 0.7, pan: 0.0 - 0.3 }) }
+        if part >= 3 { s.air(CALM_AIRS[part - 3], at, FLUTE, PLAIN, 12.0, 0.45, 0.3, mut out) }
+    } else if part <= 8 {
+        s.arpeggio(t, root, 0.62, mut out)
+        s.air(THEME[(part - 5) % 4], at, FLUTE, PLAIN, 12.0, 0.95, 0.2, mut out)
+        if part >= 7 { s.air(THEME[(part - 5) % 4], at, FIDDLE, PLAIN, 0.0, 0.6, 0.0 - 0.3, mut out) }
+        s.drums(BEATS[4], t, 0.55, mut out)
+    } else {
+        s.arpeggio(t, root, 0.5, mut out)
+        s.air(THEME[line], at, FIDDLE, PLAIN, 0.0, 0.85, 0.0 - 0.15, mut out)
+        if part == 11 { s.air(THEME[3], at, ZITHER, PLAIN, 12.0, 0.6, 0.3, mut out) }
+        s.drums(BEATS[4], t, if part == 11 { 0.35 } else { 0.6 }, mut out)
+    }
+    if at == 60 && (part == 4 || part == 8) { s.run_up(0.7, mut out) }
+    if at == 0 && part == 5 { out.push(Note { who: GREAT_GONG, vel: 0.55 }) }
+}
+
+priv fn Score.calm(mut s: Score, t: u64, mut out: Vec<Note>) {
+    let round = t / (CALM_BARS * 16)
+    let part = t / 64 % 16
+    let at = t % 64
+    s.ground(t, 38.0, 0.8, mut out)
+    // Each time round, another choice of the same airs.
+    let pick = part / 2 + round
+    if part % 4 == 0 { s.air(CALM_FIGURES[(pick + 1) % 6], at, ZITHER, PLAIN, 0.0, 0.7, 0.0 - 0.25, mut out) }
+    else if part % 4 == 1 {
+        s.air(CALM_AIRS[pick % 6], at, FLUTE, PLAIN, 12.0, 0.75, 0.25, mut out)
+        if at == 32 { s.run_up(0.35, mut out) }
+    } else if part % 4 == 2 {
+        s.air(CALM_FIGURES[(pick + 3) % 6], at, ZITHER, PLAIN, 0.0, 0.62, 0.0 - 0.25, mut out)
+        if part % 8 == 6 { s.air(CALM_AIRS[(pick + 2) % 6], at, FIDDLE, PLAIN, 0.0, 0.5, 0.2, mut out) }
+    } else if part % 8 == 3 {
+        s.air(CALM_AIRS[(pick + 4) % 6], at, FLUTE, PLAIN, 12.0, 0.65, 0.25, mut out)
+        s.arpeggio(t, ROOTS[0][t / 16 % 8], 0.42, mut out)
+    } else if at % 32 == 0 { out.push(Note { who: BELL, midi: D4 + (if at == 0 { 12.0 } else { 7.0 }), vel: 0.5, pan: 0.35 }) }
+    // A heartbeat far off.
+    if at == 0 || at == 6 { out.push(Note { who: DRUM, midi: 1.0, vel: if at == 0 { 0.42 } else { 0.28 } }) }
+    if part % 2 == 1 && at % 16 == 12 { out.push(Note { who: RIM, vel: 0.45, pan: 0.4 }) }
+}
+
+priv fn Score.fight(mut s: Score, t: u64, mut out: Vec<Note>) {
+    let bar = t / 16
+    let round = t / (FIGHT_BARS * 16)
+    let part = bar / 8 % 8
+    let at = t % 64
+    let half = bar / 4 % 2
+    let root = ROOTS[(part + round) % 3][bar % 8]
+    s.ground(t, 38.0, 0.75, mut out)
+    // Drums carry it. The last bar of eight is a fill.
+    let beat = if bar % 8 == 7 { BEATS[2] } else { BEATS[(part / 2 + round) % 2] }
+    s.drums(beat, t, if part == 4 { 0.7 } else { 0.92 }, mut out)
+    if bar % 8 == 0 && t % 16 == 0 { out.push(Note { who: CYMBAL, vel: 0.7, pan: 0.0 - 0.3 }) }
+    if bar % 4 == 2 && t % 16 == 8 { out.push(Note { who: GONG_SMALL, midi: (bar / 4 % 2).to_f32(), vel: 0.55, pan: 0.35 }) }
+    // The lute drives, and rests where the zither takes over.
+    if part != 4 {
+        let c = RIFFS[(part + round) % 4].byte(t % 32)
+        if degree(c) is .Some(d) {
+            out.push(Note { who: LUTE, midi: D4 - 12.0 + pitch(PLAIN, d + root % 5), vel: (if t % 4 == 0 { 0.85 } else { 0.6 }) * s.dice.span(0.85, 1.05), pan: 0.0 - 0.3, late: s.dice.span(0.0, 0.006) })
+        }
+    } else { s.arpeggio(t, root, 0.8, mut out) }
+    // Under each bar, the root on the low strings.
+    if t % 16 == 0 || t % 16 == 10 { out.push(Note { who: ZITHER, midi: D4 - 24.0 + pitch(PLAIN, root + 5), vel: 0.75, pan: 0.0 }) }
+    let air = (part + round * 2 + half * 3) % 6
+    match part {
+        0 | 6 => {}
+        1 | 5 => s.air(FIGHT_AIRS[air], at, FIDDLE, PLAIN, 0.0, 0.95, 0.2, mut out)
+        2 => s.air(FIGHT_AIRS[air], at, FLUTE, PLAIN, 12.0, 0.85, 0.25, mut out)
+        3 | 7 => {
+            s.air(THEME[(half + round * 2 + part / 4 * 2) % 4], at, FIDDLE, PLAIN, 0.0, 0.95, 0.2, mut out)
+            s.air(THEME[(half + round * 2 + part / 4 * 2) % 4], at, FLUTE, PLAIN, 12.0, 0.55, 0.0 - 0.25, mut out)
+        }
+        _ => s.air(CALM_AIRS[air], at, FLUTE, PLAIN, 12.0, 0.8, 0.25, mut out)
+    }
+    if part == 6 { s.air(CALLS[(half + 1) % 3], at, LOWHORN, PLAIN, 0.0 - 12.0, 0.7, 0.0 - 0.2, mut out) }
+}
+
+priv fn Score.peril(mut s: Score, t: u64, mut out: Vec<Note>) {
+    let bar = t / 16
+    let round = t / (PERIL_BARS * 16)
+    let part = bar / 8 % 4
+    let at = t % 64
+    let half = bar / 4 % 2
+    s.ground(t, 38.0, 0.95, mut out)
+    s.drums(if bar % 4 == 3 { BEATS[3] } else { BEATS[2] }, t, 1.0, mut out)
+    if bar % 8 == 0 && t % 16 == 0 { out.push(Note { who: GREAT_GONG, vel: 0.6 }) }
+    if bar % 2 == 1 && t % 16 == 0 { out.push(Note { who: CYMBAL, vel: 0.6, pan: 0.3 }) }
+    if t % 16 == 14 { out.push(Note { who: GONG_SMALL, midi: 1.0, vel: 0.45, pan: 0.35 }) }
+    // A pulse that never lets up, with the lowered second scraping against the root.
+    if t % 2 == 0 {
+        let k = t / 2 % 8
+        let deg: u64 = if k == 3 { 1 } else if k == 6 { 3 } else if k == 7 { 1 } else { 0 }
+        out.push(Note { who: LUTE, midi: D4 - 12.0 + pitch(DARK, deg + 5), vel: if k % 4 == 0 { 0.95 } else { 0.66 }, pan: 0.0 - 0.3, late: s.dice.span(0.0, 0.005) })
+        if k == 0 || k == 3 || k == 6 { out.push(Note { who: ZITHER, midi: D4 - 24.0 + pitch(DARK, deg + 5), vel: 0.8, pan: 0.1 }) }
+    }
+    s.air(CALLS[(bar / 4 + round) % 3], at, LOWHORN, DARK, 0.0 - 12.0, 0.95, 0.0 - 0.15, mut out)
+    if part == 1 || part == 3 { s.air(PERIL_AIRS[(half + part + round) % 4], at, FIDDLE, DARK, 0.0, 1.0, 0.2, mut out) }
+    if part == 2 { s.air(PERIL_AIRS[(half + round) % 4], at, FLUTE, DARK, 12.0, 0.85, 0.3, mut out) }
+    if part == 3 { s.air(PERIL_AIRS[(half + part + round) % 4], at, FLUTE, DARK, 12.0, 0.6, 0.0 - 0.3, mut out) }
+}
+
+const WON: [str; 2] = ["3_3_5___5_7_8_______7_5_8_______", "8_7_5_3_5___7___5_______________"]
+const LOST: [str; 2] = ["5_____4_3_______2_3_1___0_______", "3___2_1_0___z_y_0_______________"]
+
+priv fn Score.victory(mut s: Score, t: u64, mut out: Vec<Note>) {
+    if t < 128 {
+        s.ground(t, 38.0, 0.8, mut out)
+        let line = (t / 64)
+        s.air(WON[line], t % 64, LOWHORN, BRIGHT, 0.0 - 12.0, 1.0, 0.0 - 0.15, mut out)
+        s.air(WON[line], t % 64, FIDDLE, BRIGHT, 0.0, 0.9, 0.2, mut out)
+        if t >= 64 { s.air(WON[line], t % 64, FLUTE, BRIGHT, 12.0, 0.8, 0.3, mut out) }
+        if t < 96 { s.drums(if t % 64 >= 48 { BEATS[3] } else { BEATS[0] }, t, 0.95, mut out) }
+    }
+    if t == 0 || t == 96 {
+        out.push(Note { who: GREAT_GONG, vel: 0.9 })
+        out.push(Note { who: CYMBAL, vel: 0.9 })
+        out.push(Note { who: DRUM, vel: 1.1 })
+        for d in [0u64, 5, 7, 8, 10] { out.push(Note { who: ZITHER, midi: D4 - 12.0 + pitch(BRIGHT, d), vel: 0.8, late: d.to_f32() * 0.02 }) }
+    }
+    if t == 100 { for k in 0..14u64 { out.push(Note { who: ZITHER, midi: D4 + pitch(BRIGHT, k + 1), vel: 0.6, pan: k.to_f32() * 0.06 - 0.4, late: k.to_f32() * 0.05 }) } }
+    if t == 112 { out.push(Note { who: BELL, midi: D4 + 12.0, vel: 0.9 }) }
+}
+
+priv fn Score.defeat(mut s: Score, t: u64, mut out: Vec<Note>) {
+    if t < 96 { s.ground(t, 38.0, 1.0, mut out) }
+    if t == 0 || t == 96 {
+        out.push(Note { who: GREAT_GONG, vel: if t == 0 { 1.0 } else { 0.6 } })
+        out.push(Note { who: DRUM, vel: 1.0 })
+    }
+    if t < 96 && t % 16 == 8 { out.push(Note { who: DRUM, midi: 2.0, vel: 0.55 }) }
+    if t < 128 {
+        s.air(LOST[t / 64], t % 64, FLUTE, DARK, 12.0, 0.85, 0.2, mut out)
+        s.air(LOST[t / 64], t % 64, ZITHER, DARK, 0.0 - 12.0, 0.8, 0.0 - 0.25, mut out)
+        if t >= 64 { s.air(LOST[1], t % 64, FIDDLE, DARK, 0.0, 0.5, 0.0 - 0.2, mut out) }
+    }
+}

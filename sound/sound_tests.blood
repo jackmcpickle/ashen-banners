@@ -1,0 +1,386 @@
+namespace sound
+
+priv fn peak(s: [f32]) -> f32 {
+    let top: f32 = 0.0
+    for x in s {
+        // A sample that isn't a number fails every comparison.
+        assert x.abs() < 100.0
+        top = sim.fmax(top, x.abs())
+    }
+    top
+}
+
+priv fn power(s: [f32]) -> f32 {
+    let sum: f32 = 0.0
+    for x in s { sum += x * x }
+    sum / sim.fmax(s.len().to_f32(), 1.0)
+}
+
+priv fn hear_for(mut d: Desk, secs: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let block = Vec.filled<f32>(BLOCK * 2, 0.0)
+    for _ in 0..(secs * RATE).to_u64() / BLOCK {
+        d.render(mut block)
+        for x in block { out.push(x) }
+    }
+    out
+}
+
+/// A desk whose recordings are cheap stand-ins, for testing what it does with them.
+priv fn stand_in(secs: f32) -> Desk {
+    let b = Bank { clips: [], cues: [], players: [] }
+    let tone = Take.new(secs, 3)
+    tone.tone(0.0, 330.0, 330.0, 1.0, 1.0, 0.002, 10.0)
+    let made = tone.done()
+    for p in 0..PLAYERS {
+        b.players.push(b.clips.len())
+        for _ in 0..player(p).count { b.clips.push(Clip { s: made.s.clone(), loud: made.loud }) }
+    }
+    for c in 0..CUES {
+        b.cues.push(b.clips.len())
+        for _ in 0..cue_spec(c).takes { b.clips.push(Clip { s: made.s.clone(), loud: made.loud }) }
+    }
+    Desk.new(move b, 1)
+}
+
+priv fn cue(c: u64, class: Class) -> Say { .Cue { play: Play { cue: c.to_u32(), class, rank: cue_spec(c).rank } } }
+
+@timeout(ms: 120000)
+test "every recording is sound: audible, centred, quiet at both ends, and like no other" {
+    let bank = Bank.new()
+    // Kept in memory for the whole game.
+    assert bank.bytes() < 40000000
+    for c in bank.clips {
+        let n = c.s.len()
+        assert n > 1000
+        assert c.loud > 0.003
+        let (sum, top): (i64, i32) = (0, 0)
+        for x in c.s {
+            sum += x.to_i64()
+            top = std.num.max(top, x.to_i32().abs())
+        }
+        assert top > 26000 && top < 32700
+        assert (sum / n.to_i64()).abs() < 30
+        assert c.s[0].to_i32().abs() < 40 && c.s[n - 1].to_i32().abs() < 40
+    }
+    let names: Set<str> = Set.new<str>()
+    for c in 0..CUES { assert names.insert(cue_spec(c).name.clone()) }
+    // Takes of one cue differ, or variation would be for nothing.
+    for c in 0..CUES { if cue_spec(c).takes > 1 { assert !(bank.clips[bank.cues[c]].s == bank.clips[bank.cues[c] + 1].s) } }
+}
+
+test "the same numbers always make the same sound" {
+    for c in [HIT_FLESH, CRIT, SKILL + 5, SWING] { assert make_cue(c, 1).s == make_cue(c, 1).s }
+    let (a, b) = (stand_in(0.4), stand_in(0.4))
+    a.hear(.Music { mood: .Fight })
+    b.hear(.Music { mood: .Fight })
+    a.hear(cue(CRIT, .Own))
+    b.hear(cue(CRIT, .Own))
+    assert hear_for(mut a, 3.0) == hear_for(mut b, 3.0)
+}
+
+/// The pitch of a recording, from how well it matches itself a moment later.
+priv fn heard_hz(s: [i16], near: f32) -> f32 {
+    let from: u64 = 9600
+    let (best, at): (f64, f32) = (0.0 - 1.0e18, 0.0)
+    let span = RATE / near
+    // Eight periods along, a small error in pitch is a large one in place.
+    let lo = (span * 8.0 * 0.97).to_u64()
+    let hi = (span * 8.0 * 1.03).to_u64()
+    for lag in lo..hi {
+        let sum: f64 = 0.0
+        for i in 0..4000u64 { sum += s[from + i].to_f64() * s[from + i + lag].to_f64() }
+        if sum > best {
+            best = sum
+            at = lag.to_f32()
+        }
+    }
+    RATE * 8.0 / at
+}
+
+test "the instruments are in tune" {
+    for (p, k) in [(ZITHER, 0u64), (ZITHER, 4), (ZITHER, 9), (LUTE, 0), (LUTE, 4), (FLUTE, 0), (FLUTE, 5), (FIDDLE, 3), (LOWHORN, 2)] {
+        let want = hz(player(p).low + player(p).every * k.to_f32())
+        let got = heard_hz(record(p, k).s, want)
+        // Within about 12 cents; vibrato has not set in yet.
+        assert (got / want - 1.0).abs() < 0.007
+    }
+}
+
+/// Whether every line is four bars, or two of sixteenths, of notes, holds and rests.
+priv fn in_bars(lines: [str]) -> bool {
+    for line in lines {
+        if line.len() != 32 { return false }
+        for i in 0..32u64 { if degree(line.byte(i)) is .None && line.byte(i) != 95 && line.byte(i) != 46 { return false } }
+    }
+    true
+}
+
+test "phrases are whole bars of notes the band can read" {
+    assert in_bars(THEME) && in_bars(CALM_AIRS) && in_bars(CALM_FIGURES) && in_bars(FIGHT_AIRS)
+    assert in_bars(PERIL_AIRS) && in_bars(CALLS) && in_bars(RIFFS)
+    for line in BEATS { assert line.len() == 32 || line.len() == 16 }
+    assert read("0_2_", 0) is .Some((5, 2))
+    assert read("0_2_", 1) is .None
+}
+
+test "each piece plays all the way round without a hole, and the next round isn't the same" {
+    for (mood, bars) in [(Mood.Title, TITLE_BARS), (.Calm, CALM_BARS), (.Fight, FIGHT_BARS), (.Peril, PERIL_BARS)] {
+        let s = Score.new(4)
+        s.ask(mood)
+        let out: Vec<Note> = []
+        let silent: u64 = 0
+        let (first, second): (u64, u64) = (0, 0)
+        for t in 0..bars * 32 {
+            out.clear()
+            s.step(mut out)
+            assert s.mood == mood
+            silent = if out.len() == 0 { silent + 1 } else { 0 }
+            // Never two bars without a new note.
+            assert silent < 32
+            for n in out {
+                assert n.who < PLAYERS && n.vel > 0.0 && n.vel < 1.5 && n.late >= 0.0
+                assert player(n.who).every == 0.0 || (n.midi > 30.0 && n.midi < 100.0)
+                let mark = (n.midi * 100.0).to_u64() * (n.who + 1) * (t % (bars * 16) + 1) % 1000003
+                if t < bars * 16 { first += mark } else { second += mark }
+            }
+        }
+        assert first != second
+    }
+    // Each is at least a minute and a quarter long before it comes round.
+    assert PERIL_BARS * 16 * Mood.step(.Peril) / 48000 >= 75
+    assert CALM_BARS * 16 * Mood.step(.Calm) / 48000 >= 150
+}
+
+test "music changes on the bar, calms at the end of a phrase, and an ending comes at once" {
+    let s = Score.new(4)
+    let out: Vec<Note> = []
+    s.ask(.Calm)
+    for _ in 0..21u64 { s.step(mut out) }
+    s.ask(.Fight)
+    let waited: u64 = 0
+    while !(s.mood is .Fight) {
+        s.step(mut out)
+        waited += 1
+    }
+    assert (s.tick - 1) % 16 == 0 && waited <= 16
+    assert !s.cut
+    s.ask(.Calm)
+    while !(s.mood is .Calm) { s.step(mut out) }
+    assert (s.tick - 1) % 64 == 0
+    for _ in 0..6u64 { s.step(mut out) }
+    s.ask(.Victory)
+    waited = 0
+    while !(s.mood is .Victory) {
+        s.step(mut out)
+        waited += 1
+    }
+    assert waited <= 4 && s.cut
+    for _ in 0..400u64 { s.step(mut out) }
+    assert s.mood is .Title
+}
+
+@timeout(ms: 120000)
+test "going round is seamless in the mix too" {
+    let d = Desk.new(Bank.new(), 2)
+    d.hear(.Levels { music: 1.0, effects: 1.0 })
+    d.hear(.Music { mood: .Title })
+    let _ = hear_for(mut d, 0.3)
+    d.score.tick = TITLE_BARS * 16 - 12
+    // The last notes of one round, the turn at the middle, and the first of the next.
+    let s = hear_for(mut d, 5.0)
+    let (jump, bass): (f32, f32) = (0.0, 0.0)
+    for i in 2..s.len() { jump = sim.fmax(jump, (s[i] - s[i - 2]).abs()) }
+    assert jump < 0.25
+    assert peak(s) <= CEILING + 0.0001
+    // Every quarter second has something in it.
+    for k in 2..20u64 {
+        bass = power(s[k * 24000..(k + 1) * 24000])
+        assert bass > 0.0000005
+    }
+}
+
+test "a flood of sounds keeps to its limits and never clips" {
+    let d = stand_in(1.5)
+    d.hear(.Levels { music: 1.0, effects: 1.0 })
+    d.hear(.Music { mood: .Peril })
+    let block = Vec.filled<f32>(BLOCK * 2, 0.0)
+    for n in 0..2000u64 {
+        for (c, class) in [(CLASH, Class.Crowd), (HIT_PLATE, .Near), (SLAM, .Own), (COLLAPSE, .World), (SKILL + 8, .Own), (KILL, .Screen)] { d.hear(.Cue { play: Play { cue: ((c + n % 3) % CUES).to_u32(), gain: 3.0, class, rank: (n % 9).to_u8() } }) }
+        d.render(mut block)
+        assert peak(block) <= CEILING + 0.0001
+        assert d.count(false, .None) <= EFFECT_VOICES && d.count(true, .None) <= MUSIC_VOICES
+        for class in [Class.Own, .Near, .Crowd, .World, .Screen] { assert d.count(false, .Some(class)) <= class.limit() }
+    }
+    assert d.stats.squeezed > 0
+}
+
+@timeout(ms: 120000)
+test "in a crowd your own blow still lands, and what matters less gives way" {
+    let d = Desk.new(Bank.new(), 2)
+    d.hear(.Levels { music: 0.0, effects: 1.0 })
+    for _ in 0..12u64 {
+        for k in 0..6u64 { d.hear(.Cue { play: Play { cue: CLASH.to_u32(), take: k.to_u32(), class: .Crowd, rank: 1 } }) }
+        let _ = hear_for(mut d, 0.06)
+    }
+    let crowd = power(hear_for(mut d, 0.10))
+    d.hear(cue(HIT_FLESH, .Own))
+    d.hear(cue(EDGE_BLADE, .Own))
+    let mine = power(hear_for(mut d, 0.10))
+    // At least 6 dB over the din.
+    assert mine > crowd * 4.0
+    // A loud cue pushes a quiet one of its class out, never the other way round.
+    let e = stand_in(2.0)
+    for _ in 0..Class.limit(.World) { e.hear(cue(TOMB, .World)) }
+    e.hear(.Cue { play: Play { cue: HORN.to_u32(), gain: 0.1, class: .World, rank: 1 } })
+    assert e.stats.refused == 1 && e.stats.stolen == 0
+}
+
+test "pausing holds the field where it was and the menus still speak" {
+    let d = stand_in(1.0)
+    d.hear(.Levels { music: 0.0, effects: 1.0 })
+    d.hear(cue(CRIT, .Own))
+    let _ = hear_for(mut d, 0.2)
+    d.hear(.Pause { on: true })
+    let _ = hear_for(mut d, 6.0)
+    assert d.count(false, .None) == 1
+    assert power(hear_for(mut d, 0.2)) < 0.0000001
+    d.hear(cue(HIT_FLESH, .Own))
+    assert d.count(false, .None) == 1
+    d.hear(cue(UI_MOVE, .Screen))
+    assert power(hear_for(mut d, 0.2)) > 0.00001
+    d.hear(.Pause { on: false })
+    let _ = hear_for(mut d, 0.1)
+    assert power(hear_for(mut d, 0.2)) > 0.00001
+    // The recording has been over for a while.
+    let _ = hear_for(mut d, 1.5)
+    assert d.count(false, .None) == 0
+}
+
+test "big moments push the music down and let it back" {
+    let d = stand_in(0.5)
+    d.hear(.Levels { music: 1.0, effects: 1.0 })
+    d.hear(.Music { mood: .Calm })
+    let _ = hear_for(mut d, 5.0)
+    let open = d.bus[0]
+    assert open > 0.95
+    d.hear(cue(SLAIN, .Screen))
+    let _ = hear_for(mut d, 0.5)
+    assert d.bus[0] < 0.45
+    let _ = hear_for(mut d, 7.0)
+    assert d.bus[0] > 0.95
+}
+
+priv fn arena() -> sim.World { sim.World.new(3, [0, 1, 2, 3, 4, 5], 0) }
+
+/// What the director asks for when `e` is all that happens. The ears stand on the champion.
+priv fn answer(mut w: sim.World, e: sim.Event) -> Vec<Play> {
+    let d = Director.new(1)
+    d.mood = .Calm
+    w.events.clear()
+    w.events.push(e)
+    d.listen(w, 0, Ears { pos: w.units[w.heroes[0].unit.ix.to_u64()].pos, right: sim.v2(1.0, 0.0) })
+    let out: Vec<Play> = []
+    for s in d.out { if s is .Cue { play } { out.push(play) } }
+    out
+}
+
+priv fn asks(mut w: sim.World, e: sim.Event, c: u64) -> bool {
+    for p in answer(mut w, e) { if p.cue.to_u64() == c { return true } }
+    false
+}
+
+test "every event of the match has its sound" {
+    let w = arena()
+    let me = w.units[w.heroes[0].unit.ix.to_u64()].pos
+    let e = sim.Event { what: .Swing, pos: me, hero: 0, team: .Jade }
+    assert asks(mut w, e, SWING)
+    assert asks(mut w, sim.Event { ix: 12, ..e }, SWING_HEAVY)
+    // Seat 2 is Bao Tie, whose swings sound like a maul's.
+    assert asks(mut w, sim.Event { hero: 2, ..e }, SWING + 2)
+    for ix in 1..4u64 { for h in 0..6u64 { assert asks(mut w, sim.Event { what: .Cast, hero: h.to_u8(), ix: ix.to_u8(), ..e }, SKILL + h * 3 + ix - 1) } }
+    assert asks(mut w, sim.Event { what: .Shot, hero: 3, ..e }, SHOT_BOLT)
+    assert asks(mut w, sim.Event { what: .Shot, hero: 4, ..e }, SHOT_ARROW)
+    assert asks(mut w, sim.Event { what: .Shot, hero: 255, ix: 1, ..e }, SHOT_TOWER)
+    assert asks(mut w, sim.Event { what: .Land, hero: 255, ..e }, BOSS_SLAM)
+    assert asks(mut w, sim.Event { what: .Death, hero: 255, ..e }, FALL)
+    assert asks(mut w, sim.Event { what: .Death, hero: 255, ix: 1, ..e }, COLLAPSE)
+    assert asks(mut w, sim.Event { what: .HeroDown, hero: 0, ix: 4, ..e }, SLAIN)
+    assert asks(mut w, sim.Event { what: .HeroDown, hero: 4, ix: 0, ..e }, KILL)
+    assert asks(mut w, sim.Event { what: .LevelUp, ..e }, LEVEL)
+    assert asks(mut w, sim.Event { what: .Fury, ..e }, FURY)
+    assert asks(mut w, sim.Event { what: .Bought, ..e }, BUY)
+    assert asks(mut w, sim.Event { what: .Sold, ..e }, SELL)
+    assert asks(mut w, sim.Event { what: .ItemUsed, ix: 18, ..e }, USE)
+    // Other players' good news is theirs.
+    assert answer(mut w, sim.Event { what: .LevelUp, hero: 1, ..e }).len() == 0
+    assert answer(mut w, sim.Event { what: .Sold, hero: 1, ..e }).len() == 0
+    assert asks(mut w, sim.Event { what: .TowerDown, team: .Cinder, ..e }, TOWER_WON)
+    assert asks(mut w, sim.Event { what: .TowerDown, team: .Jade, ..e }, TOWER_LOST)
+    assert asks(mut w, sim.Event { what: .Secret, ..e }, SECRET)
+    assert asks(mut w, sim.Event { what: .SealBroken, ..e }, SEAL)
+    assert asks(mut w, sim.Event { what: .TombOpen, ..e }, TOMB)
+    assert asks(mut w, sim.Event { what: .BossDown, ..e }, BOSS_DOWN)
+    assert asks(mut w, sim.Event { what: .Shrine, ..e }, SHRINE)
+    assert asks(mut w, sim.Event { what: .Warp, ..e }, WARP)
+    assert asks(mut w, sim.Event { what: .Wave, ..e }, HORN)
+}
+
+test "a hit sounds like what was struck and what struck it" {
+    let w = arena()
+    let spot = w.units[w.heroes[0].unit.ix.to_u64()].pos.add(sim.v2(2.0, 0.0))
+    for (hide, c) in [(sim.Hide.Flesh, HIT_FLESH), (.Plate, HIT_PLATE), (.Beast, HIT_BEAST), (.Stone, HIT_STONE)] {
+        w.units[500] = sim.Unit { alive: true, hide, pos: spot, prev: spot }
+        let e = sim.Event { what: .Hit, pos: spot, hero: 0, team: .Jade }
+        assert asks(mut w, e, c) && asks(mut w, e, EDGE_BLADE)
+        assert !asks(mut w, e, CRIT) && asks(mut w, sim.Event { what: .Crit, ..e }, CRIT)
+        // Troops trading blows are only a clash.
+        assert asks(mut w, sim.Event { hero: 255, ..e }, CLASH) && !asks(mut w, sim.Event { hero: 255, ..e }, c)
+    }
+    assert asks(mut w, sim.Event { what: .Block, pos: spot, hero: 3 }, GUARD)
+}
+
+test "sounds come from where they are" {
+    let w = arena()
+    let me = w.units[w.heroes[0].unit.ix.to_u64()].pos
+    let e = sim.Event { what: .Shot, pos: me, hero: 3 }
+    let right = answer(mut w, sim.Event { pos: me.add(sim.v2(10.0, 0.0)), ..e })
+    let left = answer(mut w, sim.Event { pos: me.add(sim.v2(0.0 - 10.0, 0.0)), ..e })
+    let far = answer(mut w, sim.Event { pos: me.add(sim.v2(40.0, 0.0)), ..e })
+    assert right[0].pan > 0.6 && left[0].pan < 0.0 - 0.6
+    assert far[0].gain < right[0].gain * 0.4 && far[0].dull > right[0].dull + 0.3
+    assert answer(mut w, sim.Event { pos: me.add(sim.v2(70.0, 0.0)), ..e }).len() == 0
+    // The fall of a tower carries across the map.
+    assert asks(mut w, sim.Event { what: .Death, ix: 1, pos: me.add(sim.v2(120.0, 0.0)), hero: 255 }, COLLAPSE)
+}
+
+@timeout(ms: 120000)
+test "the music follows a match to its end" {
+    let w = sim.World.new(7, [1, 0, 3, 2, 4, 5], 6)
+    let d = Director.new(1)
+    d.begin()
+    assert d.mood is .Calm
+    let fought = false
+    let most: u64 = 0
+    while w.time < 150.0 {
+        w.step()
+        d.listen(w, 1, Ears { pos: w.units[w.heroes[1].unit.ix.to_u64()].pos, right: sim.v2(1.0, 0.0) })
+        if d.mood is .Fight { fought = true }
+        most = std.num.max(most, d.out.len())
+        d.out.clear()
+    }
+    assert fought
+    // One step never asks for more than the desk could want.
+    assert most < 24
+    w.winner = .Some(w.heroes[1].team)
+    d.listen(w, 1, Ears { pos: sim.v2(0.0, 0.0), right: sim.v2(1.0, 0.0) })
+    assert d.mood is .Victory
+    d.leave()
+    assert d.mood is .Title
+    d.begin()
+    // Your citadel under attack changes the tune at once.
+    let v = arena()
+    for u in mut v.units { if u.kind is .Citadel { u.since_hit = 0.0 } }
+    d.listen(v, 0, Ears { pos: sim.v2(0.0, 0.0), right: sim.v2(1.0, 0.0) })
+    assert d.mood is .Peril
+}

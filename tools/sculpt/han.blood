@@ -1,0 +1,272 @@
+/// Han Lian, the Crane's Eye: her head, hair and feathers. Her body is built as Luo Qing's is, and shares its
+/// shapes.
+namespace tools.sculpt
+
+const HAN_WHITE: scene.V3 = scene.V3 { x: 0.440, y: 0.400, z: 0.360 }
+const HAN_INK: scene.V3 = scene.V3 { x: 0.0100, y: 0.0095, z: 0.0140 }
+fn han_head() -> scene.Mat { scene.Mat.at(v(0.018, 1.772, 0.0)).scale(1.13, 1.160, 1.090) }
+priv fn han_in_head(p: scene.V3) -> scene.V3 {
+    let m = han_head()
+    v((p.x - m.t.x) / m.x.x, (p.y - m.t.y) / m.y.y, (p.z - m.t.z) / m.z.z)
+}
+
+fn han_hair_paint(s: Spot, strand: f32) -> Paint { Paint { col: HAN_INK.mul(0.50 + 1.7 * strand * strand + 0.3 * s.edge - 0.4 * s.dent), mat: scene.HAIR, gloss: 0.46 } }
+/// The bun, in the head's own frame.
+const HAN_BUN: scene.V3 = scene.V3 { x: -0.068, y: 0.138, z: 0.0 }
+
+fn han_hair() -> Raw {
+    let locks: Vec<Curve> = []
+    // Parted in the middle and swept back over the temples, with long locks that fall before the ears.
+    for side in [1.0f32, -1.0] {
+        for n in 0..3u64 {
+            let o = n.to_f32()
+            locks.push(luo_lock([[0.060 - 0.012 * o, 0.110 + 0.004 * o, 0.002 + 0.004 * o], [0.092 - 0.014 * o, 0.098 + 0.004 * o, 0.030 + 0.008 * o], [0.078 - 0.018 * o, 0.052, 0.070 + 0.004 * o], [0.030 - 0.020 * o, 0.018 - 0.006 * o, 0.086], [-0.040 - 0.012 * o, -0.002 - 0.014 * o, 0.076]], 0.0135, side))
+        }
+        locks.push(luo_lock([[0.056, 0.100, 0.020], [0.088, 0.086, 0.046], [0.076, 0.036, 0.076], [0.058, -0.030, 0.083], [0.058, -0.088, 0.074]], 0.0095, side))
+        locks.push(luo_lock([[0.040, 0.094, 0.036], [0.064, 0.074, 0.066], [0.050, 0.010, 0.086], [0.036, -0.056, 0.088], [0.044, -0.112, 0.078]], 0.0085, side))
+    }
+    // One fine strand strays over the brow.
+    locks.push(luo_lock([[0.050, 0.104, 0.000], [0.100, 0.094, 0.018], [0.106, 0.050, 0.046], [0.096, 0.004, 0.070], [0.090, -0.034, 0.078]], 0.0034, -1.0))
+    let m = solid(Room { lo: v(-0.180, -0.150, -0.125), hi: v(0.130, 0.215, 0.125), cell: 0.0021, slack: 1.9 }, { p =>
+        let grow = luo_hairline(half(p))
+        // The upper half is combed to the bun, the lower to the nape.
+        let w = p.sub(HAN_BUN)
+        let high = step(-0.02, 0.04, p.y)
+        let comb = mix(std.f32.sin(ab(p.z) * 95.0 + p.y * 20.0), std.f32.sin(std.f32.atan2(w.z, w.x) * 8.0), high)
+        let thick = (0.0175 - 0.0035 * (1.0 - std.f32.pow(ab(comb), 0.45))) * step(0.001, -0.018, grow)
+        let d = hi(han_skull(p) - thick, grow)
+        // Full at the back, where it is gathered for the braid.
+        d = blend(d, egg(p.sub(v(-0.074, -0.030, 0.0)), v(0.050, 0.075, 0.056)), 0.030)
+        for c in locks { d = blend(d, c.oval(p) + 0.0004 * std.f32.sin(c.near(p).side * 760.0), 0.005) }
+        // The bun: a coil wound twice about itself.
+        let turn = std.f32.atan2(w.z, w.x)
+        let coil = egg(w.sub(v(0.0, 0.022, 0.0)), v(0.043, 0.037, 0.043)) + 0.0030 * (1.0 - std.f32.pow(ab(std.f32.sin(turn * 1.5 + w.y * 90.0)), 0.5))
+        crease(d, coil, 0.0020)
+    })
+    m.paint({ s =>
+        let w = s.p.sub(HAN_BUN)
+        for i in 0..locks.len() {
+            let n = locks[i].near(s.p)
+            if n.far < n.r * 1.15 { return han_hair_paint(s, noise(v((n.side + i.to_f32()) * 520.0, n.t * 4.0, 3.0))) }
+        }
+        han_hair_paint(s, noise(v(std.f32.atan2(w.z, w.x) * 30.0, w.length() * 10.0, 0.0)))
+    })
+    m.place(han_head())
+    m.bind(scene.B_HEAD)
+    m.care = 1.3
+    m.fine = 1.2
+    move m
+}
+
+fn han_braid() -> Raw {
+    let plait: Vec<Curve> = []
+    for i in 0..3u64 {
+        let k: Vec<Knot> = []
+        for j in 0..43u64 {
+            let t = j.to_f32() / 42.0
+            let a = t * sim.TAU * 3.6 + i.to_f32() * sim.TAU / 3.0
+            let fat = mix(1.0, 0.72, t) * step(-0.06, 0.05, t)
+            // Each strand goes over one and under the next.
+            k.push(Knot { p: scene.han_braid(t * 0.66).add(v(std.f32.sin(a * 2.0) * 0.0135 * fat, 0.0, std.f32.sin(a) * 0.0260 * fat)), r: 0.0225 * fat, q: 0.0185 * fat, up: v(0.0 - 1.0, 0.0, 0.0) })
+        }
+        plait.push(polyline(move k))
+    }
+    let tuft: Vec<Curve> = []
+    for i in 0..7u64 {
+        let a = i.to_f32() / 7.0 * sim.TAU
+        let (s, c) = std.f32.sin_cos(a)
+        let k: Vec<Knot> = []
+        for j in 0..7u64 {
+            let t = j.to_f32() / 6.0
+            let wide = 0.010 + 0.026 * bump(0.45, 0.45, t)
+            k.push(Knot { p: scene.han_braid(0.665 + (0.30 + 0.05 * dice(i.to_i32(), 3, 1)) * t).add(v(c * wide - 0.045 * t * t, 0.0, s * wide)), r: 0.0170 * (1.0 - 0.85 * t * t), q: 0.0140 * (1.0 - 0.80 * t * t), up: v(c, 0.0, s) })
+        }
+        tuft.push(curve(k, 3))
+    }
+    let m = solid(Room { lo: v(-0.360, 0.780, -0.170), hi: v(-0.060, 1.790, 0.050), cell: 0.0030, slack: 1.9 }, { p =>
+        let d: f32 = 9.0
+        for c in plait { d = if d > 8.0 { c.oval(p) } else { crease(d, c.oval(p), 0.0018) } }
+        let e: f32 = 9.0
+        for c in tuft { e = if e > 8.0 { c.oval(p) } else { blend(e, c.oval(p) + 0.0008 * std.f32.sin(c.near(p).side * 500.0), 0.006) } }
+        lo(d, e)
+    })
+    m.paint({ s =>
+        let (best, across, t) = (9.0f32, 0.0f32, 0.0f32)
+        for i in 0..plait.len() {
+            let n = plait[i].near(s.p)
+            if n.far < best {
+                best = n.far
+                across = n.side + i.to_f32()
+                t = n.t
+            }
+        }
+        han_hair_paint(s, noise(v(across * 300.0, t * 30.0, 1.0)))
+    })
+    m.weigh({ s => han_braid_skin(s.p) })
+    move m
+}
+fn han_braid_skin(p: scene.V3) -> Skin {
+    let w = sat((1.735 - p.y) / 0.92) * 5.0
+    let first = scene.HAN_BRAID.to_u8()
+    // Its root stays with the head.
+    let root = step(0.35, 0.05, w)
+    let k = lo(std.f32.floor(hi(w - 0.5, 0.0)), 3.0)
+    let next = step(k + 0.62, k + 1.38, w)
+    Skin { bone: [first + k.to_u8(), first + k.to_u8() + 1, scene.B_HEAD.to_u8(), 0], pull: [(1.0 - next) * (1.0 - root), next * (1.0 - root), root, 0.0] }
+}
+fn han_braid_ring() -> Raw {
+    let at = scene.han_braid(0.665)
+    let m = solid(Room { lo: at.sub(v(0.045, 0.045, 0.045)), hi: at.add(v(0.045, 0.045, 0.045)), cell: 0.0018 }, { p =>
+        let q = p.sub(at)
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        join(rim(r - 0.0265, ab(q.y) - 0.0230, 0.004), join(ring(q.sub(v(0.0, 0.0200, 0.0)), 0.0265, 0.0052), ring(q.add(v(0.0, 0.0200, 0.0)), 0.0265, 0.0052)))
+    })
+    m.paint({ s => gold(s) })
+    m.weigh({ _ => han_braid_skin(at) })
+    move m
+}
+
+/// A closed skin round `k`, `sides` to a ring, with places on it in the spots' u (round) and v (along).
+fn han_sweep(k: [Knot], sides: u64) -> Raw {
+    let m = Raw.new()
+    let n = k.len()
+    for i in 0..n {
+        let way = k[std.num.min(i + 1, n - 1)].p.sub(k[if i == 0 { 0 } else { i - 1 }].p).norm()
+        let side = way.cross(k[i].up).norm()
+        let rise = side.cross(way)
+        for j in 0..sides {
+            let (s, c) = std.f32.sin_cos(j.to_f32() / sides.to_f32() * sim.TAU)
+            m.spot.push(Spot { p: k[i].p.add(side.mul(c * k[i].r)).add(rise.mul(0.0 - s * k[i].q)), n: side.mul(c / hi(k[i].r, 0.0001)).sub(rise.mul(s / hi(k[i].q, 0.0001))).norm(), u: c, v: i.to_f32() / (n - 1).to_f32() })
+        }
+    }
+    for i in 0..n - 1 { for j in 0..sides {
+        let (a, b) = (i * sides + j, i * sides + (j + 1) % sides)
+        for q in [a, b, a + sides, b, b + sides, a + sides] { m.tri.push(q.to_u32()) }
+    } }
+    let last = (n - 1) * sides
+    for j in 1..sides - 1 { for q in [0u64, j + 1, j, last, last + j, last + j + 1] { m.tri.push(q.to_u32()) } }
+    for t in 0..m.tri.len() / 3 {
+        let (a, b, c) = (m.spot[m.tri[t * 3].to_u64()].p, m.spot[m.tri[t * 3 + 1].to_u64()].p, m.spot[m.tri[t * 3 + 2].to_u64()].p)
+        m.norm.push(b.sub(a).cross(c.sub(a)).norm())
+    }
+    move m
+}
+
+/// A white feather from `a` to `b` that bows out along `up`, `wide` to each side.
+fn han_feather(a: scene.V3, b: scene.V3, up: scene.V3, wide: f32, bow: f32) -> Raw {
+    let k: Vec<Knot> = []
+    for i in 0..10u64 {
+        let t = [0.0f32, 0.12, 0.28, 0.45, 0.60, 0.74, 0.86, 0.94, 0.98, 1.0][i]
+        // Narrow at the quill, broad past the middle, with a soft round tip.
+        let r = wide * (0.16 + 0.84 * step(0.0, 0.40, t)) * std.f32.pow(hi(1.0 - std.f32.pow(t, 4.5), 0.0040), 0.60)
+        k.push(Knot { p: a.mix(b, t).add(up.mul(bow * 4.0 * t * (1.0 - t))), r, q: lo(0.0110 * (1.0 - 0.60 * t), r), up })
+    }
+    let m = han_sweep(k, 6)
+    let tone = 0.90 + 0.16 * dice((a.x * 900.0).to_i32(), (a.y * 900.0).to_i32(), (b.z * 900.0).to_i32())
+    m.paint({ s =>
+        // Dusky at the root, with a dark quill and a pale edge.
+        let c = HAN_WHITE.mul(tone * (0.62 + 0.42 * step(0.0, 0.60, s.v)) * (0.86 + 0.16 * ab(s.u)))
+        Paint { col: c.mix(v(0.330, 0.250, 0.170), 0.30 * step(0.35, 0.0, s.v)), mat: scene.PLAIN, gloss: 0.10 }
+    })
+    move m
+}
+
+/// The mantle on the right shoulder, row over row. `long` is the great one of the bow arm, which is mirrored to the left.
+fn han_mantle(long: bool) -> Raw {
+    let at = luo_place(scene.B_ARM_R + 1)
+    let m = Raw.new()
+    // Where a row starts down the arm, its radius, how long its feathers are, how wide, and how many.
+    let rows: [[f32; 5]; 6] = [[0.115, 0.092, 0.330, 0.038, 10.0], [0.060, 0.098, 0.270, 0.037, 11.0], [0.010, 0.100, 0.205, 0.034, 11.0], [-0.036, 0.099, 0.155, 0.031, 11.0], [-0.078, 0.091, 0.120, 0.028, 10.0], [-0.116, 0.076, 0.095, 0.024, 8.0]]
+    let pad = scene.B_PAD_R.to_u8()
+    for n in 0..6u64 {
+        if !long && n < 2 { continue }
+        let w = rows[n]
+        let count = w[4].to_u64()
+        for i in 0..count {
+            let luck = dice(n.to_i32(), i.to_i32(), 7) - 0.5
+            let a = ((i.to_f32() + 0.5 * (n % 2).to_f32()) / (count - 1).to_f32() - 0.5) * 4.5 + luck * 0.10
+            let (s, c) = std.f32.sin_cos(a)
+            // The outer ones lie along the arm; those before and behind hang longer.
+            let hang = step(0.45, 1.6, ab(a))
+            let size = w[2] * (1.0 + 0.40 * hang + 0.22 * luck) * (if long { 1.15 } else { 0.85 })
+            let from = at.point(v(s * w[1], 0.0 - w[0], c * w[1]))
+            let along = at.dir(v(s * 0.13, -1.0, c * 0.13)).norm().mix(v(0.0, -1.0, 0.20), 0.30).mix(v(s * 0.10, -1.0, 0.16), hang * 0.62).norm()
+            let out = at.dir(v(s, 0.12, c)).norm()
+            let up = out.sub(along.mul(out.dot(along))).norm()
+            let one = han_feather(from, from.add(along.mul(size)), up, w[3] * (1.0 + 0.25 * luck), 0.020)
+            // What lies on the arm goes with it.
+            let arm = 0.22 * (1.0 - hang) * step(-0.05, 0.08, w[0])
+            one.weigh({ _ => Skin { bone: [pad, scene.B_ARM_R.to_u8() + 1, scene.B_CHEST.to_u8(), 0], pull: [(1.0 - arm) * 0.80, arm, (1.0 - arm) * 0.20, 0.0] } })
+            m.add(move one)
+        }
+    }
+    m.care = 1.0
+    m.afar = 4.5
+    if long { m.mirrored({ b => scene.other_side(b) }) } else { m }
+}
+
+/// The feathers on her left hip.
+fn han_hip_feathers() -> Raw {
+    let m = Raw.new()
+    let rows: [[f32; 5]; 4] = [[0.850, 0.290, 0.038, 6.0, 0.052], [0.915, 0.280, 0.038, 7.0, 0.060], [0.980, 0.250, 0.036, 7.0, 0.068], [1.045, 0.205, 0.032, 6.0, 0.072]]
+    for n in 0..4u64 {
+        let w = rows[n]
+        for i in 0..w[3].to_u64() {
+            let luck = dice(n.to_i32(), i.to_i32(), 3) - 0.5
+            let a = 0.0 - 1.52 + ((i.to_f32() + 0.5 * (n % 2).to_f32()) / (w[3] - 1.0) - 0.5) * 1.36
+            let from = scene.luo_hip(a, w[0], w[4])
+            // They sweep back.
+            let to = scene.luo_hip(a - 0.16 + luck * 0.10, w[0] - w[1] * (1.0 + 0.3 * luck), w[4] + 0.004)
+            let up = v(std.f32.cos(a), 0.30, std.f32.sin(a)).norm()
+            m.add(han_feather(from, to, up, w[2], 0.012))
+        }
+    }
+    m.weigh({ s =>
+        let on = 0.55 * step(0.95, 0.65, s.p.y)
+        Skin { bone: [scene.HAN_PLUME.to_u8(), scene.B_LEG_L.to_u8(), 0, 0], pull: [1.0 - on, on, 0.0, 0.0] }
+    })
+    m.care = 0.85
+    m.afar = 4.0
+    move m
+}
+
+/// The crane that pins her bun: a gold clasp, a red crown, and white plumes that sweep up behind.
+fn han_pin() -> Raw {
+    let h = han_head()
+    let at = h.point(HAN_BUN.add(v(-0.006, 0.010, -0.040)))
+    let m = Raw.new()
+    for i in 0..6u64 {
+        let o = i.to_f32() - 2.5
+        let k: Vec<Knot> = []
+        for j in 0..7u64 {
+            let t = j.to_f32() / 6.0
+            // They fan out and curl over at the tips.
+            let up = 0.150 - 0.013 * ab(o)
+            k.push(Knot { p: at.add(v(-0.018 * t - 0.055 * t * t + o * 0.030 * t, up * (t - 0.18 * t * t), -0.030 * t - 0.030 * t * t)), r: 0.0165 * std.f32.pow(hi(1.0 - t * t, 0.002), 0.7) + 0.0008, q: 0.0040 * (1.0 - 0.7 * t), up: v(0.30, 0.10, -1.0) })
+        }
+        let one = han_sweep(curve(k, 2).k, 6)
+        one.paint({ s => Paint { col: HAN_WHITE.mul(1.05).mix(v(0.300, 0.020, 0.020), step(0.22, 0.10, s.v)), mat: scene.PLAIN, gloss: 0.12 } })
+        m.add(move one)
+    }
+    let clasp = solid(Room { lo: at.sub(v(0.035, 0.030, 0.035)), hi: at.add(v(0.035, 0.030, 0.035)), cell: 0.0018 }, { p =>
+        let q = p.sub(at)
+        blend(egg(q, v(0.016, 0.012, 0.013)), seg(q, v(0.010, 0.0, -0.004), v(0.026, -0.010, -0.012), 0.005, 0.0012), 0.006)
+    })
+    clasp.paint({ s => gold(s) })
+    m.add(move clasp)
+    m.bind(scene.B_HEAD)
+    m.care = 1.2
+    m.afar = 1.4
+    move m
+}
+
+fn han_earring() -> Raw {
+    let at = han_head().point(v(-0.004, -0.036, 0.0755))
+    let m = solid(Room { lo: at.sub(v(0.014, 0.060, 0.014)), hi: at.add(v(0.014, 0.010, 0.014)), cell: 0.0015 }, { p =>
+        let q = p.sub(at)
+        join(limb(q, v(0.0, 0.004, 0.0), v(0.0, -0.016, 0.0), 0.0022, 0.0022), egg(q.add(v(0.0, 0.034, 0.0)), v(0.0085, 0.0180, 0.0085)))
+    })
+    m.paint({ s => if at.y - s.p.y < 0.017 { gold(s) } else { Paint { col: v(0.060, 0.300, 0.190).mul(1.0 - 0.5 * s.dent), mat: scene.PLAIN, gloss: 0.85 } } })
+    m.bind(scene.B_HEAD)
+    move m
+}

@@ -1,0 +1,288 @@
+/// Shen Yu's parts, and the program that makes and shows him. See wei_main.blood for the commands.
+namespace tools.sculpt
+
+const SHEN_PARTS: u64 = 36
+
+/// The head's parts are sculpted round its own centre.
+priv fn shen_on_head(move m: Raw) -> Raw {
+    m.place(scene.Mat.at(SHEN_HEAD).scale(SHEN_SIZE, SHEN_SIZE, SHEN_SIZE))
+    m.weigh({ s =>
+        let q = s.p.sub(SHEN_HEAD).mul(1.0 / SHEN_SIZE)
+        let j = step(MOUTH + 0.0012, MOUTH - 0.0012, q.y + step(0.080, 0.030, q.x) * 0.030) * step(-0.020, 0.045, q.x) * step(-0.165, -0.135, q.y + 0.35 * hi(q.x, 0.0) - 0.02)
+        let n = step(-0.105, -0.185, q.y + 0.35 * hi(q.x - 0.02, 0.0))
+        let c = step(-0.175, -0.235, q.y)
+        Skin { bone: [scene.B_HEAD.to_u8(), scene.B_JAW.to_u8(), scene.B_NECK.to_u8(), scene.B_CHEST.to_u8()], pull: [(1.0 - j) * (1.0 - n), j * (1.0 - n), n * (1.0 - c), n * c] }
+    })
+    move m
+}
+priv fn shen_half(move m: Raw, cell: f32) -> Raw {
+    m.halve(cell)
+    move m
+}
+priv fn shen_held(move m: Raw) -> Raw {
+    m.place(scene.SHEN.place(scene.B_WEAPON))
+    move m
+}
+
+fn shen_raw(k: u64) -> Raw {
+    let f = shen_face()
+    match k {
+        0 => shen_half(shen_on_head(face(f)), 0.0020)
+        1 => shen_on_head(eyes(f))
+        2 => shen_half(shen_on_head(teeth()), 0.0019)
+        3 => shen_half(shen_on_head(shen_brows()), 0.0015)
+        4 => shen_on_head(shen_cap())
+        5 => shen_on_head(shen_pin())
+        6 | 7 | 8 => shen_mane(k - 6)
+        9 => shen_beard_part()
+        10 => shen_half(shen_chest(), 0.0030)
+        11 => shen_tunic()
+        12 => shen_half(shen_robe(), 0.0044)
+        13 => shen_cape()
+        14 => shen_brooch()
+        15 => shen_sleeve_part(false)
+        16 => shen_sleeve_part(true)
+        17 => shen_hand(0)
+        18 => shen_hand(1)
+        19 => shen_belt()
+        20 => shen_buckle()
+        21 => shen_cord_part()
+        22 => shen_ribbon_part()
+        23 => shen_skirt_part(0)
+        24 => shen_skirt_part(1)
+        25 => shen_skirt_part(3)
+        26 => shen_under(1)
+        27 => shen_half(shen_trousers(), 0.0050)
+        28 => shen_boot()
+        29 => shen_held(shen_shaft())
+        30 => shen_held(shen_crescent())
+        31 => shen_held(shen_bell())
+        32 => shen_held(shen_staff_tassel())
+        33 => shen_under(3)
+        34 => shen_hand(2)
+        35 => shen_cuff()
+        _ => shen_edge()
+    }
+}
+
+fn shen_draft(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..SHEN_PARTS + 1]
+    let parts = std.tasks.par_map_dynamic(which, 1, { k => shen_raw(k) })
+    for k in 0..parts.len() { if parts[k].care < 0.0 || parts[k].tri.len() == 0 { std.sys.Stdio.write_out("part $k: ${parts[k].tri.len() / 3} triangles, HOLES\n")? } }
+    let l = draft(parts, 24)
+    let all: Vec<scene.Level> = []
+    all.push(move l)
+    std.sys.Fs.write(path, pack(scene.Asset { levels: move all, maps: [] }))?
+}
+
+/// A stance with everything that hangs from him come to rest in the wind.
+fn shen_settled(s: scene.Stance, now_: scene.Doing, wind: scene.V3) -> Vec<scene.Mat> {
+    let swing = scene.Swing.new()
+    let strands = scene.shen_strands()
+    let now = s.solve_as(scene.SHEN)
+    for _ in 0..240u64 {
+        now = s.solve_as(scene.SHEN)
+        swing.step(strands, mut now, scene.SHEN, wind, 0.0, 1.0 / 60.0)
+    }
+    scene.shen_hands(now_, mut now)
+    let out: Vec<scene.Mat> = []
+    for m in now { out.push(m) }
+    move out
+}
+
+/// Pictures of him: `what` holds bolt, field, toll or first, with face or staff for a closer look, and clay, gaps
+/// or cinder.
+fn shen_show(model: str, path: str, what: str, level: u64, reference: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let l = a.levels[std.num.min(level, a.levels.len() - 1)]
+    let size: u64 = 760
+    let team = if what.contains("cinder") { v(0.360, 0.030, 0.022) } else { v(0.070, 0.400, 0.270) }
+    let (clay, gaps) = (what.contains("clay"), what.contains("gaps"))
+    let (pose, corner, wide): (Vec<scene.Mat>, (u64, u64), u64) = if what.contains("field") { (shen_settled(scene.shen_field(), scene.Doing { act: .Skill, ix: 2 }, v(-1.6, 0.3, -1.0)), (480, 170), 740) }
+        else if what.contains("bolt") { (shen_settled(scene.shen_bolt(), scene.Doing { act: .Skill, ix: 1 }, v(-2.4, 0.4, 0.0)), (0, 270), 620) }
+        else if what.contains("toll") { (shen_settled(scene.shen_toll(), scene.Doing { act: .Skill, ix: 3 }, v(-1.6, 1.4, 1.2)), (1000, 40), 536) }
+        else if what.contains("down") {
+            let (s, now) = scene.shen_stances()[7]
+            (shen_settled(s, now, v(-4.0, 1.0, 2.5)), (480, 170), 740)
+        } else { ([], (480, 170), 740) }
+    let eyes_: Vec<View> = if what.contains("face") { [
+        View { eye: v(1.20, 1.78, 0.0), at: v(0.02, 1.70, 0.0), fov: 0.5 }, View { eye: v(0.85, 1.84, 0.80), at: v(0.02, 1.70, 0.0), fov: 0.5 }, View { eye: v(-0.75, 1.95, 1.05), at: v(0.0, 1.66, 0.0), fov: 0.55 }
+    ] } else if what.contains("staff") { [
+        View { eye: v(1.0, 2.45, 1.4), at: v(1.0, 2.45, 0.0), fov: 0.55 }, View { eye: v(2.0, 3.1, 1.0), at: v(1.0, 2.45, 0.0), fov: 0.55 }, View { eye: v(0.1, 2.45, 4.0), at: v(0.1, 2.45, 0.0), fov: 0.66 }
+    ] } else { [
+        View { eye: v(5.6, 0.95, 0.4), at: v(0.05, 1.25, 0.0), fov: 0.54 }, View { eye: v(3.2, 1.5, 4.9), at: v(0.15, 1.25, 0.0), fov: 0.54 }, View { eye: v(-5.1, 2.4, 1.8), at: v(0.05, 1.25, 0.0), fov: 0.54 }
+    ] }
+    let pics: Vec<image.Image> = [crop(tools.open_picture(std.sys.Fs.read(reference)?)?, corner.0, corner.1, wide, size)?]
+    for c in eyes_ { pics.push(picture(l, a.maps, pose, View { clay, gaps, team, sun: if what.contains("turned") { 2.4 } else { 0.0 }, w: size, h: size, ..c })) }
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 2))?)?
+}
+
+fn shen_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..SHEN_PARTS + 1]
+    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(shen_raw(k), 1.0) })
+    let poses: Vec<Vec<scene.Mat>> = []
+    if !quick { poses = shen_poses() }
+    let a = dress("shen", pieces, poses, Plan { counts: [43000, 10800, 3700, 0], tell: true }, texels)?
+    let bytes = pack(a)
+    std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
+    std.sys.Fs.write(path, bytes)?
+}
+
+/// How many pixels in a thousand look into a gap, at each level and in each pose.
+fn shen_check(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let a = scene.Asset.parse(std.sys.Fs.read(path)?)?
+    let poses = shen_poses()
+    for l in 0..a.levels.len() {
+        let f = faults(a.levels[l])
+        std.sys.Stdio.write_out("level $l: ${f.turned} turned, ${f.needles} needles; pixels that see inside, per thousand:")?
+        for p in poses {
+            let (all, bad) = peeks(a.levels[l], p)
+            std.sys.Stdio.write_out(" ${tools.hundredths(bad.to_f64() * 1000.0 / all.to_f64())}")?
+        }
+        std.sys.Stdio.write_out("\n")?
+    }
+}
+
+test "Shen Yu's own file is sound at every level" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let bytes = std.sys.Fs.read("assets/shen.abm")?
+        assert bytes.len() <= 3 * 1024 * 1024
+        let a = scene.Asset.parse(bytes)?
+        assert a.levels.len() == 3 && a.maps.len() == 2
+        let poses = shen_poses()
+        for l in 0..3u64 {
+            let n = a.levels[l].idx.len() / 3
+            assert n <= [45000u64, 12000, 4500][l]
+            let f = faults(a.levels[l])
+            assert f.turned * 1000 <= n
+            assert f.needles * [500u64, 100, 20][l] <= n
+            for k in [0u64, 2] {
+                let (all, bad) = peeks(a.levels[l], poses[k])
+                assert bad * 1000 <= all * [3u64, 6, 40][l]
+            }
+        }
+    }
+}
+
+/// A strip of frames of one of his moves, played by the real sim, with how far his planted feet slide, how far
+/// his hands miss the staff, and where the bell is as each blow lands.
+fn shen_strip(model: str, path: str, what: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let a = scene.Asset.parse(std.sys.Fs.read(model)?)?
+    let w = sim.World.new(5, [1, 3, 0, 2, 4, 5], 6)
+    let cast = scene.Cast.new()
+    let seat: u64 = 1
+    for h in mut w.heroes { h.bot = false }
+    let i = w.heroes[seat].unit.ix.to_u64()
+    for _ in 0..90u64 { w.step() }
+    w.units[i].pos = sim.v2(58.0, 58.0)
+    w.units[i].prev = w.units[i].pos
+    w.units[i].facing = 0.785
+    let aim: f32 = 0.785
+    let (long, frames): (f32, u64) = match what { "run" => (0.80, 10), "chain" => (2.50, 20), "toll" => (1.3, 10), "launched" => (1.5, 10), "death" => (1.0, 10), _ => (1.05, 10) }
+    let warm: u64 = 40
+    let pics: Vec<image.Image> = []
+    let (next, gap, slide, worst, down) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0u64)
+    let old: [scene.V3; 2] = [v(0.0, 9.0, 0.0), v(0.0, 9.0, 0.0)]
+    let was_hits: u8 = 0
+    std.sys.Stdio.write_out("$what:")?
+    for n in 0..warm + (long / sim.DT).to_u64() {
+        let (live, first) = (n >= warm, n == warm)
+        let o = sim.Orders { aim }
+        match what {
+            "run" => { o.walk = sim.from_angle(aim) }
+            "guard" => {
+                o.guard = true
+                if n > warm + 14 { o.walk = sim.from_angle(aim + 1.2) }
+            }
+            "chain" => { o.light = live }
+            "bolt" => { if first { o.skill = 1 } }
+            "field" => { if first { o.skill = 2 } }
+            "toll" => { if first {
+                w.heroes[seat].fury = 100.0
+                o.skill = 3
+            } }
+            "dash" => { o.dash = first }
+            "stagger" => { if first { w.act(i, .Stagger, 0, 0.42) } }
+            "launched" => { if first {
+                w.units[i].vz = 6.6
+                w.units[i].z = 0.05
+                w.act(i, .Launched, 0, 3.0)
+            } }
+            "death" => { if first { w.act(i, .Dead, 0, 0.0) } }
+            "idle" => {}
+            _ => { if first {
+                w.heroes[seat].combo = what.byte(1) - 48
+                w.heroes[seat].combo_t = 1.0
+                o.heavy = true
+            } }
+        }
+        w.heroes[seat].orders = o
+        w.step()
+        let u = w.units[i]
+        let base = scene.Mat.at(scene.lift(u.pos, u.z)).rot_y(u.facing)
+        cast.step(seat, 3, u, w.move_of(u), base, w.time, sim.DT)
+        if !live { continue }
+        let bones = cast.bones(seat, base, 1.0)
+        let now = cast.actors[seat].now
+        for side in 0..2u64 {
+            let b = if side == 0 { scene.B_LEG_R + 3 } else { scene.B_LEG_L + 3 }
+            let p = bones[b].point(scene.SHEN.place(b).t)
+            if p.y < 0.045 && old[side].y < 0.045 && n > warm + 5 {
+                let far = shen_len(p.x - old[side].x, p.z - old[side].z) / sim.DT
+                slide += far
+                worst = hi(worst, far)
+                down += 1
+            }
+            old[side] = p
+        }
+        let tool = bones[scene.B_WEAPON].after(scene.SHEN.place(scene.B_WEAPON))
+        for side in 0..2u64 {
+            if (if side == 0 { now.drop } else { now.free }) > 0.01 { continue }
+            let b = if side == 0 { scene.B_ARM_R + 3 } else { scene.B_ARM_L + 3 }
+            let on = if side == 0 || bones[scene.SHEN_GRIP].x.length() == 0.0 { bones[b] } else { bones[scene.SHEN_GRIP].move_by(scene.SHEN_APART.x, scene.SHEN_APART.y, scene.SHEN_APART.z) }
+            let z: f32 = if side == 0 { -0.020 } else { 0.020 }
+            let palm = on.point(scene.SHEN.place(b).point(v(0.0, -0.133, z).mul(scene.SHEN.hand)))
+            gap = hi(gap, palm.sub(tool.point(v(if side == 0 { now.hold.x } else { now.hold.y }, 0.0, 0.0))).length())
+        }
+        if u.act is .Light | .Heavy | .Skill && u.hits > was_hits {
+            let head = base.back().point(scene.shen_mouth(bones))
+            std.sys.Stdio.write_out(" hit at ${tools.hundredths(u.act_t.to_f64())} s, head ${tools.hundredths(head.x.to_f64())} m ahead, ${tools.hundredths(head.z.to_f64())} to the right, ${tools.hundredths(head.y.to_f64())} up;")?
+        }
+        was_hits = u.hits
+        let t = (n - warm).to_f32() * sim.DT
+        if t + 0.001 >= next && pics.len() < frames {
+            next += long / frames.to_f32()
+            let to = scene.lift(sim.from_angle(aim), 0.0)
+            let mid = scene.lift(u.pos, 1.15)
+            let pose: Vec<scene.Mat> = [m for m in bones]
+            let eye = mid.add(v(0.0 - to.z, 0.0, to.x).mul(4.9)).add(to.mul(3.2)).add(v(0.0, 0.8, 0.0))
+            pics.push(picture(a.levels[std.num.min(1, a.levels.len() - 1)], a.maps, pose, View { eye, at: mid.add(v(0.0, 0.15, 0.0)), fov: 0.56, w: 380, h: 380 }))
+        }
+    }
+    std.sys.Stdio.write_out(" feet slide ${tools.hundredths((slide / hi(down.to_f32(), 1.0)).to_f64())} m/s, worst ${tools.hundredths(worst.to_f64())}; hands miss by ${(gap * 1000.0).to_u64()} mm\n")?
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 5))?)?
+}
+
+/// Stances that between them bend him every way he bends, with what hangs from him at rest and blown about.
+fn shen_poses() -> Vec<Vec<scene.Mat>> {
+    let out: Vec<Vec<scene.Mat>> = []
+    let all = scene.shen_stances()
+    for k in 0..all.len() {
+        if k < 4 || k % 2 == 0 { out.push(shen_settled(all[k].0, all[k].1, v(0.0, 0.0, 0.0))) }
+        if k < 4 || k % 2 == 1 { out.push(shen_settled(all[k].0, all[k].1, v(-4.0, 1.0, 2.5))) }
+    }
+    move out
+}
+
+namespace tools.sculpt.shen
+
+pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args[0] == "draft" { tools.sculpt.shen_draft(args[1])? }
+        if args[0] == "bake" { tools.sculpt.shen_bake(args[1], std.num.parse_u64(args[2])?, args.len() > 3)? }
+        if args[0] == "check" { tools.sculpt.shen_check(args[1])? }
+        if args[0] == "strip" { for k in 3..args.len() { tools.sculpt.shen_strip(args[1], "${args[2]}/${args[k]}.png", args[k])? } }
+        if args[0] == "show" { tools.sculpt.shen_show(args[1], args[2], args[3], std.num.parse_u64(args[4])?, args[5])? }
+    }
+}

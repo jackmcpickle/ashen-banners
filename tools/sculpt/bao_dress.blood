@@ -1,0 +1,639 @@
+/// What Bao Tie wears: black iron and leather edged in gold, a rope for a belt, and an ox's head on it.
+namespace tools.sculpt
+
+const BAO_IRON: scene.V3 = scene.V3 { x: 0.0250, y: 0.0212, z: 0.0205 }
+const BAO_HIDE: scene.V3 = scene.V3 { x: 0.0175, y: 0.0155, z: 0.0170 }
+const BAO_ROPE: scene.V3 = scene.V3 { x: 0.330, y: 0.158, z: 0.022 }
+
+const BAO_SHINE: f32 = 0.44
+fn bao_gold(s: Spot) -> Paint {
+    // Aged: brown where it lies flat or deep, bright only where hands and blows have rubbed it.
+    let old = rough(s.p.mul(17.0), 3)
+    let c = v(0.250, 0.124, 0.036).mul(0.62 + 0.70 * old + 1.7 * s.edge).mix(v(0.026, 0.011, 0.004), sat(s.dent * 1.8 + 0.30 * step(0.48, 0.28, old)))
+    Paint { col: c, mat: scene.METAL, gloss: BAO_SHINE }
+}
+/// Black iron: scuffed, dull in the flat and paler on its edges. It is metal as the gold is, so that where the
+/// two meet is a matter of colour alone: the texture draws that line, and it costs no triangles.
+fn bao_iron(s: Spot) -> Paint {
+    let worn = 0.62 + 0.75 * rough(s.p.mul(21.0), 3)
+    // Scratches: thin lines a few inches long, here and there.
+    let a = ab(noise(v(s.p.x * 9.0 + s.p.y * 34.0, s.p.y * 7.0 - s.p.z * 31.0, s.p.z * 8.0)) - 0.5)
+    let b = ab(noise(v(s.p.x * 30.0 - s.p.z * 9.0, s.p.y * 31.0 + s.p.z * 12.0, s.p.x * 7.0 + 4.0)) - 0.5)
+    let cut_ = hi(step(0.013, 0.003, a), step(0.011, 0.003, b)) * step(0.50, 0.62, noise(s.p.mul(13.0).add(v(3.0, 8.0, 1.0))))
+    Paint { col: BAO_IRON.mul(worn + 2.6 * s.edge - 0.75 * s.dent).mul(1.55).mix(v(0.170, 0.160, 0.170), 0.60 * cut_), mat: scene.METAL, gloss: BAO_SHINE }
+}
+fn bao_hide(s: Spot) -> Paint { Paint { col: BAO_HIDE.mul(0.85 + 0.35 * noise(s.p.mul(30.0)) + 1.4 * s.edge - 0.6 * s.dent), mat: scene.PLAIN, gloss: 0.16 } }
+
+/// The squared scroll carved into all he wears, in a cell one unit wide: how far a place is from its line.
+fn bao_key(x: f32, y: f32) -> f32 {
+    let line: [sim.V2; 7] = [sim.v2(-0.36, -0.38), sim.v2(-0.36, 0.34), sim.v2(0.36, 0.34), sim.v2(0.36, -0.30), sim.v2(-0.08, -0.30), sim.v2(-0.08, 0.04), sim.v2(0.13, 0.04)]
+    let best: f32 = 9.0
+    for k in 0..6u64 {
+        let (a, b) = (line[k], line[k + 1])
+        // Every stretch runs along one axis, so its ends are square.
+        let (cx, cy) = ((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
+        best = lo(best, hi(ab(x - cx) - ab(a.x - b.x) * 0.5, ab(y - cy) - ab(a.y - b.y) * 0.5))
+    }
+    best
+}
+/// The scroll as a raised band: how far it stands out (0 to 1), and whether this place is its bright edge.
+/// `size` is a cell's width in metres and x and y are metres from its middle.
+fn bao_scroll(x: f32, y: f32, size: f32) -> (f32, f32) {
+    let d = bao_key(x / size, y / size) * size
+    let wide = size * 0.070
+    (step(wide + 0.0016, wide - 0.0010, d), bump(wide + 0.0006, 0.0034, d))
+}
+
+/// An ox's head, one unit from poll to chin, looking along +X with its horns to either side.
+pub struct BaoOx { horn: Curve }
+pub fn BaoOx.new() -> BaoOx {
+    BaoOx { horn: curve([
+        Knot { p: v(0.00, 0.27, 0.15), r: 0.105, q: 0.105 }
+        Knot { p: v(0.02, 0.27, 0.36), r: 0.100, q: 0.100 }
+        Knot { p: v(0.05, 0.38, 0.56), r: 0.080, q: 0.080 }
+        Knot { p: v(0.09, 0.60, 0.60), r: 0.052, q: 0.052 }
+        Knot { p: v(0.13, 0.80, 0.50), r: 0.006, q: 0.006 }
+    ], 7) }
+}
+pub fn BaoOx.at(o: BaoOx, p: scene.V3) -> f32 {
+    let q = half(p)
+    // A broad flat brow that narrows to the muzzle, in planes.
+    let wide = mix(0.150, 0.270, step(-0.35, 0.22, q.y))
+    let deep = mix(0.255, 0.215, step(-0.40, 0.10, q.y))
+    let d = block(v(q.x - deep + 0.17, q.y + 0.06, q.z), v(0.17, 0.42, wide), 0.055)
+    d = hi(d, (q.x + q.z * 0.85 - deep - 0.135) * 0.76)
+    d = blend(d, egg(q.sub(v(0.215, -0.400, 0.0)), v(0.130, 0.115, 0.165)), 0.05)
+    d = blend(d, seg(q, v(0.235, 0.260, 0.0), v(0.285, -0.250, 0.0), 0.060, 0.045), 0.03)
+    // Frowning brows over deep sockets.
+    d = carve(d, egg(q.sub(v(0.225, 0.020, 0.170)), v(0.070, 0.055, 0.080)), 0.04)
+    d = blend(d, seg(q, v(0.268, 0.040, 0.050), v(0.180, 0.165, 0.235), 0.040, 0.034), 0.02)
+    d = blend(d, ball(q.sub(v(0.170, 0.030, 0.165)), 0.042), 0.01)
+    d = carve(d, egg(q.sub(v(0.325, -0.400, 0.078)), v(0.050, 0.036, 0.030)), 0.02)
+    d = carve(d, seg(q, v(0.330, -0.475, 0.0), v(0.250, -0.460, 0.150), 0.010, 0.008), 0.02)
+    let ear = into(scene.Mat.at(v(0.050, 0.130, 0.350)).rot_x(0.35), q)
+    d = blend(d, carve(egg(ear, v(0.045, 0.070, 0.150)), egg(ear.sub(v(0.040, 0.0, 0.0)), v(0.025, 0.035, 0.095)), 0.02), 0.03)
+    join(d, o.horn.oval(q))
+}
+/// The head as a badge `size` metres tall, in the frame `at`. Its back is cut off flat.
+fn bao_ox(at: scene.Mat, size: f32, bone: u64) -> Raw {
+    let o = BaoOx.new()
+    let m = solid(Room { lo: v(-0.17, -0.60, -0.78), hi: v(0.46, 0.92, 0.78), cell: 0.0125, slack: 1.7 }, { p => hi(o.at(p), -0.09 - p.x) })
+    m.paint({ s =>
+        let q = half(s.p)
+        let g = bao_gold(Spot { p: s.p.mul(size), ..s })
+        // Dark in the sockets and the nostrils, so that the face reads from afar.
+        let eye = step(0.085, 0.050, q.sub(v(0.215, 0.010, 0.165)).length())
+        g.col = g.col.mix(v(0.045, 0.018, 0.005), 0.75 * eye)
+        g
+    })
+    m.place(at.scale(size, size, size))
+    m.bind(bone)
+    m.care = 1.2
+    m.afar = 1.5
+    move m
+}
+
+/// Three strands laid round each other. `x` and `y` are across the rope and `along` runs with it.
+fn bao_twist(x: f32, y: f32, along: f32, r: f32) -> f32 {
+    let best: f32 = 9.0
+    for k in 0..3u64 {
+        let (s, c) = std.f32.sin_cos(along / r * 0.62 + k.to_f32() * sim.TAU / 3.0)
+        best = lo(best, bao_len(x - c * r * 0.50, y - s * r * 0.50) - r * 0.56)
+    }
+    best
+}
+fn bao_yellow(s: Spot, along: f32) -> Paint {
+    let fibre = 0.86 + 0.22 * std.f32.sin(along * 900.0) * std.f32.sin((s.p.y + s.p.z) * 620.0)
+    Paint { col: BAO_ROPE.mul(fibre * (1.0 + 0.5 * s.edge)).mix(v(0.050, 0.017, 0.003), sat(s.dent * 1.9)), mat: scene.PLAIN, gloss: 0.06 }
+}
+
+const BAO_BELT: f32 = 1.055
+
+/// The rope goes round him once.
+fn bao_belt() -> Raw {
+    let m = solid(Room { lo: v(-0.40, 0.980, -0.46), hi: v(0.44, 1.130, 0.46), cell: 0.0036, slack: 2.2 }, { p =>
+        let a = std.f32.atan2(p.z, p.x - 0.02)
+        bao_twist(bao_belly(p) - 0.056, p.y - BAO_BELT, a * 0.340, 0.0470)
+    })
+    m.paint({ s => bao_yellow(s, std.f32.atan2(s.p.z, s.p.x - 0.02) * 0.340) })
+    m.bind(scene.B_HIPS)
+    move m
+}
+/// The body at the height of the belt, for all heights near it, so that the rope lies level.
+fn bao_belly(p: scene.V3) -> f32 { bao_trunk(v(p.x, BAO_BELT + 0.020, p.z)) }
+
+/// The knot in front, under the ox's head: two loops that cross, and what hangs from them.
+fn bao_knot() -> Raw {
+    let up = v(1.0, 0.0, 0.0)
+    let lines: Vec<Curve> = []
+    for side in [1.0f32, -1.0] {
+        let f: f32 = if side > 0.0 { 0.016 } else { -0.014 }
+        lines.push(curve([
+            Knot { p: v(0.335, 1.060, 0.150 * side), r: 0.041, q: 0.041, up }
+            Knot { p: v(0.374, 1.010, 0.122 * side), r: 0.041, q: 0.041, up }
+            Knot { p: v(0.394 + f, 0.958, 0.052 * side), r: 0.040, q: 0.040, up }
+            Knot { p: v(0.400 - f, 0.956, -0.036 * side), r: 0.039, q: 0.039, up }
+            Knot { p: v(0.384 - f, 1.006, -0.080 * side), r: 0.037, q: 0.037, up }
+            Knot { p: v(0.350, 1.050, -0.074 * side), r: 0.032, q: 0.032, up }
+        ], 7))
+    }
+    let m = solid(Room { lo: v(0.26, 0.890, -0.215), hi: v(0.480, 1.125, 0.215), cell: 0.0030, slack: 2.4 }, { p =>
+        let d: f32 = 9.0
+        for c in lines {
+            let n = c.near(p)
+            let one = bao_twist(n.side, n.rise, n.t * 0.330, n.r)
+            if n.past != 0.0 { one = hi(one, ab(n.past) - 0.004) }
+            d = join(d, one)
+        }
+        d
+    })
+    m.paint({ s => bao_yellow(s, s.p.z + s.p.y) })
+    m.bind(scene.B_HIPS)
+    m.care = 1.1
+    move m
+}
+
+/// One end of the rope with its tassel, on the right.
+fn bao_tassel() -> Raw {
+    let line: Vec<Knot> = [Knot { p: scene.bao_end(k.to_f32() / 20.0, 1.0), r: 0.030, q: 0.030, up: v(1.0, 0.0, 0.0) } for k in 0..21u64]
+    let c = polyline(move line)
+    let m = solid(Room { lo: v(0.280, 0.585, -0.080), hi: v(0.515, 1.030, 0.235), cell: 0.0032, slack: 2.2 }, { p =>
+        let n = c.near(p)
+        let r = bao_len(n.side, n.rise)
+        let a = std.f32.atan2(n.side, n.rise)
+        let cord = hi(bao_twist(n.side, n.rise, n.t * 0.345, 0.0350), hi(n.t - 0.47, ab(n.past) - 0.006))
+        // A tight binding, then a skirt of threads.
+        let bind = rim(r - 0.0420 - 0.0024 * std.f32.sin(n.t * 230.0), (ab(n.t - 0.47) - 0.055) * 0.310, 0.004)
+        let q = sat((n.t - 0.50) / 0.50)
+        let wide = 0.036 + 0.040 * std.f32.pow(q, 0.7) + 0.0032 * std.f32.sin(a * 13.0 + q * 2.0) * step(0.0, 0.3, q) + 0.0040 * std.f32.sin(a * 4.0 + 1.0) * q
+        let foot = if n.t > 0.99 { n.past - 0.010 * std.f32.sin(a * 5.0) } else { -0.02 }
+        join(join(cord, bind), rim(r - wide, hi((0.50 - n.t) * 0.310, foot), 0.006))
+    })
+    m.paint({ s =>
+        let n = c.near(s.p)
+        let g = bao_yellow(s, n.t)
+        if ab(n.t - 0.47) < 0.052 { g.col = g.col.mul(0.80) }
+        if n.t > 0.53 { g.col = g.col.mul(0.82 + 0.34 * noise(v(std.f32.atan2(n.side, n.rise) * 9.0, n.t * 3.0, 1.0))) }
+        g
+    })
+    let b = scene.BAO_TASSEL.to_u8()
+    m.weigh({ s =>
+        let t = c.near(s.p).t
+        let (x, y) = (step(0.0, 0.14, t), step(0.34, 0.58, t))
+        Skin { bone: [scene.B_HIPS.to_u8(), b, b + 1, 0], pull: [1.0 - x, x * (1.0 - y), x * y, 0.0] }
+    })
+    m.pair()
+    m.swap = 2
+    m.afar = 1.3
+    move m
+}
+
+/// The plated belly: a breastband, and two broad plates that flare over the belt.
+fn bao_tier(k: u64, p: scene.V3) -> (f32, f32) {
+    // The distance from the plate's own surface, and from its edge.
+    let z = ab(p.z)
+    if k == 0 { return (bao_trunk(p) - 0.020, hi(p.y - 1.392 + 0.020 * step(0.0, 0.16, z), 1.215 - p.y)) }
+    let a = std.f32.atan2(z, p.x - 0.02)
+    // Below, a plate for each side, cut away in front in a square notch for the ox.
+    let front = hi(p.y - 1.262 + 0.030 * step(0.62, 0.30, a), 1.092 - p.y)
+    (bao_trunk(p) - 0.036 - 0.10 * hi(1.200 - p.y, 0.0), hi(front, (0.080 - z) * step(1.6, 1.4, a) - 9.0 * step(1.4, 1.6, a)))
+}
+fn bao_plates() -> Raw {
+    let m = solid(Room { lo: v(-0.40, 1.070, -0.42), hi: v(0.42, 1.420, 0.42), cell: 0.0036, slack: 2.2 }, { p =>
+        let d: f32 = 9.0
+        for k in 0..2u64 {
+            let (base, edge) = bao_tier(k, p)
+            let (x, y) = bao_tile(k, p)
+            let (up, _) = bao_scroll(x, y, BAO_CELL)
+            // Both tiers reach in to the same depth, so that no gap is left where they overlap.
+            let plate = hi(hi(base - 0.0055 * up * step(-0.020, -0.026, edge), 0.004 - bao_trunk(p)), edge)
+            d = join(d, join(plate, trim(base - 0.0030, edge, 0.0210, 0.0095)))
+        }
+        d
+    })
+    m.paint({ s =>
+        let (b1, e1) = bao_tier(1, s.p)
+        let k: u64 = if b1 > -0.0075 && e1 < 0.002 { 1 } else { 0 }
+        let (base, edge) = bao_tier(k, s.p)
+        if edge > -0.0205 && base > -0.008 { return bao_gold(s) }
+        let (x, y) = bao_tile(k, s.p)
+        let (_, line) = bao_scroll(x, y, BAO_CELL)
+        let i = bao_iron(s)
+        if edge > -0.030 { return i }
+        Paint { col: i.col.mix(v(0.230, 0.125, 0.045), 0.80 * line), ..i }
+    })
+    m.line({ s => bao_trunk(s.p) < 0.0085 })
+    m.weigh({ s => bao_trunk_skin(s.p) })
+    move m
+}
+/// How large the scroll is on his belly.
+const BAO_CELL: f32 = 0.122
+priv fn bao_tile(k: u64, p: scene.V3) -> (f32, f32) {
+    let a = std.f32.atan2(ab(p.z), p.x - 0.02) * 0.300
+    let (_, x) = every(a - (if k == 0 { 0.084 } else { 0.178 }), 0.168)
+    (x, p.y - (if k == 0 { 1.318 } else { 1.176 }))
+}
+
+/// Broad straps over both shoulders to the breastband, and down the back.
+fn bao_harness() -> Raw {
+    let line = curve([
+        Knot { p: v(0.255, 1.345, 0.160), r: 0.058, q: 0.006, up: v(1.0, 0.0, 0.0) }
+        Knot { p: v(0.235, 1.500, 0.190), r: 0.058, q: 0.006, up: v(1.0, 0.3, 0.0) }
+        Knot { p: v(0.110, 1.640, 0.215), r: 0.058, q: 0.006, up: v(0.6, 1.0, 0.0) }
+        Knot { p: v(-0.050, 1.710, 0.210), r: 0.058, q: 0.006, up: v(0.0, 1.0, 0.0) }
+        Knot { p: v(-0.200, 1.600, 0.185), r: 0.058, q: 0.006, up: v(-1.0, 0.6, 0.0) }
+        Knot { p: v(-0.260, 1.350, 0.150), r: 0.058, q: 0.006, up: v(-1.0, 0.0, 0.0) }
+    ], 9)
+    let m = solid(Room { lo: v(-0.32, 1.310, -0.31), hi: v(0.36, 1.850, 0.31), cell: 0.0034, slack: 2.0 }, { p =>
+        let q = half(p)
+        let n = line.near(q)
+        let skin = bao_trunk(q)
+        // Raised edges, and a plate let into it every hand's breadth.
+        let (_, y) = every(n.t * 0.92, 0.115)
+        let tile = step(0.0030, 0.0, hi(ab(n.side) - 0.034, ab(y) - 0.040))
+        let edge = step(0.044, 0.048, ab(n.side))
+        hi(rim(ab(n.side) - n.r, ab(skin - 0.012) - 0.0085 - 0.0040 * tile - 0.0030 * edge, 0.003), ab(n.past) - 0.001)
+    })
+    m.paint({ s =>
+        let n = line.near(half(s.p))
+        let (_, y) = every(n.t * 0.92, 0.115)
+        if hi(ab(n.side) - 0.035, ab(y) - 0.041) < 0.0 { Paint { mat: scene.PLAIN, gloss: 0.16, col: bao_iron(s).col.mul(0.75), ..bao_iron(s) } } else { bao_hide(s) }
+    })
+    m.weigh({ s => bao_trunk_skin(s.p) })
+    move m
+}
+
+/// The square buckle on his left breast.
+fn bao_buckle() -> Raw {
+    let at = scene.Mat.at(v(0.268, 1.408, -0.158)).rot_y(0.46).rot_z(0.10)
+    let m = solid(Room { lo: v(-0.050, -0.080, -0.080), hi: v(0.050, 0.080, 0.080), cell: 0.0024 }, { q =>
+        let s = hi(ab(q.y), ab(q.z))
+        let frame_ = rim(ab(s - 0.0480) - 0.0130, ab(q.x) - 0.0150, 0.003)
+        let plate = hi(s - 0.044, ab(q.x) - 0.0070)
+        join(join(frame_, plate), block(q.sub(v(0.008, 0.0, 0.0)), v(0.012, 0.0135, 0.0135), 0.004))
+    })
+    m.paint({ s =>
+        let r = hi(ab(s.p.y), ab(s.p.z))
+        if r > 0.0340 || (r < 0.0142 && s.p.x > 0.0) { bao_gold(s) } else { bao_iron(s) }
+    })
+    m.place(at)
+    m.weigh({ s => bao_trunk_skin(s.p) })
+    m.last = 1
+    move m
+}
+
+/// A black dome over the shoulder, a heavy gold rim, a great horn on top and a lesser one by the neck.
+priv fn bao_dome(q: scene.V3) -> f32 { egg(q.sub(v(0.0, -0.010, 0.010)), v(0.240, 0.235, 0.200)) }
+priv fn bao_dome_edge(q: scene.V3) -> f32 {
+    // Open below; it dips to a point in front and behind.
+    hi(hi((-0.158 - q.y - 0.10 * step(0.10, 0.20, ab(q.x)) + 0.06 * step(0.16, 0.0, ab(q.x))) * 0.80, 0.030 - q.z + 0.22 * hi(-q.y - 0.02, 0.0) - 0.10 * hi(q.y, 0.0)), q.y - 0.150)
+}
+fn bao_pauldron() -> Raw {
+    let horn = curve([
+        Knot { p: v(0.0, -0.085, 0.165), r: 0.062, q: 0.062 }
+        Knot { p: v(0.0, -0.140, 0.225), r: 0.054, q: 0.054 }
+        Knot { p: v(0.004, -0.162, 0.295), r: 0.038, q: 0.038 }
+        Knot { p: v(0.008, -0.134, 0.362), r: 0.020, q: 0.020 }
+        Knot { p: v(0.010, -0.088, 0.402), r: 0.003, q: 0.003 }
+    ], 8)
+    let spur = curve([
+        Knot { p: v(0.085, 0.080, 0.140), r: 0.036, q: 0.030 }
+        Knot { p: v(0.110, 0.095, 0.195), r: 0.028, q: 0.024 }
+        Knot { p: v(0.100, 0.080, 0.250), r: 0.014, q: 0.012 }
+        Knot { p: v(0.080, 0.050, 0.285), r: 0.002, q: 0.002 }
+    ], 7)
+    let m = solid(Room { lo: v(-0.280, -0.300, -0.110), hi: v(0.280, 0.190, 0.430), cell: 0.0036, slack: 1.9 }, { q =>
+        let e = bao_dome(q)
+        let cover = bao_dome_edge(q)
+        // A step round the dome a hand above the rim, and a seat for the horn.
+        let layer = 0.0060 * step(-0.062, -0.068, cover)
+        let d = hi(hi(e - layer - 0.0035, 0.0 - e - 0.0155), cover)
+        d = join(d, trim(e - 0.0020, cover, 0.0300, 0.0120))
+        let seat = into(frame(v(0.0, -0.100, 0.180), v(0.0, -0.55, 0.80), v(1.0, 0.0, 0.0)), q)
+        d = join(d, hi(drum(seat, 0.082, 0.030, 0.006), 0.0 - e - 0.006))
+        // Rings along the horn's root.
+        let n = horn.near(q)
+        let ribs = 0.0030 * std.f32.pow(ab(std.f32.sin(n.t * 24.0)), 3.0) * step(0.55, 0.30, n.t)
+        d = join(d, hi(horn.oval(q) + ribs, 0.0 - e - 0.004))
+        join(d, hi(spur.oval(q), 0.0 - e - 0.004))
+    })
+    m.paint({ s =>
+        let q = s.p
+        let cover = bao_dome_edge(q)
+        let e = bao_dome(q)
+        if cover > -0.0305 && e > -0.013 && e < 0.017 { return bao_gold(s) }
+        if horn.oval(q) < 0.006 || spur.oval(q) < 0.004 { return bao_gold(s) }
+        let seat = into(frame(v(0.0, -0.100, 0.180), v(0.0, -0.55, 0.80), v(1.0, 0.0, 0.0)), q)
+        if ab(bao_len(seat.x, seat.z) - 0.080) < 0.006 && ab(seat.y) < 0.034 { return bao_gold(s) }
+        bao_iron(s)
+    })
+    m.line({ s => bao_dome(s.p) < -0.0070 })
+    for k in 0..9u64 {
+        let a = (k.to_f32() - 4.0) * 0.33
+        let (sn, cs) = std.f32.sin_cos(a)
+        // Rivets on the rim: walk in from outside to the dome.
+        let far: f32 = 0.40
+        let way = v(sn, -0.62 * cs, 0.62 * cs).norm()
+        for _ in 0..30u64 { far -= bao_dome(way.mul(far)) - 0.014 }
+        let p = way.mul(far)
+        if bao_dome_edge(p) < -0.028 || bao_dome_edge(p) > -0.004 { continue }
+        let one = Raw.new()
+        one.stud(p, way, 0.0090, 0.0060, 7)
+        one.paint({ z => bao_iron(z) })
+        m.adorn(move one)
+    }
+    m.place(scene.BAO.place(scene.B_PAD_R))
+    m.bind(scene.B_PAD_R)
+    m.pair()
+    m.care = 1.2
+    m.afar = 1.2
+    move m
+}
+
+/// Bracers as big as another man's helmet: a cuff at the elbow, a plate with the scroll, a guard over the wrist.
+priv fn bao_bracer_wide(t: f32) -> f32 { 0.164 - 0.060 * sat(t / 0.25) + 0.012 * step(0.03, 0.0, t) + 0.016 * step(0.19, 0.26, t) }
+fn bao_bracer() -> Raw {
+    let top = scene.BAO.upper_arm + 0.030
+    let m = solid(Room { lo: v(-0.225, -0.650, -0.225), hi: v(0.225, -0.310, 0.225), cell: 0.0033, slack: 1.8 }, { q =>
+        let t = 0.0 - q.y - top
+        let a = std.f32.atan2(q.x, q.z)
+        let base = bao_len(q.x, q.z - 0.004) - bao_bracer_wide(t)
+        // Longer over the back of the hand.
+        let ends = hi(0.0 - t, t - 0.225 - 0.034 * step(1.2, 0.2, ab(a)))
+        let d = hi(hi(base, 0.0 - base - 0.0150), ends)
+        d = join(d, trim(base - 0.0030, hi(0.0 - t, t - 0.038), 0.0140, 0.0085))
+        d = join(d, trim(base - 0.0020, ends, 0.0170, 0.0090))
+        // The plate, framed in gold.
+        let face_ = bao_bracer_face(t, a)
+        let (up, _) = bao_scroll(a * 0.110, t - 0.120, 0.092)
+        d = join(d, hi(hi(base - 0.0110 - 0.0045 * up, 0.0 - base), face_))
+        join(d, trim(base - 0.0100, face_, 0.0160, 0.0095))
+    })
+    m.paint({ s =>
+        let t = 0.0 - s.p.y - top
+        let a = std.f32.atan2(s.p.x, s.p.z)
+        let base = bao_len(s.p.x, s.p.z - 0.004) - bao_bracer_wide(t)
+        let ends = hi(0.0 - t, t - 0.225 - 0.034 * step(1.2, 0.2, ab(a)))
+        let face_ = bao_bracer_face(t, a)
+        if face_ < 0.001 && base > 0.004 {
+            if face_ > -0.0165 { return bao_gold(s) }
+            let (_, line) = bao_scroll(a * 0.110, t - 0.120, 0.092)
+            let i = bao_iron(s)
+            return Paint { col: i.col.mix(v(0.300, 0.165, 0.055), 0.85 * line), ..i }
+        }
+        if (ends > -0.0175 && t > 0.05) || (t > 0.023 && t < 0.0385 && base > 0.002) { bao_gold(s) } else { bao_iron(s) }
+    })
+    m.line({ s => bao_len(s.p.x, s.p.z - 0.004) - bao_bracer_wide(0.0 - s.p.y - top) < -0.0060 })
+    for k in 0..4u64 {
+        let (t, a): (f32, f32) = (if k < 2 { 0.058 } else { 0.182 }, if k % 2 == 0 { -0.66 } else { 0.66 })
+        let (sn, cs) = std.f32.sin_cos(a)
+        let r = bao_bracer_wide(t) + 0.0190
+        let one = Raw.new()
+        one.stud(v(sn * r, 0.0 - t - top, cs * r + 0.004), v(sn, 0.0, cs), 0.0080, 0.0060, 7)
+        one.paint({ z => bao_iron(z) })
+        m.adorn(move one)
+    }
+    m.place(scene.BAO.place(scene.B_ARM_R + 1))
+    m.bind(scene.B_ARM_R + 2)
+    m.pair()
+    move m
+}
+priv fn bao_bracer_face(t: f32, a: f32) -> f32 { hi(ab(t - 0.120) - 0.072, (ab(a) - 0.76) * 0.110) }
+
+/// Bends something sculpted flat round a surface: `at` gives the place for (across, down, out), in metres.
+fn bao_wrap(mut m: Raw, at: scene.V3 -> scene.V3) {
+    let h: f32 = 0.002
+    let ways: Vec<[scene.V3; 3]> = []
+    for s in m.spot {
+        let p = s.p
+        ways.push([at(v(p.x + h, p.y, p.z)).sub(at(v(p.x - h, p.y, p.z))).norm(), at(v(p.x, p.y + h, p.z)).sub(at(v(p.x, p.y - h, p.z))).norm(), at(v(p.x, p.y, p.z + h)).sub(at(v(p.x, p.y, p.z - h))).norm()])
+    }
+    let flips = ways.len() > 0 && ways[0][0].cross(ways[0][1]).dot(ways[0][2]) < 0.0
+    for t in 0..m.norm.len() {
+        let w = ways[m.tri[t * 3].to_u64()]
+        let n = m.norm[t]
+        m.norm[t] = w[0].mul(n.x).add(w[1].mul(n.y)).add(w[2].mul(n.z)).norm()
+        if flips { m.tri.swap(t * 3 + 1, t * 3 + 2) }
+    }
+    for k in 0..m.spot.len() {
+        let s = m.spot[k]
+        let w = ways[k]
+        m.spot[k] = Spot { p: at(s.p), n: w[0].mul(s.n.x).add(w[1].mul(s.n.y)).add(w[2].mul(s.n.z)).norm(), u: s.p.x, v: s.p.y, ..s }
+    }
+}
+
+/// How far round him a metre across a skirt goes.
+const BAO_ROUND: f32 = 0.315
+
+/// Three plates like shingles, each lower one out from under the one above.
+priv fn bao_shingle(k: u64, q: scene.V3, wide: f32, long: f32) -> (f32, f32, f32) {
+    let each = long / 3.0
+    let top = k.to_f32() * each
+    let w = wide * BAO_ROUND * (0.44 + 0.035 * k.to_f32())
+    // The lowest reaches out the most; the outer corner of each hangs lower.
+    let out = q.z - 0.10 * (q.y - top) + 0.018
+    (out, hi(ab(q.x) - w, hi(q.y - top - each - 0.024 + 0.05 * ab(q.x), top - 0.012 - q.y)), w)
+}
+/// One stack. Each plate is a closed piece of its own, on a bone of its own.
+fn bao_tassets(k: u64) -> Raw {
+    let (mid, wide, long) = scene.bao_tasset(k)
+    let all = Raw.new()
+    for r in 0..3u64 {
+        let middle = (r.to_f32() + 0.54) * long / 3.0
+        let one = solid(Room { lo: v(-0.250, r.to_f32() * long / 3.0 - 0.030, -0.045), hi: v(0.250, (r + 1).to_f32() * long / 3.0 + 0.045, 0.030), cell: 0.0033, slack: 1.7 }, { q =>
+            let (out, edge, _) = bao_shingle(r, q, wide, long)
+            let (up, _) = bao_scroll(q.x, q.y - middle, 0.088)
+            join(hi(hi(out - 0.0045 * up * step(-0.017, -0.023, edge), 0.0 - out - 0.0140), edge), trim(out - 0.0025, edge, 0.0180, 0.0090))
+        })
+        one.paint({ s =>
+            let (_, edge, _) = bao_shingle(r, s.p, wide, long)
+            if edge > -0.0185 { return bao_gold(s) }
+            let (_, line) = bao_scroll(s.p.x, s.p.y - middle, 0.088)
+            let i = bao_iron(s)
+            Paint { col: i.col.mix(v(0.230, 0.125, 0.045), 0.80 * line), ..i }
+        })
+        one.line({ s => bao_shingle(r, s.p, wide, long).0 < -0.0060 })
+        one.bind(scene.BAO_TASSET + k * 3 + r)
+        if one.care < 0.0 { all.care = -1.0 }
+        if r == 0 { all = move one } else { all.add(move one) }
+    }
+    bao_wrap(mut all, { q => scene.bao_skirt(mid - q.x / BAO_ROUND, 1.050 - q.y * 0.96, 0.068 + q.z) })
+    all.pair()
+    all.swap = 3
+    move all
+}
+
+/// The long panel in front, black with a broad gold border, cut to a point.
+const BAO_LONG: f32 = 0.520
+fn bao_front() -> Raw {
+    let o = outline([.Corner { x: -0.124, y: -0.010 }, .Corner { x: 0.124, y: -0.010 }, .Corner { x: 0.160, y: 0.385 }, .Corner { x: 0.0, y: BAO_LONG }, .Corner { x: -0.160, y: 0.385 }], 1)
+    let m = solid(Room { lo: v(-0.190, -0.040, -0.034), hi: v(0.190, BAO_LONG + 0.030, 0.034), cell: 0.0033, slack: 1.7 }, { q =>
+        let edge = o.edge(q.x, q.y)
+        let (up, _) = bao_scroll(ab(q.x) - 0.064, q.y - 0.320, 0.108)
+        join(hi(hi(q.z - 0.0045 * up * step(-0.026, -0.032, edge), 0.0 - q.z - 0.0140), edge), trim(q.z - 0.0020, edge, 0.0270, 0.0085))
+    })
+    m.paint({ s =>
+        let edge = o.edge(s.p.x, s.p.y)
+        if edge > -0.0275 { return bao_gold(s) }
+        let (_, line) = bao_scroll(ab(s.p.x) - 0.064, s.p.y - 0.320, 0.108)
+        let i = Paint { col: bao_hide(s).col.mul(1.5), ..bao_iron(s) }
+        Paint { col: i.col.mix(v(0.270, 0.150, 0.050), 0.85 * line), ..i }
+    })
+    m.line({ s => s.p.z < -0.0060 })
+    bao_wrap(mut m, { q => scene.bao_skirt(0.0 - q.x / BAO_ROUND, 1.040 - q.y * 0.96, 0.052 + q.z) })
+    let b = scene.BAO_PANEL.to_u8()
+    m.weigh({ s =>
+        let low = step(0.16, 0.34, s.v)
+        Skin { bone: [b, b + 1, 0, 0], pull: [1.0 - low, low, 0.0, 0.0] }
+    })
+    move m
+}
+
+/// How ragged the foot of a coat-tail is: 0 to 1 at each place across it.
+priv fn bao_torn(u: f32) -> f32 {
+    let t = u * 5.0 + 0.3 * std.f32.sin(u * 19.0)
+    let k = t - std.f32.floor(t)
+    0.55 * ab(k - 0.35) + 0.45 * noise(v(u * 13.0, 2.0, 5.0))
+}
+/// The cloths under the plates. `out` tells the sheets of one cloth apart, and `more` is how much lower this one hangs.
+priv fn bao_fall(k: u64, u: f32, w: f32, wide: f32, out: f32, more: f32) -> scene.V3 {
+    let (mid, all, long) = scene.bao_cloth(k)
+    // Down is v, so u must run this way round for the front to face out.
+    let a = mid + (u - 0.5) * wide * (1.0 + 0.10 * w)
+    let x = (a - mid) / all
+    let fold = std.f32.sin(x * all * 13.0 + 0.7 + k.to_f32() * 1.9 + 0.8 * std.f32.sin(x * 7.0)) * 0.026 * step(0.0, 0.70, w)
+    let foot = if k == 2 { 1.0 - 0.10 * ab(x) * 2.0 } else { 1.0 - 0.20 * bao_torn(u) }
+    scene.bao_skirt(a, 1.040 - (long * foot + more) * w, 0.010 + fold + out)
+}
+/// Coat-tails at his sides (0) are dark outside and lined in his side's colour, whose edge shows below. Behind (2),
+/// a dark panel edged in gold carries a broad field of that colour, which is what his player sees.
+fn bao_coat(k: u64, dyed: bool) -> Raw {
+    let (_, all, _) = scene.bao_cloth(k)
+    let wide = if k == 2 && dyed { all * 0.70 } else { all }
+    let (out, more): (f32, f32) = if !dyed { (0.0, 0.0) } else if k == 2 { (0.0085, -0.055) } else { (-0.0100, 0.045) }
+    let hems: Vec<f32> = if k == 2 && !dyed { [0.050, 0.950] } else { [] }
+    let feet: Vec<f32> = if k == 2 && !dyed { [0.955] } else { [] }
+    let m = cloth(steps(40, hems), steps(28, feet), 0.0050, { u, w => bao_fall(k, u, w, wide, out, more) })
+    m.paint({ s =>
+        let x = (s.u - 0.5) * wide / all
+        let deep = 0.5 - 0.5 * std.f32.sin(x * all * 13.0 + 0.7 + k.to_f32() * 1.9 + 0.8 * std.f32.sin(x * 7.0))
+        let shade = (1.0 - 0.60 * deep * s.v) * (0.90 + 0.20 * noise(v(s.u * 60.0, s.v * 9.0, 2.0)))
+        if dyed {
+            let c = 0.62 * shade
+            return Paint { col: v(c, c, c), mat: scene.PLAIN, gloss: 0.03, dye: 1.0 }
+        }
+        if k == 2 && (s.u < 0.050 || s.u > 0.950 || s.v > 0.955) { return Paint { col: v(0.200, 0.108, 0.034).mul(shade), mat: scene.PLAIN, gloss: 0.08 } }
+        Paint { col: v(0.0200, 0.0190, 0.0225).mul(shade * 1.2), mat: scene.PLAIN, gloss: 0.03 }
+    })
+    let b = (scene.BAO_CLOTH + k * 2).to_u8()
+    m.weigh({ s =>
+        let low = step(0.35, 0.70, s.v)
+        Skin { bone: [b, b + 1, 0, 0], pull: [1.0 - low, low, 0.0, 0.0] }
+    })
+    if k == 0 {
+        m.pair()
+        m.swap = 2
+    }
+    m.care = 1.8
+    move m
+}
+
+/// Full dark trousers that bulge over the boots.
+fn bao_trousers() -> Raw {
+    let m = solid(Room { lo: v(-0.38, 0.28, -0.72), hi: v(0.42, 1.12, 0.72), cell: 0.0048, slack: 2.6 }, { p =>
+        let q = into(scene.BAO.place(scene.B_LEG_R), half(p))
+        let t = 0.0 - q.y
+        let wide = 0.186 + 0.050 * bump(0.43, 0.30, t) - 0.062 * step(0.525, 0.605, t) - 0.050 * step(0.10, -0.06, t)
+        let a = std.f32.atan2(q.z, q.x)
+        let drift = noise(half(p).mul(7.0)) * 2.4
+        let ring_ = 1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(t * 22.0 + std.f32.cos(a + 0.6) * 1.3 + drift)), 0.75)
+        let sag = 0.0110 * ring_ * step(0.28, 0.44, t) * step(0.605, 0.56, t)
+        let fall = 1.0 - 2.0 * std.f32.pow(ab(std.f32.sin(a * 2.5 + t * 3.0 + drift * 0.8)), 0.7)
+        let long = 0.0140 * fall * step(0.04, 0.18, t) * step(0.56, 0.44, t)
+        let x = q.x - 0.016 * bump(0.32, 0.3, t)
+        let leg = rim(bao_len(x, q.z) - wide - sag - long, ab(t - 0.235) - 0.365, 0.03)
+        leg = hi(leg, (0.005 - ab(p.z)) * step(0.10, 0.13, t) - step(0.13, 0.10, t))
+        let hip = egg(p.sub(v(0.0, 0.985, 0.0)), v(0.205, 0.130, 0.250))
+        hi(blend(leg, hip, 0.05), p.y - 1.050)
+    })
+    m.paint({ s => dull(v(0.0205, 0.0195, 0.0230), s) })
+    m.weigh({ s => leg_skin(s.p) })
+    move m
+}
+
+priv fn bao_shin(t: f32, a: f32) -> f32 { 0.174 - 0.034 * step(0.06, 0.32, t) + 0.010 * step(0.9, 0.0, ab(a)) }
+
+/// Plated boots with a blunt square toe.
+fn bao_boot() -> Raw {
+    let leg_at = scene.BAO.place(scene.B_LEG_R + 1)
+    let out = scene.BAO.foot_out
+    let m = solid(Room { lo: v(-0.26, -0.010, -0.010), hi: v(0.38, 0.60, 0.64), cell: 0.0036, slack: 1.8 }, { p =>
+        let s = into(leg_at, p)
+        let t = 0.0 - s.y
+        let a = std.f32.atan2(s.z, s.x)
+        let base = bao_len(s.x, s.z) - bao_shin(t, a)
+        // Upright splints between two broad bands.
+        let (_, seam) = every(a, sim.TAU / 10.0)
+        let groove = 0.0045 * step(0.030, 0.012, ab(ab(seam) - sim.TAU / 20.0) * 0.6)
+        let d = rim(base + groove, ab(t - 0.235) - 0.185, 0.006)
+        d = join(d, bao_band(base, t, 0.082, 0.034))
+        d = join(d, bao_band(base, t, 0.300, 0.030))
+        d = blend(d, bao_shoe(p.sub(v(0.0, 0.0, out))), 0.010)
+        join(d, bao_sole(p.sub(v(0.0, 0.0, out))))
+    })
+    m.paint({ z =>
+        let s = into(leg_at, z.p)
+        let t = 0.0 - s.y
+        let base = bao_len(s.x, s.z) - bao_shin(t, std.f32.atan2(s.z, s.x))
+        for b in [[0.082f32, 0.034], [0.300, 0.030]] {
+            let e = ab(t - b[0]) - b[1]
+            if e < 0.001 && base > 0.006 && z.p.y > 0.13 { return if e > -0.0135 { bao_gold(z) } else { bao_iron(z) } }
+        }
+        let f = z.p.sub(v(0.0, 0.0, out))
+        if f.y < 0.030 { return if f.x > 0.02 && f.y > 0.012 { bao_gold(z) } else { bao_iron(z) } }
+        // Gold along the ridge between the toe's plates.
+        if ab(f.x - 0.122 + 0.35 * (f.y - 0.05)) < 0.0085 && bao_shoe(f) > -0.004 { return bao_gold(z) }
+        if f.x > 0.02 && f.y < 0.18 { bao_iron(z) } else { Paint { col: bao_hide(z).col.mul(1.5), ..bao_iron(z) } }
+    })
+    m.weigh({ z =>
+        let t = 0.0 - into(leg_at, z.p).y
+        let w = step(0.330, 0.410, t)
+        let toe = step(0.105, 0.155, z.p.x) * w
+        let b = scene.B_LEG_R.to_u8()
+        Skin { bone: [b + 1, b + 2, b + 3, 0], pull: [1.0 - w, w - toe, toe, 0.0] }
+    })
+    m.pair()
+    move m
+}
+priv fn bao_band(base: f32, t: f32, at: f32, wide: f32) -> f32 {
+    let e = ab(t - at) - wide
+    join(hi(hi(base - 0.0110, 0.0 - base - 0.016), e), trim(base - 0.0010, e, 0.0130, 0.0160))
+}
+priv fn bao_shoe(f: scene.V3) -> f32 {
+    // Three planes over the toe: the top slopes down, and the sides lean in.
+    let d = block(f.sub(v(0.052, 0.086, 0.004)), v(0.206, 0.086, 0.140), 0.020)
+    d = hi(d, (f.y - 0.164 + 0.52 * (f.x - 0.060)) * 0.88)
+    d = hi(d, (ab(f.z - 0.004) - 0.154 + 0.42 * (f.y - 0.020)) * 0.92)
+    d = hi(d, (f.x + 0.75 * ab(f.z - 0.004) - 0.318) * 0.80)
+    // A step where the plate over the instep lies on the toe cap.
+    d = d - 0.0060 * step(0.122, 0.116, f.x + 0.35 * (f.y - 0.05))
+    blend(d, egg(f.sub(v(-0.010, 0.115, 0.0)), v(0.150, 0.100, 0.138)), 0.02)
+}
+priv fn bao_sole(f: scene.V3) -> f32 {
+    let d = hi(ab(f.x - 0.055) - 0.220, ab(f.z - 0.004) - 0.154)
+    d = hi(d, (f.x + 0.75 * ab(f.z - 0.004) - 0.336) * 0.80)
+    rim(d, ab(f.y - 0.014) - 0.0145, 0.003)
+}
+
+test "the cloth under Bao Tie's armour shows its front to the outside" {
+    for n in 0..4u64 {
+        let m = bao_coat(if n < 2 { 0 } else { 2 }, n % 2 == 1)
+        let (out, all) = (0u64, 0u64)
+        for s in m.spot {
+            if s.face != 1.0 { continue }
+            all += 1
+            if v(s.p.x, 0.0, s.p.z).dot(s.n) > 0.0 { out += 1 }
+        }
+        assert out * 10 > all * 9
+    }
+}

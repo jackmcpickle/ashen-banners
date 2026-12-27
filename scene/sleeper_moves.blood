@@ -1,0 +1,274 @@
+/// The Sleeper: how the buried king wakes, stands, walks, strikes and dies, and what hangs from him.
+namespace scene
+
+/// His own bones: the strings of beads before and behind his crown, and three lengths of his shroud.
+pub const SLEEPER_BEADS: u64 = 25
+pub const SLEEPER_SHROUD: u64 = 27
+pub const SLEEPER_BONES: u64 = 30
+/// Where the beads hang from the board, before and behind, and where each length of the shroud begins.
+pub const SLEEPER_BOARD: [V3; 2] = [V3 { x: 0.282, y: 2.058, z: 0.0 }, V3 { x: -0.216, y: 2.108, z: 0.0 }]
+pub const SLEEPER_FOLD: [V3; 3] = [V3 { x: -0.235, y: 1.600, z: 0.0 }, V3 { x: -0.370, y: 1.100, z: 0.0 }, V3 { x: -0.470, y: 0.600, z: 0.0 }]
+/// How far the seal's face is from his right hand's place on the shaft.
+pub const SLEEPER_SEAL: f32 = 1.220
+/// How long he takes to wake.
+const SLEEPER_WAKES: f32 = 2.7
+
+/// Both hands on the shaft: where the right one is, which way the seal points, and how the body bends to it.
+priv fn sleeper_grip(at: V3, aim: V3, twist: f32, low: f32, lean: f32) -> Stance {
+    Stance {
+        hips: v3(-0.02, low, 0.0), turn: v3(twist * 0.40, lean * 0.40, 0.0), chest: v3(twist * 0.70, lean * 0.70, 0.0), look: v3(twist * 0.12, 0.10, 0.0)
+        foot_r: v3(-0.20, 0.10, 0.34), foot_l: v3(0.22, 0.10, -0.30), step_r: sim.v2(-0.50, 0.0), step_l: sim.v2(0.20, 0.0), knees: sim.v2(0.50, 0.40)
+        arms: at, aim, hold: sim.v2(0.0, -0.36), elbows: sim.v2(1.05, 1.05)
+    }
+}
+
+/// On one knee behind the seal, both hands on it and his head bowed.
+pub fn sleeper_kneel() -> Stance {
+    Stance {
+        hips: v3(-0.30, 0.52, 0.0), turn: v3(0.0, 0.12, 0.0), chest: v3(0.0, 0.26, 0.0), look: v3(0.0, 0.50, 0.0)
+        foot_r: v3(-0.64, 0.15, 0.27), foot_l: v3(0.22, 0.10, -0.31), step_r: sim.v2(-0.15, 1.20), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.35, 0.45)
+        ..sleeper_grip(v3(0.62, 1.225, 0.0), v3(0.0, -1.55, 0.0), 0.0, 0.52, 0.5)
+    }
+}
+
+/// The seal high above his crown: the warning that anyone in the tomb can read.
+pub fn sleeper_raised() -> Stance {
+    Stance {
+        // Gripped close under the seal, which keeps it in the picture above his crown.
+        hold: sim.v2(0.30, -0.08)
+        look: v3(0.0, -0.22, 0.0), jaw: 0.42, foot_r: v3(-0.22, 0.10, 0.36), foot_l: v3(0.24, 0.10, -0.32), knees: sim.v2(0.45, 0.45)
+        ..sleeper_grip(v3(0.46, 1.62, 0.0), v3(0.0, 1.78, 0.0), 0.0, 0.955, -0.26)
+    }
+}
+/// The seal's face flat on the ground before him, and all his weight on it.
+pub fn sleeper_stamped() -> Stance {
+    Stance {
+        hips: v3(0.12, 0.70, 0.0), look: v3(0.0, 0.12, 0.0), jaw: 0.25, foot_r: v3(0.40, 0.10, 0.36), foot_l: v3(-0.40, 0.10, -0.32), step_l: sim.v2(0.45, 0.0), knees: sim.v2(0.45, 0.45)
+        ..sleeper_grip(v3(0.80, 1.222, 0.0), v3(0.0, -1.55, 0.0), 0.0, 0.70, 0.62)
+    }
+}
+
+priv fn sleeper_ready(time: f32) -> Stance {
+    let s = beast_rest(BEAST_SLEEPER)
+    // No breath: only a slow sway, and a head that searches.
+    s.hips.z += 0.012 * std.f32.sin(time * 0.7)
+    s.chest.y += 0.015 * std.f32.sin(time * 0.9)
+    s.look.x += 0.26 * std.f32.sin(time * 0.45)
+    s
+}
+
+/// A slow walk: the right foot steps, the left is dragged after it, and the seal scrapes along behind.
+priv fn sleeper_walk(stride: f32) -> Stance {
+    let long: f32 = 1.42
+    let turn = stride / beast_scale(BEAST_SLEEPER) / long
+    let (rx, ry, rh) = footfall(turn, long, 0.62, 0.12, 0.30)
+    let (lx, ly, lh) = footfall(turn + 0.5, long, 0.66, 0.025, 0.42)
+    let (s, c) = std.f32.sin_cos((turn - 0.31) * sim.TAU)
+    Stance {
+        // He sinks and lurches over the lame left leg.
+        hips: v3(0.0, 0.880 - 0.026 * std.f32.cos(2.0 * std.f32.atan2(s, c) - 0.5) + 0.022 * c, 0.075 * c), turn: v3(-0.20 * s, 0.12, 0.13 * c), chest: v3(0.22 * s - 0.12, 0.20, -0.15 * c), look: v3(0.08 * s, 0.12, 0.05 * c)
+        foot_r: v3(rx, ry, 0.27), foot_l: v3(lx, ly, -0.25), step_r: sim.v2(-0.20, rh), step_l: sim.v2(0.42, lh), knees: sim.v2(0.30, 0.25)
+        arms: v3(-0.20 - 0.05 * s, 0.960 + 0.012 * c, 0.56), aim: v3(-2.98, -0.680, 0.0), hold: sim.v2(0.0, 0.3), elbows: sim.v2(0.9, 0.9), free: 1.0, palm: v3(0.20 + 0.16 * s, 1.04, -0.48)
+    }
+}
+
+/// A sweep of the seal at the height of a man, from his right and then from his left.
+priv fn sleeper_sweep(which: u64, ready: Stance, at: f32, dur: f32, t: f32) -> Stance {
+    let (wind, hit, past) = if which == 0 { (
+        sleeper_grip(v3(-0.06, 1.16, 0.56), v3(-2.05, 0.10, 0.0), -0.95, 0.86, 0.06),
+        sleeper_grip(v3(0.70, 0.92, 0.12), v3(-0.10, -0.24, 0.0), 0.15, 0.76, 0.34),
+        sleeper_grip(v3(0.46, 0.96, -0.26), v3(1.35, -0.20, 0.0), 0.90, 0.80, 0.28),
+    ) } else { (
+        sleeper_grip(v3(0.32, 1.14, -0.32), v3(1.95, 0.10, 0.0), 0.95, 0.86, 0.06),
+        sleeper_grip(v3(0.70, 0.92, 0.12), v3(0.10, -0.24, 0.0), -0.05, 0.76, 0.34),
+        sleeper_grip(v3(0.26, 0.98, 0.52), v3(-1.35, -0.18, 0.0), -0.80, 0.80, 0.26),
+    ) }
+    for k in 0..2u64 {
+        let s = if k == 0 { hit } else { past }
+        s.foot_r = v3(0.36, 0.10, 0.33)
+        s.foot_l = v3(-0.34, 0.10, -0.30)
+        if k == 0 { hit = s } else { past = s }
+    }
+    play([Beat { t: 0.0, s: ready.unwound(wind) }, Beat { t: at * 0.62, s: wind }, Beat { t: at * 0.76, s: wind }, Beat { t: at, s: hit }, Beat { t: at + 0.15, s: past }, Beat { t: at + 0.40, s: past }, Beat { t: dur, s: ready.unwound(past) }], t)
+}
+
+/// Up over his crown by 0.45 s, held there, and down as the sim says. He lands on his right foot with it.
+priv fn sleeper_slam(ready: Stance, at: f32, dur: f32, t: f32) -> Stance {
+    let up = sleeper_raised()
+    let high = up
+    high.arms.y += 0.05
+    high.chest.y -= 0.06
+    high.hips.y += 0.012
+    let over = Stance { hips: v3(0.08, 0.86, 0.0), foot_r: v3(0.20, 0.24, 0.36), foot_l: v3(-0.12, 0.10, -0.32), jaw: 0.55, ..sleeper_grip(v3(0.78, 1.66, 0.0), v3(0.0, 0.40, 0.0), 0.0, 0.86, 0.22) }
+    let hit = sleeper_stamped()
+    let deep = hit
+    deep.hips.y -= 0.05
+    deep.chest.y += 0.08
+    play([Beat { t: 0.0, s: ready.unwound(up) }, Beat { t: at * 0.43, s: up }, Beat { t: at * 0.87, s: high }, Beat { t: at * 0.945, s: over }, Beat { t: at, s: hit }, Beat { t: at + 0.10, s: deep }, Beat { t: at + 0.42, s: deep }, Beat { t: dur, s: ready.unwound(deep) }], t)
+}
+
+/// A blow that would throw a man turns his shoulders, no more.
+priv fn sleeper_shaken(from: Stance, ready: Stance, dur: f32, t: f32) -> Stance {
+    let hit = ready
+    hit.chest = hit.chest.add(v3(0.16, -0.20, 0.05))
+    hit.look = v3(-0.20, -0.12, 0.10)
+    hit.hips.x -= 0.05
+    play([Beat { t: 0.0, s: from.unwound(hit) }, Beat { t: 0.08, s: hit }, Beat { t: sim.fmax(dur, 0.25), s: ready }], t)
+}
+
+/// He catches himself on the seal, sinks to his knees behind it and bows his head; and the floor of the tomb takes him
+/// back. The sim has him gone 1.6 s after the blow, so all of it is over by then.
+priv fn sleeper_death(from: Stance, t: f32) -> Stance {
+    let reel = Stance { hips: v3(-0.12, 0.84, 0.05), chest: v3(0.20, -0.30, 0.12), look: v3(0.10, -0.40, 0.10), jaw: 0.50, ..sleeper_grip(v3(0.52, 1.225, 0.06), v3(0.0, -1.50, 0.0), 0.0, 0.84, -0.2) }
+    let knees = sleeper_kneel()
+    knees.hips = v3(-0.28, 0.47, 0.0)
+    knees.foot_l = v3(-0.62, 0.15, -0.27)
+    knees.step_l = sim.v2(0.15, 1.20)
+    knees.look.y = 0.10
+    let bowed = knees
+    bowed.chest.y = 0.34
+    bowed.look.y = 0.78
+    let s = play([Beat { t: 0.0, s: from.unwound(reel) }, Beat { t: 0.16, s: reel }, Beat { t: 0.52, s: knees }, Beat { t: 0.66, s: knees }, Beat { t: 1.00, s: bowed }], t)
+    let k = sim.clampf((t - 0.98) / 0.60, 0.0, 1.0)
+    s.lift -= 2.10 * k * k
+    s
+}
+
+/// Up through the floor of his tomb on one knee, and to his feet.
+priv fn sleeper_waking(ready: Stance, age: f32) -> Stance {
+    let down = sleeper_kneel()
+    let deep = down
+    deep.lift = -1.75
+    let wake = down
+    wake.look.y = -0.10
+    wake.chest.y = 0.20
+    wake.jaw = 0.30
+    let stood = Stance { look: v3(0.0, -0.30, 0.0), jaw: 0.50, ..sleeper_grip(v3(0.52, 1.225, 0.10), v3(0.0, -1.54, 0.0), 0.0, 0.90, -0.10) }
+    play([Beat { t: 0.0, s: deep }, Beat { t: 0.85, s: down }, Beat { t: 1.15, s: down }, Beat { t: 1.45, s: wake }, Beat { t: 2.15, s: stood }, Beat { t: SLEEPER_WAKES, s: ready }], age)
+}
+
+/// How long he takes to get from the floor into whatever he does before he has finished waking. A blow always finds
+/// him up well before it lands.
+priv fn sleeper_haste(act: sim.Act) -> f32 { match act { .Light => 0.38, .Heavy | .Skill => 0.45, .Run => 0.60, _ => 0.30 } }
+
+/// How he stands at this moment. `turn` counts his blows, and `from` is how he stood before this began. `age` is how
+/// long he has been waking, or past `SLEEPER_WAKES` if he is up.
+pub fn sleeper_stance(u: sim.Unit, turn: u64, age: f32, from: Stance, time: f32) -> Stance {
+    let ready = sleeper_ready(time)
+    let t = u.act_t
+    if u.act is .Idle && age < SLEEPER_WAKES { return sleeper_waking(ready, age) }
+    if u.act is .Dead { return sleeper_death(from, t) }
+    let s = match u.act {
+        .Run => sleeper_walk(u.stride)
+        .Light => sleeper_sweep(turn % 2, ready, u.act_dur * 0.42, u.act_dur, t)
+        .Heavy | .Skill => sleeper_slam(ready, 1.05, u.act_dur, t)
+        .Stagger | .Launched | .Down => sleeper_shaken(from, ready, u.act_dur, t)
+        _ => ready
+    }
+    let over: f32 = if age < SLEEPER_WAKES { sleeper_haste(u.act) } else { 0.30 }
+    if t < over { from.unwound(s).mix(s, eased(t / over)) } else { s }
+}
+
+/// How bright his eyes and the characters on the seal burn: embers at rest, lit as he wakes, and a blaze while he holds
+/// the seal over his head.
+pub fn sleeper_light(u: sim.Unit, age: f32, time: f32) -> f32 {
+    let calm = 0.50 + 0.08 * std.f32.sin(time * 1.2)
+    let lit = match u.act {
+        .Heavy | .Skill => calm + 2.2 * std.f32.smoothstep(0.10, 0.75, u.act_t) * std.f32.smoothstep(1.50, 1.08, u.act_t)
+        .Dead => (calm + 0.6) * std.f32.smoothstep(1.05, 0.55, u.act_t)
+        _ => calm
+    }
+    // Whatever rouses him early lights them at once.
+    let awake = sim.fmax(std.f32.smoothstep(1.05, 1.40, age), if u.act is .Idle { 0.0 } else { std.f32.smoothstep(0.0, 0.30, u.act_t) })
+    lit * awake + 1.4 * std.f32.smoothstep(1.15, 1.45, age) * std.f32.smoothstep(2.4, 1.6, age)
+}
+
+/// What hangs at `at` from `parent`, plumb whichever way that leans, but for `back` and `side`.
+priv fn sleeper_plumb(parent: Mat, at: V3, back: f32, side: f32) -> Mat {
+    let ahead = parent.dir(v3(1.0, 0.0, 0.0))
+    let flat = v3(ahead.x, 0.0, ahead.z)
+    let up = squared(v3(0.0, 1.0, 0.0), if flat.length() > 0.05 { flat } else { v3(1.0, 0.0, 0.0) }, parent.point(at))
+    up.rot_z(0.0 - back).rot_x(0.0 - side).move_by(0.0 - at.x, 0.0 - at.y, 0.0 - at.z)
+}
+
+/// Every bone's way from its first place, before he is made as large as he is. `flow` is how far the shroud
+/// streams behind him.
+pub fn sleeper_solve(s: Stance, flow: f32, time: f32) -> [Mat; 60] {
+    let out = s.solve_as(beast_build(BEAST_SLEEPER))
+    for k in 0..2u64 {
+        let n = k.to_f32()
+        out[SLEEPER_BEADS + k] = sleeper_plumb(out[B_HEAD], SLEEPER_BOARD[k], 0.10 * flow + 0.05 * std.f32.sin(time * 2.3 + n), 0.07 * std.f32.sin(time * 1.9 + n * 2.0))
+    }
+    let parent = out[B_CHEST]
+    for k in 0..3u64 {
+        let at = SLEEPER_FOLD[k]
+        let start = parent.point(at)
+        let long: f32 = if k == 2 { 0.50 } else { 0.51 }
+        let sway = 0.05 * std.f32.sin(time * 1.4 - k.to_f32() * 0.9)
+        let back = 0.06 + flow * (0.10 + 0.12 * k.to_f32()) + sway
+        // Over a bent back it lies on the back.
+        if k == 0 {
+            let nod = 0.0 - parent.dir(v3(1.0, 0.0, 0.0)).y
+            back = sim.fmax(back, std.f32.asin(sim.clampf(nod, 0.0, 0.95)) + 0.04)
+        }
+        // It lies along the floor where it is too long to hang. Below the floor, as he comes and goes, it needn't.
+        let room = start.y - s.lift - 0.03
+        if room < long { back = sim.fmax(back, std.f32.acos(sim.clampf(room / long, 0.05, 1.0)) - 0.18) }
+        out[SLEEPER_SHROUD + k] = sleeper_plumb(parent, at, back, sway * 0.6)
+        parent = out[SLEEPER_SHROUD + k]
+    }
+    out
+}
+
+/// Every bone in a match, `alpha` of the way from the step before to the last one.
+pub fn sleeper_bones(m: TroopMark, u: sim.Unit, time: f32, alpha: f32) -> [Mat; 60] {
+    let (now, old) = m.clocks(u, alpha)
+    let ready = sleeper_ready(time)
+    // He is up once he has struck or walked, however lately he woke.
+    let struck = m.turn_before() != (u.gen % 2).to_u64()
+    let began = m.age - now.act_t
+    let waking = m.age < SLEEPER_WAKES + 1.0 && !struck
+    let from = if waking && old.act is .Run {
+        // He walked before this, and may not have been up by the end of it.
+        sleeper_stance(sim.Unit { act_t: m.was_t, ..old }, 0, began, sleeper_waking(ready, began - m.was_t), time)
+    } else if waking && old.act is .Idle { sleeper_waking(ready, began) }
+    else if m.eases(now) || now.act_t < 0.40 { sleeper_stance(old, m.turn_before(), SLEEPER_WAKES, ready, time) } else { Stance {} }
+    let up = struck || (now.act is .Idle && old.act is .Run)
+    let flow: f32 = match now.act { .Run => 1.0, .Light => 0.6, .Heavy => 0.9 * std.f32.smoothstep(0.92, 1.05, now.act_t) * std.f32.smoothstep(1.6, 1.1, now.act_t), _ => 0.0 }
+    sleeper_solve(sleeper_stance(now, m.turn.to_u64(), if up { SLEEPER_WAKES } else { m.age }, from, time), flow, time)
+}
+
+/// How far from a boss the slam strikes a champion, by the middle of the body: the sim's 8 m and their own half width.
+/// The serpent's slam is the same.
+pub const SLAM_REACH: f32 = 8.5
+const SERPENT_VENOM: V3 = V3 { x: 0.420, y: 1.000, z: 0.260 }
+/// `foot_ring` draws its line at this share of the size it is given.
+const RING_LINE: f32 = 0.86
+
+/// On the ground round a boss: how far the slam will reach, as it is made ready, and then the blow running out to it.
+/// The edge follows the ground, which rises at the tomb's rim, and lies on the water in the pool.
+pub fn slam_warning(mut f: Frame, g: Ground, w: sim.World, u: sim.Unit, time: f32) {
+    if !(u.act is .Heavy) { return }
+    let col = if u.kind is .Serpent { SERPENT_VENOM } else { BEAST_FROST }
+    let floor_ = lift(u.pos, sim.fmax(g.at(u.pos), RIVER) + 0.09)
+    let warn = std.f32.smoothstep(0.10, 0.60, u.act_t) * std.f32.smoothstep(1.10, 1.05, u.act_t)
+    if warn > 0.0 {
+        foot_ring(mut f, floor_, SLAM_REACH / RING_LINE, col, 0.75 * warn)
+        reach_line(mut f, g, w, u.pos, SLAM_REACH, col, 1.6 * warn, time)
+    }
+    let run = (u.act_t - 1.05) / 0.38
+    if run >= 0.0 && run < 1.0 { foot_ring(mut f, floor_, sim.mix(2.0, SLAM_REACH, 1.0 - (1.0 - run) * (1.0 - run)) / RING_LINE, col, 1.1 * (1.0 - run)) }
+}
+
+/// Moments that between them bend him every way he bends: each a unit, which blow it is, and his age.
+pub fn sleeper_moments() -> Vec<(sim.Unit, u64, f32)> {
+    let u = sim.Unit { kind: .Sleeper, act_t: 5.0 }
+    let out: Vec<(sim.Unit, u64, f32)> = [(u, 0, 9.0)]
+    for t in [0.75f32, 0.99, 1.05, 1.3] { out.push((sim.Unit { act: .Heavy, act_t: t, act_dur: 1.9, ..u }, 0, 9.0)) }
+    for k in 0..2u64 { for t in [0.45f32, 0.672, 0.90] { out.push((sim.Unit { act: .Light, act_t: t, act_dur: 1.6, ..u }, k, 9.0)) } }
+    for k in 0..4u64 { out.push((sim.Unit { act: .Run, stride: 0.9 * k.to_f32(), ..u }, 0, 9.0)) }
+    out.push((sim.Unit { act: .Stagger, act_t: 0.08, act_dur: 0.42, ..u }, 0, 9.0))
+    for t in [0.16f32, 0.52, 1.0] { out.push((sim.Unit { act: .Dead, act_t: t, ..u }, 0, 9.0)) }
+    for age in [1.0f32, 1.5, 2.1] { out.push((u, 0, age)) }
+    move out
+}

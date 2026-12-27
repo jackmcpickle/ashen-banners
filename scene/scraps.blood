@@ -1,0 +1,47 @@
+/// Small things that fly: arrows, and the helmets and shields that the fallen let go of.
+namespace scene
+
+/// An arrow with its head toward +x.
+pub fn arrow(mut m: Mesh) {
+    let o = Mat.id()
+    m.own(v3(0.35, 0.22, 0.10), WOODEN)
+    m.drum(o.rot_z(-sim.PI * 0.5), 0.012, 0.012, -0.45, 0.45, 5, true)
+    m.own(v3(0.60, 0.64, 0.68), METAL)
+    m.blade(o.move_by(0.42, 0.0, 0.0), [v3(0.0, 0.012, 0.0), v3(0.04, 0.048, 0.0), v3(0.22, 0.0, 0.0), v3(0.04, -0.048, 0.0), v3(0.0, -0.012, 0.0)], 0.018)
+    m.own(v3(0.70, 0.70, 0.66), CLOTH)
+    for k in 0..3u64 { m.blade(o.move_by(-0.42, 0.0, 0.0).rot_x(k.to_f32() * 2.094), [v3(-0.05, 0.010, 0.0), v3(-0.07, 0.058, 0.0), v3(0.08, 0.052, 0.0), v3(0.14, 0.010, 0.0)], 0.004) }
+}
+
+/// The models of a helmet and a shield alone, cut out of the infantry's own when it loads. They wear its textures.
+pub const SCRAP_HELM: u64 = 18
+pub const SCRAP_SHIELD: u64 = 19
+/// They have the infantry's two finest levels: the first close to the lens, the second for all the rest.
+pub const SCRAP_UNTIL: [f32; 2] = [0.10, 0.0]
+
+/// One of those two, hung from bone 0 round its own middle. The shield has a bone of its own, and nothing else on a
+/// soldier's head but the helmet is metal.
+pub fn scrap_of(whole: Level, model: u64) -> Level {
+    let shield = model == SCRAP_SHIELD
+    let from = (if shield { TROOP_SHIELD } else { B_HEAD }).to_u8()
+    let mid = if shield { TROOP_SHIELD_AT } else { v3(-0.030, 1.850, 0.0) }
+    let out = Level { verts: [], idx: [] }
+    let name = Vec.filled<u32>(whole.verts.len(), 0xffffffff)
+    for t in 0..whole.idx.len() / 3 {
+        let mine = true
+        for e in 0..3u64 {
+            let q = whole.verts[whole.idx[t * 3 + e].to_u64()]
+            if q.bones[0] != from || q.weights[0] < 250 || (!shield && q.surface[0].to_f32() != METAL) { mine = false }
+        }
+        if !mine { continue }
+        for e in 0..3u64 {
+            let i = whole.idx[t * 3 + e].to_u64()
+            if name[i] == 0xffffffff {
+                name[i] = out.verts.len().to_u32()
+                let q = whole.verts[i]
+                out.verts.push(Point { x: q.x - mid.x, y: q.y - mid.y, z: q.z - mid.z, bones: [0, 0, 0, 0], weights: [255, 0, 0, 0], ..q })
+            }
+            out.idx.push(name[i])
+        }
+    }
+    move out
+}

@@ -1,0 +1,423 @@
+/// `blood run --release tools.sculpt.tiles.main`: paints the tiling surfaces that scenery wears into
+/// assets/tiles. Name some to make only those. Every one repeats without a seam, and is worked out as
+/// a height first, so that its colour, its wear and its relief agree.
+///
+/// A file is "ABT1", then width, height and mip levels as u32, then every level of the colour as BC1
+/// and every level of the normals as BC5, largest first. `scene.Tile.parse` reads it.
+namespace tools.sculpt
+
+/// One place on a surface: height in metres, its colour in linear light, and whether it's there at all.
+@derive(Copy)
+struct Speck { h: f32, col: scene.V3, a: f32 = 1.0 }
+
+/// Noise that repeats every `n` cells, in 0..1.
+priv fn loop_noise(x: f32, y: f32, n: i32, seed: i32) -> f32 {
+    let (fx, fy) = (std.f32.floor(x), std.f32.floor(y))
+    let (i, j) = (wrap(fx.to_i32(), n), wrap(fy.to_i32(), n))
+    let (a, b) = (x - fx, y - fy)
+    let (u, w) = (a * a * (3.0 - 2.0 * a), b * b * (3.0 - 2.0 * b))
+    let (i1, j1) = (wrap(i + 1, n), wrap(j + 1, n))
+    mix(mix(dice(i, j, seed), dice(i1, j, seed), u), mix(dice(i, j1, seed), dice(i1, j1, seed), u), w)
+}
+priv fn wrap(i: i32, n: i32) -> i32 { ((i % n) + n) % n }
+
+/// Layers of it over a tile whose `u` and `w` run 0..1, starting from `n` cells.
+priv fn loop_rough(u: f32, w: f32, n: i32, layers: u64, seed: i32) -> f32 {
+    let (sum, all, size, k) = (0.0f32, 0.0f32, 1.0f32, n)
+    for l in 0..layers {
+        sum += loop_noise(u * k.to_f32(), w * k.to_f32(), k, seed + l.to_i32() * 17) * size
+        all += size
+        size *= 0.55
+        k = k * 2
+    }
+    sum / all
+}
+
+/// Broken cells that repeat: distance to the nearest seam in cells, and the cell's own number 0..1.
+priv fn loop_cells(u: f32, w: f32, n: i32, seed: i32) -> (f32, f32) {
+    let (x, y) = (u * n.to_f32(), w * n.to_f32())
+    let (i, j) = (std.f32.floor(x).to_i32(), std.f32.floor(y).to_i32())
+    let (best, next, id) = (9.0f32, 9.0f32, 0.0f32)
+    for k in 0..9i32 {
+        let (a, b) = (i + k % 3 - 1, j + k / 3 - 1)
+        let (wa, wb) = (wrap(a, n), wrap(b, n))
+        let d = len2(a.to_f32() + dice(wa, wb, seed) - x, b.to_f32() + dice(wb, wa, seed + 5) - y)
+        if d < best {
+            next = best
+            best = d
+            id = dice(wa, wb, seed + 9)
+        } else if d < next { next = d }
+    }
+    ((next - best) * 0.5, id)
+}
+
+/// A stone in a bond: how far inside its edge a place is in metres, its two numbers, and its place in it.
+@derive(Copy)
+struct Laid { edge: f32, id: f32, other: f32, across: f32, up: f32 }
+
+/// Courses of stones over a tile `span` metres square. `rows` are the courses' bottoms, 0..1, and each
+/// course has about `per` stones of uneven length.
+priv fn bond(u: f32, w: f32, span: f32, rows: [f32], per: i32, seed: i32) -> Laid {
+    let r: u64 = 0
+    while r + 1 < rows.len() && w >= rows[r + 1] { r += 1 }
+    let (lo_w, hi_w) = (rows[r], if r + 1 < rows.len() { rows[r + 1] } else { 1.0 })
+    let row = r.to_i32()
+    // Cuts are pushed about by up to a third of a stone.
+    let slide = dice(row, 3, seed)
+    let x = (u + slide) * per.to_f32()
+    let c = std.f32.floor(x).to_i32()
+    let left = c.to_f32() + (dice(wrap(c, per), row, seed + 1) - 0.5) * 0.62
+    if x < left {
+        c -= 1
+        left = c.to_f32() + (dice(wrap(c, per), row, seed + 1) - 0.5) * 0.62
+    }
+    let right = (c + 1).to_f32() + (dice(wrap(c + 1, per), row, seed + 1) - 0.5) * 0.62
+    if x >= right {
+        c += 1
+        left = right
+        right = (c + 1).to_f32() + (dice(wrap(c + 1, per), row, seed + 1) - 0.5) * 0.62
+    }
+    let ex = lo(x - left, right - x) / per.to_f32() * span
+    let ey = lo(w - lo_w, hi_w - w) * span
+    // Corners are rounded a little.
+    let round: f32 = 0.030
+    let (qx, qy) = (hi(round - ex, 0.0), hi(round - ey, 0.0))
+    let edge = if qx > 0.0 && qy > 0.0 { round - len2(qx, qy) } else { lo(ex, ey) }
+    let k = wrap(c, per)
+    Laid { edge, id: dice(k, row, seed + 2), other: dice(k, row, seed + 3), across: (x - left) / (right - left), up: (w - lo_w) / (hi_w - lo_w) }
+}
+
+const GREY: scene.V3 = scene.V3 { x: 0.262, y: 0.243, z: 0.224 }
+const MOSSY: scene.V3 = scene.V3 { x: 0.082, y: 0.100, z: 0.030 }
+const SEAM: scene.V3 = scene.V3 { x: 0.060, y: 0.056, z: 0.040 }
+
+/// Great worn slabs, five metres to the tile.
+priv fn paving_at(u: f32, w: f32) -> Speck {
+    let warp = (loop_rough(u, w, 24, 3, 31) - 0.5) * 0.0030
+    let s = bond(fract(u + warp), fract(w + (loop_rough(u, w, 24, 3, 77) - 0.5) * 0.0030), 5.0, [0.0, 0.155, 0.325, 0.470, 0.655, 0.815], 4, 3)
+    let grit = loop_rough(u, w, 96, 3, 5)
+    let broad = loop_rough(u, w, 7, 4, 11)
+    // Edges have been chipped where feet and wheels caught them.
+    let chip = step(0.58, 0.80, loop_rough(u, w, 34, 3, 19)) * 0.050
+    let inside = s.edge - 0.009 - chip * step(0.10, 0.0, s.edge)
+    let face = step(0.0, 0.026, inside)
+    let (crack, _) = loop_cells(u + (broad - 0.5) * 0.05, w + (grit - 0.5) * 0.012, 9, 41)
+    // A few slabs have split, and only part of the way.
+    let split: f32 = if s.other > 0.80 { step(0.016, 0.003, crack) * face * step(0.47, 0.56, loop_rough(u, w, 6, 2, 59)) } else { 0.0 }
+    let pit = step(0.66, 0.84, loop_rough(u, w, 60, 3, 23))
+    let h = face * (0.020 + s.id * 0.007 + (s.across - 0.5) * (s.other - 0.5) * 0.012) + (broad - 0.5) * 0.008 * face + (grit - 0.5) * 0.0045 - pit * 0.0035 * face - split * 0.009
+    let tone = 0.80 + s.id * 0.40
+    let hue = v(1.03, 1.0, 0.95).mix(v(0.96, 0.98, 1.04), s.other)
+    let col = v(GREY.x * hue.x, GREY.y * hue.y, GREY.z * hue.z).mul(tone * (0.80 + broad * 0.26 + grit * 0.22))
+    // Worn pale along the arris, stained toward the middle.
+    let arris = bump(0.030, 0.030, inside)
+    col = col.mul(1.0 + arris * 0.32 - pit * 0.22 - split * 0.55)
+    let creep = step(0.50, 0.70, loop_rough(u, w, 9, 4, 53))
+    let moss = sat((1.0 - face) * (0.35 + creep * 0.65) + step(0.115, 0.0, s.edge) * creep * step(0.40, 0.60, grit) * 0.85)
+    Speck { h: h + moss * 0.006 * grit, col: SEAM.mix(col, face).mix(MOSSY.mul(0.55 + grit * 0.95), moss) }
+}
+
+/// Squared blocks with a chiselled margin round a rougher face, three metres to the tile.
+priv fn ashlar_at(u: f32, w: f32) -> Speck {
+    let s = bond(u, fract(w + (loop_rough(u, w, 20, 2, 7) - 0.5) * 0.0025), 3.0, [0.0, 0.140, 0.265, 0.425, 0.560, 0.700, 0.855], 4, 61)
+    let grit = loop_rough(u, w, 72, 3, 13)
+    let broad = loop_rough(u, w, 6, 4, 29)
+    let chip = step(0.62, 0.82, loop_rough(u, w, 26, 3, 37)) * 0.045
+    let inside = s.edge - 0.007 - chip * step(0.08, 0.0, s.edge)
+    let face = step(0.0, 0.016, inside)
+    let boss = step(0.036, 0.075, s.edge)
+    let rough_face = loop_rough(u, w, 22, 4, 43)
+    let tool = std.f32.sin((u * 3.0 + w * 1.1) * sim.TAU * 26.0) * 0.5 + 0.5
+    let h = face * (0.012 + s.id * 0.008) + boss * (0.006 + rough_face * 0.020) + (grit - 0.5) * 0.003 + (1.0 - boss) * face * tool * 0.0012
+    let col = v(0.255, 0.240, 0.218).mul((0.78 + s.id * 0.42) * (0.78 + broad * 0.30 + grit * 0.20)).mul(1.0 + bump(0.018, 0.020, inside) * 0.30 - boss * (0.5 - rough_face) * 0.55)
+    // Rain has run down from the joints.
+    let streak = step(0.50, 0.78, loop_noise(u * 30.0, w * 3.0, 30, 71) * 0.6 + broad * 0.4)
+    let moss = sat((1.0 - face) * step(0.38, 0.62, broad) + step(0.10, 0.0, s.edge) * step(0.54, 0.70, broad) * grit * 1.2)
+    Speck { h, col: SEAM.mix(col.mul(1.0 - streak * 0.24), face).mix(MOSSY.mul(0.55 + grit * 0.9), moss * 0.85) }
+}
+
+/// Weathered rock with joints and shelves, four metres to the tile. Neutral, to be tinted.
+priv fn rock_at(u: f32, w: f32) -> Speck {
+    let broad = loop_rough(u, w, 3, 6, 83)
+    // Beds lean across the face, each breaking off at its own depth.
+    let lean = (w * 5.0 + u * 2.0 + (loop_rough(u, w, 4, 4, 89) - 0.5) * 1.7)
+    let bed = wrap(std.f32.floor(lean).to_i32(), 5)
+    let at = fract(lean)
+    let shelf = dice(bed, 7, 91) * 0.6 + at * 0.4
+    let lip = step(0.10, 0.0, at) + step(0.94, 1.0, at)
+    // Long joints cut down through them.
+    let (seam, id) = loop_cells(u + (broad - 0.5) * 0.10, fract(w * 0.5 + (loop_rough(u, w, 5, 3, 97) - 0.5) * 0.10), 4, 103)
+    let joint = step(0.030, 0.0, seam) * step(0.36, 0.58, loop_rough(u, w, 5, 3, 109))
+    let ridge = 1.0 - ab(loop_rough(u, w, 9, 5, 113) * 2.0 - 1.0)
+    let grit = loop_rough(u, w, 64, 3, 101)
+    let h = broad * 0.110 + shelf * 0.050 + ridge * 0.030 + id * 0.018 + (grit - 0.5) * 0.009 - lip * 0.012 - joint * 0.026
+    let col = v(0.520, 0.530, 0.545).mul((0.60 + broad * 0.50 + shelf * 0.22 + (grit - 0.5) * 0.40) * (0.90 + id * 0.20)).mul(1.0 - joint * 0.40 - lip * 0.22 + step(0.80, 0.97, ridge) * 0.22)
+    Speck { h, col: col.mix(v(0.600, 0.530, 0.420), step(0.60, 0.80, loop_rough(u, w, 6, 4, 107)) * 0.30) }
+}
+
+/// Eight sawn planks side by side, two metres to the tile; the grain runs along `w`.
+priv fn timber_at(u: f32, w: f32) -> Speck {
+    let x = u * 8.0
+    let plank = wrap(std.f32.floor(x).to_i32(), 8)
+    let at = fract(x)
+    let (one, two) = (dice(plank, 1, 113), dice(plank, 2, 113))
+    let gap = lo(at, 1.0 - at) * 0.25
+    // Butt ends, one to a plank.
+    let butt = ab(fract(w - one + 0.5) - 0.5) * 2.0
+    let edge = lo(gap, butt)
+    let face = step(0.002, 0.012, edge)
+    // Rings that swerve round a knot.
+    let knot_y = fract(two + 0.37)
+    let (kx, ky) = ((at - 0.35 - one * 0.3) * 0.25, (fract(w - knot_y + 0.5) - 0.5) * 2.0)
+    let knot = std.f32.exp((kx * kx * 900.0 + ky * ky * 120.0) * -1.0)
+    let wave = loop_noise(x * 1.0, w * 3.0, 8, 127) * 1.6 + loop_noise(x * 2.0, w * 6.0, 16, 131) * 0.6
+    let ring_ = std.f32.sin((at * 4.5 + wave + knot * 2.6 + one * 9.0) * sim.TAU) * 0.5 + 0.5
+    let fibre = loop_noise(u * 256.0, w * 16.0, 256, 137) * 0.6 + loop_noise(u * 128.0, w * 8.0, 128, 139) * 0.4
+    let split = step(0.80, 0.90, loop_noise(u * 64.0, w * 4.0, 64, 149)) * face
+    let nail = step(0.0070, 0.0045, len2((ab(at - 0.5) - 0.30) * 0.25, (ab(fract(w - one + 0.5) - 0.5) - 0.030) * 2.0))
+    let h = face * (0.010 + two * 0.004) + ring_ * 0.0012 + fibre * 0.0016 - split * 0.004 - knot * 0.002 + nail * 0.003
+    let col = v(0.190, 0.120, 0.072).mix(v(0.200, 0.168, 0.130), 0.25 + two * 0.45).mul((0.72 + one * 0.42) * (0.72 + ring_ * 0.24 + fibre * 0.34))
+    col = col.mul(1.0 - split * 0.55 - knot * 0.55 + bump(0.016, 0.010, edge) * 0.25)
+    Speck { h, col: v(0.022, 0.016, 0.011).mix(col, face).mix(v(0.060, 0.050, 0.046), nail) }
+}
+
+/// Plain hewn wood with no planks in it, for posts and beams: grain along `w`, one metre to the tile.
+priv fn grain_at(u: f32, w: f32) -> Speck {
+    let wave = loop_noise(u * 6.0, w * 2.0, 6, 151) * 1.5
+    let ring_ = std.f32.sin((u * 9.0 + wave) * sim.TAU) * 0.5 + 0.5
+    let fibre = loop_noise(u * 128.0, w * 8.0, 128, 157) * 0.6 + loop_noise(u * 64.0, w * 8.0, 64, 163) * 0.4
+    let split = step(0.76, 0.88, loop_noise(u * 24.0, w * 2.0, 24, 167))
+    Speck { h: ring_ * 0.0016 + fibre * 0.0022 - split * 0.005, col: v(0.560, 0.520, 0.480).mul((0.74 + ring_ * 0.22 + fibre * 0.36) * (1.0 - split * 0.5)) }
+}
+
+/// Plain dressed stone: pits, tool marks and stains, two metres to the tile. Neutral, to be tinted.
+priv fn dressed_at(u: f32, w: f32) -> Speck {
+    let broad = loop_rough(u, w, 5, 5, 173)
+    let grit = loop_rough(u, w, 48, 3, 179)
+    let pit = step(0.64, 0.80, loop_rough(u, w, 30, 3, 181))
+    let (crack, _) = loop_cells(u + (broad - 0.5) * 0.14, w + (loop_rough(u, w, 6, 3, 191) - 0.5) * 0.14, 3, 193)
+    let split = step(0.012, 0.002, crack) * step(0.48, 0.60, loop_rough(u, w, 4, 3, 197))
+    let h = broad * 0.016 + (grit - 0.5) * 0.007 - pit * 0.007 - split * 0.010
+    let stain = step(0.52, 0.76, loop_rough(u, w, 7, 4, 199))
+    Speck { h, col: v(0.560, 0.545, 0.515).mul((0.70 + broad * 0.34 + grit * 0.28) * (1.0 - pit * 0.30 - split * 0.55 - stain * 0.18)) }
+}
+
+priv fn fract(x: f32) -> f32 { x - std.f32.floor(x) }
+
+/// A picture on its way to blocks, `n` square: linear colour and a normal at every texel.
+struct TileArt { n: u64, col: Vec<scene.V3>, norm: Vec<scene.V3>, there: Vec<f32> }
+
+/// Works out a tile `span` metres square at `n` texels.
+priv fn lay(kind: u64, n: u64, span: f32) -> TileArt needs { std.tasks.Tasks } {
+    let rows: Vec<u64> = []
+    for j in 0..n { rows.push(j) }
+    let done = std.tasks.par_map_dynamic(rows, 8, { j =>
+        let line: Vec<Speck> = Vec.with_capacity<Speck>(n)
+        for i in 0..n {
+            let (u, w) = ((i.to_f32() + 0.5) / n.to_f32(), (j.to_f32() + 0.5) / n.to_f32())
+            line.push(match kind { 0 => paving_at(u, w), 1 => ashlar_at(u, w), 2 => rock_at(u, w), 3 => timber_at(u, w), 4 => grain_at(u, w), 5 => dressed_at(u, w), _ => leaves_at(u, w) })
+        }
+        line
+    })
+    let s = TileArt { n, col: Vec.with_capacity<scene.V3>(n * n), norm: Vec.with_capacity<scene.V3>(n * n), there: Vec.with_capacity<f32>(n * n) }
+    let step_m = span / n.to_f32() * 2.0
+    for j in 0..n {
+        for i in 0..n {
+            let dx = done[j][(i + 1) % n].h - done[j][(i + n - 1) % n].h
+            let dy = done[(j + 1) % n][i].h - done[(j + n - 1) % n][i].h
+            // Hollows are darker than their neighbours: a cheap occlusion, four texels out.
+            let mean = (done[j][(i + 4) % n].h + done[j][(i + n - 4) % n].h + done[(j + 4) % n][i].h + done[(j + n - 4) % n][i].h) * 0.25
+            let sunk = sat((mean - done[j][i].h) / (step_m * 3.0))
+            s.col.push(done[j][i].col.mul(1.0 - sunk * 0.55))
+            s.there.push(done[j][i].a)
+            s.norm.push(v(-dx / step_m, -dy / step_m, 1.0).norm())
+        }
+    }
+    move s
+}
+
+/// Half the size, averaged.
+priv fn halve(s: TileArt) -> TileArt {
+    let n = s.n / 2
+    let out = TileArt { n, col: [], norm: [], there: [] }
+    for j in 0..n {
+        for i in 0..n {
+            let (a, b) = (j * 2 * s.n + i * 2, (j * 2 + 1) * s.n + i * 2)
+            // Colour comes from what's there, so that cut-out edges don't darken.
+            let w = [s.there[a] + 0.001, s.there[a + 1] + 0.001, s.there[b] + 0.001, s.there[b + 1] + 0.001]
+            let all = w[0] + w[1] + w[2] + w[3]
+            out.col.push(s.col[a].mul(w[0]).add(s.col[a + 1].mul(w[1])).add(s.col[b].mul(w[2])).add(s.col[b + 1].mul(w[3])).mul(1.0 / all))
+            out.there.push((all - 0.004) * 0.25)
+            out.norm.push(s.norm[a].add(s.norm[a + 1]).add(s.norm[b]).add(s.norm[b + 1]).norm())
+        }
+    }
+    move out
+}
+
+priv fn screen(x: f32) -> f32 { if x < 0.0031308 { x * 12.92 } else { 1.055 * std.f32.exp(std.f32.ln(x) / 2.4) - 0.055 } }
+
+/// A colour as 5, 6 and 5 bits, and what those bits stand for.
+priv fn five_six_five(c: scene.V3) -> (u32, scene.V3) {
+    let (r, g, b) = (std.f32.round(sat(c.x) * 31.0), std.f32.round(sat(c.y) * 63.0), std.f32.round(sat(c.z) * 31.0))
+    (r.to_u32() << 11 | g.to_u32() << 5 | b.to_u32(), v(r / 31.0, g / 63.0, b / 31.0))
+}
+
+/// Sixteen colours as one BC1 block: two ends along the way they vary most, and steps between.
+priv fn colour_block(mut out: Vec<u8>, t: [scene.V3; 16], gone: u32) {
+    let mean = v(0.0, 0.0, 0.0)
+    for c in t { mean = mean.add(c.mul(1.0 / 16.0)) }
+    let way = v(0.6, 0.7, 0.4)
+    for _ in 0..5u64 {
+        let next = v(0.0, 0.0, 0.0)
+        for c in t {
+            let d = c.sub(mean)
+            next = next.add(d.mul(d.dot(way)))
+        }
+        if next.length() < 0.0000001 { break }
+        way = next.norm()
+    }
+    let (low, high) = (9.0f32, -9.0f32)
+    for c in t {
+        let d = c.sub(mean).dot(way)
+        low = lo(low, d)
+        high = hi(high, d)
+    }
+    let inset = (high - low) / 24.0
+    let (a, ca) = five_six_five(mean.add(way.mul(high - inset)))
+    let (b, cb) = five_six_five(mean.add(way.mul(low + inset)))
+    // Ends the other way round mean three colours, and nothing at all as the fourth.
+    if if gone == 0 { a < b } else { a > b } {
+        let (n, cn) = (a, ca)
+        a = b
+        ca = cb
+        b = n
+        cb = cn
+    }
+    let bits: u32 = 0
+    if a != b || gone != 0 {
+        let ways: [scene.V3; 4] = if gone == 0 { [ca, cb, ca.mix(cb, 1.0 / 3.0), ca.mix(cb, 2.0 / 3.0)] } else { [ca, cb, ca.mix(cb, 0.5), v(9.0, 9.0, 9.0)] }
+        for k in 0..16u64 {
+            if gone >> k.to_u32() & 1 == 1 {
+                bits |= 3 << (k.to_u32() * 2)
+                continue
+            }
+            let (best, far) = (0u32, 9.0f32)
+            for j in 0..4u64 {
+                let d = t[k].sub(ways[j])
+                let e = d.dot(d)
+                if e < far {
+                    far = e
+                    best = j.to_u32()
+                }
+            }
+            bits |= best << (k.to_u32() * 2)
+        }
+    }
+    for x in [a & 255, a >> 8, b & 255, b >> 8, bits & 255, bits >> 8 & 255, bits >> 16 & 255, bits >> 24] { out.push(x.to_u8()) }
+}
+
+/// Sixteen numbers in 0..1 as one BC4 block, half of a BC5 one.
+priv fn channel_block(mut out: Vec<u8>, t: [f32; 16]) {
+    let (low, high) = (1.0f32, 0.0f32)
+    for x in t {
+        low = lo(low, x)
+        high = hi(high, x)
+    }
+    let (a, b) = (std.f32.round(sat(high) * 255.0).to_u64(), std.f32.round(sat(low) * 255.0).to_u64())
+    out.push(a.to_u8())
+    out.push(b.to_u8())
+    let bits: u64 = 0
+    if a > b {
+        for k in 0..16u64 {
+            // Steps from the high end: 0 is `a`, 7 is `b`, and the codes between run 2 to 7.
+            let s = std.f32.round(sat((a.to_f32() - t[k] * 255.0) / (a - b).to_f32()) * 7.0).to_u64()
+            let code = if s == 0 { 0 } else if s == 7 { 1 } else { s + 1 }
+            bits |= code << (k * 3)
+        }
+    }
+    for k in 0..6u64 { out.push((bits >> (k * 8) & 255).to_u8()) }
+}
+
+/// Where to cut so that as much is left as in the finest level: smaller ones would thin out otherwise.
+priv fn cut_at(s: TileArt, share: f32) -> f32 {
+    let (low, high) = (0.0f32, 1.0f32)
+    for _ in 0..12u64 {
+        let mid = (low + high) * 0.5
+        if share_over(s, mid) > share { low = mid } else { high = mid }
+    }
+    (low + high) * 0.5
+}
+priv fn share_over(s: TileArt, x: f32) -> f32 {
+    let n: u64 = 0
+    for a in s.there { if a > x { n += 1 } }
+    n.to_f32() / s.there.len().to_f32()
+}
+
+/// Packs a tile with all its mips.
+priv fn wrap_up(move first: TileArt) -> Vec<u8> {
+    let (colour, normal): (Vec<u8>, Vec<u8>) = ([], [])
+    let n = first.n
+    let levels: u32 = 0
+    let s = move first
+    let share = share_over(s, 0.5)
+    while true {
+        levels += 1
+        let cut = if share < 1.0 { cut_at(s, share) } else { -1.0 }
+        for by in 0..s.n / 4 {
+            for bx in 0..s.n / 4 {
+                let (c, x, y) = ([v(0.0, 0.0, 0.0); 16], [0.0f32; 16], [0.0f32; 16])
+                let gone: u32 = 0
+                for k in 0..16u64 {
+                    let at = (by * 4 + k / 4) * s.n + bx * 4 + k % 4
+                    c[k] = v(screen(s.col[at].x), screen(s.col[at].y), screen(s.col[at].z))
+                    if s.there[at] <= cut { gone |= 1 << k.to_u32() }
+                    x[k] = s.norm[at].x * 0.5 + 0.5
+                    y[k] = s.norm[at].y * 0.5 + 0.5
+                }
+                colour_block(mut colour, c, gone)
+                channel_block(mut normal, x)
+                channel_block(mut normal, y)
+            }
+        }
+        if s.n == 4 { break }
+        s = halve(s)
+    }
+    let out: Vec<u8> = [0x41, 0x42, 0x54, 0x31]
+    for x in [n.to_u32(), n.to_u32(), levels] { for k in 0..4u32 { out.push((x >> (k * 8) & 255).to_u8()) } }
+    for b in colour { out.push(b) }
+    for b in normal { out.push(b) }
+    move out
+}
+
+/// The tile as a picture, lit from the upper left, to judge it by.
+priv fn proof(s: TileArt, exposure: f32) -> image.Image {
+    let px: Vec<u8> = []
+    let sun = v(-0.5, -0.45, 0.74).norm()
+    for k in 0..s.n * s.n {
+        let l = 0.30 + 1.10 * hi(s.norm[k].dot(sun), 0.0)
+        // What has been cut away shows black.
+        let shown = if s.there[k] > 0.5 { l * exposure } else { 0.0 }
+        for x in [s.col[k].x, s.col[k].y, s.col[k].z] { px.push((sat(screen(x * shown)) * 255.0).to_u8()) }
+        px.push(255)
+    }
+    image.Image { w: s.n.to_u32(), h: s.n.to_u32(), pixels: move px }
+}
+
+fn tiles(names: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
+    let all: [(str, u64, f32); 7] = [("paving", 1024, 5.0), ("ashlar", 512, 3.0), ("rock", 512, 4.0), ("timber", 512, 2.0), ("grain", 256, 1.0), ("dressed", 512, 2.0), ("leaves", 1024, 1.0)]
+    for k in 0..7u64 {
+        let (name, n, span) = all[k]
+        if !names.is_empty() && !names.contains(name) { continue }
+        let s = lay(k, n, span)
+        if !names.is_empty() { std.sys.Fs.write("build/sculpt/$name.png", image.png_encode(proof(s, if k == 6 { 0.65 } else { 1.5 }))?)? }
+        let bytes = wrap_up(move s)
+        std.sys.Stdio.write_out("$name: $n square, ${bytes.len() / 1024} KB\n")?
+        std.sys.Fs.write("assets/tiles/$name.abt", bytes)?
+    }
+}
+
+namespace tools.sculpt.tiles
+
+pub fn main() fails { std.sys.IoError, image.Error } {
+    provide { std.sys.Host, std.tasks.PoolTasks } { tools.sculpt.tiles(std.os.args())? }
+}

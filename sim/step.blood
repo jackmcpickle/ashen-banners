@@ -1,6 +1,9 @@
 /// One tick of the match. The order here is the order things happen in the game.
 namespace sim
 
+/// Seconds between dashes.
+pub const DASH_WAIT: f32 = 1.1
+
 pub fn World.step(mut w: World) {
     w.events.clear()
     w.tick += 1
@@ -39,6 +42,10 @@ pub fn World.step(mut w: World) {
 priv fn World.tick_hero(mut w: World, h: u64) {
     for k in 0..3u64 { w.heroes[h].cool[k] = fmax(w.heroes[h].cool[k] - DT, 0.0) }
     w.heroes[h].dash_cool = fmax(w.heroes[h].dash_cool - DT, 0.0)
+    w.heroes[h].item_cool = fmax(w.heroes[h].item_cool - DT, 0.0)
+    w.heroes[h].stand_cool = fmax(w.heroes[h].stand_cool - DT, 0.0)
+    w.heroes[h].surge_cool = fmax(w.heroes[h].surge_cool - DT, 0.0)
+    w.heroes[h].surge_t = fmax(w.heroes[h].surge_t - DT, 0.0)
     w.heroes[h].queued_t -= DT
     if w.heroes[h].queued_t <= 0.0 { w.heroes[h].queued = 0 }
     w.heroes[h].combo_t -= DT
@@ -67,27 +74,28 @@ priv fn World.tick_hero(mut w: World, h: u64) {
         return
     }
     let d = hero_def(w.heroes[h].id.to_u64())
-    let home = w.units[i].pos.dist(fountain(team)) < 9.0
-    let regen: f32 = d.regen * (1.0 + w.heroes[h].level.to_f32() * 0.1) + (if home { w.units[i].max_hp * 0.16 } else if w.units[i].since_hit > 6.0 { w.units[i].max_hp * 0.008 } else { 0.0 })
-    w.units[i].hp = fmin(w.units[i].hp + regen * DT, w.units[i].max_hp)
+    let home = w.units[i].pos.dist(fountain(team)) < FOUNTAIN_R
+    let regen: f32 = d.regen * (1.0 + w.heroes[h].level.to_f32() * 0.1) + w.kit(h).regen + (if home { w.units[i].max_hp * 0.16 } else if w.units[i].since_hit > 6.0 { w.units[i].max_hp * 0.008 } else { 0.0 })
+    w.heal(i, regen * DT)
+    let mend = w.effect(h, .Mend)
+    if mend > 0.0 {
+        for o in 0..w.heroes.len() {
+            let .Some(a) = w.live(w.heroes[o].unit) else { continue }
+            if w.heroes[o].team == team && w.units[a].pos.dist(w.units[i].pos) <= MEND_R { w.heal(a, w.units[a].max_hp * mend * DT) }
+        }
+    }
 }
 
 /// Turns one hero's orders into actions, honouring combo windows and recovery.
 priv fn World.obey(mut w: World, h: u64) {
-    let .Some(i) = w.live(w.heroes[h].unit) else { return }
     let o = w.heroes[h].orders
+    // The fallen can still shop.
+    if o.sell > 0 { w.sell(h, (o.sell - 1).to_u64()) }
+    if o.buy > 0 { w.buy(h, (o.buy - 1).to_u64()) }
+    let .Some(i) = w.live(w.heroes[h].unit) else { return }
+    if o.use_item { w.use_item(h, i, o.aim) }
     let id = w.heroes[h].id.to_u64()
     let u = w.units[i]
-    if o.buy > 0 && o.buy < 4 && u.pos.dist(fountain(u.team)) < 9.0 {
-        let k = (o.buy - 1).to_u64()
-        let rank = w.heroes[h].forged[k]
-        if rank < 6 && w.heroes[h].gold >= forge_cost(rank) {
-            w.heroes[h].gold -= forge_cost(rank)
-            w.heroes[h].forged[k] = rank + 1
-            w.refresh_hero(h)
-            w.emit(Event { what: .Bought, pos: u.pos, hero: h.to_u8(), ix: o.buy })
-        }
-    }
     if o.light || o.heavy {
         w.heroes[h].queued = if o.heavy { 2 } else { 1 }
         w.heroes[h].queued_t = 0.28
@@ -102,7 +110,7 @@ priv fn World.obey(mut w: World, h: u64) {
     if o.dash && can_dash && w.heroes[h].dash_cool <= 0.0 {
         let dir = if walking { o.walk.angle() } else { u.facing }
         w.units[i].facing = dir
-        w.heroes[h].dash_cool = 1.1
+        w.heroes[h].dash_cool = DASH_WAIT * (1.0 - w.effect(h, .Dash))
         w.act(i, .Dash, 0, 0.32)
         return
     }
@@ -111,11 +119,12 @@ priv fn World.obey(mut w: World, h: u64) {
         if ready {
             let m = skill_move(id, o.skill)
             if o.skill == 3 { w.heroes[h].fury = 0.0 } else {
-                w.heroes[h].cool[(o.skill - 1).to_u64()] = m.cooldown * (1.0 - w.heroes[h].forged[2].to_f32() * 0.04)
+                w.heroes[h].cool[(o.skill - 1).to_u64()] = m.cooldown * (1.0 - w.effect(h, .Haste))
             }
             w.units[i].facing = o.aim
             w.act(i, .Skill, o.skill, m.dur)
             w.heroes[h].combo = 0
+            w.charge(h)
             w.emit(Event { what: .Cast, pos: u.pos, dir: o.aim, hero: h.to_u8(), ix: o.skill, team: u.team, value: m.range })
             return
         }
@@ -129,7 +138,7 @@ priv fn World.obey(mut w: World, h: u64) {
         w.act(i, if heavy { .Heavy } else { .Light }, step, m.dur)
         w.heroes[h].combo = if heavy || step + 1 >= chain_len(id) { 0 } else { step + 1 }
         w.heroes[h].combo_t = m.dur + 0.45
-        w.emit(Event { what: .Swing, pos: u.pos, dir: o.aim, hero: h.to_u8(), ix: step + (if heavy { 10 } else { 0 }), team: u.team, value: m.range })
+        w.emit(Event { what: .Swing, pos: u.pos, dir: o.aim, hero: h.to_u8(), ix: step + (if heavy { 10 } else { 0 }), team: u.team, value: m.range * (1.0 + w.effect(h, .Reach)) })
         return
     }
     if u.act is .Idle | .Run | .Guard {
@@ -153,9 +162,9 @@ priv fn World.obey(mut w: World, h: u64) {
 pub fn World.move_of(w: World, u: Unit) -> Move {
     if u.hero != NO_HERO {
         let id = w.heroes[u.hero.to_u64()].id.to_u64()
-        return match u.act {
-            .Heavy => heavy_move(id, u.act_ix), .Skill => skill_move(id, u.act_ix), _ => light_move(id, u.act_ix)
-        }
+        if u.act is .Skill { return skill_move(id, u.act_ix) }
+        let m = if u.act is .Heavy { heavy_move(id, u.act_ix) } else { light_move(id, u.act_ix) }
+        return Move { range: m.range * (1.0 + w.effect(u.hero.to_u64(), .Reach)), ..m }
     }
     if u.kind is .Sleeper | .Serpent && u.act is .Heavy {
         return Move { shape: .Ring, dur: 1.9, at: 1.05, range: 8.0, mult: 1.6, impact: 40.0, lift: 9.0, shove: 9.0, lunge: 0.0, stun: 0.3 }

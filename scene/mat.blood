@@ -69,3 +69,13 @@ pub fn ortho(c: V3, right: V3, up: V3, fwd: V3, half: f32, depth: f32) -> [f32; 
         0.0 - right.dot(c) * s, 0.0 - up.dot(c) * s, 0.5 - fwd.dot(c) * d, 1.0,
     ]
 }
+
+/// `b` seen from the frame `a`.
+pub fn Mat.mul(a: Mat, b: Mat) -> Mat { Mat { x: a.dir(b.x), y: a.dir(b.y), z: a.dir(b.z), t: a.point(b.t) } }
+
+/// A bone's frame at `p` running along `dir`, with +x turned as near to `front` as it goes.
+priv fn limb_frame(p: V3, dir: V3, front: V3) -> Mat {
+    let y = dir.mul(-1.0)
+    let x = front.sub(y.mul(front.dot(y))).norm()
+    Mat { x, y, z: x.cross(y), t: p }
+}

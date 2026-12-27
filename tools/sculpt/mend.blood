@@ -1,0 +1,121 @@
+/// Clears needles, triangles far longer than they are high, out of a thinned mesh: they shade badly and
+/// crawl as the model moves.
+namespace tools.sculpt
+
+/// What is mended has to be better than what `faults` calls a needle, as rounding in the file costs some.
+const MENDED: f32 = 0.050
+
+/// Whether a triangle's height is less than `share` of its length.
+fn thin(a: scene.V3, b: scene.V3, c: scene.V3, share: f32) -> bool {
+    let long = hi(b.sub(a).length(), hi(c.sub(b).length(), a.sub(c).length()))
+    b.sub(a).cross(c.sub(a)).length() < long * long * share
+}
+
+/// Folds a needle's shortest side to a point, or turns its longest side to the far corner of the
+/// triangle beyond it, or moves its middle corner to an end of its longest side.
+pub fn mend(mut m: Raw) {
+    for _ in 0..14u64 {
+        let n = m.tri.len() / 3
+        let fan: Vec<Vec<u32>> = []
+        for _ in 0..m.spot.len() { fan.push([]) }
+        for k in 0..m.tri.len() { fan[m.tri[k].to_u64()].push((k / 3).to_u32()) }
+        // The open borders of sheets and halves stay where they are.
+        let still = Vec.filled<bool>(m.spot.len(), false)
+        for e in open_edges(m) {
+            still[e.0.to_u64()] = true
+            still[e.1.to_u64()] = true
+        }
+        let busy = Vec.filled<bool>(m.spot.len(), false)
+        let changed = false
+        for t in 0..n {
+            let q = [m.tri[t * 3], m.tri[t * 3 + 1], m.tri[t * 3 + 2]]
+            if q[0] == q[1] || q[1] == q[2] || q[2] == q[0] { continue }
+            let p = [m.spot[q[0].to_u64()].p, m.spot[q[1].to_u64()].p, m.spot[q[2].to_u64()].p]
+            if !thin(p[0], p[1], p[2], MENDED) || busy[q[0].to_u64()] || busy[q[1].to_u64()] || busy[q[2].to_u64()] { continue }
+            let side = [p[1].sub(p[0]).length(), p[2].sub(p[1]).length(), p[0].sub(p[2]).length()]
+            let short: u64 = if side[0] <= side[1] && side[0] <= side[2] { 0 } else if side[1] <= side[2] { 1 } else { 2 }
+            let long: u64 = if side[0] >= side[1] && side[0] >= side[2] { 0 } else if side[1] >= side[2] { 1 } else { 2 }
+            let done = folded(mut m, fan, still, mut busy, q[short], q[(short + 1) % 3]) || folded(mut m, fan, still, mut busy, q[(short + 1) % 3], q[short])
+            if !done { done = turned_edge(mut m, fan, mut busy, t, [q[long], q[(long + 1) % 3], q[(long + 2) % 3]]) }
+            // Last, the corner that lies along the longest side goes to either end of it.
+            let mid = q[(long + 2) % 3]
+            if !done { done = folded(mut m, fan, still, mut busy, mid, q[long]) || folded(mut m, fan, still, mut busy, mid, q[(long + 1) % 3]) }
+            if done { changed = true }
+        }
+        let tri: Vec<u32> = []
+        for t in 0..n {
+            let q = [m.tri[t * 3], m.tri[t * 3 + 1], m.tri[t * 3 + 2]]
+            if q[0] != q[1] && q[1] != q[2] && q[2] != q[0] { for i in q { tri.push(i) } }
+        }
+        m.tri = move tri
+        if !changed { break }
+    }
+}
+
+/// Moves corner `a` onto `b`, if the surface allows it.
+priv fn folded(mut m: Raw, fan: [Vec<u32>], still: [bool], mut busy: Vec<bool>, a: u32, b: u32) -> bool {
+    if still[a.to_u64()] || !may_fold(m, fan, a, b) { return false }
+    for f in fan[a.to_u64()] { for e in 0..3u64 { busy[m.tri[f.to_u64() * 3 + e].to_u64()] = true } }
+    for f in fan[a.to_u64()] { for e in 0..3u64 { if m.tri[f.to_u64() * 3 + e] == a { m.tri[f.to_u64() * 3 + e] = b } } }
+    true
+}
+
+/// Turns the edge between the first two of `q`, the corners of triangle `t`, to join the third with the far
+/// corner of the triangle beyond, if that keeps both facing as they did.
+priv fn turned_edge(mut m: Raw, fan: [Vec<u32>], mut busy: Vec<bool>, t: u64, q: [u32; 3]) -> bool {
+    let (a, b, c) = (q[0], q[1], q[2])
+    for f in fan[a.to_u64()] {
+        if f.to_u64() == t { continue }
+        for e in 0..3u64 {
+            let k = f.to_u64() * 3
+            if m.tri[k + e] != b || m.tri[k + (e + 1) % 3] != a { continue }
+            let d = m.tri[k + (e + 2) % 3]
+            if busy[d.to_u64()] || d == c { continue }
+            let joined = false
+            for g in fan[c.to_u64()] { for h in 0..3u64 { if m.tri[g.to_u64() * 3 + h] == d { joined = true } } }
+            if joined { continue }
+            let (pa, pb, pc, pd) = (m.spot[a.to_u64()].p, m.spot[b.to_u64()].p, m.spot[c.to_u64()].p, m.spot[d.to_u64()].p)
+            let was = pa.sub(pb).cross(pd.sub(pb)).norm()
+            if pd.sub(pa).cross(pc.sub(pa)).norm().dot(was) < 0.3 || pb.sub(pd).cross(pc.sub(pd)).norm().dot(was) < 0.3 { continue }
+            let new = [a, d, c, d, b, c]
+            for h in 0..3u64 {
+                m.tri[t * 3 + h] = new[h]
+                m.tri[k + h] = new[h + 3]
+            }
+            for i in [a, b, c, d] { busy[i.to_u64()] = true }
+            return true
+        }
+    }
+    false
+}
+
+/// Whether `a` can go to `b` without pinching the surface where it shows, or turning a triangle over.
+priv fn may_fold(m: Raw, fan: [Vec<u32>], a: u32, b: u32) -> bool {
+    let (ra, rb): (Vec<u32>, Vec<u32>) = ([], [])
+    for f in fan[a.to_u64()] { for e in 0..3u64 {
+        let i = m.tri[f.to_u64() * 3 + e]
+        if i != a && !ra.contains(i) { ra.push(i) }
+    } }
+    for f in fan[b.to_u64()] { for e in 0..3u64 {
+        let i = m.tri[f.to_u64() * 3 + e]
+        if i != b && !rb.contains(i) { rb.push(i) }
+    } }
+    let common: u64 = 0
+    for i in ra { if rb.contains(i) { common += 1 } }
+    // A lock of hair thins to three sides. Where one is this narrow, nobody sees it go flat.
+    let tiny = m.spot[a.to_u64()].p.sub(m.spot[b.to_u64()].p).length() < 0.0025
+    if common != 2 && !(tiny && common == 3) { return false }
+    for f in fan[a.to_u64()] {
+        let q = [m.tri[f.to_u64() * 3], m.tri[f.to_u64() * 3 + 1], m.tri[f.to_u64() * 3 + 2]]
+        if q[0] == b || q[1] == b || q[2] == b { continue }
+        let p = [m.spot[q[0].to_u64()].p, m.spot[q[1].to_u64()].p, m.spot[q[2].to_u64()].p]
+        let r = p
+        for e in 0..3u64 { if q[e] == a { r[e] = m.spot[b.to_u64()].p } }
+        let was = p[1].sub(p[0]).cross(p[2].sub(p[0]))
+        let now = r[1].sub(r[0]).cross(r[2].sub(r[0]))
+        if now.length() < 1.0e-12 { return false }
+        // A sliver's own facing means little.
+        if !thin(p[0], p[1], p[2], MENDED) && was.norm().dot(now.norm()) < 0.5 { return false }
+    }
+    true
+}

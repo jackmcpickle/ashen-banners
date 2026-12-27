@@ -78,6 +78,16 @@ test "the gate fails on a missing, altered or damaged capture, and with no refer
     }
 }
 
+test "two captures are held against each other by the gate's measure" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("a.png", image.png_encode(flat(1280, 720, 90))?)?
+        std.sys.Fs.write("b.png", image.png_encode(flat(1280, 720, 94))?)?
+        std.sys.Fs.write("c.png", image.png_encode(flat(1280, 720, 95))?)?
+        assert golden.pair("a.png", "b.png")?.ok
+        assert !golden.pair("a.png", "c.png")?.ok
+    }
+}
+
 test "a sheet has two cells to a row and a black one to spare" {
     let shots = [flat(1280, 720, 10), flat(1280, 720, 20), flat(1280, 720, 30)]
     let s = sheet.sheet(shots)?
