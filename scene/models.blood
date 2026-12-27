@@ -72,14 +72,16 @@ priv fn square(mut m: Mesh) {
 /// The river's surface, in cells big enough to stay cheap and small enough to clip well.
 priv fn lake(mut m: Mesh) {
     let n = v3(0.0, 1.0, 0.0)
-    for i in 0..32u64 {
-        for j in 0..32u64 {
-            let x = i.to_f32() * 5.0
-            let z = j.to_f32() * -5.0
+    let n_side = (sim.SIZE + 4) / 5
+    let wide = sim.SIZEF / n_side.to_f32()
+    for i in 0..n_side {
+        for j in 0..n_side {
+            let x = i.to_f32() * wide
+            let z = j.to_f32() * -wide
             let a = m.vert(v3(x, 0.0, z), n)
-            let _ = m.vert(v3(x + 5.0, 0.0, z), n)
-            let _ = m.vert(v3(x + 5.0, 0.0, z - 5.0), n)
-            let _ = m.vert(v3(x, 0.0, z - 5.0), n)
+            let _ = m.vert(v3(x + wide, 0.0, z), n)
+            let _ = m.vert(v3(x + wide, 0.0, z - wide), n)
+            let _ = m.vert(v3(x, 0.0, z - wide), n)
             for k in [0u32, 1, 2, 0, 2, 3] { m.idx.push(a + k) }
         }
     }

@@ -36,7 +36,7 @@ typedef struct {
     float fog[4];                       // w: density
     float right[4], up[4], fwd[4];      // camera axes; w: half the view's width and height at distance 1
     float screen[4];                    // width, height in points; near and far planes
-    float weather[4];                   // where the hero is: how much night, sunset, wet paving in view; spare
+    float weather[4];                   // where the hero is: how much night, sunset, wet paving in view; then metres along the field
     float lamps[256];                   // 32 lights, brightest first: place and reach, then colour
 } AbGlobals;
 typedef struct {

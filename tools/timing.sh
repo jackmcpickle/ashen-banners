@@ -29,12 +29,12 @@ once() {
 
 views() {
   for size in 1280x720 2560x1600; do
-    once "$1" "$2" bridge-fight "$size" ASHEN_AT=57 ASHEN_X=76 ASHEN_Y=76 ASHEN_YAW=0.785 || return 1
+    once "$1" "$2" bridge-fight "$size" ASHEN_AT=57 ASHEN_X=108 ASHEN_Y=108 ASHEN_YAW=0.785 || return 1
     once "$1" "$2" forest "$size" ASHEN_AT=30 ASHEN_X=40 ASHEN_Y=60 ASHEN_YAW=0.785 ASHEN_PITCH=0.25 || return 1
     once "$1" "$2" pass-gate "$size" ASHEN_AT=30 ASHEN_X=42 ASHEN_Y=42 ASHEN_YAW=-2.356 || return 1
     once "$1" "$2" temple "$size" ASHEN_AT=30 ASHEN_X=30 ASHEN_Y=30 ASHEN_YAW=-2.356 || return 1
     once "$1" "$2" temple-out "$size" ASHEN_AT=30 ASHEN_X=24 ASHEN_Y=24 ASHEN_YAW=0.785 || return 1
-    once "$1" "$2" six-furies "$size" ASHEN_AT=60 ASHEN_X=72 ASHEN_Y=72 ASHEN_YAW=0.785 ASHEN_ALL=1 ASHEN_FURY=3 ASHEN_SINCE=0.6 || return 1
+    once "$1" "$2" six-furies "$size" ASHEN_AT=60 ASHEN_X=104 ASHEN_Y=104 ASHEN_YAW=0.785 ASHEN_ALL=1 ASHEN_FURY=3 ASHEN_SINCE=0.6 || return 1
   done
 }
 

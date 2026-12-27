@@ -235,7 +235,7 @@ fragment float4 water_f(Solid v [[stage_in]], BENEATH, constant Globals &G [[buf
     float4 under = BENEATH_AT(v.clip.xy);
     if (dot(v.world - G.eye.xyz, G.fwd.xyz) > z) { return under; }
     float s = sun_at(a, b, v.world, float3(0.0f, 1.0f, 0.0f), false, AIR);
-    return float4(shade_water(v.world, under.xyz, G.eye.xyz + view_ray(uv, AIR) * z, bed_depth(heights, v.world), s, cells, ways, AIR), 1.0f);
+    return float4(shade_water(v.world, under.xyz, G.eye.xyz + view_ray(uv, AIR) * z, bed_depth(heights, v.world, AIR), s, cells, ways, AIR), 1.0f);
 }
 
 vertex Fx fx_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vert *vs [[buffer(0)]],

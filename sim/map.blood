@@ -163,6 +163,7 @@ pub fn Map.new() -> Map {
     for k in 1..CAMPS_BESIDE { m.four(cs[k - 1], cs[k], 2.7, .Grass) }
     m.four(v2(18.6, 54.0), cs[0], 2.6, .Grass)
     m.four(cs[0], v2(52.0, 52.0), 2.6, .Grass)
+    m.four(v2(16.0, 87.0), cs[1], 2.5, .Grass)
     m.four(v2(15.7, 104.0), cs[2], 2.4, .Grass)
     m.four(cs[3], v2(86.0, 86.0), 2.7, .Grass)
     m.four(v2(17.1, 152.0), cs[4], 2.7, .Grass)

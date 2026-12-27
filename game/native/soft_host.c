@@ -360,7 +360,7 @@ static void raster(WORLD, const float *color, const float *misc, const Model *mo
             scene.c[k] = V4(r.xyz, 0) + scene.c[k] * (1 - r.w);
         } else if (mode == 1) {
             float3 bed_at = G.eye.xyz + view_ray(V2(px / w, py / h), AIR) * behind;
-            scene.c[k] = V4(shade_water(wp, scene.c[k].xyz, bed_at, bed_depth(&bed, wp), sun_at(&near_map, &far_map, wp, V3(0, 1, 0), false, AIR), cells, ways, AIR), 1);
+            scene.c[k] = V4(shade_water(wp, scene.c[k].xyz, bed_at, bed_depth(&bed, wp, AIR), sun_at(&near_map, &far_map, wp, V3(0, 1, 0), false, AIR), cells, ways, AIR), 1);
         } else {
             float3 n = normalize(a->normal * fa + b->normal * fb + c->normal * fc);
             float3 col = a->color * fa + b->color * fb + c->color * fc, bent = n, finish = a->finish * fa + b->finish * fb + c->finish * fc;

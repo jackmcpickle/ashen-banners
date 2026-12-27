@@ -257,9 +257,9 @@ FN float3 view_ray(float2 uv, WORLD) {
 
 // What lies on the ground at a place, whoever looks: x is snow, on the pass round each fortress, and y
 // is wet, in the temple courts inside. scene/frame.blood knows the same two centres.
-FN float2 ground_cover(float3 p) {
+FN float2 ground_cover(float3 p, WORLD) {
     float2 a = V2(p.x - 22.0f, p.z + 22.0f);
-    float2 b = V2(p.x - 138.0f, p.z + 138.0f);
+    float2 b = V2(p.x - (G.weather.w - 22.0f), p.z + (G.weather.w - 22.0f));
     float r = min(length(a), length(b));
     return V2(smoothstep(50.0f, 32.0f, r) * smoothstep(13.0f, 19.0f, r), smoothstep(19.0f, 15.0f, r));
 }
@@ -437,7 +437,7 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     if (bare > 0.5f) { albedo = detail_of(kind, albedo, n, q, p, smoothstep(38.0f, 10.0f, far), person, place, AIR); }
     Look k = look_of(kind);
     // Snow lies on what faces up, and rain on what's flat. Not on bodies, flags or falling water.
-    float2 cover = !place || kind == 3 || kind == 4 || kind == 5 || kind == 14 || kind == 10 || kind == 13 || kind == 15 || kind == 1 || misc.z > 0.5f ? V2(0.0f, 0.0f) : ground_cover(p);
+    float2 cover = !place || kind == 3 || kind == 4 || kind == 5 || kind == 14 || kind == 10 || kind == 13 || kind == 15 || kind == 1 || misc.z > 0.5f ? V2(0.0f, 0.0f) : ground_cover(p, AIR);
     float wet = 0.0f;
     float3 mirror_n = n;
     if (cover.x > 0.0f) {
@@ -598,8 +598,8 @@ FN float3 shade_water(float3 p, float3 under, float3 bed, float depth, float sha
 }
 
 // The bed's height from slot 2, which scene/frame.blood packs as -1.5 to 1.5 m, two samples a metre.
-FN float bed_depth(TEX heights, float3 p) {
-    float h = tex(heights, V2(p.x * 2.0f + 0.5f, p.z * -2.0f + 0.5f) / 321.0f).x * 3.0f - 1.5f;
+FN float bed_depth(TEX heights, float3 p, WORLD) {
+    float h = tex(heights, V2(p.x * 2.0f + 0.5f, p.z * -2.0f + 0.5f) / (G.weather.w * 2.0f + 1.0f)).x * 3.0f - 1.5f;
     return p.y - h;
 }
 
@@ -761,7 +761,7 @@ FN float4 court_streaks(DEPTH d, float2 uv, WORLD) {
     float3 ray = view_ray(uv, AIR);
     if (ray.y > -0.001f) { return none; }
     float3 p = G.eye.xyz + ray * ((0.14f - G.eye.y) / ray.y);
-    if (ground_cover(p).y <= 0.0f || G.eye.y < 0.2f) { return none; }
+    if (ground_cover(p, AIR).y <= 0.0f || G.eye.y < 0.2f) { return none; }
     float2 q = V2(p.x, p.z);
     float askew = hash21(slab_at(q) + 11.0f) - 0.5f + (vnoise(q * 5.0f, AIR) - 0.5f) * 0.8f;
     float2 way = q - V2(G.eye.x, G.eye.z);
@@ -804,7 +804,7 @@ FN float4 court_streaks(DEPTH d, float2 uv, WORLD) {
 FN float3 court_shine(TEX streaks, DEPTH d, float2 uv, float z, float3 c, WORLD) {
     float3 none = V3(0.0f, 0.0f, 0.0f);
     float3 p = G.eye.xyz + view_ray(uv, AIR) * z;
-    float wet = ground_cover(p).y * G.weather.z;
+    float wet = ground_cover(p, AIR).y * G.weather.z;
     if (wet <= 0.0f || p.y > 0.6f || p.y < -0.2f) { return none; }
     float4 streak = tex(streaks, uv);
     // Moonlight streaks only where the moon reaches.

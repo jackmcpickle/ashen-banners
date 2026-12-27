@@ -93,8 +93,8 @@ test "the GPU matrix and the label projection agree" {
 }
 
 test "the sharp shadow map holds the hero, and the wide one every corner of the field" {
-    let at = v3(80.0, 1.0, 0.0 - 70.0)
-    let g = globals(Camera.look(v3(72.0, 6.0, 0.0 - 70.0), at, 0.98), 0.0, SW, SH, at, 1.0)
+    let at = lift(sim.MID.add(sim.v2(0.0, 10.0)), 1.0)
+    let g = globals(Camera.look(at.add(v3(-8.0, 5.0, 0.0)), at, 0.98), 0.0, SW, SH, at, 1.0)
     assert in_map(g.light_vp, at)
     let far = sim.SIZE.to_f32()
     assert !in_map(g.light_vp, v3(far, 0.0, 0.0))
@@ -140,12 +140,12 @@ test "the height texture tells the river bed from the bank" {
 }
 
 test "day turns to sunset and then night on the way to either temple, a little at a step" {
-    let last = hour(v3(80.0, 0.0, 0.0 - 80.0))
+    let last = hour(lift(sim.MID, 0.0))
     assert last.0 == 0.0 && last.1 == 0.0
-    for k in 0..81u64 {
-        let d = 80.0 - k.to_f32() * 0.75
+    for k in 0..125u64 {
+        let d = sim.MID.x - k.to_f32() * 0.75
         let now = hour(v3(d, 0.0, 0.0 - d))
-        let other = hour(v3(160.0 - d, 0.0, d - 160.0))
+        let other = hour(v3(sim.SIZEF - d, 0.0, d - sim.SIZEF))
         assert close(now.0, other.0) && close(now.1, other.1)
         assert now.0 >= last.0 && now.1 >= last.1 && now.0 - last.0 < 0.08 && now.1 - last.1 < 0.09
         last = now
@@ -154,7 +154,7 @@ test "day turns to sunset and then night on the way to either temple, a little a
 }
 
 test "wet paving is only looked for with the camera near a temple" {
-    assert paving_at(80.0) == 0.0 && paving_at(24.0) == 1.0 && paving_at(136.0) == 1.0
+    assert paving_at(sim.MID.x) == 0.0 && paving_at(24.0) == 1.0 && paving_at(sim.SIZEF - 24.0) == 1.0
 }
 
 priv fn paving_at(x: f32) -> f32 {
@@ -163,7 +163,7 @@ priv fn paving_at(x: f32) -> f32 {
 
 test "it snows on the pass, but not at the ford" {
     let f = Frame.new()
-    f.snow(Camera.look(v3(80.0, 6.0, 0.0 - 80.0), v3(90.0, 2.0, 0.0 - 90.0), 1.0), 5.0)
+    f.snow(Camera.look(lift(sim.MID, 6.0), lift(sim.MID.add(sim.v2(10.0, 10.0)), 2.0), 1.0), 5.0)
     assert f.fx.is_empty()
     f.snow(Camera.look(v3(48.0, 6.0, 0.0 - 48.0), v3(40.0, 3.0, 0.0 - 40.0), 1.0), 5.0)
     assert f.fx.len() > 100
@@ -423,8 +423,8 @@ test "every scenery piece is whole at every level, and gets simpler with distanc
 test "the bridge carries feet over the river, and wading never goes deep" {
     let map = sim.Map.new()
     let (g, _) = build_ground(map)
-    let mid = sim.v2(80.0, 80.0)
-    assert g.at(mid) > 0.9 && g.h[160 * GRID + 160] < RIVER
+    let mid = sim.MID
+    assert g.at(mid) > 0.9 && g.h[sim.SIZE * GRID + sim.SIZE] < RIVER
     for c in 0..sim.SIZE * sim.SIZE { assert !(map.tiles[c] is .Water) || g.at(sim.cell_center(c)) >= RIVER - 0.37 }
     // Each stone of the bridge sits on the road's rise.
     let stones = bridge_stones()

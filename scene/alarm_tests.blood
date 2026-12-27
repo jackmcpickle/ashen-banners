@@ -9,7 +9,7 @@ priv fn dared(seat: u64) -> (sim.World, u64) {
     let foe = w.heroes[seat].team.foe()
     let tower: u64 = 0
     for n in 0..sim.MAX_UNITS { if w.units[n].alive && w.units[n].kind is .Tower && w.units[n].team == foe && w.units[n].slot == 1 { tower = n } }
-    let out = sim.v2(80.0, 80.0).sub(w.units[tower].pos).norm()
+    let out = sim.MID.sub(w.units[tower].pos).norm()
     w.units[w.heroes[seat].unit.ix.to_u64()].pos = w.units[tower].pos.add(out.mul(6.0))
     (move w, tower)
 }
