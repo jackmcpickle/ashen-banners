@@ -357,12 +357,13 @@ priv fn World.step_places(mut w: World) {
     }
 }
 
-priv fn World.captains(w: World, t: u64, lane: u64, wave: u32) -> u64 {
-    let bit = 1u32 << (lane + 3).to_u32()
-    // Losing the inner tower lets the other side send an extra captain down that lane.
-    let up = w.towers[t] & bit != 0
-    let foe_up = w.towers[1 - t] & bit != 0
-    1 + (if foe_up { 0 } else { 1 }) + (if wave % 5 == 0 && up { 1 } else { 0 })
+/// One captain leads each wave. Every tower the other side has lost in that lane adds more, so a breach is pressed home.
+fn World.captains(w: World, t: u64, lane: u64, wave: u32) -> u64 {
+    let outer = 1u32 << lane.to_u32()
+    let inner = 1u32 << (lane + 3).to_u32()
+    let foe = w.towers[1 - t]
+    let extra: u64 = (if foe & outer == 0 { 1 } else { 0 }) + (if foe & inner == 0 { 2 } else { 0 })
+    1 + extra + (if wave % 5 == 0 && w.towers[t] & inner != 0 { 1 } else { 0 })
 }
 
 /// Wait for room for both armies so the side that forms up first gets no advantage.

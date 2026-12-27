@@ -87,6 +87,15 @@ pub fn World.think_beast(mut w: World, i: u64, mut found: Vec<u64>) {
     if u.since_hit > 5.0 { w.units[i].hp = fmin(u.hp + u.max_hp * 0.08 * DT, u.max_hp) }
 }
 
+/// What a tower's shot at a champion does, before armour. Every shot in a row at the same champion hits harder than
+/// the last, up to `HEAT_MAX` of them, and all of them grow through the match as champions do.
+pub const HEAT: f32 = 0.6
+pub const HEAT_MAX: u8 = 6
+priv fn scorch(power: f32, heat: u8, time: f32) -> f32 {
+    power * 2.0 * (1.0 + heat.to_f32() * HEAT) * (1.0 + time / 240.0)
+}
+
+/// A tower's `hits` counts its shots in a row at the champion it is aiming at.
 pub fn World.think_tower(mut w: World, i: u64, mut found: Vec<u64>) {
     let u = w.units[i]
     w.units[i].act_t += DT
@@ -106,14 +115,17 @@ pub fn World.think_tower(mut w: World, i: u64, mut found: Vec<u64>) {
                 } }
             }
         }
+        if w.units[i].target != u.target { w.units[i].hits = 0 }
     }
     if w.units[i].act_t < 1.05 { return }
     if w.live(w.units[i].target) is .Some(t) {
         if w.gap(i, t) > u.reach { return }
         w.units[i].act_t = 0.0
         let seek = w.units[i].target
-        let k: f32 = if w.units[t].kind is .Hero { 1.0 } else { 1.5 }
-        w.shots.push(Shot { pos: u.pos, dir: v2(1.0, 0.0), speed: 24.0, life: 3.0, team: u.team, from: w.ref_of(i), damage: u.power * k * (1.0 + w.time / 1500.0), school: .Siege, impact: 6.0, seek, kind: .Ember })
+        let heat = w.units[i].hits
+        let damage = if w.units[t].kind is .Hero { scorch(u.power, heat, w.time) } else { u.power * 1.5 * (1.0 + w.time / 1500.0) }
+        if w.units[t].kind is .Hero && heat < HEAT_MAX { w.units[i].hits = heat + 1 }
+        w.shots.push(Shot { pos: u.pos, dir: v2(1.0, 0.0), speed: 24.0, life: 3.0, team: u.team, from: w.ref_of(i), damage, school: .Siege, impact: 6.0, seek, kind: .Ember })
         w.emit(Event { what: .Shot, pos: u.pos, z: 6.0, team: u.team, ix: 1 })
     }
 }
@@ -203,28 +215,37 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let ranged = !melee(id)
     let base = fountain(team)
 
-    w.near(u.pos, 13.0, mut found)
+    // A little further than a tower shoots, so that nobody lingers at the very edge of its reach.
+    w.near(u.pos, 14.0, mut found)
     let foes: u64 = 0
     let foe_heroes: u64 = 0
     let foe_near: f32 = 100.0
     let friends: u64 = 0
     let tower: Option<u64> = .None
+    let aimed = false
     let mark: Option<u64> = .None
     let md: f32 = 1.0e9
     let crowd: u64 = 0
+    // Counted before any target is weighed, as the search meets Jade's corner first.
+    let troops: u64 = 0
+    for t in found { if w.units[t].team == team && w.units[t].kind.troop() && !(w.units[t].act is .Dead) && w.units[t].pos.dist(u.pos) <= 13.0 + w.units[t].radius { troops += 1 } }
     for t in found {
         let v = w.units[t]
         if t == i || v.act is .Dead { continue }
+        if !v.kind.fixed() && v.pos.dist(u.pos) - v.radius > 13.0 { continue }
         if v.team == team {
             if !v.kind.fixed() { friends += 1 }
             continue
         }
-        if v.kind is .Tower | .Citadel { tower = .Some(t) }
+        if v.kind is .Tower | .Citadel {
+            tower = .Some(t)
+            if v.target == w.heroes[h].unit { aimed = true }
+        }
         if !w.hostile(team, t) { continue }
         if v.team is .Wild && !(w.heroes[h].plan is .Hunt) && v.target.ix != i.to_u32() { continue }
         let d = w.gap(i, t)
         if d < 5.0 && !v.kind.fixed() { crowd += 1 }
-        if v.kind.fixed() { d += 6.0 } else { foes += 1 }
+        if v.kind.fixed() { d += if troops >= 5 { 1.0 } else { 6.0 } } else { foes += 1 }
         if v.kind is .Hero {
             foe_heroes += 1
             foe_near = fmin(foe_near, d)
@@ -236,7 +257,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
         }
     }
     // Under an enemy tower without troops to soak it is no place to be.
-    let danger = tower is .Some(_) && friends < 3 && !(w.warpath[team.ix()] > 0.0 && friends > 1)
+    let danger = tower is .Some(_) && troops < 3 && !(w.warpath[team.ix()] > 0.0 && friends > 1)
 
     if life < 0.30 || (w.heroes[h].plan is .Retreat && life < 0.92) {
         w.heroes[h].plan = .Retreat
@@ -248,6 +269,16 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
         if foes > 0 && w.heroes[h].dash_cool <= 0.0 { o.dash = true }
         o.use_item = w.item_helps(h, i, foe_near, crowd) || (foes > 0 && w.can_blink(h))
         if crowd > 0 && w.heroes[h].cool[1] <= 0.0 && id != 4 { o.skill = 2 }
+        w.heroes[h].orders = o
+        return
+    }
+
+    // Out of a tower's reach before anything else: a swing would only root it there.
+    if aimed {
+        o.walk = w.route(h, i, base)
+        o.aim = o.walk.angle()
+        if w.heroes[h].dash_cool <= 0.0 { o.dash = true }
+        w.heroes[h].plan = .March
         w.heroes[h].orders = o
         return
     }

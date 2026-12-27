@@ -215,7 +215,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         let team: Team = if t == 0 { .Jade } else { .Cinder }
         for slot in 0..8u64 {
             let inner = slot >= 3
-            let hp: f32 = if slot < 3 { 3000.0 } else if slot < 6 { 3900.0 } else { 3400.0 }
+            let hp: f32 = if slot < 3 { 6000.0 } else if slot < 6 { 4600.0 } else { 3800.0 }
             let lane = if slot < 6 { (slot % 3).to_u8() } else { 9 }
             let _ = w.spawn(Unit {
                 kind: .Tower, team, hide: .Stone, lane, slot: slot.to_u8(), pos: tower_pos(team, slot), radius: 1.7,
