@@ -109,14 +109,16 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     }
     let what: What = if blocked { .Block } else if crit { .Crit } else { .Hit }
     w.emit(Event { what, pos: t.pos, z: t.z + 1.1 * t.radius / 0.45, value: dmg, dir: dir.angle(), hero: b.hero, team: b.team, size: b.impact / 10.0 })
+    // Thorns can earn a level and refresh health before this blow finishes.
+    let lethal = w.units[i].hp <= 0.0
     if t.hero != NO_HERO && !(b.via is .Item) {
         let back = w.effect(t.hero.to_u64(), .Thorns)
         if back > 0.0 { if w.live(b.from) is .Some(f) {
             if !w.units[f].kind.fixed() { let _ = w.strike(f, Blow { from: w.ref_of(i), team: t.team, hero: t.hero, origin: t.pos, damage: dmg * back, school: .True, via: .Item }) }
         } }
     }
-    let saved = w.units[i].hp <= 0.0 && t.hero != NO_HERO && w.stand(t.hero.to_u64(), i)
-    if w.units[i].hp <= 0.0 && !saved { w.fell(i, b) }
+    let saved = lethal && t.hero != NO_HERO && w.stand(t.hero.to_u64(), i)
+    if lethal && !saved { w.fell(i, b) }
     if armed && b.via is .Attack { w.surge(h, i, b) }
     hurt
 }
