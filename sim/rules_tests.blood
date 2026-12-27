@@ -2,7 +2,7 @@
 /// `arena`, `put_hero` and `put_spear` live in combat_tests.blood.
 namespace sim
 
-const KILL: Blow = Blow { from: NOBODY, team: .Jade, origin: V2 { x: 80.0, y: 80.0 }, damage: 1.0e7, school: .True }
+const KILL: Blow = Blow { from: NOBODY, team: .Jade, origin: V2 { x: 112.0, y: 112.0 }, damage: 1.0e7, school: .True }
 
 priv fn steps(mut w: World, n: u64) { for _ in 0..n { w.step() } }
 
@@ -20,7 +20,7 @@ priv fn building(w: World, kind: Kind, team: Team, slot: u8) -> u64 {
 
 test "a skill can't be cast again until it cools" {
     let w = arena(0)
-    let _ = put_hero(mut w, v2(80.0, 80.0))
+    let _ = put_hero(mut w, v2(112.0, 112.0))
     let casts: u64 = 0
     let ticks = (skill_move(0, 1).cooldown / DT).to_u64()
     for _ in 0..ticks - 5 {
@@ -38,7 +38,7 @@ test "a skill can't be cast again until it cools" {
 
 test "a fury art needs a full bar and empties it" {
     let w = arena(0)
-    let i = put_hero(mut w, v2(80.0, 80.0))
+    let i = put_hero(mut w, v2(112.0, 112.0))
     w.heroes[0].fury = 99.0
     order(mut w, Orders { skill: 3 })
     assert !(w.units[i].act is .Skill)
@@ -50,11 +50,11 @@ test "a fury art needs a full bar and empties it" {
 
 test "a shield soaks damage before health does" {
     let w = arena(0)
-    let i = put_hero(mut w, v2(80.0, 80.0))
+    let i = put_hero(mut w, v2(112.0, 112.0))
     let hp = w.units[i].hp
     w.units[i].shield = 60.0
     w.units[i].shield_t = 5.0
-    let blow = Blow { from: NOBODY, team: .Cinder, origin: v2(83.0, 80.0), damage: 50.0, school: .True }
+    let blow = Blow { from: NOBODY, team: .Cinder, origin: v2(115.0, 112.0), damage: 50.0, school: .True }
     let _ = w.strike(i, blow)
     assert w.units[i].hp == hp
     let _ = w.strike(i, blow)
@@ -63,8 +63,8 @@ test "a shield soaks damage before health does" {
 
 test "a dash slips a blow, and nobody hurts their own side" {
     let w = arena(0)
-    let i = put_hero(mut w, v2(80.0, 80.0))
-    let blow = Blow { from: NOBODY, team: .Cinder, origin: v2(83.0, 80.0), damage: 50.0 }
+    let i = put_hero(mut w, v2(112.0, 112.0))
+    let blow = Blow { from: NOBODY, team: .Cinder, origin: v2(115.0, 112.0), damage: 50.0 }
     order(mut w, Orders { dash: true })
     assert w.units[i].act is .Dash
     assert w.strike(i, blow) == 0.0
@@ -75,9 +75,9 @@ test "a dash slips a blow, and nobody hurts their own side" {
 
 test "killing a champion pays the killer and is counted on both sides" {
     let w = arena(0)
-    let _ = put_hero(mut w, v2(80.0, 80.0))
+    let _ = put_hero(mut w, v2(112.0, 112.0))
     let victim = w.heroes[3].unit.ix.to_u64()
-    w.units[victim].pos = v2(82.0, 80.0)
+    w.units[victim].pos = v2(114.0, 112.0)
     let gold = w.heroes[0].gold
     let _ = w.strike(victim, Blow { hero: 0, ..KILL })
     assert w.heroes[0].kills == 1 && w.heroes[3].deaths == 1
@@ -87,7 +87,7 @@ test "killing a champion pays the killer and is counted on both sides" {
 
 test "the fallen come back whole at their own fountain" {
     let w = arena(0)
-    let i = put_hero(mut w, v2(80.0, 80.0))
+    let i = put_hero(mut w, v2(112.0, 112.0))
     let _ = w.strike(i, Blow { team: .Cinder, ..KILL })
     let wait = w.heroes[0].respawn
     assert wait > 6.0
@@ -182,9 +182,9 @@ test "a melee champion's dash goes further than a ranged one's, and ends in a sp
     let reach: [f32; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     for id in 0..HEROES {
         let w = arena(id.to_u8())
-        let from = v2(82.0, 81.4)
+        let from = v2(114.0, 113.4)
         let i = put_hero(mut w, from)
-        let along = v2(102.0, 94.0).sub(BRIDGE).norm()
+        let along = v2(134.0, 126.0).sub(BRIDGE).norm()
         order(mut w, Orders { dash: true, walk: along })
         while w.units[i].act is .Dash { w.step() }
         reach[id] = w.units[i].pos.dist(from)
@@ -220,7 +220,7 @@ test "a beast and a tower turn on whoever is nearest, from either side" {
 
 test "one free slot cannot give the first army a wave of its own" {
     let w = arena(0)
-    let filler = Unit { kind: .Wall, pos: v2(80.0, 80.0) }
+    let filler = Unit { kind: .Wall, pos: v2(112.0, 112.0) }
     while w.spawn(filler) is .Some(_) {}
     w.units[MAX_UNITS - 1].alive = false
     w.next_wave = DT * 0.5
@@ -251,10 +251,10 @@ priv fn told(w: World, h: u8) -> (u64, f32, f32) {
 
 test "a death tells each champion what they really gained" {
     let w = arena(0)
-    let _ = put_hero(mut w, v2(80.0, 80.0))
+    let _ = put_hero(mut w, v2(112.0, 112.0))
     // An ally close by shares the experience, and one far off gets nothing.
-    w.units[w.heroes[1].unit.ix.to_u64()].pos = v2(78.0, 80.0)
-    let a = put_spear(mut w, v2(82.0, 80.0))
+    w.units[w.heroes[1].unit.ix.to_u64()].pos = v2(110.0, 112.0)
+    let a = put_spear(mut w, v2(114.0, 112.0))
     w.events.clear()
     let _ = w.strike(a, Blow { hero: 0, ..KILL })
     let (n, gold, xp) = told(w, 0)
@@ -266,21 +266,21 @@ test "a death tells each champion what they really gained" {
 
 test "experience gained is counted across levels, and only up to the last" {
     let w = arena(0)
-    let _ = put_hero(mut w, v2(80.0, 80.0))
+    let _ = put_hero(mut w, v2(112.0, 112.0))
     let kill = Blow { hero: 0, ..KILL }
     w.heroes[0].xp = xp_need(1) - 5.0
-    let a = put_spear(mut w, v2(82.0, 80.0))
+    let a = put_spear(mut w, v2(114.0, 112.0))
     w.events.clear()
     let _ = w.strike(a, kill)
     assert w.heroes[0].level == 2 && fabs(told(w, 0).2 - 10.0) < 0.01
     // Four short of the last level, only four count.
     w.heroes[0].level = MAX_LEVEL - 1
     w.heroes[0].xp = xp_need(MAX_LEVEL - 1) - 4.0
-    let b = put_spear(mut w, v2(82.0, 80.0))
+    let b = put_spear(mut w, v2(114.0, 112.0))
     w.events.clear()
     let _ = w.strike(b, kill)
     assert w.heroes[0].level == MAX_LEVEL && fabs(told(w, 0).2 - 4.0) < 0.01
-    let c = put_spear(mut w, v2(82.0, 80.0))
+    let c = put_spear(mut w, v2(114.0, 112.0))
     w.events.clear()
     let _ = w.strike(c, kill)
     let (n, gold, xp) = told(w, 0)

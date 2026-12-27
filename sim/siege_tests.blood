@@ -10,7 +10,7 @@ priv fn dive(id: u8, gap: f32) -> World {
     w.next_wave = 100000.0
     for seat in [0u64, 3u64] {
         let at = w.units[tower_over(w, seat)].pos
-        let out = v2(80.0, 80.0).sub(at).norm()
+        let out = v2(112.0, 112.0).sub(at).norm()
         w.units[w.heroes[seat].unit.ix.to_u64()].pos = at.add(out.mul(1.7 + 0.5 + gap))
     }
     move w
