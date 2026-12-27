@@ -457,3 +457,42 @@ test "from the corner where one used to jam, a bot makes the turn first and then
         assert there
     }
 }
+
+test "a late fifth wave waits for the last slot and announces both armies together" {
+    for inner in [false, true] {
+        let w = arena(0)
+        for h in 0..HEROES { w.heroes[h].level = MAX_LEVEL }
+        // Both sides lost every outer tower. Only Jade can still have inner towers.
+        w.towers[0] = if inner { 0xf8 } else { 0xc0 }
+        w.towers[1] = 0xc0
+        w.wave = 4
+        w.next_wave = DT * 0.5
+        let (spears, archers) = marchers(MAX_LEVEL.to_f32())
+        let jade: u64 = if inner { 5 } else { 4 }
+        let cinder: u64 = if inner { 2 } else { 4 }
+        let need = LANES * (2 * (spears + archers) + jade + cinder)
+        let filler = Unit { kind: .Wall, pos: MID }
+        while w.spawn(filler) is .Some(_) {}
+        for i in MAX_UNITS - need + 1..MAX_UNITS { w.units[i].alive = false }
+        w.step()
+        assert w.wave == 4 && w.next_wave <= 0.0
+        for e in w.events { assert !(e.what is .Wave) }
+        for team in [Team.Jade, Team.Cinder] { assert w.count(team, .Captain) == 0 }
+
+        w.units[MAX_UNITS - need].alive = false
+        w.step()
+        assert w.wave == 5 && w.next_wave == WAVE_EVERY
+        let events: u64 = 0
+        for e in w.events {
+            if !(e.what is .Wave) { continue }
+            assert e.value == 5.0
+            events += 1
+        }
+        assert events == 1
+        for team in [Team.Jade, Team.Cinder] {
+            assert w.count(team, .Captain) == LANES * (if team is .Jade { jade } else { cinder })
+            assert w.count(team, .Spear) == LANES * spears
+            assert w.count(team, .Archer) == LANES * archers
+        }
+    }
+}
