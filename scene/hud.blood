@@ -125,6 +125,42 @@ priv fn Frame.talent_cards(mut fr: Frame, f: Fonts, id: u64, tier: u64, sw: f32,
     }
 }
 
+/// The tower or citadel that is aiming at this champion, the most heated one if there are several.
+pub fn aimed_by(w: sim.World, seat: u64) -> Option<u64> {
+    let who = w.heroes[seat].unit
+    let .Some(i) = w.live(who) else { return .None }
+    let best: Option<u64> = .None
+    for n in 0..sim.MAX_UNITS {
+        let t = w.units[n]
+        if !t.alive || t.act is .Dead || !(t.kind is .Tower | .Citadel) || t.target != who { continue }
+        // It looks again only a few times a second; whoever is out of reach is already safe.
+        if t.pos.dist(w.units[i].pos) - t.radius - w.units[i].radius > t.reach { continue }
+        let hotter = match best { .Some(b) => t.hits > w.units[b].hits, .None => true }
+        if hotter { best = .Some(n) }
+    }
+    best
+}
+
+const ALARM: V3 = V3 { x: 1.0, y: 0.16, z: 0.07 }
+
+/// Where the tower warning stands: under the score and above the news.
+pub fn alarm_plate(sw: f32, k: f32) -> Rect { Rect { x: sw * 0.5 - 190.0 * k, y: 58.0 * k, w: 380.0 * k, h: 31.0 * k } }
+
+/// Tells the player that a tower is aiming at them, with one mark for each shot in a row: every one hits harder.
+pub fn Frame.alarm(mut fr: Frame, f: Fonts, w: sim.World, tower: u64, sw: f32, sh: f32, k: f32) {
+    let beat = 0.5 + std.f32.sin(w.time * 11.0) * 0.5
+    fr.panel(0.0, 0.0, sw, sh, ALARM, 0.45 + beat * 0.4, 0.0, 7.0 * k, 0.0)
+    let r = alarm_plate(sw, k)
+    fr.panel(r.x, r.y, r.w, r.h, v3(0.20, 0.015, 0.01), 0.94, 6.0 * k, 0.0, 0.0)
+    fr.panel(r.x, r.y, r.w, r.h, ALARM, 0.6 + beat * 0.4, 6.0 * k, 1.8 * k, 0.0)
+    let _ = fr.text(f, BODY, "A tower is aiming at you. Get out of its reach", r.x + 12.0 * k, r.y + 6.0 * k, 17.0 * k, paint(BONE.mix(v3(1.0, 1.0, 1.0), 0.4), 1.0))
+    let heat = w.units[tower].hits
+    for p in 0..sim.HEAT_MAX.to_u64() {
+        let x = r.x + r.w - (14.0 + (sim.HEAT_MAX.to_f32() - 1.0 - p.to_f32()) * 11.0) * k
+        fr.dial(x, r.y + r.h * 0.5, 4.2 * k, 1.0, 0.0, if p < heat.to_u64() { ALARM.mul(1.4) } else { v3(0.02, 0.01, 0.01) }, 1.0)
+    }
+}
+
 pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32) {
     let h = w.heroes[seat]
     let id = h.id.to_u64()
@@ -205,6 +241,8 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
             fr.text_mid(f, BODY, "F", sx + s - 5.0 * k, top + s - 14.0 * k, 16.0 * k, paint(if ready { BONE } else { DIM }, 1.0))
         }
     }
+
+    if aimed_by(w, seat) is .Some(t) { fr.alarm(f, w, t, sw, sh, k) }
 
     // Score, clock and towers left, top centre.
     let score: [u32; 2] = [0, 0]

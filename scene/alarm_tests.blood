@@ -1,0 +1,64 @@
+/// The warning that a tower is aiming at the player. `plain_fonts` lives in scene_tests.blood, `SIZES` and `scale`
+/// in shop_tests.blood.
+namespace scene
+
+/// Seat 0 under the other side's middle outer tower, or seat 3 under Jade's, and that tower.
+priv fn dared(seat: u64) -> (sim.World, u64) {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], sim.HEROES)
+    for h in 0..sim.HEROES { w.heroes[h].bot = false }
+    let foe = w.heroes[seat].team.foe()
+    let tower: u64 = 0
+    for n in 0..sim.MAX_UNITS { if w.units[n].alive && w.units[n].kind is .Tower && w.units[n].team == foe && w.units[n].slot == 1 { tower = n } }
+    let out = sim.v2(80.0, 80.0).sub(w.units[tower].pos).norm()
+    w.units[w.heroes[seat].unit.ix.to_u64()].pos = w.units[tower].pos.add(out.mul(6.0))
+    (move w, tower)
+}
+
+test "the warning comes before the first shot lands, from either side, and only to the one aimed at" {
+    for seat in [0u64, 3u64] {
+        let (w, tower) = dared(seat)
+        let i = w.heroes[seat].unit.ix.to_u64()
+        let full = w.units[i].hp
+        while aimed_by(w, seat) is .None && w.time < 3.0 { w.step() }
+        assert aimed_by(w, seat) == .Some(tower)
+        assert w.units[i].hp == full
+        for other in 0..sim.HEROES { assert other == seat || aimed_by(w, other) is .None }
+    }
+}
+
+test "the warning ends when the champion gets away, or falls, or the tower does" {
+    let (w, tower) = dared(0)
+    let i = w.heroes[0].unit.ix.to_u64()
+    for _ in 0..30u64 { w.step() }
+    assert aimed_by(w, 0) is .Some(_)
+    let here = w.units[i].pos
+    w.units[i].pos = sim.v2(20.0, 20.0)
+    assert aimed_by(w, 0) is .None
+    w.units[i].pos = here
+    w.units[tower].act = .Dead
+    assert aimed_by(w, 0) is .None
+    w.units[tower].act = .Idle
+    assert aimed_by(w, 0) is .Some(_)
+    w.units[i].act = .Dead
+    assert aimed_by(w, 0) is .None
+}
+
+test "the warning fits between the score and the news at every size" {
+    let f = plain_fonts()
+    for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
+    let (w, tower) = dared(0)
+    w.units[tower].hits = sim.HEAT_MAX
+    for size in SIZES {
+        let k = scale(size[0], size[1])
+        let r = alarm_plate(size[0], k)
+        assert r.x >= 0.0 && r.x + r.w <= size[0] && r.y >= 54.0 * k && r.y + r.h <= 92.0 * k
+        let fr = Frame.new()
+        fr.alarm(f, w, tower, size[0], size[1], k)
+        assert fr.quads.len() > 30
+        // The first quad is the frame round the whole screen.
+        for n in 1..fr.quads.len() {
+            let q = fr.quads[n].rect
+            assert q[0] >= r.x - 0.01 && q[1] >= r.y - 0.01 && q[0] + q[2] <= r.x + r.w + 0.01 && q[1] + q[3] <= r.y + r.h + 0.01
+        }
+    }
+}
