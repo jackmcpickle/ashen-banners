@@ -316,7 +316,7 @@ test "clearing the first enemy wave in one lane pays the same on both sides" {
         let (n, gold, xp) = told(w, seat.to_u8())
         assert n == 19 && fabs(gold - 246.0) < 0.01 && xp == 224.0
         assert fabs(w.heroes[seat].gold - purse - 246.0) < 0.01
-        assert w.heroes[seat].level == 2 && w.heroes[seat].xp == 94.0
+        assert w.heroes[seat].level == 2 && w.heroes[seat].xp == 224.0 - xp_need(1)
     }
 }
 

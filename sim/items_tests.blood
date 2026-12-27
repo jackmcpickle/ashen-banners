@@ -151,7 +151,7 @@ test "the fallen can shop, and come back with what they bought and what they had
     steps(mut w, (w.heroes[0].respawn / DT).to_u64() + 5)
     let .Some(u) = w.live(w.heroes[0].unit) else { return assert false }
     assert w.heroes[0].items[0] == 1 && w.heroes[0].items[1] == 1
-    assert w.units[u].max_hp == hero_def(0).hp + item_def(1).hp * 2.0
+    assert w.units[u].max_hp == hero_def(0).hp * HP_FIRST + item_def(1).hp * 2.0
 }
 
 test "selling gives back half and takes the strength away" {
@@ -246,6 +246,7 @@ test "Burn lights skills and not attacks" {
 test "a level from Thorns cannot undo a lethal blow" {
     let w = holding(item_with(.Thorns))
     let i = w.heroes[0].unit.ix.to_u64()
+    w.heroes[0].xp = xp_need(1) - 1.0
     let foe = w.heroes[3].unit.ix.to_u64()
     w.units[i].hp = 1.0
     w.units[foe].hp = 1.0
