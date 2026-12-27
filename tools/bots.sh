@@ -4,7 +4,7 @@
 set -e
 n=${1:-10}; mkdir -p build
 blood pkg fetch
-blood build --release headless.main -o build/headless
+blood build --release --opt 3 --lto full headless.main -o build/headless
 pids=""
 for s in 1000 2000 3000 4000; do ./build/headless "$n" $s > build/bots$s.txt & pids="$pids $!"; done
 for p in $pids; do wait "$p"; done

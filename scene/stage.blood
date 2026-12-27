@@ -28,6 +28,8 @@ pub struct Stage {
     /// What each soldier and beast is doing, by slot.
     troops: Vec<TroopMark>
     track: SerpentTrack
+    /// Whether to show what each kill paid.
+    show_gains: bool = true
 }
 
 pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
@@ -329,6 +331,65 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
             let px: f32 = (if p.crit { 34.0 } else { 21.0 }) * k * (1.0 + sim.fmax(0.12 - p.t, 0.0) * 4.0)
             s.frame.text_mid(s.fonts, BODY, "${p.value}", q.x, q.y - px * 0.5, px, Ink { col: if p.crit { v3(1.0, 0.62, 0.15) } else { v3(0.95, 0.92, 0.85).mix(glow, 0.2) }, a, edge: 0.9 })
         }
+    }
+    if s.show_gains { for l in s.lay_gains(sw, sh, k) { draw_gain(mut s.frame, s.fonts, l.g, l.r, l.px) } }
+}
+
+/// A gain and where it goes on the screen, in letters `px` high.
+@derive(Copy)
+pub struct Laid { g: Gain, r: Rect, px: f32 }
+
+priv fn meets(a: Rect, b: Rect) -> bool { a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
+
+/// `r` moved up, or else down, until it's clear of `taken` and between `top` and `low`.
+priv fn clear_spot(taken: Vec<Laid>, r: Rect, top: f32, low: f32, gap: f32) -> Option<Rect> {
+    for up in [true, false] {
+        let q = r
+        while taken.find_index(|o| meets(q, o.r)) is .Some(n) {
+            let o = taken[n].r
+            q.y = if up { o.y - q.h - gap } else { o.y + o.h + gap }
+        }
+        if q.y >= top && q.y + q.h <= low { return .Some(q) }
+    }
+    .None
+}
+
+/// Finds every one of `gains` a place over the fallen, or over the champion when that is far off or behind.
+/// Nothing if one of them has no room.
+priv fn Stage.place_gains(s: Stage, gains: Vec<Gain>, sw: f32, sh: f32, k: f32) -> Option<Vec<Laid>> {
+    // Clear of the news above, and of the map and the skills below.
+    let top = sim.fmax(112.0, 96.0 + 27.0 * s.notes.len().to_f32()) * k
+    let low = sh - 228.0 * k
+    let laid: Vec<Laid> = []
+    for g in gains {
+        let over = s.focus.add(v3(0.0, 1.5 + g.t * 0.6, 0.0))
+        let at = if g.pos.sub(s.focus).length() < 30.0 && s.cam.project(g.pos, sw, sh) is .Some(_) { g.pos } else { over }
+        let .Some(q) = s.cam.project(at, sw, sh) else { continue }
+        let px = (if g.big { 34.0 } else { 23.0 }) * k * (1.0 + sim.fmax(0.12 - g.since, 0.0) * 2.0)
+        let r = gain_box(s.fonts, g, px)
+        if r.w <= 0.0 { continue }
+        r.x = sim.clampf(q.x - r.w * 0.5, 12.0 * k, sw - r.w - 12.0 * k)
+        r.y = sim.clampf(q.y - r.h, top, low - r.h)
+        let .Some(spot) = clear_spot(laid, r, top, low, 2.0 * k) else { return .None }
+        laid.push(Laid { g, r: spot, px })
+    }
+    .Some(move laid)
+}
+
+/// What kills paid the player. When there's no room for all, the least of them add up into one.
+pub fn Stage.lay_gains(s: Stage, sw: f32, sh: f32, k: f32) -> Vec<Laid> {
+    let gains: Vec<Gain> = []
+    for g in s.fx.gains { if g.big { gains.push(g) } }
+    for g in s.fx.gains { if !g.big { gains.push(g) } }
+    loop {
+        if s.place_gains(gains, sw, sh, k) is .Some(laid) { return laid }
+        if gains.len() < 2 { return [] }
+        let last = gains[gains.len() - 1]
+        gains.truncate(gains.len() - 1)
+        let n = gains.len() - 1
+        gains[n].gold += last.gold
+        gains[n].xp += last.xp
+        gains[n].since = sim.fmin(gains[n].since, last.since)
     }
 }
 

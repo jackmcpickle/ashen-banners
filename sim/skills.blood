@@ -1,0 +1,145 @@
+/// What a champion learns with each level: ranks for the two skills and the fury art, and talents.
+/// Every fifth level brings a talent, one of two; every other level brings a point for a skill. At the
+/// last level there has been exactly enough of both to learn everything.
+namespace sim
+
+pub const TALENT_EVERY: u32 = 5
+pub const TALENTS: u64 = 3
+
+/// Skill `n` is 0 or 1, and 2 is the fury art.
+pub fn max_rank(n: u64) -> u8 { if n == 2 { 4 } else { 5 } }
+
+/// The level at which rank `rank` of skill `n` can be learned.
+pub fn rank_level(n: u64, rank: u8) -> u32 {
+    let up = (rank - 1).to_u32()
+    if n == 2 { 3 + up * 3 } else { up * 2 }
+}
+
+/// A move at a rank. Ranks add force and shorten the wait, and leave its shape alone, so what
+/// a player has learned about its reach stays true.
+pub fn ranked(m: Move, n: u64, rank: u8) -> Move {
+    let up = (rank - 1).to_f32()
+    let k = 1.0 + up * (if n == 2 { 0.18 } else { 0.14 })
+    Move { mult: m.mult * k, heal: m.heal * k, shield: m.shield * k, burn: m.burn * k, cooldown: m.cooldown * (1.0 - up * 0.05), ..m }
+}
+
+/// The champion's own skill 1 or 2, or fury art 3, as they have learned it.
+pub fn World.skill_of(w: World, h: u64, n: u8) -> Move {
+    let k = (n - 1).to_u64()
+    ranked(skill_move(w.heroes[h].id.to_u64(), n), k, w.heroes[h].ranks[k])
+}
+
+/// Talent `side` (0 or 1) of the pair offered at `tier`, 0 to 2. It is worn like an item with no price.
+pub fn talent_def(id: u64, tier: u64, side: u64) -> ItemDef {
+    match id * 6 + tier * 2 + side {
+        0 => ItemDef { price: 0.0, effect: .Reach, amount: 0.12 }
+        1 => ItemDef { price: 0.0, hp: 140.0 }
+        2 => ItemDef { price: 0.0, effect: .Leech, amount: 0.04 }
+        3 => ItemDef { price: 0.0, effect: .Haste, amount: 0.12 }
+        4 => ItemDef { price: 0.0, power: 12.0, spirit: 22.0 }
+        5 => ItemDef { price: 0.0, armor: 20.0, ward: 20.0 }
+
+        6 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
+        7 => ItemDef { price: 0.0, effect: .Crit, amount: 0.07 }
+        8 => ItemDef { price: 0.0, effect: .Leech, amount: 0.05 }
+        9 => ItemDef { price: 0.0, speed: 0.5 }
+        10 => ItemDef { price: 0.0, effect: .Execute, amount: 0.2 }
+        11 => ItemDef { price: 0.0, hp: 260.0, armor: 12.0 }
+
+        12 => ItemDef { price: 0.0, armor: 12.0 }
+        13 => ItemDef { price: 0.0, power: 9.0 }
+        14 => ItemDef { price: 0.0, effect: .Thorns, amount: 0.15 }
+        15 => ItemDef { price: 0.0, regen: 8.0 }
+        16 => ItemDef { price: 0.0, power: 24.0 }
+        17 => ItemDef { price: 0.0, hp: 420.0 }
+
+        18 => ItemDef { price: 0.0, effect: .Haste, amount: 0.08 }
+        19 => ItemDef { price: 0.0, armor: 9.0, ward: 9.0 }
+        20 => ItemDef { price: 0.0, effect: .Burn, amount: 0.12 }
+        21 => ItemDef { price: 0.0, effect: .Reach, amount: 0.15 }
+        22 => ItemDef { price: 0.0, spirit: 28.0 }
+        23 => ItemDef { price: 0.0, hp: 220.0, speed: 0.5 }
+
+        24 => ItemDef { price: 0.0, effect: .Crit, amount: 0.07 }
+        25 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
+        26 => ItemDef { price: 0.0, effect: .Reach, amount: 0.15 }
+        27 => ItemDef { price: 0.0, effect: .Leech, amount: 0.04 }
+        28 => ItemDef { price: 0.0, effect: .Execute, amount: 0.2 }
+        29 => ItemDef { price: 0.0, hp: 260.0, speed: 0.3 }
+
+        30 => ItemDef { price: 0.0, effect: .Thorns, amount: 0.1 }
+        31 => ItemDef { price: 0.0, regen: 5.0 }
+        32 => ItemDef { price: 0.0, effect: .Burn, amount: 0.12 }
+        33 => ItemDef { price: 0.0, effect: .Mend, amount: 0.008 }
+        34 => ItemDef { price: 0.0, effect: .Leech, amount: 0.07 }
+        _ => ItemDef { price: 0.0, spirit: 28.0 }
+    }
+}
+
+pub fn talent_name(id: u64, tier: u64, side: u64) -> str {
+    match id * 6 + tier * 2 + side {
+        0 => "Long Current", 1 => "Riverbed", 2 => "The River's Due", 3 => "Quick Tide", 4 => "Flood Season", 5 => "Unbroken Bank"
+        6 => "Light Feet", 7 => "Keen Edges", 8 => "Red Wings", 9 => "Tailwind", 10 => "Killing Season", 11 => "Second Skin"
+        12 => "Thick Hide", 13 => "Heavy Hands", 14 => "Horned Plates", 15 => "Deep Breath", 16 => "Mountain's Weight", 17 => "Ox Heart"
+        18 => "Gathering Cloud", 19 => "Oiled Paper", 20 => "Lightning's Brand", 21 => "Far Thunder", 22 => "Eye of the Storm", 23 => "Cloud Walker"
+        24 => "Steady Breath", 25 => "Feather Step", 26 => "Long Draw", 27 => "Hunter's Share", 28 => "Last Arrow", 29 => "Crane's Bones"
+        30 => "Ash Skin", 31 => "Warm Embers", 32 => "Slow Fire", 33 => "Shared Light", 34 => "Grave Hunger", _ => "Lantern Oil"
+    }
+}
+
+/// What a talent does, in one line.
+pub fn talent_text(d: ItemDef) -> str {
+    let out = effect_text(d)
+    for s in stat_lines(d) {
+        if out.len() > 0 { out.push(", ") }
+        out.push(s)
+    }
+    move out
+}
+
+/// The first talent this champion may choose and hasn't.
+pub fn World.talent_due(w: World, h: u64) -> Option<u64> {
+    for t in 0..TALENTS {
+        if w.heroes[h].talents[t] == 0 && w.heroes[h].level >= (t.to_u32() + 1) * TALENT_EVERY { return .Some(t) }
+    }
+    .None
+}
+
+pub fn World.can_rank(w: World, h: u64, n: u64) -> bool {
+    let rank = w.heroes[h].ranks[n]
+    w.heroes[h].points > 0 && rank < max_rank(n) && w.heroes[h].level >= rank_level(n, rank + 1)
+}
+
+/// Spends what a level brought: 1 to 3 raise a skill, 4 and 5 take the left or the right talent.
+pub fn World.learn(mut w: World, h: u64, what: u8) {
+    if what == 0 || what > 5 { return }
+    let pos = w.units[w.heroes[h].unit.ix.to_u64()].pos
+    if what < 4 {
+        let n = (what - 1).to_u64()
+        if !w.can_rank(h, n) { return }
+        w.heroes[h].points -= 1
+        w.heroes[h].ranks[n] += 1
+        w.emit(Event { what: .Learned, pos, hero: h.to_u8(), ix: what, team: w.heroes[h].team, value: w.heroes[h].ranks[n].to_f32() })
+        return
+    }
+    let .Some(t) = w.talent_due(h) else { return }
+    w.heroes[h].talents[t] = what - 3
+    w.refresh_hero(h)
+    w.emit(Event { what: .Learned, pos, hero: h.to_u8(), ix: what, team: w.heroes[h].team, value: t.to_f32() })
+}
+
+/// The talents a champion has, as things worn.
+pub fn World.talent_at(w: World, h: u64, tier: u64) -> Option<ItemDef> {
+    let side = w.heroes[h].talents[tier]
+    if side == 0 { .None } else { .Some(talent_def(w.heroes[h].id.to_u64(), tier, (side - 1).to_u64())) }
+}
+
+/// What a bot learns next: the fury art when it can, then whichever skill is behind.
+pub fn World.study(mut w: World, h: u64) -> u8 {
+    if w.talent_due(h) is .Some(_) { return if w.rng.next() >> 63 == 1 { 5 } else { 4 } }
+    if w.heroes[h].points == 0 { return 0 }
+    if w.can_rank(h, 2) { return 3 }
+    let first: u64 = if w.heroes[h].ranks[0] <= w.heroes[h].ranks[1] { 0 } else { 1 }
+    if w.can_rank(h, first) { return first.to_u8() + 1 }
+    if w.can_rank(h, 1 - first) { (1 - first).to_u8() + 1 } else { 0 }
+}

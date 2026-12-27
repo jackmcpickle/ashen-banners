@@ -3,6 +3,8 @@ namespace sim
 
 /// Seconds between dashes.
 pub const DASH_WAIT: f32 = 1.1
+/// How long a dash lasts.
+pub const DASH_T: f32 = 0.32
 
 pub fn World.step(mut w: World) {
     w.events.clear()
@@ -42,6 +44,7 @@ pub fn World.step(mut w: World) {
 priv fn World.tick_hero(mut w: World, h: u64) {
     for k in 0..3u64 { w.heroes[h].cool[k] = fmax(w.heroes[h].cool[k] - DT, 0.0) }
     w.heroes[h].dash_cool = fmax(w.heroes[h].dash_cool - DT, 0.0)
+    w.heroes[h].sprint_t = fmax(w.heroes[h].sprint_t - DT, 0.0)
     w.heroes[h].item_cool = fmax(w.heroes[h].item_cool - DT, 0.0)
     w.heroes[h].stand_cool = fmax(w.heroes[h].stand_cool - DT, 0.0)
     w.heroes[h].surge_cool = fmax(w.heroes[h].surge_cool - DT, 0.0)
@@ -89,7 +92,8 @@ priv fn World.tick_hero(mut w: World, h: u64) {
 /// Turns one hero's orders into actions, honouring combo windows and recovery.
 priv fn World.obey(mut w: World, h: u64) {
     let o = w.heroes[h].orders
-    // The fallen can still shop.
+    // The fallen can still learn and shop.
+    if o.learn > 0 { w.learn(h, o.learn) }
     if o.sell > 0 { w.sell(h, (o.sell - 1).to_u64()) }
     if o.buy > 0 { w.buy(h, (o.buy - 1).to_u64()) }
     let .Some(i) = w.live(w.heroes[h].unit) else { return }
@@ -111,13 +115,15 @@ priv fn World.obey(mut w: World, h: u64) {
         let dir = if walking { o.walk.angle() } else { u.facing }
         w.units[i].facing = dir
         w.heroes[h].dash_cool = DASH_WAIT * (1.0 - w.effect(h, .Dash))
-        w.act(i, .Dash, 0, 0.32)
+        // The sprint starts when the dash ends.
+        if melee(id) { w.heroes[h].sprint_t = DASH_T + SPRINT_T }
+        w.act(i, .Dash, 0, DASH_T)
         return
     }
     if free && o.skill > 0 && o.skill < 4 {
         let ready = if o.skill == 3 { w.heroes[h].fury >= 100.0 } else { w.heroes[h].cool[(o.skill - 1).to_u64()] <= 0.0 }
         if ready {
-            let m = skill_move(id, o.skill)
+            let m = w.skill_of(h, o.skill)
             if o.skill == 3 { w.heroes[h].fury = 0.0 } else {
                 w.heroes[h].cool[(o.skill - 1).to_u64()] = m.cooldown * (1.0 - w.effect(h, .Haste))
             }
@@ -142,7 +148,7 @@ priv fn World.obey(mut w: World, h: u64) {
         return
     }
     if u.act is .Idle | .Run | .Guard {
-        let pace = u.speed * (1.0 - (if u.slow_t > 0.0 { u.slow } else { 0.0 })) * (if u.bless_t > 0.0 { 1.12 } else { 1.0 })
+        let pace = u.speed * (1.0 - (if u.slow_t > 0.0 { u.slow } else { 0.0 })) * (if u.bless_t > 0.0 { 1.12 } else { 1.0 }) * (if w.heroes[h].sprint_t > 0.0 { 1.0 + SPRINT } else { 1.0 })
         if o.guard {
             w.units[i].act = .Guard
             w.units[i].facing = turn_toward(u.facing, o.aim, 14.0 * DT)
@@ -162,7 +168,7 @@ priv fn World.obey(mut w: World, h: u64) {
 pub fn World.move_of(w: World, u: Unit) -> Move {
     if u.hero != NO_HERO {
         let id = w.heroes[u.hero.to_u64()].id.to_u64()
-        if u.act is .Skill { return skill_move(id, u.act_ix) }
+        if u.act is .Skill { return w.skill_of(u.hero.to_u64(), u.act_ix) }
         let m = if u.act is .Heavy { heavy_move(id, u.act_ix) } else { light_move(id, u.act_ix) }
         return Move { range: m.range * (1.0 + w.effect(u.hero.to_u64(), .Reach)), ..m }
     }
@@ -177,7 +183,7 @@ priv fn World.run_action(mut w: World, i: u64) {
     let u = w.units[i]
     if u.act is .Dash {
         let k: f32 = 1.0 - u.act_t / u.act_dur * 0.6
-        w.units[i].vel = from_angle(u.facing).mul(24.0 * k)
+        w.units[i].vel = from_angle(u.facing).mul(dash_speed(w.heroes[u.hero.to_u64()].id.to_u64()) * k)
         if u.act_t >= u.act_dur { w.act(i, .Idle, 0, 0.0) }
         return
     }
@@ -351,28 +357,47 @@ priv fn World.step_places(mut w: World) {
     }
 }
 
+/// One captain leads each wave. Every tower the other side has lost in that lane adds more, so a breach is pressed home.
+fn World.captains(w: World, t: u64, lane: u64, wave: u32) -> u64 {
+    let outer = 1u32 << lane.to_u32()
+    let inner = 1u32 << (lane + 3).to_u32()
+    let foe = w.towers[1 - t]
+    let extra: u64 = (if foe & outer == 0 { 1 } else { 0 }) + (if foe & inner == 0 { 2 } else { 0 })
+    1 + extra + (if wave % 5 == 0 && w.towers[t] & inner != 0 { 1 } else { 0 })
+}
+
+/// Wait for room for both armies so the side that forms up first gets no advantage.
+priv fn World.wave_fits(w: World) -> bool {
+    let need = 2 * LANES * (SPEARS + ARCHERS)
+    for t in 0..2u64 { for lane in 0..LANES { need += w.captains(t, lane, w.wave + 1) } }
+    for i in 0..MAX_UNITS {
+        if w.units[i].alive { continue }
+        need -= 1
+        if need == 0 { return true }
+    }
+    false
+}
+
 priv fn World.step_spawns(mut w: World) {
     let minute = w.time / 60.0
     w.next_wave -= DT
-    if w.next_wave <= 0.0 {
+    if w.next_wave <= 0.0 && w.wave_fits() {
         w.next_wave = WAVE_EVERY
         w.wave += 1
         for t in 0..2u64 {
             let team: Team = if t == 0 { .Jade } else { .Cinder }
             for lane in 0..LANES {
-                let up = w.towers[t] & (1u32 << (lane + 3).to_u32()) != 0
-                // Losing the inner tower lets the other side send an extra captain down that lane.
-                let foe_up = w.towers[1 - t] & (1u32 << (lane + 3).to_u32()) != 0
-                let captains: u64 = 1 + (if foe_up { 0 } else { 1 }) + (if w.wave % 5 == 0 && up { 1 } else { 0 })
-                let start = w.fields[t * LANES + lane]
-                let dir = start.dir(v2(22.0, 22.0))
-                if t == 1 { dir = start.dir(mirror(v2(22.0, 22.0))) }
+                let captains = w.captains(t, lane, w.wave)
+                // Both sides form up by Jade's roads, turned over for Cinder, so that the waves are exact twins.
+                let ahead = w.fields[if t == 0 { lane } else { LANES - 1 - lane }].dir(v2(22.0, 22.0))
+                let dir = if t == 0 { ahead } else { v2(0.0 - ahead.x, 0.0 - ahead.y) }
                 let gate = (if t == 0 { v2(22.0, 22.0) } else { mirror(v2(22.0, 22.0)) }).add(dir.mul(6.0))
-                let across = v2(0.0 - dir.y, dir.x)
-                for n in 0..11 + captains {
-                    let kind: Kind = if n < captains { .Captain } else if n < captains + 8 { .Spear } else { .Archer }
-                    let row = (n / 4).to_f32()
-                    let col = (n % 4).to_f32() - 1.5
+                // In a side lane each wave is the other in a mirror, so that captains meet captains.
+                let across = if t == 1 && lane != 1 { v2(dir.y, 0.0 - dir.x) } else { v2(0.0 - dir.y, dir.x) }
+                for n in 0..SPEARS + ARCHERS + captains {
+                    let kind: Kind = if n < captains { .Captain } else if n < captains + SPEARS { .Spear } else { .Archer }
+                    let row = (n / 5).to_f32()
+                    let col = (n % 5).to_f32() - 2.0
                     let pos = gate.add(across.mul(col * 1.2)).sub(dir.mul(row * 1.3))
                     let _ = w.spawn(troop(kind, team, lane.to_u8(), pos, minute, w.warpath[t] > 0.0))
                 }

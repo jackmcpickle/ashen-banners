@@ -149,3 +149,36 @@ pub fn Fist.flesh(f: Fist, skin: scene.V3, q: scene.V3, s: Spot) -> scene.V3 {
     if nail < 0.0 { c = v(c.x * 1.10, c.y * 1.06, c.z * 1.08).mix(v(0.62, 0.50, 0.42), 0.55 * step(-0.0016, -0.0002, nail)) } else { c = shaded(c, 0.45 * step(0.0014, 0.0002, nail)) }
     c.mul(1.0 - 0.45 * s.dent + 0.10 * s.edge)
 }
+
+/// The colour of an open hand whose fingers are curves of five knots, their backs toward +Z.
+pub fn open_flesh(fingers: [Curve], thumb: Curve, skin: scene.V3, q: scene.V3, s: Spot) -> scene.V3 {
+    let c = skin.mul(0.96 + 0.08 * noise(q.mul(60.0)))
+    let (best, gap, at) = (9.0f32, 9.0f32, Near { t: 0.0, side: 0.0, rise: 0.0, past: 0.0, r: 1.0, q: 1.0, far: 9.0 })
+    for k in 0..fingers.len() + 1 {
+        let n = if k < fingers.len() { fingers[k].near(q) } else { thumb.near(q) }
+        let d = n.far - n.r
+        if d < best {
+            gap = best - d
+            best = d
+            at = n
+        } else { gap = lo(gap, d - best) }
+    }
+    if best < 0.0040 && at.t > 0.12 {
+        let joint = hi(bump(0.25, 0.09, at.t), hi(bump(0.50, 0.07, at.t), bump(0.75, 0.06, at.t)))
+        c = flushed(c, 0.55 * hi(joint, step(0.84, 1.0, at.t)))
+        c = shaded(c, 0.55 * step(0.0045, 0.0008, gap))
+        // Wrinkles over the joints, on the back.
+        let line = hi(step(0.012, 0.003, ab(ab(at.t - 0.50) - 0.016)), step(0.010, 0.003, ab(at.t - 0.75)))
+        if at.rise > 0.0 { c = shaded(c, 0.35 * line) }
+        let nail = hi(ab(at.side) - at.r * 0.62, (0.865 - at.t) * 0.08)
+        if at.rise > at.q * 0.25 && at.t < 0.995 {
+            if nail < 0.0 { c = v(c.x * 1.12, c.y * 1.08, c.z * 1.08) } else { c = shaded(c, 0.5 * step(0.0014, 0.0002, nail)) }
+        }
+    }
+    // Cords on the back of the hand.
+    if q.z > 0.006 && q.y > -0.070 && q.y < -0.010 {
+        let (_, x) = every(q.x, 0.0230 * (0.45 + 0.55 * sat((0.0 - q.y - 0.008) / 0.056)))
+        c = shaded(c, 0.20 * step(0.0035, 0.0095, ab(x)))
+    }
+    c.mul(1.0 - 0.45 * s.dent + 0.10 * s.edge)
+}

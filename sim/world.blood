@@ -5,8 +5,12 @@ pub const DT: f32 = 0.016666668
 pub const MAX_UNITS: u64 = 560
 pub const MAX_LEVEL: u32 = 15
 pub const WAVE_EVERY: f32 = 28.0
+/// Who marches in every wave down each lane, besides the captains.
+pub const SPEARS: u64 = 12
+pub const ARCHERS: u64 = 6
 const BUCKET: f32 = 4.0
 const BUCKETS: u64 = 40
+const NO_BUCKET: u32 = 0xffffffff
 
 pub struct Hero {
     id: u8
@@ -20,6 +24,8 @@ pub struct Hero {
     fury: f32 = 0.0
     cool: [f32; 3]
     dash_cool: f32 = 0.0
+    /// Seconds of sprint left after a dash.
+    sprint_t: f32 = 0.0
     combo: u8 = 0
     combo_t: f32 = 0.0
     /// An attack pressed slightly early: 0 none, 1 light, 2 heavy.
@@ -35,6 +41,11 @@ pub struct Hero {
     respawn: f32 = 0.0
     /// Item ids, or `NO_ITEM`.
     items: [u8; 6]
+    /// What the two skills and the fury art have been raised to, and points not yet spent on them.
+    ranks: [u8; 3]
+    points: u8 = 0
+    /// For each tier 1 or 2, the talent taken; 0 while none is.
+    talents: [u8; 3]
     /// Seconds until the item with a key, a last stand and a surge can happen again.
     item_cool: f32 = 0.0
     stand_cool: f32 = 0.0
@@ -85,8 +96,11 @@ pub struct World {
     towers: [u32; 2]
     /// Seconds left of a boss blessing on a team's troops.
     warpath: [f32; 2]
-    head: Vec<u32>
-    link: Vec<u32>
+    /// The bucket grid: every living unit in the order of its bucket, and where each bucket starts. `spot` is each
+    /// unit's bucket.
+    start: Vec<u32>
+    order: Vec<u32>
+    spot: Vec<u32>
     free_from: u64
 }
 
@@ -177,8 +191,9 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         found: [0, 0], shrine: [0.0, 0.0], warp_cool: 0.0,
         seals_left: 2, tomb_open: false, winner: .None,
         towers: [0xff, 0xff], warpath: [0.0, 0.0],
-        head: Vec.filled<u32>(BUCKETS * BUCKETS, 0xffffffff),
-        link: Vec.filled<u32>(MAX_UNITS, 0xffffffff),
+        start: Vec.filled<u32>(BUCKETS * BUCKETS + 1, 0),
+        order: Vec.filled<u32>(MAX_UNITS, 0),
+        spot: Vec.filled<u32>(MAX_UNITS, NO_BUCKET),
         free_from: 0,
     }
 
@@ -190,6 +205,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         w.heroes.push(Hero {
             id, unit: NOBODY, team, lane, bot: seat != player,
             cool: [0.0, 0.0, 0.0], items: [NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM], plan: .March,
+            ranks: [1, 1, 1], talents: [0, 0, 0],
             path: [], path_goal: pos, orders: Orders {},
         })
         if w.spawn(Unit { kind: .Hero, team, hide: .Hero, hero: seat.to_u8(), lane, pos, radius: 0.5 }) is .Some(i) {
@@ -204,7 +220,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         let team: Team = if t == 0 { .Jade } else { .Cinder }
         for slot in 0..8u64 {
             let inner = slot >= 3
-            let hp: f32 = if slot < 3 { 3000.0 } else if slot < 6 { 3900.0 } else { 3400.0 }
+            let hp: f32 = if slot < 3 { 7000.0 } else if slot < 6 { 4600.0 } else { 3800.0 }
             let lane = if slot < 6 { (slot % 3).to_u8() } else { 9 }
             let _ = w.spawn(Unit {
                 kind: .Tower, team, hide: .Stone, lane, slot: slot.to_u8(), pos: tower_pos(team, slot), radius: 1.7,
@@ -219,8 +235,8 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         let _ = w.spawn(Unit { kind: .Seal, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { SEAL } else { mirror(SEAL) }, radius: 0.8, hp: 500.0, max_hp: 500.0, speed: 0.0 })
     }
 
-    let kinds: [Kind; 6] = [.Wolf, .Clay, .Bandit, .Wolf, .Bandit, .Clay]
-    let sizes: [u32; 6] = [5, 2, 5, 5, 5, 2]
+    let kinds: [Kind; 6] = [.Wolf, .Clay, .Bandit, .Wolf, .Clay, .Bandit]
+    let sizes: [u32; 6] = [5, 2, 5, 5, 2, 5]
     let cs = clearings()
     for t in 0..2u64 {
         for k in 0..6u64 {
@@ -233,7 +249,9 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
     move w
 }
 
-pub fn hero_spawn(team: Team, k: u64) -> V2 {
+/// Where champion `lane` of a side starts. Lanes 0 and 2 swap when the map turns over, as for towers.
+pub fn hero_spawn(team: Team, lane: u64) -> V2 {
+    let k = if team is .Jade { lane } else { 2 - lane }
     // Behind the bell, round the fountain, with a clear way out on either side.
     let p = if k == 0 { v2(8.8, 13.6) } else if k == 1 { v2(11.9, 10.7) } else { v2(13.6, 8.8) }
     if team is .Jade { p } else { mirror(p) }
@@ -258,22 +276,23 @@ pub fn World.refresh_hero(mut w: World, h: u64) {
     w.units[i].max_poise = d.poise * (1.0 + lv * 0.03)
 }
 
-/// The stats of everything a champion carries, added up.
+/// The stats of everything a champion carries and of their talents, added up.
 pub fn World.kit(w: World, h: u64) -> ItemDef {
     let sum = ItemDef { price: 0.0 }
-    for s in w.heroes[h].items {
-        if s == NO_ITEM { continue }
-        let d = item_def(s.to_u64())
-        sum.price += d.price
-        sum.power += d.power
-        sum.spirit += d.spirit
-        sum.hp += d.hp
-        sum.armor += d.armor
-        sum.ward += d.ward
-        sum.regen += d.regen
-        sum.speed += d.speed
-    }
+    for s in w.heroes[h].items { if s != NO_ITEM { sum.wear(item_def(s.to_u64())) } }
+    for t in 0..TALENTS { if w.talent_at(h, t) is .Some(d) { sum.wear(d) } }
     sum
+}
+
+priv fn ItemDef.wear(mut sum: ItemDef, d: ItemDef) {
+    sum.price += d.price
+    sum.power += d.power
+    sum.spirit += d.spirit
+    sum.hp += d.hp
+    sum.armor += d.armor
+    sum.ward += d.ward
+    sum.regen += d.regen
+    sum.speed += d.speed
 }
 
 pub fn World.spirit_of(w: World, h: u64) -> f32 {
@@ -285,12 +304,27 @@ pub fn xp_need(level: u32) -> f32 { 130.0 + (level - 1).to_f32() * 95.0 }
 
 /// Rebuilds the bucket grid that every neighbour search uses.
 pub fn World.index(mut w: World) {
-    for h in mut w.head { h = 0xffffffff }
+    for s in mut w.start { s = 0 }
     for i in 0..MAX_UNITS {
-        if !w.units[i].alive || w.units[i].act is .Dead { continue }
+        if !w.units[i].alive || w.units[i].act is .Dead {
+            w.spot[i] = NO_BUCKET
+            continue
+        }
         let b = bucket(w.units[i].pos)
-        w.link[i] = w.head[b]
-        w.head[b] = i.to_u32()
+        w.spot[i] = b.to_u32()
+        w.start[b] += 1
+    }
+    // From counts to the end of each bucket; filling backwards from there leaves its start.
+    let sum: u32 = 0
+    for s in mut w.start {
+        sum += s
+        s = sum
+    }
+    for i in 0..MAX_UNITS {
+        if w.spot[i] == NO_BUCKET { continue }
+        let b = w.spot[i].to_u64()
+        w.start[b] -= 1
+        w.order[w.start[b].to_u64()] = i.to_u32()
     }
 }
 
@@ -302,15 +336,27 @@ pub fn World.near(w: World, p: V2, r: f32, mut out: Vec<u64>) {
     out.clear()
     // The widest body is the citadel at 3.6.
     let reach = r + 3.6
+    let left = axis(p.x - reach)
+    let right = axis(p.x + reach)
     for by in axis(p.y - reach)..axis(p.y + reach) + 1 {
-        for bx in axis(p.x - reach)..axis(p.x + reach) + 1 {
-            let c = w.head[by * BUCKETS + bx]
-            while c != 0xffffffff {
-                let i = c.to_u64()
-                let rr = r + w.units[i].radius
-                if w.units[i].pos.sub(p).len2() <= rr * rr { out.push(i) }
-                c = w.link[i]
-            }
+        // The buckets of one row lie side by side.
+        for k in w.start[by * BUCKETS + left].to_u64()..w.start[by * BUCKETS + right + 1].to_u64() {
+            let i = w.order[k].to_u64()
+            let rr = r + w.units[i].radius
+            if w.units[i].pos.sub(p).len2() <= rr * rr { out.push(i) }
+        }
+    }
+}
+
+/// `near`, closest first. The plain search runs from Jade's corner to Cinder's, so whoever has to pick one
+/// of several must use this, or one side is picked on.
+pub fn World.near_first(w: World, p: V2, r: f32, mut out: Vec<u64>) {
+    w.near(p, r, mut out)
+    for n in 1..out.len() {
+        let k = n
+        while k > 0 && w.units[out[k]].pos.sub(p).len2() < w.units[out[k - 1]].pos.sub(p).len2() {
+            out.swap(k, k - 1)
+            k -= 1
         }
     }
 }

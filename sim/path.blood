@@ -66,18 +66,24 @@ pub fn neighbour(m: Map, c: u64, d: u64) -> Option<u64> {
 
 /// For every cell, the next cell on the way to the goal; the cell itself at the goal or where
 /// the goal can't be reached.
-pub struct Field { next: Vec<u32>, cost: Vec<f32> }
+///
+/// `room` is how much open ground each cell has about it, as in `Map`. `aim` is the cell a marcher heads for from
+/// anywhere in a cell, where that is certain; `UNSURE` where it depends on the exact spot.
+pub struct Field { next: Vec<u32>, cost: Vec<f32>, room: Vec<u8>, aim: Vec<u32> }
 
 const FAR: f32 = 1.0e9
 
 /// Dijkstra outward from `goal`. Ground off the lane costs more, so troops keep to the road.
+/// A goal in Jade's half is worked out turned about, cell and compass alike: equal routes then break
+/// their ties the same way for both sides, and neither army gets the better road.
 pub fn Field.build(m: Map, goal: V2, lane: u64) -> Field {
     let n = SIZE * SIZE
-    let f = Field { next: Vec.with_capacity<u32>(n), cost: Vec.filled<f32>(n, FAR) }
+    let f = Field { next: Vec.with_capacity<u32>(n), cost: Vec.filled<f32>(n, FAR), room: [], aim: [] }
     for c in 0..n { f.next.push(c.to_u32()) }
     let bit: u8 = 1u8 << lane.to_u8()
     let heap = Heap.new()
-    let start = cell_of(goal)
+    let turned = goal.x + goal.y < SIZEF
+    let start = if turned { n - 1 - cell_of(mirror(goal)) } else { cell_of(goal) }
     f.cost[start] = 0.0
     heap.push(0.0, start.to_u32())
     let done: Vec<bool> = Vec.filled<bool>(n, false)
@@ -89,7 +95,7 @@ pub fn Field.build(m: Map, goal: V2, lane: u64) -> Field {
         // Hug the middle of the road a little.
         let ground: f32 = if m.tiles[c] is .Road | .Court { terrain } else { terrain * 1.5 }
         for d in 0..8u64 {
-            if neighbour(m, c, d) is .Some(k) {
+            if neighbour(m, c, if turned { (d + 4) % 8 } else { d }) is .Some(k) {
                 let step: f32 = if d % 2 == 0 { 1.0 } else { 1.4142 }
                 let g = f.cost[c] + step * ground
                 if g < f.cost[k] {
@@ -100,19 +106,49 @@ pub fn Field.build(m: Map, goal: V2, lane: u64) -> Field {
             }
         }
     }
+    let open: Vec<bool> = Vec.with_capacity<bool>(n)
+    for g in f.cost { open.push(g < FAR) }
+    f.room = room_of(open)
+    for c in 0..n { f.aim.push(f.sure_aim(c)) }
     move f
+}
+
+const UNSURE: u32 = 0xffffffff
+/// How many cells ahead a marcher looks.
+const AHEAD: u64 = 4
+
+/// The cell `AHEAD` steps on, if everything between it and any spot in cell `c` leads somewhere.
+priv fn Field.sure_aim(f: Field, c: u64) -> u32 {
+    let k = c
+    let x = c % SIZE
+    let y = c / SIZE
+    if f.room[c] == 0 { return UNSURE }
+    for n in 1..AHEAD + 1 {
+        k = f.next[k].to_u64()
+        if f.room[c].to_u64() >= n { continue }
+        // A body on the edge of its cell reaches into the next one, but not one in the middle of the last.
+        let kx = k % SIZE
+        let ky = k / SIZE
+        for cy in std.num.min(y - 1, ky)..std.num.max(y + 1, ky) + 1 {
+            for cx in std.num.min(x - 1, kx)..std.num.max(x + 1, kx) + 1 { if f.cost[cell(cx, cy)] >= FAR { return UNSURE } }
+        }
+    }
+    k.to_u32()
 }
 
 /// Which way to walk from `p`. Looks a few cells ahead so that the march is smooth, but never past a
 /// corner: whoever was knocked against a wall would press into it for ever.
 pub fn Field.dir(f: Field, p: V2) -> V2 {
     let c = cell_of(p)
+    if f.aim[c] != UNSURE { return cell_center(f.aim[c].to_u64()).sub(p).norm() }
     let to = cell_center(c)
-    for _ in 0..4u64 {
+    let room = f.room[c].to_u64()
+    for n in 1..AHEAD + 1 {
         c = f.next[c].to_u64()
         let q = cell_center(c)
         // The first cell is always a fair step, and gets anyone off a corner.
-        if to.dist(p) > 0.8 && !f.sees(p, q) { break }
+        // `n` cells on, all that lies between is within `n` cells, so with that much room there's nothing to look for.
+        if room < n && to.dist(p) > 0.8 && !f.sees(p, q) { break }
         to = q
     }
     to.sub(p).norm()
@@ -122,9 +158,18 @@ pub fn Field.dir(f: Field, p: V2) -> V2 {
 priv fn Field.sees(f: Field, a: V2, b: V2) -> bool {
     let d = b.sub(a)
     let n = (d.length() * 2.0).to_u64() + 1
-    for i in 1..n + 1 {
+    let step = d.length() / n.to_f32()
+    let i = strides(f.room[cell_of(a)], 0.4, step)
+    while i <= n {
         let p = a.add(d.mul(i.to_f32() / n.to_f32()))
+        // Open ground is crossed in one stride; only the edges need a closer look.
+        let room = f.room[cell_of(p)]
+        if room > 0 {
+            i += strides(room, 0.4, step)
+            continue
+        }
         if !(f.reaches(v2(p.x - 0.4, p.y)) && f.reaches(v2(p.x + 0.4, p.y)) && f.reaches(v2(p.x, p.y - 0.4)) && f.reaches(v2(p.x, p.y + 0.4))) { return false }
+        i += 1
     }
     true
 }
@@ -135,8 +180,13 @@ pub fn Field.reaches(f: Field, p: V2) -> bool { f.cost[cell_of(p)] < FAR }
 pub fn clear_line(m: Map, a: V2, b: V2) -> bool {
     let d = b.sub(a)
     let n = (d.length() * 2.5).to_u64() + 1
-    for i in 0..n + 1 {
-        if !m.fits(a.add(d.mul(i.to_f32() / n.to_f32())), 0.45) { return false }
+    let step = d.length() / n.to_f32()
+    let i: u64 = 0
+    while i <= n {
+        let p = a.add(d.mul(i.to_f32() / n.to_f32()))
+        let room = m.room[cell_of(p)]
+        if room == 0 && !m.fits(p, 0.45) { return false }
+        i += strides(room, 0.45, step)
     }
     true
 }

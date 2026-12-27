@@ -132,3 +132,43 @@ test "the shop orders nothing it knows will be refused" {
     w.heroes[0].gold = 5000.0
     assert can_shop(w, 0)
 }
+
+test "choosing something carried shows what to add, and a click on a recipe leads to the work" {
+    let w = market()
+    w.heroes[0].items = [0, 1, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM]
+    assert tie_of(0, 1) is .Partner && tie_of(0, 0) is .Partner && tie_of(0, 6) is .Result && tie_of(6, 0) is .Part
+    assert tie_of(0, 2) is .None && tie_of(255, 6) is .None
+
+    let s = Shop { open: true }
+    let _ = press(mut s, ShopInput { click: true, ..spot_at(sim.ITEMS) }, w)
+    let ways = makes(0)
+    assert ways == [6, 7, 8, 13]
+    let r = shop_row(0, ways.len(), SW, SH, 1.0)
+    let pick = press(mut s, ShopInput { x: r.x + 9.0, y: r.y + 9.0, click: true }, w)
+    // It chooses and spends nothing; the button then makes it.
+    assert s.at == 6 && pick.buy == 0 && pick.sell == 0
+    let b = shop_button(SW, SH, 1.0)
+    let o = press(mut s, ShopInput { x: b.x + 9.0, y: b.y + 9.0, click: true }, w)
+    assert o.buy == 7 && o.sell == 0
+    let (label, ready) = answer(w, 0, 6)
+    assert ready && label == "Combine for 675 gold"
+}
+
+test "recipe rows stay on the panel, clear of the button and the goods" {
+    for size in SIZES {
+        let k = scale(size[0], size[1])
+        for id in 0..sim.ITEMS {
+            let of = makes(id).len()
+            for n in 0..of {
+                let r = shop_row(n, of, size[0], size[1], k)
+                assert inside(r, shop_frame(size[0], size[1], k)) && apart(r, shop_button(size[0], size[1], k))
+                for m in 0..SPOTS { assert apart(r, shop_spot(m, size[0], size[1], k)) }
+            }
+        }
+    }
+}
+
+test "being short of gold never reads as nothing" {
+    assert short_by(675.0, 674.995) == 1 && short_by(675.0, 674.0) == 1
+    assert short_by(675.0, 0.5) == 675 && short_by(675.0, 675.0) == 0 && short_by(675.0, 900.0) == 0
+}

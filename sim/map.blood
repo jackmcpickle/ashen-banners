@@ -27,6 +27,9 @@ pub struct Map {
     lanes: Vec<u8>
     /// Which secret place a cell belongs to; 0 for none.
     secret: Vec<u8>
+    /// For each cell, how many cells away in every direction are open for certain. Ground only ever opens after the
+    /// map is made, so this can fall behind but never promise too much.
+    room: Vec<u8>
 }
 
 pub fn cell(x: u64, y: u64) -> u64 { y * SIZE + x }
@@ -57,9 +60,10 @@ pub fn river_points() -> Vec<V2> {
     [v2(30.0, 130.0), v2(52.0, 112.0), v2(62.0, 92.0), v2(80.0, 80.0), v2(98.0, 68.0), v2(108.0, 48.0), v2(130.0, 30.0)]
 }
 
-/// Jungle clearings on Jade's half; the other half is their mirror image.
+/// Jungle clearings on Jade's half, three beside each outer lane; the other half is their mirror image.
+/// The two threes match as well, so whoever walks lane 2 finds the same jungle on the way to the Pool.
 pub fn clearings() -> [V2; 6] {
-    [v2(35.0, 57.0), v2(37.0, 84.0), v2(40.0, 104.0), v2(57.0, 35.0), v2(84.0, 37.0), v2(104.0, 38.0)]
+    [v2(35.0, 57.0), v2(37.0, 84.0), v2(40.0, 104.0), v2(57.0, 35.0), v2(84.0, 37.0), v2(104.0, 40.0)]
 }
 
 pub const MOONWELL: V2 = V2 { x: 53.0, y: 82.0 }
@@ -117,6 +121,7 @@ pub fn Map.new() -> Map {
         tiles: Vec.filled<Tile>(n, .Forest),
         lanes: Vec.filled<u8>(n, 0),
         secret: Vec.filled<u8>(n, 0),
+        room: [],
     }
     for y in 0..SIZE {
         for x in 0..SIZE {
@@ -213,6 +218,9 @@ pub fn Map.new() -> Map {
             if (p.dist(t) < 3.4 || p.dist(mirror(t)) < 3.4) && m.tiles[c].solid() { m.tiles[c] = .Grass }
         }
     }
+    let open: Vec<bool> = Vec.with_capacity<bool>(n)
+    for t in m.tiles { open.push(!t.solid()) }
+    m.room = room_of(open)
     move m
 }
 
@@ -226,6 +234,32 @@ pub fn tower_spot(i: u64) -> V2 {
     spots[i]
 }
 
+const ROOM_MOST: u8 = 12
+
+/// How many cells away in every direction, corners too, are open: 0 beside anything closed or the map's edge.
+/// A closed cell has 0 as well.
+pub fn room_of(open: Vec<bool>) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled<u8>(SIZE * SIZE, 0)
+    // Counted from the nearest closed cell, 0 for that cell itself: one pass from either corner is enough.
+    for y in 1..SIZE - 1 { for x in 1..SIZE - 1 {
+        let c = cell(x, y)
+        if open[c] { out[c] = std.num.min(std.num.min(std.num.min(out[c - 1], out[c - SIZE - 1]), std.num.min(out[c - SIZE], out[c - SIZE + 1])), ROOM_MOST) + 1 }
+    } }
+    for v in 1..SIZE - 1 { for u in 1..SIZE - 1 {
+        let c = cell(SIZE - 1 - u, SIZE - 1 - v)
+        if open[c] { out[c] = std.num.min(out[c], std.num.min(std.num.min(out[c + 1], out[c + SIZE + 1]), std.num.min(out[c + SIZE], out[c + SIZE - 1])) + 1) }
+    } }
+    for r in mut out { if r > 0 { r -= 1 } }
+    move out
+}
+
+/// How many steps of `step` metres a walk may take from a spot with this much room before a body of radius `r`
+/// could meet anything closed. At least 1: the spot itself has been looked at. A walk that goes nowhere has one step.
+pub fn strides(room: u8, r: f32, step: f32) -> u64 {
+    let free = room.to_f32() - r - 0.01
+    if step <= 0.0 || free <= step { 1 } else { (free / step).to_u64() }
+}
+
 pub fn Map.tile_at(m: Map, p: V2) -> Tile {
     if p.x < 0.0 || p.y < 0.0 || p.x >= SIZEF || p.y >= SIZEF { return .Cliff }
     m.tiles[cell_of(p)]
@@ -235,6 +269,7 @@ pub fn Map.open_at(m: Map, p: V2) -> bool { !m.tile_at(p).solid() }
 
 /// Whether a body of radius `r` fits at `p`. Tests the centre and four compass points.
 pub fn Map.fits(m: Map, p: V2, r: f32) -> bool {
+    if m.room[cell_of(p)].to_f32() >= r + 0.01 { return true }
     m.open_at(p) && m.open_at(v2(p.x - r, p.y)) && m.open_at(v2(p.x + r, p.y))
         && m.open_at(v2(p.x, p.y - r)) && m.open_at(v2(p.x, p.y + r))
 }

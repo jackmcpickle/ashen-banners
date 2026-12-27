@@ -6,7 +6,7 @@ pub const FOUNTAIN_R: f32 = 9.0
 
 /// The answer to "may I buy this?".
 @derive(Copy, Eq)
-pub enum Deal { Fine, Far, Twin, SecondActive, Full, Poor }
+pub enum Deal { Fine, Far, Twin, SecondActive, Full, Poor, Invalid }
 
 /// Trade happens at your own fountain, or while you wait to come back to it.
 pub fn World.can_trade(w: World, h: u64) -> bool {
@@ -14,7 +14,38 @@ pub fn World.can_trade(w: World, h: u64) -> bool {
     u.act is .Dead || u.pos.dist(fountain(u.team)) < FOUNTAIN_R
 }
 
+/// What something costs a champion who already carries parts of it.
+@derive(Copy)
+pub struct Bill {
+    price: f32
+    /// Bit `k` is set when the part in slot `k` goes into the work.
+    uses: u32 = 0
+}
+
+/// Parts count at their full price, and so do the parts of parts.
+pub fn World.bill(w: World, h: u64, id: u64) -> Bill {
+    let b = Bill { price: item_def(id).price }
+    w.count_parts(h, id, mut b)
+    b
+}
+
+priv fn World.count_parts(w: World, h: u64, id: u64, mut b: Bill) {
+    for p in parts_of(id) {
+        if p == NO_ITEM { continue }
+        let have = false
+        for k in 0..SLOTS {
+            let bit = 1u32 << k.to_u32()
+            if have || w.heroes[h].items[k] != p || b.uses & bit != 0 { continue }
+            have = true
+            b.uses = b.uses | bit
+            b.price -= item_def(p.to_u64()).price
+        }
+        if !have { w.count_parts(h, p.to_u64(), mut b) }
+    }
+}
+
 pub fn World.deal(w: World, h: u64, id: u64) -> Deal {
+    if id >= ITEMS { return .Invalid }
     if !w.can_trade(h) { return .Far }
     let d = item_def(id)
     let room = false
@@ -26,16 +57,20 @@ pub fn World.deal(w: World, h: u64, id: u64) -> Deal {
         if s.to_u64() == id && !d.stacks() { return .Twin }
         if d.effect.active() && item_def(s.to_u64()).effect.active() { return .SecondActive }
     }
-    if !room { return .Full }
-    if w.heroes[h].gold < d.price { .Poor } else { .Fine }
+    let b = w.bill(h, id)
+    if !room && b.uses == 0 { return .Full }
+    if w.heroes[h].gold < b.price { .Poor } else { .Fine }
 }
 
+/// Buys an item, or makes it from the parts already carried and pays for the rest.
 pub fn World.buy(mut w: World, h: u64, id: u64) {
-    if id >= ITEMS || !(w.deal(h, id) is .Fine) { return }
+    if !(w.deal(h, id) is .Fine) { return }
+    let b = w.bill(h, id)
+    for k in 0..SLOTS { if b.uses & (1u32 << k.to_u32()) != 0 { w.heroes[h].items[k] = NO_ITEM } }
     for k in 0..SLOTS {
         if w.heroes[h].items[k] != NO_ITEM { continue }
         w.heroes[h].items[k] = id.to_u8()
-        w.heroes[h].gold -= item_def(id).price
+        w.heroes[h].gold -= b.price
         w.refresh_hero(h)
         w.emit(Event { what: .Bought, pos: w.units[w.heroes[h].unit.ix.to_u64()].pos, hero: h.to_u8(), ix: id.to_u8(), team: w.heroes[h].team })
         return
@@ -52,15 +87,17 @@ pub fn World.sell(mut w: World, h: u64, slot: u64) {
     w.emit(Event { what: .Sold, pos: w.units[w.heroes[h].unit.ix.to_u64()].pos, hero: h.to_u8(), ix: id, team: w.heroes[h].team })
 }
 
-/// The carried item that has this effect.
+/// The carried item that has this effect, or the part of one.
 priv fn World.bearer(w: World, h: u64, e: Effect) -> Option<u64> {
-    for s in w.heroes[h].items { if s != NO_ITEM && item_def(s.to_u64()).effect == e { return .Some(s.to_u64()) } }
+    for s in w.heroes[h].items { if s != NO_ITEM { if source_of(s.to_u64(), e) is .Some(id) { return .Some(id) } } }
     .None
 }
 
-/// How strongly an effect works for a champion: zero when they carry nothing that has it.
+/// How strongly an effect works for a champion, by what they carry and their talents together.
 pub fn World.effect(w: World, h: u64, e: Effect) -> f32 {
-    match w.bearer(h, e) { .Some(id) => item_def(id).amount, .None => 0.0 }
+    let sum = match w.bearer(h, e) { .Some(id) => item_def(id).amount, .None => 0.0 }
+    for t in 0..TALENTS { if w.talent_at(h, t) is .Some(d) { if d.effect == e { sum += d.amount } } }
+    sum
 }
 
 /// The item that answers to the item key.
@@ -179,7 +216,7 @@ pub fn World.errand(mut w: World, h: u64) -> Orders {
         }
         .Full => {
             let k = w.spare_slot(h)
-            if w.heroes[h].gold + w.slot_resale(h, k) >= item_def(id).price { Orders { sell: k.to_u8() + 1 } } else { Orders {} }
+            if w.heroes[h].gold + w.slot_resale(h, k) >= w.bill(h, id).price { Orders { sell: k.to_u8() + 1 } } else { Orders {} }
         }
         _ => Orders {}
     }
@@ -202,6 +239,6 @@ priv fn World.slot_resale(w: World, h: u64, k: u64) -> f32 {
 pub fn World.errand_ready(w: World, h: u64) -> bool {
     let at = w.heroes[h].build_at.to_u64()
     if at >= BUILD { return false }
-    let price = item_def(build_of(w.heroes[h].id.to_u64())[at].to_u64()).price
+    let price = w.bill(h, build_of(w.heroes[h].id.to_u64())[at].to_u64()).price
     w.heroes[h].gold + w.slot_resale(h, w.spare_slot(h)) >= fmax(price, 700.0)
 }

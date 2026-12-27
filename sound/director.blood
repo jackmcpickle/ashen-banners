@@ -169,6 +169,7 @@ pub fn Director.listen(mut d: Director, w: sim.World, seat: u64, ears: Ears) {
             .LevelUp => { if own { d.ui(LEVEL) } }
             .Fury => { if own { d.ui(FURY) } }
             .Bought => { if own { d.ui(BUY) } }
+            .Learned => { if own { d.ui(UI_OK) } }
             // `team` is whose tower it was.
             .TowerDown => d.ui(if ours { TOWER_LOST } else { TOWER_WON })
             .Secret => { if ours { d.ui(SECRET) } }

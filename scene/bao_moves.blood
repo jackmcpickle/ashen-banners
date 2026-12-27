@@ -8,7 +8,8 @@ pub const BAO_CLOTH: u64 = 30
 /// Four stacks of three plates.
 pub const BAO_TASSET: u64 = 36
 pub const BAO_TASSEL: u64 = 48
-pub const BAO_BONES: u64 = 52
+/// His eyes, for `gaze.blood`.
+pub const BAO_EYES: Eyes = Eyes { x: 0.1545, y: 1.8254, size: 1.13 }
 
 /// His joints are set much wider than other men's, and his arms and hands are huge.
 pub const BAO: Build = Build {
@@ -114,7 +115,7 @@ fn bao_idle(time: f32) -> Stance {
         hips: v3(-0.02, 0.930 + b * 0.005, 0.0), turn: v3(0.0, -0.02, 0.0), chest: v3(-0.05, 0.02 + b * 0.018, 0.0), look: v3(0.0, 0.05 + b * 0.008, 0.0)
         foot_r: v3(-0.04, 0.10, 0.265), foot_l: v3(0.10, 0.10, -0.255), step_r: sim.v2(-0.50, 0.0), step_l: sim.v2(0.40, 0.0), knees: sim.v2(0.50, 0.42)
         arms: v3(0.27, 0.985, 0.78), aim: v3(0.0, -1.560, 1.571), hold: sim.v2(-0.20, 0.10), elbows: sim.v2(0.85, 1.15)
-        free: 1.0, palm: v3(0.08, 1.10, -0.46)
+        free: 1.0, palm: v3(0.08, 1.10, -0.46), roll_l: -1.3
     }
 }
 

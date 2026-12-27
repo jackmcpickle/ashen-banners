@@ -45,8 +45,8 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     let resist = if b.school is .Spirit { t.ward } else { t.armor }
     let dmg = after_armor(b.damage * bite(b.school, t.hide), resist, b.school)
     if w.live(b.from) is .Some(f) { if w.units[f].bless_t > 0.0 { dmg *= 1.2 } }
-    // From the 25th minute walls weaken, so that no match drags on for ever.
-    if t.kind is .Tower | .Citadel { dmg *= 1.0 + fmax(w.time - 1500.0, 0.0) / 240.0 }
+    // From the 25th minute walls weaken, and from the 33rd they crumble, so that no match drags on for ever.
+    if t.kind is .Tower | .Citadel { dmg *= 1.0 + fmax(w.time - 1500.0, 0.0) / 240.0 + fmax(w.time - 1980.0, 0.0) / 15.0 }
     // What the striker carries. Blows made by an item set off nothing more.
     let h = b.hero.to_u64()
     let armed = b.hero != NO_HERO && !(b.via is .Item)
@@ -59,7 +59,7 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     let blocked = t.act is .Guard && fabs(wrap_angle(dir.mul(0.0 - 1.0).angle() - t.facing)) < 1.45 && b.stun < 0.45
     if blocked { dmg *= 0.2 }
     let soak = if t.shield_t > 0.0 { fmin(t.shield, dmg) } else { 0.0 }
-    let hurt = dmg - soak
+    let hurt = fmin(t.hp, dmg - soak)
     w.units[i].shield -= soak
     w.units[i].hp -= hurt
     w.units[i].since_hit = 0.0
@@ -109,14 +109,16 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     }
     let what: What = if blocked { .Block } else if crit { .Crit } else { .Hit }
     w.emit(Event { what, pos: t.pos, z: t.z + 1.1 * t.radius / 0.45, value: dmg, dir: dir.angle(), hero: b.hero, team: b.team, size: b.impact / 10.0 })
+    // Thorns can earn a level and refresh health before this blow finishes.
+    let lethal = w.units[i].hp <= 0.0
     if t.hero != NO_HERO && !(b.via is .Item) {
         let back = w.effect(t.hero.to_u64(), .Thorns)
         if back > 0.0 { if w.live(b.from) is .Some(f) {
             if !w.units[f].kind.fixed() { let _ = w.strike(f, Blow { from: w.ref_of(i), team: t.team, hero: t.hero, origin: t.pos, damage: dmg * back, school: .True, via: .Item }) }
         } }
     }
-    let saved = w.units[i].hp <= 0.0 && t.hero != NO_HERO && w.stand(t.hero.to_u64(), i)
-    if w.units[i].hp <= 0.0 && !saved { w.fell(i, b) }
+    let saved = lethal && t.hero != NO_HERO && w.stand(t.hero.to_u64(), i)
+    if lethal && !saved { w.fell(i, b) }
     if armed && b.via is .Attack { w.surge(h, i, b) }
     hurt
 }
@@ -145,10 +147,18 @@ pub fn World.give_xp(mut w: World, h: u64, n: f32) {
     while w.heroes[h].level < MAX_LEVEL && w.heroes[h].xp >= xp_need(w.heroes[h].level) {
         w.heroes[h].xp -= xp_need(w.heroes[h].level)
         w.heroes[h].level += 1
+        if w.heroes[h].level % TALENT_EVERY != 0 { w.heroes[h].points += 1 }
         w.refresh_hero(h)
         let i = w.heroes[h].unit.ix.to_u64()
         w.emit(Event { what: .LevelUp, pos: w.units[i].pos, hero: h.to_u8(), value: w.heroes[h].level.to_f32() })
     }
+}
+
+/// All the experience that counted on the way to `level` and `xp` past it. Nothing does beyond the last level.
+priv fn learned(level: u32, xp: f32) -> f32 {
+    let all: f32 = if level < MAX_LEVEL { xp } else { 0.0 }
+    for l in 1..level { all += xp_need(l) }
+    all
 }
 
 /// Everything that follows from a death: pay, credit, towers, secrets, victory.
@@ -161,10 +171,12 @@ priv fn World.fell(mut w: World, i: u64, b: Blow) {
     w.emit(Event { what: .Death, pos: t.pos, dir: t.pos.sub(b.origin).angle(), hero: killer, team: t.team, ix: if t.kind.fixed() { 1 } else { 0 }, size: t.radius / 0.45 })
 
     let (gold, xp): (f32, f32) = match t.kind {
-        .Hero => (240.0, 170.0), .Spear => (15.0, 15.0), .Archer => (18.0, 17.0), .Captain => (55.0, 48.0)
+        .Hero => (240.0, 170.0), .Spear => (11.0, 10.0), .Archer => (13.0, 12.0), .Captain => (36.0, 32.0)
         .Wolf => (20.0, 23.0), .Bandit => (25.0, 25.0), .Clay => (75.0, 72.0), .Sleeper => (450.0, 450.0), .Serpent => (260.0, 260.0)
         .Tower => (220.0, 130.0), _ => (30.0, 30.0)
     }
+    let had: Vec<(f32, f32)> = []
+    for h in w.heroes { had.push((h.gold, learned(h.level, h.xp))) }
     // Everyone on the winning side who stood close learns something.
     let share: Vec<u64> = []
     for h in 0..w.heroes.len() {
@@ -188,7 +200,8 @@ priv fn World.fell(mut w: World, i: u64, b: Blow) {
             let h = t.hero.to_u64()
             w.heroes[h].deaths += 1
             w.heroes[h].streak = 0
-            w.heroes[h].respawn = 6.0 + w.heroes[h].level.to_f32() * 1.6
+            // Late falls cost more, up to half a minute, so that whoever wins a fight has time to use it.
+            w.heroes[h].respawn = 6.0 + w.heroes[h].level.to_f32() * 1.6 + clampf((w.time - 1800.0) / 20.0, 0.0, 30.0)
             for a in share { if a.to_u8() != killer { w.heroes[a].assists += 1 } }
             w.emit(Event { what: .HeroDown, pos: t.pos, hero: t.hero, ix: killer, team: t.team })
         }
@@ -228,6 +241,11 @@ priv fn World.fell(mut w: World, i: u64, b: Blow) {
             }
         }
         _ => {}
+    }
+    for h in 0..w.heroes.len() {
+        let now = w.heroes[h]
+        let (paid, taught) = (now.gold - had[h].0, learned(now.level, now.xp) - had[h].1)
+        if paid > 0.0 || taught > 0.0 { w.emit(Event { what: .Gain, pos: t.pos, hero: h.to_u8(), team: now.team, value: paid, xp: taught, ix: if t.kind is .Hero || t.kind.fixed() || t.kind.boss() { 1 } else { 0 } }) }
     }
 }
 
@@ -318,7 +336,7 @@ pub fn World.step_shots(mut w: World) {
                 .None => { gone = true }
             }
         } else {
-            w.near(s.pos, s.radius, mut found)
+            w.near_first(s.pos, s.radius, mut found)
             for t in found {
                 let body = w.ref_of(t)
                 if gone || s.passed(body) || !w.hostile(s.team, t) { continue }

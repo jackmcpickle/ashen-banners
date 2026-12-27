@@ -3,7 +3,7 @@ namespace tools.sculpt
 
 const GU_HEAD: scene.V3 = scene.V3 { x: 0.018, y: 1.790, z: 0.0 }
 
-fn gu_face() -> Face { Face { skin: v(0.410, 0.275, 0.215), lips: v(0.280, 0.140, 0.120), iris: v(0.120, 0.045, 0.015), hair: v(0.0058, 0.0052, 0.0066), heavy: 0.10, scowl: 0.003, open: 0.80, gaunt: 0.85 } }
+fn gu_face() -> Face { Face { skin: v(0.410, 0.275, 0.215), lips: v(0.280, 0.140, 0.120), iris: v(0.120, 0.045, 0.015), hair: v(0.0058, 0.0052, 0.0066), heavy: 0.05, scowl: 0.008, open: 0.78, gaunt: 0.34, age: 0.0, rouge: 0.10, carved: 0.40, folds: 0.15 } }
 
 priv fn gu_hairline(q: scene.V3) -> f32 {
     let front = 0.084 - 0.95 * hi(0.070 - q.x, 0.0) - 0.10 * q.z
@@ -52,6 +52,14 @@ fn gu_hair() -> Raw {
     })
     m.care = 1.3
     m.fine = 1.3
+    move m
+}
+
+/// What moves in his eyes: the irises, or the lids.
+fn gu_gaze(lids: bool) -> Raw {
+    let f = gu_face()
+    let m = gu_on_head(if lids { lid_caps(SOCKET, f.skin, f.hair) } else { irises(SOCKET, f.iris) })
+    m.bind(if lids { scene.B_LIDS } else { scene.B_IRIS })
     move m
 }
 
@@ -122,11 +130,13 @@ fn gu_head_part(k: u64) -> Raw {
     let f = gu_face()
     match k {
         0 => {
-            let m = gu_on_head(face(f))
+            let m = face(f)
+            m.rooted(f.hair, { q => gu_hairline(q) })
+            m = gu_on_head(move m)
             m.halve(0.0019)
             move m
         }
-        1 => gu_on_head(eyes(f))
+        1 => gu_on_head(whites(SOCKET))
         2 => {
             let m = gu_on_head(gu_brows())
             m.halve(0.0015)
@@ -184,7 +194,7 @@ priv fn gu_mass(p: scene.V3) -> f32 {
 fn gu_brows() -> Raw {
     let f = gu_face()
     let k: Vec<Knot> = []
-    for w in [[0.0165f32, 0.0110, 0.0022, 0.0016], [0.0215, 0.0240, 0.0030, 0.0019], [0.0275, 0.0400, 0.0025, 0.0016], [0.0300, 0.0540, 0.0005, 0.0006]] {
+    for w in [[0.0115f32, 0.0105, 0.0034, 0.0020], [0.0180, 0.0240, 0.0046, 0.0024], [0.0258, 0.0400, 0.0038, 0.0020], [0.0295, 0.0540, 0.0005, 0.0006]] {
         let x: f32 = 0.130
         for _ in 0..30u64 { x -= skull(v(x, w[0], w[1]), f) * 0.8 }
         k.push(Knot { p: v(x, w[0], w[1]), r: w[2], q: w[3], up: v(1.0, 0.1, w[1] * 14.0) })

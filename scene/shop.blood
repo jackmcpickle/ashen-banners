@@ -64,6 +64,46 @@ pub fn shop_button(sw: f32, sh: f32, k: f32) -> Rect {
     Rect { x: p.x + 786.0 * k, y: p.y + 368.0 * k, w: 272.0 * k, h: 36.0 * k }
 }
 
+/// Everything that `id` helps to make.
+pub fn makes(id: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for n in 0..sim.ITEMS { if sim.other_part(n, id) != sim.NO_ITEM { out.push(n) } }
+    move out
+}
+
+/// How a thing in the shop belongs with the one being looked at.
+@derive(Copy, Eq)
+pub enum Tie {
+    None
+    /// The two combine.
+    Partner
+    /// What it makes with a partner.
+    Result
+    /// It goes into the one being looked at.
+    Part
+}
+
+pub fn tie_of(shown: u64, n: u64) -> Tie {
+    if shown >= sim.ITEMS || n >= sim.ITEMS { return .None }
+    if sim.other_part(n, shown) != sim.NO_ITEM { return .Result }
+    if sim.other_part(shown, n) != sim.NO_ITEM { return .Part }
+    for m in makes(shown) { if sim.other_part(m, shown).to_u64() == n { return .Partner } }
+    .None
+}
+
+/// The item at a spot: the goods themselves, or what the slot holds; `NO_ITEM` for an empty slot.
+priv fn item_at(w: sim.World, seat: u64, at: u64) -> u64 {
+    if at >= sim.ITEMS { w.heroes[seat].items[at - sim.ITEMS].to_u64() } else { at }
+}
+
+const ROW: f32 = 37.0
+
+/// Row `n` of the `of` recipes above the button. A click on it chooses what the recipe makes.
+pub fn shop_row(n: u64, of: u64, sw: f32, sh: f32, k: f32) -> Rect {
+    let b = shop_button(sw, sh, k)
+    Rect { x: b.x, y: b.y - (7.0 + (of - n).to_f32() * ROW) * k, w: b.w, h: (ROW - 3.0) * k }
+}
+
 /// The nearest spot from `at` in the direction of the key, or `at` when there's none.
 priv fn neighbour(at: u64, dx: f32, dy: f32) -> u64 {
     let from = shop_spot(at, 1280.0, 720.0, 1.0).middle()
@@ -95,6 +135,15 @@ pub fn Shop.steer(mut s: Shop, i: ShopInput, w: sim.World, seat: u64, sw: f32, s
     // The first click chooses and the second trades, so a slip of the hand sells nothing.
     let again = i.click && (over == s.at || shop_button(sw, sh, k).holds(i.x, i.y))
     s.at = if i.click && over < SPOTS { over } else { keyed }
+    if i.click && over == SPOTS {
+        let ways = makes(item_at(w, seat, s.at))
+        for n in 0..ways.len() {
+            if shop_row(n, ways.len(), sw, sh, k).holds(i.x, i.y) {
+                s.at = ways[n]
+                return sim.Orders {}
+            }
+        }
+    }
     if !i.accept && !again { return sim.Orders {} }
     if s.at >= sim.ITEMS { return sim.Orders { sell: (s.at - sim.ITEMS).to_u8() + 1 } }
     if w.deal(seat, s.at) is .Fine { sim.Orders { buy: s.at.to_u8() + 1 } } else { sim.Orders {} }
@@ -107,12 +156,12 @@ pub fn can_shop(w: sim.World, seat: u64) -> bool {
 }
 
 /// Writes `s` small enough to fit in `wide`.
-priv fn Frame.text_fit(mut fr: Frame, f: Fonts, font: u64, s: str, x: f32, y: f32, px: f32, wide: f32, i: Ink) {
+pub fn Frame.text_fit(mut fr: Frame, f: Fonts, font: u64, s: str, x: f32, y: f32, px: f32, wide: f32, i: Ink) {
     let _ = fr.text(f, font, s, x, y, px * sim.fmin(wide / sim.fmax(f.measure(font, s, px), 1.0), 1.0), i)
 }
 
 /// Writes `s` over as many lines as it needs. Returns the y below the last one.
-priv fn Frame.text_wrap(mut fr: Frame, f: Fonts, s: str, x: f32, y: f32, px: f32, wide: f32, i: Ink) -> f32 {
+pub fn Frame.text_wrap(mut fr: Frame, f: Fonts, s: str, x: f32, y: f32, px: f32, wide: f32, i: Ink) -> f32 {
     let gap = f.measure(BODY, " ", px)
     let at = x
     let line = y
@@ -157,6 +206,7 @@ pub fn draw_shop(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, shop: Shop, s
     let _ = fr.text(f, BODY, if trading { "Open for trade" } else { "Look all you like. Trade at your own fountain, or while fallen" }, tx + 16.0 * k, p.y + 19.0 * k, 18.0 * k, paint(if trading { team_ui(.Jade).mul(1.3) } else { DIM.mul(1.8) }, 1.0))
     fr.text_right(f, BODY, "${h.gold.to_u64()} gold", p.x + p.w - 28.0 * k, p.y + 9.0 * k, 28.0 * k, paint(GOLD.mul(1.3), 1.0))
 
+    let id = item_at(w, seat, shown)
     let firsts: [u64; 3] = [0, 6, 14]
     for n in firsts {
         let tier = sim.item_def(n).tier
@@ -166,16 +216,20 @@ pub fn draw_shop(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, shop: Shop, s
     for n in 0..sim.ITEMS {
         let r = shop_spot(n, sw, sh, k)
         let d = sim.item_def(n)
-        let rich = h.gold >= d.price
+        let bill = w.bill(seat, n)
+        let rich = h.gold >= bill.price
+        let tie = tie_of(id, n)
         let on = n == shop.at
         let mine = false
         for s in h.items { if s.to_u64() == n { mine = true } }
         fr.panel(r.x, r.y, r.w, r.h, tier_color(d.tier), if on { 0.32 } else if n == shown { 0.22 } else { 0.10 }, 6.0 * k, 0.0, 0.0)
         if on { fr.panel(r.x, r.y, r.w, r.h, GOLD.mul(1.4), 1.0, 6.0 * k, 1.6 * k, 0.0) }
+        else if !(tie is .None) { fr.panel(r.x, r.y, r.w, r.h, tie_color(tie), 0.95, 6.0 * k, 1.6 * k, 0.0) }
         fr.icon(n, r.x + 5.0 * k, r.y + 4.5 * k, 40.0 * k)
         fr.text_fit(f, BODY, sim.item_name(n), r.x + 52.0 * k, r.y + 4.0 * k, 18.0 * k, r.w - 58.0 * k, paint(if rich { BONE } else { DIM.mul(1.4) }, 1.0))
-        let _ = fr.text(f, BODY, "${d.price.to_u64()}", r.x + 52.0 * k, r.y + 24.0 * k, 18.0 * k, paint(if rich { GOLD.mul(1.4) } else { v3(0.55, 0.16, 0.10) }, 1.0))
-        if mine { fr.text_right(f, BODY, "carried", r.x + r.w - 8.0 * k, r.y + 26.0 * k, 15.0 * k, paint(team_ui(.Jade).mul(1.2), 1.0)) }
+        let _ = fr.text(f, BODY, "${bill.price.to_u64()}", r.x + 52.0 * k, r.y + 24.0 * k, 18.0 * k, paint(if rich { GOLD.mul(1.4) } else { v3(0.55, 0.16, 0.10) }, 1.0))
+        let tag: str = match tie { .Partner => "+ add", .Result => "= makes", .Part => "part", .None => if mine { "carried" } else { "" } }
+        fr.text_right(f, BODY, tag, r.x + r.w - 8.0 * k, r.y + 26.0 * k, 15.0 * k, paint(if tie is .None { team_ui(.Jade).mul(1.2) } else { tie_color(tie) }, 1.0))
     }
 
     // What you carry.
@@ -184,6 +238,10 @@ pub fn draw_shop(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, shop: Shop, s
     for n in 0..sim.SLOTS {
         let r = shop_spot(sim.ITEMS + n, sw, sh, k)
         draw_slot(mut fr, f, w, seat, n, r.x, r.y, r.w, true)
+        let tie = tie_of(id, h.items[n].to_u64())
+        // The thing being looked at isn't its own partner, but a second one like it is.
+        let twin = shown < sim.ITEMS || shown != sim.ITEMS + n
+        if twin && tie is .Partner | .Part { fr.panel(r.x - 2.0 * k, r.y - 2.0 * k, r.w + 4.0 * k, r.h + 4.0 * k, tie_color(tie), 1.0, 8.0 * k, 2.0 * k, 0.0) }
         if shown == sim.ITEMS + n && shown != shop.at { fr.panel(r.x - 2.0 * k, r.y - 2.0 * k, r.w + 4.0 * k, r.h + 4.0 * k, BONE, 0.5, 8.0 * k, 1.2 * k, 0.0) }
         if shop.at == sim.ITEMS + n { fr.panel(r.x - 2.0 * k, r.y - 2.0 * k, r.w + 4.0 * k, r.h + 4.0 * k, GOLD.mul(1.4), 1.0, 8.0 * k, 1.6 * k, 0.0) }
         fr.text_mid(f, BODY, "${n + 1}", r.x + r.w * 0.5, r.y + r.h + 3.0 * k, 15.0 * k, paint(DIM.mul(1.5), 1.0))
@@ -194,7 +252,6 @@ pub fn draw_shop(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, shop: Shop, s
     let x = b.x
     let y = p.y + 58.0 * k
     fr.panel(x - 14.0 * k, y - 10.0 * k, 300.0 * k, 370.0 * k, v3(0.035, 0.031, 0.034), 0.95, 7.0 * k, 0.0, 0.0)
-    let id = if shown >= sim.ITEMS { h.items[shown - sim.ITEMS].to_u64() } else { shown }
     if id < sim.ITEMS {
         let d = sim.item_def(id)
         fr.icon(id, x, y, 56.0 * k)
@@ -202,21 +259,74 @@ pub fn draw_shop(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, shop: Shop, s
         let _ = fr.text(f, BODY, "${d.price.to_u64()} gold", x + 68.0 * k, y + 28.0 * k, 21.0 * k, paint(GOLD.mul(1.3), 1.0))
         // Stats two to a row.
         let lines = sim.stat_lines(d)
-        for n in 0..lines.len() { let _ = fr.text(f, BODY, lines[n], x + (n % 2).to_f32() * 138.0 * k, y + (66.0 + (n / 2).to_f32() * 23.0) * k, 20.0 * k, paint(BONE, 1.0)) }
-        let ly = y + (66.0 + ((lines.len() + 1) / 2).to_f32() * 23.0) * k
+        for n in 0..lines.len() { let _ = fr.text(f, BODY, lines[n], x + (n % 2).to_f32() * 138.0 * k, y + (64.0 + (n / 2).to_f32() * 21.0) * k, 19.0 * k, paint(BONE, 1.0)) }
+        let ly = y + (66.0 + ((lines.len() + 1) / 2).to_f32() * 21.0) * k
         if !(d.effect is .Plain) {
-            ly += 6.0 * k
-            if d.effect.active() { ly = fr.text_wrap(f, "Press F to use", x, ly, 18.0 * k, b.w, paint(GOLD.mul(1.4), 1.0)) }
-            ly = fr.text_wrap(f, sim.effect_text(d), x, ly, 18.0 * k, b.w, paint(tier_color(.Crafted).mix(BONE, 0.45), 1.0))
+            if d.effect.active() { ly = fr.text_wrap(f, "Press F to use", x, ly, 17.0 * k, b.w, paint(GOLD.mul(1.4), 1.0)) }
+            ly = fr.text_wrap(f, sim.effect_text(d), x, ly, 17.0 * k, b.w, paint(tier_color(.Crafted).mix(BONE, 0.45), 1.0)) + 2.0 * k
         }
-        ly += 6.0 * k
-        ly = fr.text_wrap(f, sim.item_blurb(id), x, ly, 17.0 * k, b.w, paint(DIM.mul(1.6), 1.0))
-        let _ = fr.text_wrap(f, if d.stacks() { "Stacks: carry as many as you like." } else { "One to a champion." }, x, ly + 4.0 * k, 16.0 * k, b.w, paint(DIM.mul(1.2), 1.0))
+        // Its recipes sit on the button: what it's made of for a great work, what it makes for the rest.
+        let ways = makes(id)
+        let p = sim.parts_of(id)
+        let rows = if ways.len() > 0 { ways.len() } else { 2 }
+        let top = shop_row(0, rows, sw, sh, k).y - 21.0 * k
+        // Its story, where there's room to tell it.
+        let from = ly + (if ways.len() > 0 && p[0] != sim.NO_ITEM { 22.0 * k } else { 0.0 })
+        let lines_of = (f.measure(BODY, sim.item_blurb(id), 16.0 * k) / (b.w * 0.88)).to_u64() + 1
+        if from + lines_of.to_f32() * 16.0 * 1.18 * k < top { let _ = fr.text_wrap(f, sim.item_blurb(id), x, from, 16.0 * k, b.w, paint(DIM.mul(1.6), 1.0)) }
+        if ways.len() > 0 {
+            if p[0] != sim.NO_ITEM { fr.text_fit(f, BODY, "Made from ${sim.item_name(p[0].to_u64())} + ${sim.item_name(p[1].to_u64())}", x, ly, 16.0 * k, b.w, paint(DIM.mul(1.9), 1.0)) }
+            let _ = fr.text(f, BODY, "Combine it with (click one)", x, top, 17.0 * k, paint(BONE, 1.0))
+            for n in 0..rows { fr.recipe(f, w, seat, id, ways[n], shop_row(n, rows, sw, sh, k), k) }
+        } else {
+            let _ = fr.text(f, BODY, "Made from these, and still does what they do", x, top, 16.0 * k, paint(BONE, 1.0))
+            for n in 0..2u64 {
+                let r = shop_row(n, rows, sw, sh, k)
+                let part = p[n].to_u64()
+                fr.panel(r.x, r.y, r.w, r.h, tie_color(.Part), 0.14, 5.0 * k, 0.0, 0.0)
+                fr.icon(part, r.x + 2.0 * k, r.y + 2.0 * k, 30.0 * k)
+                let _ = fr.text(f, BODY, sim.item_name(part), r.x + 42.0 * k, r.y + 7.0 * k, 17.0 * k, paint(BONE, 1.0))
+                fr.text_right(f, BODY, if carries(w, seat, part) { "carried" } else { "${w.bill(seat, part).price.to_u64()}" }, r.x + r.w - 8.0 * k, r.y + 8.0 * k, 16.0 * k, paint(if carries(w, seat, part) { tie_color(.Partner) } else { GOLD.mul(1.2) }, 1.0))
+            }
+        }
     }
     let (label, ready) = answer(w, seat, shown)
-    fr.panel(b.x, b.y, b.w, b.h, if ready { GOLD.mul(0.5) } else { v3(0.07, 0.06, 0.055) }, 1.0, 6.0 * k, 0.0, 0.5)
+    fr.panel(b.x, b.y, b.w, b.h, if ready && shown < sim.ITEMS { GOLD.mul(0.5) } else if ready { v3(0.17, 0.075, 0.055) } else { v3(0.07, 0.06, 0.055) }, 1.0, 6.0 * k, 0.0, 0.5)
     fr.text_mid(f, BODY, label, b.x + b.w * 0.5, b.y + 7.0 * k, 19.0 * k, paint(if ready { BONE } else { DIM.mul(1.6) }, 1.0))
     fr.text_mid(f, BODY, "Click to choose, again to trade     Or arrows, 1-6 and Return     W A S D still walks     B closes", p.x + 386.0 * k, p.y + p.h - 27.0 * k, 17.0 * k, paint(DIM.mul(1.7), 1.0))
+}
+
+priv fn tie_color(t: Tie) -> V3 { match t { .Result => GOLD.mul(1.5), .Partner => team_ui(.Jade).mul(1.3), _ => BONE.mul(0.7) } }
+
+priv fn carries(w: sim.World, seat: u64, id: u64) -> bool {
+    for s in w.heroes[seat].items { if s.to_u64() == id { return true } }
+    false
+}
+
+/// One recipe: what to add, what comes of it, and what is left to pay.
+priv fn Frame.recipe(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, id: u64, into: u64, r: Rect, k: f32) {
+    let add = sim.other_part(into, id).to_u64()
+    // A thing that goes with its own kind needs a second one.
+    let held: u64 = 0
+    for s in w.heroes[seat].items { if s.to_u64() == add { held += 1 } }
+    let have = held > (if add == id { 1 } else { 0 })
+    let bill = w.bill(seat, into)
+    let ready = w.deal(seat, into) is .Fine
+    fr.panel(r.x, r.y, r.w, r.h, GOLD, if ready { 0.26 } else { 0.10 }, 5.0 * k, 0.0, 0.0)
+    fr.text_mid(f, BODY, "+", r.x + 7.0 * k, r.y + 6.0 * k, 19.0 * k, paint(tie_color(.Partner), 1.0))
+    fr.icon(add, r.x + 15.0 * k, r.y + 2.0 * k, 30.0 * k)
+    fr.text_mid(f, BODY, "=", r.x + 55.0 * k, r.y + 6.0 * k, 19.0 * k, paint(tie_color(.Result), 1.0))
+    fr.icon(into, r.x + 65.0 * k, r.y + 2.0 * k, 30.0 * k)
+    fr.text_fit(f, BODY, sim.item_name(into), r.x + 102.0 * k, r.y + 1.0 * k, 17.0 * k, 122.0 * k, paint(BONE, 1.0))
+    fr.text_fit(f, BODY, if have { "${sim.item_name(add)}: carried" } else { "+ ${sim.item_name(add)}" }, r.x + 102.0 * k, r.y + 17.0 * k, 14.0 * k, 122.0 * k, paint(if have { tie_color(.Partner) } else { DIM.mul(1.9) }, 1.0))
+    fr.text_right(f, BODY, "${bill.price.to_u64()}", r.x + r.w - 6.0 * k, r.y + 8.0 * k, 18.0 * k, paint(if ready { GOLD.mul(1.5) } else { DIM.mul(1.7) }, 1.0))
+}
+
+/// Whole gold still needed, never rounded down to nothing.
+pub fn short_by(price: f32, gold: f32) -> u64 {
+    let gap = sim.fmax(price - gold, 0.0)
+    let whole = gap.to_u64()
+    if gap > whole.to_f32() { whole + 1 } else { whole }
 }
 
 /// What the button says about spot `at`, and whether pressing it does anything.
@@ -227,13 +337,15 @@ priv fn answer(w: sim.World, seat: u64, at: u64) -> (str, bool) {
         if !w.can_trade(seat) { return ("Too far from your fountain", false) }
         return ("Sell for ${sim.item_def(id.to_u64()).resale().to_u64()} gold", true)
     }
-    let price = sim.item_def(at).price
+    let bill = w.bill(seat, at)
+    let price = bill.price
     match w.deal(seat, at) {
-        .Fine => ("Buy for ${price.to_u64()} gold", true)
+        .Fine => (if bill.uses != 0 { "Combine for ${price.to_u64()} gold" } else { "Buy for ${price.to_u64()} gold" }, true)
         .Far => ("Too far from your fountain", false)
         .Twin => ("You already carry one", false)
         .SecondActive => ("Only one item with a key at a time", false)
+        .Invalid => ("Unknown item", false)
         .Full => ("No room. Sell something first", false)
-        .Poor => ("${(price - w.heroes[seat].gold + 0.99).to_u64()} gold short", false)
+        .Poor => ("${short_by(price, w.heroes[seat].gold)} gold short", false)
     }
 }

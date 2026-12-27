@@ -35,14 +35,22 @@ needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 | Shift / Space | guard / dash |
 | Q, E | skills |
 | R | fury art, once the fury bar is full |
+| 1, 2, 3 | after a new level: raise Q, E or R by a rank |
+| 4, 5 | at levels 5, 10 and 15: take the left or the right talent |
 | F | use the item that has a key |
 | B | the shop: browse anywhere, trade at your fountain or while fallen |
 | Tab / Esc | scores / pause; Backspace there leaves the match |
 | M | sound off and on; the pause screen sets music and effects |
+| G | on the pause screen: show or hide what each kill earns you |
 
 In the shop, point at things to read about them; click to choose and click again to trade. Arrows, 1 to 6
 and Return do the same, and W A S D still walks. There are twenty items and six slots. Basics stack,
 everything else is one to a champion, only one item with a key can be carried, and selling returns half.
+Two basics make a crafted good, and two crafted goods make a great work: choose anything to see what goes
+with it. Parts you carry count towards the price, and the result keeps all that they did.
+
+Melee champions dash further than ranged ones and come out of it at a sprint. A tower burns a champion
+harder with every shot in a row, so go in with your troops, and leave its reach when it takes aim at you.
 
 ## Champions
 

@@ -1,0 +1,164 @@
+/// Waves and towers: how many march, and what becomes of a champion who dives alone.
+/// `put_spear` lives in combat_tests.blood, `building` in rules_tests.blood.
+namespace sim
+
+/// A quiet world where seats 0 and 3 hold the same champion, `gap` metres from the foot of the other side's
+/// middle outer tower.
+priv fn dive(id: u8, gap: f32) -> World {
+    let w = World.new(7, [id, 1, 2, id, 1, 2], HEROES)
+    for h in 0..6u64 { w.heroes[h].bot = false }
+    w.next_wave = 100000.0
+    for seat in [0u64, 3u64] {
+        let at = w.units[tower_over(w, seat)].pos
+        let out = v2(80.0, 80.0).sub(at).norm()
+        w.units[w.heroes[seat].unit.ix.to_u64()].pos = at.add(out.mul(1.7 + 0.5 + gap))
+    }
+    move w
+}
+
+/// The tower that the champion in `seat` dives.
+priv fn tower_over(w: World, seat: u64) -> u64 { building(w, .Tower, w.heroes[seat].team.foe(), 1) }
+
+/// Seconds until the champion in `seat` falls while hacking at the tower, or 30.
+priv fn lasts(mut w: World, seat: u64) -> f32 {
+    let from = w.time
+    let t = tower_over(w, seat)
+    let i = w.heroes[seat].unit.ix.to_u64()
+    while w.time - from < 30.0 {
+        w.heroes[seat].orders = Orders { aim: w.units[t].pos.sub(w.units[i].pos).angle(), light: true }
+        w.step()
+        if w.units[i].act is .Dead { return w.time - from }
+    }
+    30.0
+}
+
+test "a lone new champion of any kind falls in seconds under an outer tower, and barely marks it" {
+    for id in 0..HEROES { for seat in [0u64, 3u64] {
+        let w = dive(id.to_u8(), 1.0)
+        let t = lasts(mut w, seat)
+        assert t > 3.0 && t < 7.5
+        let tower = w.units[tower_over(w, seat)]
+        assert tower.hp > tower.max_hp * 0.8
+    } }
+}
+
+test "a lone champion with a finished pack is in danger under an outer tower late in a match" {
+    for id in 0..HEROES { for late in 0..2u64 {
+        let w = dive(id.to_u8(), 1.0)
+        w.time = if late == 0 { 600.0 } else { 1200.0 }
+        w.heroes[0].level = if late == 0 { 11 } else { MAX_LEVEL }
+        // Mountain's Oath, Widow's Moon, and later Bramble Mail and Leech-Silk Wraps.
+        w.heroes[0].items = if late == 0 { [16, 14, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM] } else { [16, 14, 11, 6, NO_ITEM, NO_ITEM] }
+        w.refresh_hero(0)
+        assert lasts(mut w, 0) < 7.6
+    } }
+}
+
+test "a tower's shots grow while it holds one champion, up to a limit, and start again once they get away" {
+    let w = dive(2, 4.0)
+    let t = tower_over(w, 0)
+    let i = w.heroes[0].unit.ix.to_u64()
+    let shots: Vec<f32> = []
+    let hp = w.units[i].hp
+    for _ in 0..720u64 {
+        // Kept alive to see where the growth stops.
+        w.units[i].hp = w.units[i].max_hp
+        hp = w.units[i].hp
+        w.step()
+        if w.units[i].hp < hp - 1.0 { shots.push(hp - w.units[i].hp) }
+    }
+    let n = shots.len()
+    let most = HEAT_MAX.to_u64()
+    assert n > most + 2
+    for k in 1..most + 1 { assert shots[k] > shots[k - 1] * 1.1 }
+    assert fabs(shots[n - 1] - shots[n - 2]) < 3.0
+    assert w.units[t].hits == HEAT_MAX
+    w.units[i].pos = fountain(.Jade)
+    for _ in 0..12u64 { w.step() }
+    assert w.units[t].hits == 0
+}
+
+test "both sides' towers hurt the same champion alike" {
+    let w = dive(0, 4.0)
+    for _ in 0..270u64 { w.step() }
+    let a = w.units[w.heroes[0].unit.ix.to_u64()]
+    let b = w.units[w.heroes[3].unit.ix.to_u64()]
+    assert a.hp < a.max_hp * 0.7
+    assert fabs(a.hp - b.hp) < 2.0
+}
+
+test "a bot walks away from a tower that has taken aim, even with troops beside it" {
+    for seat in [0u64, 3u64] {
+        let w = dive(0, 4.0)
+        let i = w.heroes[seat].unit.ix.to_u64()
+        let t = tower_over(w, seat)
+        let at = w.units[i].pos
+        for n in 0..4u64 {
+            let s = put_spear(mut w, at.add(from_angle(n.to_f32() * 1.5).mul(1.5)))
+            w.units[s].team = w.heroes[seat].team
+        }
+        w.units[t].target = w.heroes[seat].unit
+        w.index()
+        let found: Vec<u64> = []
+        w.think_bot(seat, mut found)
+        let away = w.units[i].pos.sub(w.units[t].pos)
+        assert w.heroes[seat].orders.walk.dot(away) > 0.0
+    }
+}
+
+test "both sides' waves are twins, body for body, and face to face in the side lanes" {
+    let w = World.new(3, [0, 1, 2, 3, 4, 5], HEROES)
+    w.next_wave = DT * 0.5
+    w.step()
+    let jade: u64 = 0
+    for a in w.units {
+        if !a.alive || !a.kind.troop() || !(a.team is .Jade) { continue }
+        jade += 1
+        let twin = false
+        // Folding the map keeps the side lanes; the bent middle road is the same only turned about.
+        let there = if a.lane == 1 { mirror(a.pos) } else { v2(SIZEF - a.pos.y, SIZEF - a.pos.x) }
+        for b in w.units {
+            if b.alive && b.team is .Cinder && b.kind == a.kind && b.lane == a.lane && b.pos.dist(there) < 0.2 && b.hp == a.hp && b.power == a.power { twin = true }
+        }
+        assert twin
+        assert w.map.fits(a.pos, 0.45)
+    }
+    assert jade == LANES * 19
+    assert w.count(.Cinder, .Spear) == LANES * SPEARS && w.count(.Cinder, .Archer) == LANES * ARCHERS && w.count(.Cinder, .Captain) == LANES
+}
+
+test "a bot with a wave goes for the tower, from either side" {
+    let struck: [bool; 2] = [false, false]
+    for side in 0..2u64 {
+        let seat = side * 3
+        let w = dive(0, 1.0)
+        let i = w.heroes[seat].unit.ix.to_u64()
+        let t = tower_over(w, seat)
+        let at = w.units[i].pos
+        let out = at.sub(w.units[t].pos).norm()
+        let across = v2(0.0 - out.y, out.x)
+        for n in 0..5u64 {
+            let s = put_spear(mut w, at.add(out.mul(2.0)).add(across.mul(n.to_f32() - 2.0)))
+            w.units[s].team = w.heroes[seat].team
+        }
+        // One enemy soldier behind, a little further off than the tower.
+        let foe = put_spear(mut w, at.add(out.mul(5.0)))
+        w.units[foe].team = w.heroes[seat].team.foe()
+        w.index()
+        let found: Vec<u64> = []
+        w.think_bot(seat, mut found)
+        struck[side] = fabs(wrap_angle(w.heroes[seat].orders.aim - out.mul(0.0 - 1.0).angle())) < 0.1
+    }
+    assert struck[0] && struck[1]
+}
+
+test "each tower lost in a lane brings more captains down it, for either side" {
+    for t in 0..2u64 {
+        let w = World.new(3, [0, 1, 2, 3, 4, 5], HEROES)
+        assert w.captains(t, 1, 1) == 1 && w.captains(t, 1, 5) == 2
+        w.towers[1 - t] = 0xff & ~2u32
+        assert w.captains(t, 1, 1) == 2 && w.captains(1 - t, 1, 1) == 1 && w.captains(t, 0, 1) == 1
+        w.towers[1 - t] = 0xff & ~18u32
+        assert w.captains(t, 1, 1) == 4 && w.captains(1 - t, 1, 5) == 1
+    }
+}

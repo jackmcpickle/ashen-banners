@@ -35,7 +35,7 @@ priv fn luo_front(y: f32, z: f32) -> f32 {
 /// Below 0 inside the V of the undershirt.
 priv fn luo_throat_edge(p: scene.V3) -> f32 { hi((ab(p.z) - 0.40 * (p.y - 1.492)) * 0.92, 0.0 - p.x - 0.01) }
 
-fn luo_throat() -> Raw {
+fn luo_throat(skin: scene.V3) -> Raw {
     let m = solid(Room { lo: v(-0.02, 1.43, -0.10), hi: v(0.14, 1.66, 0.10), cell: 0.0028 }, { p =>
         let q = half(p)
         let d = blend(luo_trunk(p), seg(q, v(0.056, 1.530, 0.024), v(0.024, 1.548, 0.100), 0.0065, 0.006), 0.022)
@@ -43,7 +43,7 @@ fn luo_throat() -> Raw {
         // Its top goes in under the neck.
         hi(hi(d + 0.016 * step(1.560, 1.595, p.y), luo_throat_edge(p) - 0.02), hi(p.y - 1.60, 0.0 - p.x))
     })
-    m.paint({ s => Paint { col: shaded(LUO_SKIN, 0.22 * step(1.515, 1.550, s.p.y)).mul(1.0 - 0.15 * s.dent), mat: scene.SKIN } })
+    m.paint({ s => Paint { col: shaded(skin, 0.22 * step(1.515, 1.550, s.p.y)).mul(1.0 - 0.15 * s.dent), mat: scene.SKIN } })
     m.weigh({ s => luo_trunk_skin(s.p) })
     move m
 }
@@ -242,7 +242,7 @@ priv fn luo_arm(b: scene.V3) -> f32 {
     d = blend(d, seg(q, v(0.0, e - 0.100, 0.0), v(0.0, e - 0.262, 0.0), 0.0350, 0.0255), 0.03)
     blend(d, ball(q.sub(v(-0.030, e + 0.004, 0.002)), 0.012), 0.018)
 }
-fn luo_arm_and_fist() -> Raw {
+fn luo_arm_and_fist(skin: scene.V3) -> Raw {
     let f = Fist.new()
     let wrist = scene.luo_build().upper_arm + scene.luo_build().forearm
     let m = solid(Room { lo: v(-0.090, -0.740, -0.095), hi: v(0.095, -0.140, 0.095), cell: 0.0020 }, { q =>
@@ -253,7 +253,7 @@ fn luo_arm_and_fist() -> Raw {
     })
     m.paint({ s =>
         let q = s.p.add(v(0.0, wrist, 0.0)).mul(1.0 / LUO_HAND)
-        Paint { col: if q.y < 0.02 { f.flesh(LUO_SKIN, q, s) } else { LUO_SKIN.mul(1.0 - 0.50 * s.dent + 0.10 * s.edge) }, mat: scene.SKIN }
+        Paint { col: if q.y < 0.02 { f.flesh(skin, q, s) } else { skin.mul(1.0 - 0.50 * s.dent + 0.10 * s.edge) }, mat: scene.SKIN }
     })
     m.place(luo_place(scene.B_ARM_R + 1))
     m.weigh({ s => luo_arm_skin(s.p) })

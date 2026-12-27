@@ -137,7 +137,7 @@ test "each wave sends the same troops down every lane for both sides" {
     w.step()
     let n: [[u64; 3]; 2] = [[0, 0, 0], [0, 0, 0]]
     for u in w.units { if u.alive && u.kind.troop() { n[u.team.ix()][u.lane.to_u64()] += 1 } }
-    for t in 0..2u64 { for lane in 0..3u64 { assert n[t][lane] == 12 } }
+    for t in 0..2u64 { for lane in 0..3u64 { assert n[t][lane] == SPEARS + ARCHERS + 1 } }
 }
 
 @timeout(ms: 120000)
@@ -153,5 +153,273 @@ test "bot matches keep every number sane" {
             assert u.hp >= 0.0 && u.hp <= u.max_hp + 0.5
         }
         for h in w.heroes { assert h.gold >= 0.0 && h.fury >= 0.0 && h.fury <= 100.0 }
+    }
+}
+
+test "a bot hunts the nearest camp, on either half of the map" {
+    for side in 0..2u64 {
+        let w = World.new(5, [0, 1, 2, 3, 4, 5], HEROES)
+        // Between the third clearing on Jade's half and the last on Cinder's, nearer to its own side's.
+        let near: u64 = if side == 0 { 2 } else { 11 }
+        let far: u64 = if side == 0 { 11 } else { 2 }
+        for k in 0..12u64 { w.camps[k].wait = if k == near || k == far { 0.0 } else { 50.0 } }
+        let h: u64 = side * 3
+        let i = w.heroes[h].unit.ix.to_u64()
+        let to = w.camps[far].pos.sub(w.camps[near].pos)
+        w.heroes[h].level = 5
+        w.refresh_hero(h)
+        w.units[i].hp = w.units[i].max_hp
+        w.units[i].pos = nearest_open(w.map, w.camps[near].pos.add(to.mul(0.3)))
+        w.index()
+        let found: Vec<u64> = []
+        w.think_bot(h, mut found)
+        assert w.heroes[h].plan is .Hunt
+        assert w.heroes[h].path_goal.dist(w.camps[near].pos) < 0.1
+    }
+}
+
+test "a melee champion's dash goes further than a ranged one's, and ends in a sprint" {
+    let reach: [f32; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for id in 0..HEROES {
+        let w = arena(id.to_u8())
+        let from = v2(82.0, 81.4)
+        let i = put_hero(mut w, from)
+        let along = v2(102.0, 94.0).sub(BRIDGE).norm()
+        order(mut w, Orders { dash: true, walk: along })
+        while w.units[i].act is .Dash { w.step() }
+        reach[id] = w.units[i].pos.dist(from)
+        order(mut w, Orders { walk: along })
+        let quick = w.units[i].vel.length() / w.units[i].speed
+        assert fabs(quick - (if melee(id) { 1.0 + SPRINT } else { 1.0 })) < 0.01
+        steps(mut w, (SPRINT_T / DT).to_u64() + 2)
+        order(mut w, Orders { walk: along })
+        assert fabs(w.units[i].vel.length() / w.units[i].speed - 1.0) < 0.01
+    }
+    for a in 0..HEROES { for b in 0..HEROES { if melee(a) && !melee(b) { assert reach[a] > reach[b] + 2.0 } } }
+}
+
+test "a beast and a tower turn on whoever is nearest, from either side" {
+    for turned in 0..2u64 {
+        let w = World.new(9, [0, 1, 2, 3, 4, 5], HEROES)
+        for h in 0..6u64 { w.heroes[h].bot = false }
+        let i = match w.spawn(beast(.Serpent, 13, POOL, 0.0)) { .Some(k) => k, .None => 0 }
+        let back = if turned == 0 { 1.0f32 } else { 0.0f32 - 1.0f32 }
+        w.units[w.heroes[0].unit.ix.to_u64()].pos = POOL.add(v2(3.0 * back, 3.0 * back))
+        w.units[w.heroes[3].unit.ix.to_u64()].pos = POOL.sub(v2(4.0 * back, 4.0 * back))
+        w.index()
+        let found: Vec<u64> = []
+        for t in 0..15u64 {
+            w.tick = t
+            w.think_beast(i, mut found)
+        }
+        assert w.units[i].target == w.heroes[0].unit
+        w.near_first(POOL, 9.0, mut found)
+        for n in 1..found.len() { assert w.units[found[n - 1]].pos.dist(POOL) <= w.units[found[n]].pos.dist(POOL) }
+    }
+}
+
+test "one free slot cannot give the first army a wave of its own" {
+    let w = arena(0)
+    let filler = Unit { kind: .Wall, pos: v2(80.0, 80.0) }
+    while w.spawn(filler) is .Some(_) {}
+    w.units[MAX_UNITS - 1].alive = false
+    w.next_wave = DT * 0.5
+
+    w.step()
+
+    assert w.count(.Jade, .Captain) == w.count(.Cinder, .Captain)
+    assert w.wave == 0
+
+    let size = 2 * LANES * (SPEARS + ARCHERS + 1)
+    for k in MAX_UNITS - size..MAX_UNITS { w.units[k].alive = false }
+    w.step()
+    assert w.wave == 1
+    assert w.count(.Jade, .Captain) == LANES && w.count(.Cinder, .Captain) == LANES
+}
+
+/// What seat `h` was told it gained: how often, the gold and the experience.
+priv fn told(w: World, h: u8) -> (u64, f32, f32) {
+    let (n, gold, xp): (u64, f32, f32) = (0, 0.0, 0.0)
+    for e in w.events {
+        if !(e.what is .Gain) || e.hero != h { continue }
+        n += 1
+        gold += e.value
+        xp += e.xp
+    }
+    (n, gold, xp)
+}
+
+test "a death tells each champion what they really gained" {
+    let w = arena(0)
+    let _ = put_hero(mut w, v2(80.0, 80.0))
+    // An ally close by shares the experience, and one far off gets nothing.
+    w.units[w.heroes[1].unit.ix.to_u64()].pos = v2(78.0, 80.0)
+    let a = put_spear(mut w, v2(82.0, 80.0))
+    w.events.clear()
+    let _ = w.strike(a, Blow { hero: 0, ..KILL })
+    let (n, gold, xp) = told(w, 0)
+    assert n == 1 && gold == 11.0 && fabs(xp - 10.0 * 1.35 / 2.0) < 0.01
+    let (m, none, shared) = told(w, 1)
+    assert m == 1 && none == 0.0 && shared == xp
+    assert told(w, 2).0 == 0 && told(w, 3).0 == 0
+}
+
+test "experience gained is counted across levels, and only up to the last" {
+    let w = arena(0)
+    let _ = put_hero(mut w, v2(80.0, 80.0))
+    let kill = Blow { hero: 0, ..KILL }
+    w.heroes[0].xp = xp_need(1) - 5.0
+    let a = put_spear(mut w, v2(82.0, 80.0))
+    w.events.clear()
+    let _ = w.strike(a, kill)
+    assert w.heroes[0].level == 2 && fabs(told(w, 0).2 - 10.0) < 0.01
+    // Four short of the last level, only four count.
+    w.heroes[0].level = MAX_LEVEL - 1
+    w.heroes[0].xp = xp_need(MAX_LEVEL - 1) - 4.0
+    let b = put_spear(mut w, v2(82.0, 80.0))
+    w.events.clear()
+    let _ = w.strike(b, kill)
+    assert w.heroes[0].level == MAX_LEVEL && fabs(told(w, 0).2 - 4.0) < 0.01
+    let c = put_spear(mut w, v2(82.0, 80.0))
+    w.events.clear()
+    let _ = w.strike(c, kill)
+    let (n, gold, xp) = told(w, 0)
+    assert n == 1 && gold == 11.0 && xp == 0.0
+}
+
+test "a fallen tower tells everyone on the side it pays" {
+    let w = arena(0)
+    w.events.clear()
+    let _ = w.strike(building(w, .Tower, .Cinder, 0), Blow { hero: 0, ..KILL })
+    assert told(w, 0).1 == 340.0
+    assert told(w, 1).1 == 120.0 && told(w, 2).1 == 120.0
+    assert told(w, 3).0 == 0
+}
+
+test "clearing the first enemy wave in one lane pays the same on both sides" {
+    let w = arena(0)
+    w.next_wave = DT * 0.5
+    w.step()
+    w.events.clear()
+
+    for seat in [0u64, 3u64] {
+        let team = w.heroes[seat].team
+        let purse = w.heroes[seat].gold
+        for i in 0..MAX_UNITS {
+            let u = w.units[i]
+            if u.alive && u.kind.troop() && u.lane == 1 && u.team == team.foe() {
+                let _ = w.strike(i, Blow { team, hero: seat.to_u8(), ..KILL })
+            }
+        }
+
+        // Twelve spears, six archers and a captain, with no allies nearby to share experience.
+        let (n, gold, xp) = told(w, seat.to_u8())
+        assert n == 19 && fabs(gold - 246.0) < 0.01 && xp == 224.0
+        assert fabs(w.heroes[seat].gold - purse - 246.0) < 0.01
+        assert w.heroes[seat].level == 2 && w.heroes[seat].xp == 94.0
+    }
+}
+
+test "after 33 minutes towers and citadels weaken faster but champions do not" {
+    let w = arena(0)
+    let tower = building(w, .Tower, .Cinder, 0)
+    let keep = building(w, .Citadel, .Cinder, 0)
+    let blow = Blow { damage: 80.0, ..KILL }
+    w.towers[1] = 0x3f
+
+    for target in [tower, keep] {
+        w.time = 1920.0
+        let before = w.strike(target, blow)
+        w.time = 1980.0
+        let at = w.strike(target, blow)
+        w.time = 2040.0
+        let after = w.strike(target, blow)
+
+        assert at == 240.0
+        assert after - at > at - before
+    }
+    assert w.strike(w.heroes[3].unit.ix.to_u64(), blow) == 80.0
+}
+
+test "falling costs more time late in a match, but never more than half a minute more" {
+    let wait: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let at: [f32; 4] = [600.0, 1800.0, 2100.0, 9000.0]
+    for n in 0..4u64 {
+        let w = arena(0)
+        w.time = at[n]
+        let _ = w.strike(w.heroes[3].unit.ix.to_u64(), KILL)
+        wait[n] = w.heroes[3].respawn
+    }
+    assert wait[0] == wait[1] && wait[2] == wait[1] + 15.0 && wait[3] == wait[1] + 30.0
+}
+
+test "a bot always heads for a point it can walk straight to" {
+    let turns: u64 = 0
+    for seat in [0u64, 5u64] {
+        let w = World.new(7, [0, 1, 2, 3, 4, 5], HEROES)
+        let c: u64 = if seat == 0 { 0 } else { 6 }
+        for k in 0..14u64 { w.camps[k].wait = if k == c { 0.0 } else { 50.0 } }
+        w.heroes[seat].level = 5
+        w.refresh_hero(seat)
+        let i = w.heroes[seat].unit.ix.to_u64()
+        w.units[i].hp = w.units[i].max_hp
+        let found: Vec<u64> = []
+        // About the corner where a side lane meets the way to its first camp. One used to tick this corner off a
+        // stride too soon and run at the rock behind it.
+        for y in 0..24u64 { for x in 0..24u64 {
+            let p = v2(22.0 + x.to_f32() * 0.17, 58.2 + y.to_f32() * 0.17)
+            let from = if seat == 0 { p } else { mirror(p) }
+            if !w.map.fits(from, 0.45) { continue }
+            w.units[i].pos = from
+            w.heroes[seat].think = 0.0
+            w.heroes[seat].path_t = 0.0
+            w.index()
+            w.think_bot(seat, mut found)
+            let n = w.heroes[seat].path.len()
+            assert w.heroes[seat].plan is .Hunt && n > 0
+            let next = w.heroes[seat].path[n - 1]
+            if n > 1 { turns += 1 }
+            // The next cell or two can be slid to along a wall; anything further must be in plain sight.
+            assert clear_line(w.map, from, next) || from.dist(next) < 2.0
+        } }
+    }
+    assert turns > 100
+}
+
+test "side-lane champions start on their own lane's side of the fountain" {
+    for lane in [0u64, 2u64] {
+        // Folding the map swaps the sides and keeps the lanes.
+        let a = hero_spawn(.Jade, lane)
+        assert hero_spawn(.Cinder, lane).dist(v2(SIZEF - a.y, SIZEF - a.x)) < 0.01
+    }
+}
+
+test "from the corner where one used to jam, a bot makes the turn first and then arrives" {
+    // The measured spot, the safe turn beside it, and the open stretch behind the rock.
+    let from = v2(23.921, 59.003)
+    let turn = v2(24.5, 59.5)
+    let beyond = v2(33.5, 58.5)
+    for seat in [0u64, 5u64] {
+        let c: u64 = if seat == 0 { 0 } else { 6 }
+        let w = World.new(7, [0, 1, 2, 3, 4, 5], HEROES)
+        for h in 0..6u64 { w.heroes[h].bot = h == seat }
+        w.next_wave = 100000.0
+        w.heroes[seat].level = 5
+        w.refresh_hero(seat)
+        let i = w.heroes[seat].unit.ix.to_u64()
+        w.units[i].hp = w.units[i].max_hp
+        w.units[i].pos = if seat == 0 { from } else { mirror(from) }
+        let there = false
+        while !there && w.time < 6.0 {
+            for k in 0..14u64 { w.camps[k].wait = if k == c { 0.0 } else { 50.0 } }
+            w.step()
+            if w.tick == 1 && seat == 0 {
+                assert w.heroes[0].plan is .Hunt && w.heroes[0].path_goal.dist(w.camps[0].pos) < 0.1
+                let walk = w.heroes[0].orders.walk
+                assert walk.dot(turn.sub(from).norm()) > 0.99 && walk.dot(turn.sub(from).norm()) > walk.dot(beyond.sub(from).norm())
+            }
+            there = w.units[i].pos.dist(w.camps[c].pos) < 3.0
+        }
+        assert there
     }
 }

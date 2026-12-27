@@ -1,10 +1,11 @@
 /// `blood run --release tools.sculpt.gu.main -- draft OUT.abm`, then `show IN.abm OUT.png VIEW LEVEL gu.png`.
 namespace tools.sculpt
 
-const GU_PARTS: u64 = 44
+const GU_PARTS: u64 = 46
 
 fn gu_part(k: u64) -> Raw {
     if k < 4 { return gu_head_part(k) }
+    if k >= 44 { return gu_gaze(k == 45) }
     if k == 43 { return gu_boot_gold() }
     if k == 42 { return gu_sleeve(4) }
     if k >= 36 { return gu_strip(k - 36) }
@@ -56,6 +57,9 @@ fn gu_poses() -> Vec<Vec<scene.Mat>> {
         if k < 4 || k % 2 == 0 { out.push(gu_settled(all[k], v(0.0, 0.0, 0.0))) }
         if k < 4 || k % 2 == 1 { out.push(gu_settled(all[k], v(-5.0, 1.0, 3.0))) }
     }
+    out.push(looking(out[0], scene.GU_EYES, 0.0, 1.0))
+    out.push(looking(out[0], scene.GU_EYES, 0.0, -1.0))
+    out.push(looking(out[0], scene.GU_EYES, 1.0, 0.0))
     move out
 }
 
@@ -63,8 +67,7 @@ fn gu_poses() -> Vec<Vec<scene.Mat>> {
 fn gu_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let which: Vec<u64> = [k for k in 0..GU_PARTS]
     let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(gu_part(k), 1.0) })
-    let poses: Vec<Vec<scene.Mat>> = []
-    if !quick { poses = gu_poses() }
+    let poses = if quick { eye_poses(scene.GU_EYES) } else { gu_poses() }
     let bytes = pack(dress("gu", pieces, poses, Plan { counts: [42500, 11000, 4000, 0] }, texels)?)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
     std.sys.Fs.write(path, bytes)?

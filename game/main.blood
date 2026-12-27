@@ -18,7 +18,10 @@
 ///                     the scene, and nothing stays in tile memory. The picture should be the same. Works in play too
 ///   ASHEN_LOG=1       while playing, print frames that came late and why, and a summary every ten seconds
 ///   ASHEN_ITEM=n      what the shop screen has chosen: 0..19 an item, 20..25 a slot
+///   ASHEN_LEARN=1     capture with skill points and a talent waiting to be spent
+///   ASHEN_PACK=0,1,6  what you carry in a capture, by item number
 ///   ASHEN_MUTE=1      start with the sound off
+///   ASHEN_GAINS=0     start with what kills earn you hidden
 namespace game
 
 @derive(Copy, Eq)
@@ -101,6 +104,12 @@ priv fn pull(keys: u64, plus: u64, minus: u64) -> f32 {
     (if keys & plus != 0 { 1.0 } else { 0.0 }) - (if keys & minus != 0 { 1.0 } else { 0.0 })
 }
 
+/// The number key pressed, 1 to 5: the first three raise a skill, the others take a talent.
+priv fn learn_key(i: Input) -> u8 {
+    for n in 0..5u64 { if i.hit(KEY_1 << n.to_u32()) { return n.to_u8() + 1 } }
+    0
+}
+
 /// Turns keys and mouse into the same orders the bots give.
 priv fn orders_from(i: Input, yaw: f32, shopping: bool) -> sim.Orders {
     // In the shop the arrows choose goods and the clicks buy them.
@@ -116,7 +125,7 @@ priv fn orders_from(i: Input, yaw: f32, shopping: bool) -> sim.Orders {
         walk, aim: if walk.len2() > 0.01 { walk.angle() } else { yaw },
         light: !shopping && i.hit(KEY_LEFT_CLICK), heavy: !shopping && i.hit(KEY_RIGHT_CLICK), guard: i.on(KEY_SHIFT), dash: i.hit(KEY_SPACE),
         skill: if i.hit(KEY_R) { 3 } else if i.hit(KEY_E) { 2 } else if i.hit(KEY_Q) { 1 } else { 0 },
-        use_item: i.hit(KEY_F),
+        use_item: i.hit(KEY_F), learn: if shopping { 0 } else { learn_key(i) },
     }
 }
 
@@ -155,6 +164,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
     load_scenery()?
     let stage = scene.Stage.new(move ground, move fonts)
     stage.frame.flatten_small()
+    stage.show_gains = env_num("ASHEN_GAINS", 1.0) > 0.0
     upload_map(w, side)
 
     if shot is .Some(path) {
@@ -246,7 +256,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
                 held = sim.Orders {
                     light: held.light || now.light, heavy: held.heavy || now.heavy, dash: held.dash || now.dash,
                     skill: std.num.max(held.skill, now.skill), use_item: held.use_item || now.use_item,
-                    buy: std.num.max(held.buy, now.buy), sell: std.num.max(held.sell, now.sell), ..now
+                    learn: if now.learn > 0 { now.learn } else { held.learn }, buy: std.num.max(held.buy, now.buy), sell: std.num.max(held.sell, now.sell), ..now
                 }
                 debt = sim.fmin(debt + dt, 0.1)
                 while debt >= sim.DT {
@@ -294,8 +304,12 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
             .Pause => {
                 stage.follow(w, seat, yaw, pitch, dist, 1.0, false)
                 stage.world(w, seat, 1.0)
-                scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, k)
+                scene.draw_pause(mut stage.frame, stage.fonts, stage.show_gains, sw, sh, k)
                 volumes.draw(mut stage, sw, sh, k)
+                if input.hit(KEY_G) {
+                    stage.show_gains = !stage.show_gains
+                    director.ui(sound.UI_MOVE)
+                }
                 if input.hit(KEY_ESC) || input.hit(KEY_LEFT_CLICK) {
                     screen = .Play
                     director.pause(false)
@@ -467,10 +481,25 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         stage.world(w, seat, 1.0)
         if what == "end" { scene.draw_end(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
         else if what == "pause" {
-            scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, 1.0)
+            scene.draw_pause(mut stage.frame, stage.fonts, stage.show_gains, sw, sh, 1.0)
             Volumes {}.draw(mut stage, sw, sh, 1.0)
         }
         else {
+            if env_num("ASHEN_LEARN", 0.0) > 0.0 {
+                w.heroes[seat].level = 6
+                w.heroes[seat].points = 2
+                w.heroes[seat].ranks = [3, 2, 1]
+                w.heroes[seat].talents = [0, 0, 0]
+            }
+            if std.sys.Env.var("ASHEN_PACK") is .Some(pack) {
+                let k: u64 = 0
+                w.heroes[seat].items = [sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM]
+                for part in pack.split(",") {
+                    let n = std.num.parse_u64(part) ?? sim.ITEMS
+                    if k < sim.SLOTS && n < sim.ITEMS { w.heroes[seat].items[k] = n.to_u8() }
+                    k += 1
+                }
+            }
             stage.labels(w, seat, 1.0, sw, sh, 1.0)
             scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0)
             scene.draw_minimap(mut stage.frame, w, seat, sw, sh, 1.0, yaw)

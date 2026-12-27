@@ -68,9 +68,38 @@ pub struct Chip {
 @derive(Copy)
 pub struct Popup { pos: V3, t: f32, value: u64, crit: bool }
 
-pub struct Effects { sparks: Vec<Spark>, chips: Vec<Chip>, popups: Vec<Popup>, waters: Waters, magic: Magic, rng: sim.Rng, beat: u64, shake: f32 }
+/// What a kill paid the player, rising from the fallen. Soldiers who fall together share one.
+@derive(Copy)
+pub struct Gain {
+    pos: V3
+    gold: f32
+    xp: f32
+    /// For a champion, a building or a boss: larger, and never shared.
+    big: bool
+    t: f32 = 0.0
+    /// Time since something was last added.
+    since: f32 = 0.0
+}
 
-pub fn Effects.new() -> Effects { Effects { sparks: [], chips: [], popups: [], waters: Waters.new(), magic: Magic.new(), rng: sim.Rng.new(99), beat: 0, shake: 0.0 } }
+/// How long a gain stays after the last addition.
+pub fn Gain.life(g: Gain) -> f32 { if g.big { 2.6 } else { 1.5 } }
+
+/// Adds `n` to the gain it belongs with, or starts another.
+pub fn collect(mut gains: Vec<Gain>, n: Gain) {
+    for g in mut gains {
+        // A long slaughter pays in instalments, so that no sum grows for ever.
+        if g.big || n.big || g.t > 1.5 || g.since > 0.5 || g.pos.sub(n.pos).length() > 9.0 { continue }
+        g.gold += n.gold
+        g.xp += n.xp
+        g.since = 0.0
+        return
+    }
+    gains.push(n)
+}
+
+pub struct Effects { sparks: Vec<Spark>, chips: Vec<Chip>, popups: Vec<Popup>, gains: Vec<Gain>, waters: Waters, magic: Magic, rng: sim.Rng, beat: u64, shake: f32 }
+
+pub fn Effects.new() -> Effects { Effects { sparks: [], chips: [], popups: [], gains: [], waters: Waters.new(), magic: Magic.new(), rng: sim.Rng.new(99), beat: 0, shake: 0.0 } }
 
 /// The colour of each champion's blade trails and spells.
 pub fn hero_glow(id: u64) -> V3 {
@@ -207,6 +236,7 @@ pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
                     e.shake = sim.fmax(e.shake, 0.3)
                 }
             }
+            .Gain => if own { collect(mut e.gains, Gain { pos: at.add(v3(0.0, if ev.ix == 1 { 2.0 } else { 1.2 }, 0.0)), gold: ev.value, xp: ev.xp, big: ev.ix == 1 }) }
             .Swing => e.swing_trail(lift(ev.pos, g.at(ev.pos)), id, ev, glow)
             .Land => {
                 if id < 6 {
@@ -498,6 +528,12 @@ pub fn Effects.step(mut e: Effects, g: Ground, dt: f32) {
         e.popups[k].pos.y += dt * 1.6
         if e.popups[k].t > 0.7 { swap_out(mut e.popups, k) } else { k += 1 }
     }
+    for n in mut e.gains {
+        n.t += dt
+        n.since += dt
+        n.pos.y += dt * 0.6
+    }
+    e.gains.retain(|g| g.since < g.life())
     e.shake = sim.fmax(e.shake - dt * 1.1, 0.0)
 }
 
