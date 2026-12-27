@@ -320,7 +320,7 @@ test "clearing the first enemy wave in one lane pays the same on both sides" {
     }
 }
 
-test "after 35 minutes towers and citadels weaken faster but champions do not" {
+test "after 33 minutes towers and citadels weaken faster but champions do not" {
     let w = arena(0)
     let tower = building(w, .Tower, .Cinder, 0)
     let keep = building(w, .Citadel, .Cinder, 0)
@@ -328,14 +328,14 @@ test "after 35 minutes towers and citadels weaken faster but champions do not" {
     w.towers[1] = 0x3f
 
     for target in [tower, keep] {
-        w.time = 2040.0
+        w.time = 1920.0
         let before = w.strike(target, blow)
-        w.time = 2100.0
+        w.time = 1980.0
         let at = w.strike(target, blow)
-        w.time = 2160.0
+        w.time = 2040.0
         let after = w.strike(target, blow)
 
-        assert at == 280.0
+        assert at == 240.0
         assert after - at > at - before
     }
     assert w.strike(w.heroes[3].unit.ix.to_u64(), blow) == 80.0
