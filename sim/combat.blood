@@ -18,6 +18,8 @@ pub struct Blow {
     burn: f32 = 0.0
     leech: f32 = 0.0
     via: Via = Via.Attack
+    /// An ordinary blow of a chain, which sturdy bodies shrug off until the striker has grown.
+    light: bool = false
 }
 
 /// How well a school bites into a hide.
@@ -94,7 +96,7 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
             w.units[i].burn = burn
             w.units[i].burn_t = 3.0
         }
-        w.units[i].poise += b.impact
+        w.units[i].poise += b.impact * w.footing(b, t)
         // The fury art and a boss's bulk can't be interrupted.
         let steady = (t.act is .Skill && t.act_ix == 3) || t.kind.boss()
         if w.units[i].poise >= t.max_poise && !steady {
@@ -168,6 +170,17 @@ priv fn learned(level: u32, xp: f32) -> f32 {
     all
 }
 
+/// What felling champion `h` pays `team`: more the higher their level, and more again for a side whose champions are
+/// below it, so that a side that is behind has a way back.
+pub fn World.scalp(w: World, h: u64, team: Team) -> (f32, f32) {
+    let sum: f32 = 0.0
+    let n: f32 = 0.0
+    for o in w.heroes { if o.team == team { sum += o.level.to_f32(); n += 1.0 } }
+    let level = w.heroes[h].level.to_f32()
+    let k = if n > 0.0 { clampf(1.0 + (level - sum / n) * 0.1, 0.5, 2.0) } else { 1.0 }
+    (240.0 * k, (90.0 + level * 12.0) * k)
+}
+
 /// Everything that follows from a death: pay, credit, towers, secrets, victory.
 priv fn World.fell(mut w: World, i: u64, b: Blow) {
     let t = w.units[i]
@@ -178,7 +191,7 @@ priv fn World.fell(mut w: World, i: u64, b: Blow) {
     w.emit(Event { what: .Death, pos: t.pos, dir: t.pos.sub(b.origin).angle(), hero: killer, team: t.team, ix: if t.kind.fixed() { 1 } else { 0 }, size: t.radius / 0.45 })
 
     let (gold, xp): (f32, f32) = if t.tier != NO_TIER { camp_pay(t) } else { match t.kind {
-        .Hero => (240.0, 90.0 + w.heroes[t.hero.to_u64()].level.to_f32() * 12.0), .Spear => (11.0, 10.0), .Archer => (13.0, 12.0), .Captain => (36.0, 32.0)
+        .Hero => w.scalp(t.hero.to_u64(), b.team), .Spear => (11.0, 10.0), .Archer => (13.0, 12.0), .Captain => (36.0, 32.0)
         .Sleeper => (450.0, 450.0), .Serpent => (260.0, 260.0)
         .Tower => (220.0, 130.0), _ => (30.0, 30.0)
     } }
@@ -256,6 +269,26 @@ priv fn World.fell(mut w: World, i: u64, b: Blow) {
     }
 }
 
+/// Whether a unit is in the middle of an ordinary light blow. The last of a chain is not one.
+priv fn World.lightly(w: World, u: Unit) -> bool {
+    u.act is .Light && u.hero != NO_HERO && u.act_ix + 1 < chain_len(w.heroes[u.hero.to_u64()].id.to_u64())
+}
+
+/// How hard a champion's blow is on the feet of a soldier or a beast. Heavy attacks, the last blow of a chain and
+/// skills throw them from the first level. Ordinary light blows are shrugged off at first and come to stagger the
+/// ranks by level `LIGHT_FULL`, captains by `LIGHT_CAPTAIN`, and beasts once the champion has outgrown them.
+pub const LIGHT_FULL: u32 = 9
+pub const LIGHT_CAPTAIN: u32 = 18
+const THROW: f32 = 4.0
+pub fn World.footing(w: World, b: Blow, t: Unit) -> f32 {
+    if b.hero == NO_HERO || t.kind.boss() || !(t.kind.troop() || t.kind.beast()) { return 1.0 }
+    if !b.light { return THROW }
+    let level = w.heroes[b.hero.to_u64()].level.to_f32()
+    let part = if t.kind.beast() { (level - t.level.to_f32()) / 8.0 }
+        else { (level - 1.0) / ((if t.kind is .Captain { LIGHT_CAPTAIN } else { LIGHT_FULL }) - 1).to_f32() }
+    mix(1.0, THROW, clampf(part, 0.0, 1.0))
+}
+
 /// Lands one hit of `m` from unit `i` on everyone its shape covers.
 pub fn World.land(mut w: World, i: u64, m: Move) {
     let u = w.units[i]
@@ -267,6 +300,7 @@ pub fn World.land(mut w: World, i: u64, m: Move) {
         from, team: u.team, hero: u.hero, origin: u.pos, damage: base * m.mult, school: m.school, impact: m.impact,
         lift: m.lift, shove: m.shove, slow: m.slow, stun: m.stun, burn: m.burn, leech: m.leech,
         via: if special { .Skill } else { .Attack },
+        light: w.lightly(u),
     }
     match m.shape {
         .Arc | .Ring | .Rush => {
@@ -291,7 +325,7 @@ pub fn World.land(mut w: World, i: u64, m: Move) {
                 w.shots.push(Shot {
                     pos: u.pos.add(dir.mul(0.8)), dir, speed, life: m.range / speed, team: u.team, from, hero: u.hero,
                     damage: base * m.mult, school: m.school, impact: m.impact, pierce: m.pierce, kind: m.shot, slow: m.slow,
-                    radius: if m.shot is .Lance | .Ember { 1.0 } else { 0.6 }, via: if special { .Skill } else { .Attack },
+                    radius: if m.shot is .Lance | .Ember { 1.0 } else { 0.6 }, light: w.lightly(u), via: if special { .Skill } else { .Attack },
                 })
             }
             w.emit(Event { what: .Shot, pos: u.pos, dir: u.facing, hero: u.hero, team: u.team })
@@ -347,7 +381,7 @@ pub fn World.step_shots(mut w: World) {
             for t in found {
                 let body = w.ref_of(t)
                 if gone || s.passed(body) || !w.hostile(s.team, t) { continue }
-                let _ = w.strike(t, Blow { from: s.from, team: s.team, hero: s.hero, origin: s.pos.sub(s.dir), damage: s.damage, school: s.school, impact: s.impact, shove: 3.0, slow: s.slow, via: s.via })
+                let _ = w.strike(t, Blow { from: s.from, team: s.team, hero: s.hero, origin: s.pos.sub(s.dir), damage: s.damage, school: s.school, impact: s.impact, shove: 3.0, slow: s.slow, via: s.via, light: s.light })
                 if w.shots[k].pierce == 0 || w.units[t].kind.fixed() { gone = true } else {
                     let left = w.shots[k].pierce - 1
                     w.shots[k].pierce = left

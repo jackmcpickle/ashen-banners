@@ -147,6 +147,8 @@ priv fn World.route(mut w: World, h: u64, i: u64, goal: V2) -> V2 {
         let n = w.heroes[h].path.len()
         let d = w.heroes[h].path[n - 1].dist(pos)
         if d >= 0.9 || (d > 0.25 && n > 1 && !clear_line(w.map, pos, w.heroes[h].path[n - 2])) { break }
+        // Standing on it with the next stretch still shut: this way leads nowhere, so look for another at once.
+        if n > 1 && !clear_line(w.map, pos, w.heroes[h].path[n - 2]) { w.heroes[h].path_t = 0.0 }
         w.heroes[h].path.truncate(n - 1)
     }
     let n = w.heroes[h].path.len()
@@ -277,6 +279,8 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     }
     // Under an enemy tower without troops to soak it is no place to be.
     let danger = tower is .Some(_) && troops < 3 && !(w.warpath[team.ix()] > 0.0 && friends > 1)
+    // Once out of its reach the bot waits a moment for company, or it would walk in and out again.
+    w.heroes[h].wary_t = if danger { 2.5 } else { fmax(w.heroes[h].wary_t - 0.16, 0.0) }
 
     if life < 0.30 || (w.heroes[h].plan is .Retreat && life < 0.92) {
         w.heroes[h].plan = .Retreat
@@ -373,9 +377,15 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     w.heroes[h].plan = if hunting { .Hunt } else { .March }
     if danger { goal = citadel_pos(team) }
     // Go home to spend a fat purse when nothing is happening.
-    if foe_heroes == 0 && w.errand_ready(h) { goal = base }
+    if foe_heroes == 0 && w.errand_ready(h) {
+        goal = base
+        hunting = false
+        w.heroes[h].prey = NO_PREY
+        w.heroes[h].plan = .March
+    }
     let hold: f32 = if hunting || goal.dist(base) < 1.0 { 1.0 } else { 2.5 }
-    if u.pos.dist(goal) > hold {
+    let waits = !danger && !hunting && w.heroes[h].wary_t > 0.0 && goal.dist(base) > 1.0
+    if u.pos.dist(goal) > hold && !waits {
         o.walk = w.route(h, i, goal)
         o.aim = if o.walk.len2() > 0.01 { o.walk.angle() } else { o.aim }
     }

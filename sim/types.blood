@@ -130,6 +130,7 @@ pub struct Shot {
     kind: ShotKind = ShotKind.Arrow
     slow: f32 = 0.0
     via: Via = Via.Attack
+    light: bool = false
 }
 
 /// Ground that keeps hurting (or healing) whoever stands in it.
