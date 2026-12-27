@@ -229,9 +229,9 @@ test "a troop knocked against the wall beside a gate finds its own way through" 
 priv fn check_tower_clearance(team: Team) {
     for t in 0..2u64 { for slot in 0..8u64 {
         let w = arena(0)
-        w.next_wave = 100000.0
-        for u in mut w.units { if u.alive && u.kind is .Citadel { u.alive = false } }
-        let at = tower_pos(if t == 0 { .Jade } else { .Cinder }, slot)
+        let owner: Team = if t == 0 { .Jade } else { .Cinder }
+        for u in mut w.units { if !(u.kind is .Tower) { u.alive = false } }
+        let at = tower_pos(owner, slot)
         let sent: Vec<u64> = []
         for lane in 0..LANES {
             if slot < 6 && lane != slot % 3 { continue }
@@ -242,9 +242,19 @@ priv fn check_tower_clearance(team: Team) {
             }
         }
         assert sent.len() >= 8
-        // Keep every tower friendly so the troops walk past instead of stopping to attack.
-        for i in 0..MAX_UNITS { if w.units[i].kind is .Tower { w.units[i].team = team } else if !(w.units[i].kind.troop()) { w.units[i].alive = false } }
-        for _ in 0..240u64 { w.step() }
+        // Friendly troops march normally. At enemy towers use the movement-only step
+        // and the same lane field, or the soldiers stop to attack.
+        if owner != team { w.winner = .Some(team) }
+        for _ in 0..240u64 {
+            if owner != team {
+                w.index()
+                for i in sent {
+                    let u = w.units[i]
+                    w.units[i].vel = w.fields[team.ix() * LANES + u.lane.to_u64()].dir(u.pos).mul(u.speed)
+                }
+            }
+            w.step()
+        }
         for i in sent { assert w.units[i].pos.dist(at) > 6.0 }
     } }
 }
