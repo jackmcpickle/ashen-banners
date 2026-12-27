@@ -61,21 +61,23 @@ test "a rank makes a skill stronger and quicker, and leaves its reach alone" {
 
 test "every talent has a name, says what it does and does it" {
     let names: Vec<str> = []
-    for id in 0..HEROES { for tier in 0..TALENTS { for side in 0..2u64 {
-        let name = talent_name(id, tier, side)
-        assert !names.contains(name)
-        names.push(name)
-        let d = talent_def(id, tier, side)
-        assert talent_text(d).len() > 0 && !d.effect.active() && !(d.effect is .Surge | .Stand)
-        let w = pupil(id, (tier.to_u32() + 1) * TALENT_EVERY)
-        for _ in 0..tier { w.learn(0, 4) }
-        let plain = w.kit(0)
-        let power = w.effect(0, d.effect)
-        w.learn(0, side.to_u8() + 4)
-        assert w.heroes[0].talents[tier] == side.to_u8() + 1
-        assert d.effect is .Plain || fabs(w.effect(0, d.effect) - power - d.amount) < 0.0001
-        assert w.kit(0).hp == plain.hp + d.hp && w.kit(0).power == plain.power + d.power && w.kit(0).spirit == plain.spirit + d.spirit
-    } } }
+    for id in 0..HEROES { for side in 0..2u64 {
+        let w = pupil(id, TALENT_EVERY)
+        for tier in 0..TALENTS {
+            while w.heroes[0].level < (tier.to_u32() + 1) * TALENT_EVERY { w.give_xp(0, xp_need(w.heroes[0].level)) }
+            let name = talent_name(id, tier, side)
+            assert !names.contains(name)
+            names.push(name)
+            let d = talent_def(id, tier, side)
+            assert talent_text(d).len() > 0 && !d.effect.active() && !(d.effect is .Surge | .Stand)
+            let plain = w.kit(0)
+            let power = w.effect(0, d.effect)
+            w.learn(0, side.to_u8() + 4)
+            assert w.heroes[0].talents[tier] == side.to_u8() + 1
+            assert d.effect is .Plain || fabs(w.effect(0, d.effect) - power - d.amount) < 0.0001
+            assert w.kit(0).hp == plain.hp + d.hp && w.kit(0).power == plain.power + d.power && w.kit(0).spirit == plain.spirit + d.spirit
+        }
+    } }
     assert names.len() == 36
 }
 
