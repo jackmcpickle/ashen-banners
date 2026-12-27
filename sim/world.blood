@@ -3,7 +3,7 @@ namespace sim
 
 pub const DT: f32 = 0.016666668
 pub const MAX_UNITS: u64 = 560
-pub const MAX_LEVEL: u32 = 15
+pub const MAX_LEVEL: u32 = 30
 pub const WAVE_EVERY: f32 = 28.0
 /// Who marches in every wave down each lane, besides the captains.
 pub const SPEARS: u64 = 12
@@ -45,7 +45,7 @@ pub struct Hero {
     ranks: [u8; 3]
     points: u8 = 0
     /// For each tier 1 or 2, the talent taken; 0 while none is.
-    talents: [u8; 3]
+    talents: [u8; 6]
     /// Seconds until the item with a key, a last stand and a surge can happen again.
     item_cool: f32 = 0.0
     stand_cool: f32 = 0.0
@@ -72,7 +72,17 @@ pub const SLEEPER_CAMP: u64 = 4 * CAMPS_BESIDE
 pub const SERPENT_CAMP: u64 = SLEEPER_CAMP + 1
 
 @derive(Copy)
-pub struct Camp { pos: V2, kind: Kind, count: u32, wait: f32, every: f32 }
+pub struct Camp {
+    pos: V2
+    /// Its place among those beside its lane, or `NO_TIER` for a boss.
+    tier: u8 = 255
+    /// Whoever leads it, how many they are, and the level of those that came last.
+    kind: Kind
+    count: u32
+    level: u32 = 0
+    wait: f32
+    every: f32
+}
 
 pub struct World {
     map: Map
@@ -146,17 +156,19 @@ pub fn troop(kind: Kind, team: Team, lane: u8, pos: V2, minute: f32, warpath: bo
     let k: f32 = if warpath { 1.45 } else { 1.0 }
     let base = Unit { kind, team, lane, pos, facing: if team is .Jade { 0.8 } else { 0.0 - 2.35 } }
     let u: Unit = match kind {
-        .Archer => Unit { hp: 130.0, power: 12.0, speed: 4.3, reach: 9.0, max_poise: 5.0, ..base }
-        .Captain => Unit { hp: 620.0, power: 30.0, speed: 4.1, reach: 2.3, radius: 0.62, armor: 20.0, hide: .Plate, max_poise: 24.0, ..base }
-        _ => Unit { hp: 210.0, power: 11.0, speed: 4.4, reach: 1.9, armor: 5.0, max_poise: 7.0, ..base }
+        .Archer => Unit { hp: 260.0, power: 22.0, speed: 4.3, reach: 9.0, max_poise: 18.0, ..base }
+        .Captain => Unit { hp: 1250.0, power: 62.0, speed: 4.1, reach: 2.3, radius: 0.62, armor: 20.0, hide: .Plate, max_poise: 80.0, ..base }
+        _ => Unit { hp: 420.0, power: 26.0, speed: 4.4, reach: 1.9, armor: 5.0, max_poise: 28.0, ..base }
     }
     let hp = u.hp * grow * k
     Unit { hp, max_hp: hp, power: u.power * grow * k, bless_t: if warpath { 60.0 } else { 0.0 }, ..u }
 }
 
+/// A beast as it is before its camp makes it larger or stronger. The bosses grow through the match by themselves.
 pub fn beast(kind: Kind, camp: u8, pos: V2, minute: f32) -> Unit {
     let grow = 1.0 + minute * 0.05
-    let base = Unit { kind, team: .Wild, lane: camp, pos, hide: .Beast }
+    let level: u8 = if kind.boss() { (boss_level(kind) + minute * 0.35).to_u8() } else { 0 }
+    let base = Unit { kind, team: .Wild, lane: camp, pos, hide: .Beast, level }
     let u: Unit = match kind {
         .Wolf => Unit { hp: 230.0, power: 15.0, speed: 6.2, reach: 1.8, max_poise: 7.0, ..base }
         .Bandit => Unit { hp: 280.0, power: 17.0, speed: 5.0, reach: 2.0, hide: .Flesh, max_poise: 9.0, ..base }
@@ -210,7 +222,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         w.heroes.push(Hero {
             id, unit: NOBODY, team, lane, bot: seat != player,
             cool: [0.0, 0.0, 0.0], items: [NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM], plan: .March,
-            ranks: [1, 1, 1], talents: [0, 0, 0],
+            ranks: [1, 1, 1], talents: [0, 0, 0, 0, 0, 0],
             path: [], path_goal: pos, orders: Orders {},
         })
         if w.spawn(Unit { kind: .Hero, team, hide: .Hero, hero: seat.to_u8(), lane, pos, radius: 0.5 }) is .Some(i) {
@@ -225,7 +237,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         let team: Team = if t == 0 { .Jade } else { .Cinder }
         for slot in 0..8u64 {
             let inner = slot >= 3
-            let hp: f32 = if slot < 3 { 7000.0 } else if slot < 6 { 4600.0 } else { 3800.0 }
+            let hp: f32 = if slot < 3 { 18000.0 } else if slot < 6 { 12000.0 } else { 9500.0 }
             let lane = if slot < 6 { (slot % 3).to_u8() } else { 9 }
             let _ = w.spawn(Unit {
                 kind: .Tower, team, hide: .Stone, lane, slot: slot.to_u8(), pos: tower_pos(team, slot), radius: 1.7,
@@ -233,20 +245,19 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
             })
         }
         let pos = if t == 0 { CITADEL } else { mirror(CITADEL) }
-        let _ = w.spawn(Unit { kind: .Citadel, team, hide: .Stone, lane: 9, pos, radius: 3.6, hp: 6500.0, max_hp: 6500.0, armor: 35.0, ward: 35.0, power: 90.0, speed: 0.0, reach: 12.0 })
+        let _ = w.spawn(Unit { kind: .Citadel, team, hide: .Stone, lane: 9, pos, radius: 3.6, hp: 16000.0, max_hp: 16000.0, armor: 35.0, ward: 35.0, power: 90.0, speed: 0.0, reach: 12.0 })
         // The cracked wall in front of the moonwell, and one of the two seal stones.
         let wall = v2(46.1, 83.0)
         let _ = w.spawn(Unit { kind: .Wall, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { wall } else { mirror(wall) }, radius: 1.9, hp: 420.0, max_hp: 420.0, speed: 0.0 })
         let _ = w.spawn(Unit { kind: .Seal, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { SEAL } else { mirror(SEAL) }, radius: 0.8, hp: 500.0, max_hp: 500.0, speed: 0.0 })
     }
 
-    let kinds: [Kind; 6] = [.Wolf, .Clay, .Bandit, .Wolf, .Clay, .Bandit]
-    let sizes: [u32; 6] = [5, 2, 5, 5, 2, 5]
     let cs = clearings()
     for t in 0..2u64 {
-        for k in 0..6u64 {
-            let pos = if t == 0 { cs[k] } else { mirror(cs[k]) }
-            w.camps.push(Camp { pos, kind: kinds[k], count: sizes[k], wait: 14.0, every: 75.0 })
+        for k in 0..cs.len() {
+            let tier = k % CAMPS_BESIDE
+            let l = lair(tier)
+            w.camps.push(Camp { pos: if t == 0 { cs[k] } else { mirror(cs[k]) }, tier: tier.to_u8(), kind: dweller(tier, 0).kind, count: l.count, wait: 14.0, every: l.every })
         }
     }
     w.camps.push(Camp { pos: TOMB, kind: .Sleeper, count: 1, wait: 1.0, every: 300.0 })
@@ -271,14 +282,14 @@ pub fn World.refresh_hero(mut w: World, h: u64) {
     let lv = (w.heroes[h].level - 1).to_f32()
     let i = w.heroes[h].unit.ix.to_u64()
     let kit = w.kit(h)
-    let hp = d.hp * (1.0 + lv * 0.085) + kit.hp
+    let hp = d.hp * (HP_FIRST + lv * HP_STEP) + kit.hp
     if !(w.units[i].act is .Dead) { w.units[i].hp = fmax(w.units[i].hp + hp - w.units[i].max_hp, 1.0) }
     w.units[i].max_hp = hp
-    w.units[i].armor = d.armor + lv * 2.2 + kit.armor
-    w.units[i].ward = d.ward + lv * 1.8 + kit.ward
-    w.units[i].power = d.power * (1.0 + lv * 0.075) + kit.power
+    w.units[i].armor = d.armor + lv * 1.4 + kit.armor
+    w.units[i].ward = d.ward + lv * 1.2 + kit.ward
+    w.units[i].power = d.power * (POWER_FIRST + lv * POWER_STEP) + kit.power
     w.units[i].speed = d.speed + kit.speed
-    w.units[i].max_poise = d.poise * (1.0 + lv * 0.03)
+    w.units[i].max_poise = d.poise * (1.0 + lv * 0.02)
 }
 
 /// The stats of everything a champion carries and of their talents, added up.
@@ -302,10 +313,12 @@ priv fn ItemDef.wear(mut sum: ItemDef, d: ItemDef) {
 
 pub fn World.spirit_of(w: World, h: u64) -> f32 {
     let d = hero_def(w.heroes[h].id.to_u64())
-    d.spirit * (1.0 + (w.heroes[h].level - 1).to_f32() * 0.08) + w.kit(h).spirit
+    d.spirit * (POWER_FIRST + (w.heroes[h].level - 1).to_f32() * POWER_STEP) + w.kit(h).spirit
 }
 
-pub fn xp_need(level: u32) -> f32 { 130.0 + (level - 1).to_f32() * 95.0 }
+/// What it takes to go from `level` to the next. A match of the usual length brings about 20; only a long or a
+/// dominant one brings the last.
+pub fn xp_need(level: u32) -> f32 { 160.0 + (level - 1).to_f32() * 55.0 }
 
 /// Rebuilds the bucket grid that every neighbour search uses.
 pub fn World.index(mut w: World) {

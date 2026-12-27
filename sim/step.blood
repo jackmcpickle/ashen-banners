@@ -78,7 +78,7 @@ priv fn World.tick_hero(mut w: World, h: u64) {
     }
     let d = hero_def(w.heroes[h].id.to_u64())
     let home = w.units[i].pos.dist(fountain(team)) < FOUNTAIN_R
-    let regen: f32 = d.regen * (1.0 + w.heroes[h].level.to_f32() * 0.1) + w.kit(h).regen + (if home { w.units[i].max_hp * 0.16 } else if w.units[i].since_hit > 6.0 { w.units[i].max_hp * 0.008 } else { 0.0 })
+    let regen: f32 = d.regen * (1.0 + w.heroes[h].level.to_f32() * 0.06) + w.kit(h).regen + (if home { w.units[i].max_hp * 0.16 } else if w.units[i].since_hit > 6.0 { w.units[i].max_hp * 0.008 } else { 0.0 })
     w.heal(i, regen * DT)
     let mend = w.effect(h, .Mend)
     if mend > 0.0 {
@@ -378,6 +378,25 @@ priv fn World.wave_fits(w: World) -> bool {
     false
 }
 
+/// Fills camp `c`: a boss or a chief in the middle, everyone else in a ring.
+pub fn World.settle(mut w: World, c: u64, minute: f32) {
+    let camp = w.camps[c]
+    if camp.tier == NO_TIER {
+        let b = beast(camp.kind, c.to_u8(), camp.pos, minute)
+        w.camps[c].level = b.level.to_u32()
+        let _ = w.spawn(b)
+        return
+    }
+    let tier = camp.tier.to_u64()
+    let led = dweller(tier, 0).kind != dweller(tier, 1).kind
+    w.camps[c].level = camp_level(tier, minute)
+    for n in 0..camp.count.to_u64() {
+        let a = n.to_f32() / camp.count.to_f32() * TAU
+        let ring: f32 = if !led { 2.2 } else if n == 0 { 0.0 } else { 3.0 }
+        let _ = w.spawn(Unit { facing: a, ..camp_beast(tier, n, c.to_u8(), camp.pos.add(from_angle(a).mul(ring)), minute) })
+    }
+}
+
 priv fn World.step_spawns(mut w: World) {
     let minute = w.time / 60.0
     w.next_wave -= DT
@@ -411,11 +430,7 @@ priv fn World.step_spawns(mut w: World) {
             if camp.kind is .Sleeper && !w.tomb_open { continue }
             w.camps[c].wait -= DT
             if w.camps[c].wait <= 0.0 {
-                for n in 0..camp.count {
-                    let a = n.to_f32() / camp.count.to_f32() * TAU
-                    let ring: f32 = if camp.count == 1 { 0.0 } else { 2.2 }
-                    let _ = w.spawn(Unit { facing: a, ..beast(camp.kind, c.to_u8(), camp.pos.add(from_angle(a).mul(ring)), minute) })
-                }
+                w.settle(c, minute)
             }
         } else if w.tick % 30 == 0 {
             let any = false

@@ -95,6 +95,10 @@ pub struct Unit {
     home: V2 = V2 { x: 0.0, y: 0.0 }
     /// Animation phase for walking.
     stride: f32 = 0.0
+    /// Beasts only: the level shown over them, the tier of their camp, and how large they stand beside their kind.
+    level: u8 = 0
+    tier: u8 = 255
+    size: f32 = 1.0
 }
 
 /// Where a blow comes from. Item effects hang on attacks and skills, never on each other.

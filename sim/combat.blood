@@ -170,11 +170,11 @@ priv fn World.fell(mut w: World, i: u64, b: Blow) {
     let killer: u8 = if b.hero != NO_HERO { b.hero } else if t.last_t < 8.0 { t.last_hero } else { NO_HERO }
     w.emit(Event { what: .Death, pos: t.pos, dir: t.pos.sub(b.origin).angle(), hero: killer, team: t.team, ix: if t.kind.fixed() { 1 } else { 0 }, size: t.radius / 0.45 })
 
-    let (gold, xp): (f32, f32) = match t.kind {
-        .Hero => (240.0, 170.0), .Spear => (11.0, 10.0), .Archer => (13.0, 12.0), .Captain => (36.0, 32.0)
-        .Wolf => (20.0, 23.0), .Bandit => (25.0, 25.0), .Clay => (75.0, 72.0), .Sleeper => (450.0, 450.0), .Serpent => (260.0, 260.0)
+    let (gold, xp): (f32, f32) = if t.tier != NO_TIER { camp_pay(t) } else { match t.kind {
+        .Hero => (240.0, 90.0 + w.heroes[t.hero.to_u64()].level.to_f32() * 12.0), .Spear => (11.0, 10.0), .Archer => (13.0, 12.0), .Captain => (36.0, 32.0)
+        .Sleeper => (450.0, 450.0), .Serpent => (260.0, 260.0)
         .Tower => (220.0, 130.0), _ => (30.0, 30.0)
-    }
+    } }
     let had: Vec<(f32, f32)> = []
     for h in w.heroes { had.push((h.gold, learned(h.level, h.xp))) }
     // Everyone on the winning side who stood close learns something.
@@ -201,7 +201,7 @@ priv fn World.fell(mut w: World, i: u64, b: Blow) {
             w.heroes[h].deaths += 1
             w.heroes[h].streak = 0
             // Late falls cost more, up to half a minute, so that whoever wins a fight has time to use it.
-            w.heroes[h].respawn = 6.0 + w.heroes[h].level.to_f32() * 1.6 + clampf((w.time - 1800.0) / 20.0, 0.0, 30.0)
+            w.heroes[h].respawn = 6.0 + w.heroes[h].level.to_f32() * 1.1 + clampf((w.time - 1800.0) / 20.0, 0.0, 30.0)
             for a in share { if a.to_u8() != killer { w.heroes[a].assists += 1 } }
             w.emit(Event { what: .HeroDown, pos: t.pos, hero: t.hero, ix: killer, team: t.team })
         }

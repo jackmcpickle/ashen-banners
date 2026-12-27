@@ -489,7 +489,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
                 w.heroes[seat].level = 6
                 w.heroes[seat].points = 2
                 w.heroes[seat].ranks = [3, 2, 1]
-                w.heroes[seat].talents = [0, 0, 0]
+                w.heroes[seat].talents = [0, 0, 0, 0, 0, 0]
             }
             if std.sys.Env.var("ASHEN_PACK") is .Some(pack) {
                 let k: u64 = 0

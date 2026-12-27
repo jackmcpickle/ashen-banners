@@ -123,7 +123,7 @@ pub fn World.think_tower(mut w: World, i: u64, mut found: Vec<u64>) {
         w.units[i].act_t = 0.0
         let seek = w.units[i].target
         let heat = w.units[i].hits
-        let damage = if w.units[t].kind is .Hero { scorch(u.power, heat, w.time) } else { u.power * 1.5 * (1.0 + w.time / 1500.0) }
+        let damage = if w.units[t].kind is .Hero { scorch(u.power, heat, w.time) } else { u.power * 3.0 * (1.0 + w.time / 1500.0) }
         if w.units[t].kind is .Hero && heat < HEAT_MAX { w.units[i].hits = heat + 1 }
         w.shots.push(Shot { pos: u.pos, dir: v2(1.0, 0.0), speed: 24.0, life: 3.0, team: u.team, from: w.ref_of(i), damage, school: .Siege, impact: 6.0, seek, kind: .Ember })
         w.emit(Event { what: .Shot, pos: u.pos, z: 6.0, team: u.team, ix: 1 })

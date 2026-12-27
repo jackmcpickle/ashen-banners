@@ -3,6 +3,13 @@ namespace sim
 
 pub const HEROES: u64 = 6
 
+/// A champion begins at this part of the numbers in `hero_def` and gains this much of them with every level, so
+/// that the first minutes are hard and the last levels are well past anything they fight.
+pub const HP_FIRST: f32 = 0.70
+pub const HP_STEP: f32 = 0.078
+pub const POWER_FIRST: f32 = 0.72
+pub const POWER_STEP: f32 = 0.066
+
 @derive(Copy)
 pub struct HeroDef {
     hp: f32

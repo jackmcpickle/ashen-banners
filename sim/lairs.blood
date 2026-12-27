@@ -1,0 +1,88 @@
+/// What lives in the camps between the lanes. Beside each side lane the camps run from an easy one near the base to
+/// an elite one near the river, and whatever comes back to a camp later in the match has grown.
+namespace sim
+
+pub const TIERS: u64 = 5
+/// The tier of anything that isn't from one of the lesser camps.
+pub const NO_TIER: u8 = 255
+
+/// One kind of body in a camp, at the level it has when the match starts.
+@derive(Copy)
+pub struct Dweller {
+    kind: Kind
+    /// How large it stands beside others of its kind.
+    size: f32
+    hp: f32
+    power: f32
+    poise: f32
+    gold: f32
+    xp: f32
+}
+
+/// A camp of one tier: `count` bodies, the first of them the chief if it has one.
+@derive(Copy)
+pub struct Lair { count: u32, level: f32, grows: f32, every: f32 }
+
+pub fn lair(tier: u64) -> Lair {
+    match tier {
+        0 => Lair { count: 3, level: 2.0, grows: 0.35, every: 75.0 }
+        1 => Lair { count: 5, level: 5.0, grows: 0.35, every: 80.0 }
+        2 => Lair { count: 5, level: 8.0, grows: 0.35, every: 90.0 }
+        3 => Lair { count: 3, level: 11.0, grows: 0.35, every: 120.0 }
+        _ => Lair { count: 3, level: 15.0, grows: 0.35, every: 180.0 }
+    }
+}
+
+/// Body `n` of a camp of this tier.
+pub fn dweller(tier: u64, n: u64) -> Dweller {
+    match tier {
+        0 => Dweller { kind: .Wolf, size: 0.82, hp: 700.0, power: 58.0, poise: 40.0, gold: 22.0, xp: 26.0 }
+        1 => Dweller { kind: .Wolf, size: 1.12, hp: 1050.0, power: 68.0, poise: 50.0, gold: 25.0, xp: 28.0 }
+        2 => Dweller { kind: .Bandit, size: 1.15, hp: 1600.0, power: 84.0, poise: 65.0, gold: 38.0, xp: 42.0 }
+        3 => Dweller { kind: .Clay, size: 1.0, hp: 2600.0, power: 135.0, poise: 100.0, gold: 105.0, xp: 115.0 }
+        _ => if n == 0 { Dweller { kind: .Clay, size: 1.5, hp: 8500.0, power: 260.0, poise: 260.0, gold: 380.0, xp: 420.0 } }
+            else { Dweller { kind: .Bandit, size: 1.3, hp: 2400.0, power: 115.0, poise: 80.0, gold: 90.0, xp: 100.0 } }
+    }
+}
+
+/// The level of whatever comes to a camp of this tier at `minute`. A champion of the same level can clear it alone,
+/// with care.
+pub fn camp_level(tier: u64, minute: f32) -> u32 {
+    let l = lair(tier)
+    (l.level + minute * l.grows).to_u32()
+}
+
+/// How much more a body is worth, and how much stronger it is, than at the start of the match.
+priv fn grown(tier: u64, level: u32) -> f32 { 1.0 + (level.to_f32() - lair(tier).level) * 0.09 }
+
+/// Body `n` of camp `camp`, as strong as that tier is at `minute`.
+pub fn camp_beast(tier: u64, n: u64, camp: u8, pos: V2, minute: f32) -> Unit {
+    let d = dweller(tier, n)
+    let level = camp_level(tier, minute)
+    let k = grown(tier, level)
+    let plain = beast(d.kind, camp, pos, 0.0)
+    Unit {
+        tier: tier.to_u8(), level: level.to_u8(), size: d.size, radius: plain.radius * d.size, reach: plain.reach * std.f32.sqrt(d.size)
+        hp: d.hp * k, max_hp: d.hp * k, power: d.power * k, max_poise: d.poise, ..plain
+    }
+}
+
+/// The gold and experience for felling one of a lesser camp.
+pub fn camp_pay(u: Unit) -> (f32, f32) {
+    let tier = u.tier.to_u64()
+    // The chief is told from its guards by its kind.
+    let d = dweller(tier, if u.kind == dweller(tier, 0).kind { 0 } else { 1 })
+    let k = grown(tier, u.level.to_u32())
+    (d.gold * k, d.xp * k)
+}
+
+/// What a lone champion thinks of a beast's level.
+@derive(Copy, Eq)
+pub enum Odds { Easy, Even, Hard, Deadly }
+
+pub fn odds(mine: u32, theirs: u32) -> Odds {
+    if theirs >= mine + 4 { .Deadly } else if theirs > mine { .Hard } else if theirs + 4 > mine { .Even } else { .Easy }
+}
+
+/// The level a boss would have at the start of the match.
+pub fn boss_level(k: Kind) -> f32 { if k is .Sleeper { 20.0 } else { 14.0 } }
