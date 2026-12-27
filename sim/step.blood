@@ -357,19 +357,36 @@ priv fn World.step_places(mut w: World) {
     }
 }
 
+priv fn World.captains(w: World, t: u64, lane: u64, wave: u32) -> u64 {
+    let bit = 1u32 << (lane + 3).to_u32()
+    // Losing the inner tower lets the other side send an extra captain down that lane.
+    let up = w.towers[t] & bit != 0
+    let foe_up = w.towers[1 - t] & bit != 0
+    1 + (if foe_up { 0 } else { 1 }) + (if wave % 5 == 0 && up { 1 } else { 0 })
+}
+
+/// Wait for room for both armies so the side that forms up first gets no advantage.
+priv fn World.wave_fits(w: World) -> bool {
+    let need = 2 * LANES * (SPEARS + ARCHERS)
+    for t in 0..2u64 { for lane in 0..LANES { need += w.captains(t, lane, w.wave + 1) } }
+    for i in 0..MAX_UNITS {
+        if w.units[i].alive { continue }
+        need -= 1
+        if need == 0 { return true }
+    }
+    false
+}
+
 priv fn World.step_spawns(mut w: World) {
     let minute = w.time / 60.0
     w.next_wave -= DT
-    if w.next_wave <= 0.0 {
+    if w.next_wave <= 0.0 && w.wave_fits() {
         w.next_wave = WAVE_EVERY
         w.wave += 1
         for t in 0..2u64 {
             let team: Team = if t == 0 { .Jade } else { .Cinder }
             for lane in 0..LANES {
-                let up = w.towers[t] & (1u32 << (lane + 3).to_u32()) != 0
-                // Losing the inner tower lets the other side send an extra captain down that lane.
-                let foe_up = w.towers[1 - t] & (1u32 << (lane + 3).to_u32()) != 0
-                let captains: u64 = 1 + (if foe_up { 0 } else { 1 }) + (if w.wave % 5 == 0 && up { 1 } else { 0 })
+                let captains = w.captains(t, lane, w.wave)
                 // Both sides form up by Jade's roads, turned over for Cinder, so that the waves are exact twins.
                 let ahead = w.fields[if t == 0 { lane } else { LANES - 1 - lane }].dir(v2(22.0, 22.0))
                 let dir = if t == 0 { ahead } else { v2(0.0 - ahead.x, 0.0 - ahead.y) }

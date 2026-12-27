@@ -217,3 +217,22 @@ test "a beast and a tower turn on whoever is nearest, from either side" {
         for n in 1..found.len() { assert w.units[found[n - 1]].pos.dist(POOL) <= w.units[found[n]].pos.dist(POOL) }
     }
 }
+
+test "one free slot cannot give the first army a wave of its own" {
+    let w = arena(0)
+    let filler = Unit { kind: .Wall, pos: v2(80.0, 80.0) }
+    while w.spawn(filler) is .Some(_) {}
+    w.units[MAX_UNITS - 1].alive = false
+    w.next_wave = DT * 0.5
+
+    w.step()
+
+    assert w.count(.Jade, .Captain) == w.count(.Cinder, .Captain)
+    assert w.wave == 0
+
+    let size = 2 * LANES * (SPEARS + ARCHERS + 1)
+    for k in MAX_UNITS - size..MAX_UNITS { w.units[k].alive = false }
+    w.step()
+    assert w.wave == 1
+    assert w.count(.Jade, .Captain) == LANES && w.count(.Cinder, .Captain) == LANES
+}
