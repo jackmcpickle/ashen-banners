@@ -320,3 +320,19 @@ test "a skill pressed late in another follows it, and one that is far from ready
     }
     assert casts == [1, 2]
 }
+
+test "a dash drops the skill pressed before it, and one pressed during it follows" {
+    for during in [false, true] {
+        let w = arena(0)
+        let _ = put_hero(mut w, v2(112.0, 112.0))
+        let (dashed, cast) = (false, false)
+        for t in 0..60u64 {
+            // The heavy attack hasn't landed when the dash cuts it short.
+            w.heroes[0].orders = Orders { heavy: t == 0, dash: t == 8, skill: if t == (if during { 12 } else { 4 }) { 1 } else { 0 } }
+            w.step()
+            if w.units[w.heroes[0].unit.ix.to_u64()].act is .Dash { dashed = true }
+            for e in w.events { if e.what is .Cast && e.hero == 0 { cast = true } }
+        }
+        assert dashed && cast == during
+    }
+}

@@ -136,6 +136,8 @@ priv fn World.obey(mut w: World, h: u64) {
         let dir = if walking { o.walk.angle() } else { u.facing }
         w.units[i].facing = dir
         w.heroes[h].leap_t = 0.0
+        // A dash is a change of mind: a skill still waiting from before it is dropped. One pressed during it follows.
+        if o.skill == 0 { w.heroes[h].wish = 0 }
         w.heroes[h].dash_cool = DASH_WAIT * (1.0 - w.effect(h, .Dash))
         // The sprint starts when the dash ends.
         if melee(id) { w.heroes[h].sprint_t = DASH_T + SPRINT_T }
