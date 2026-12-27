@@ -2,6 +2,13 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.3.1](https://github.com/jackmcpickle/ashen-banners/compare/d33b69848c3737a09003b0b32efa6a96ddec0326..v0.3.1) - 2026-12-27
+#### Bug Fixes
+- a tower's health stays on the screen when you stand right under it - ([cdd598d](https://github.com/jackmcpickle/ashen-banners/commit/cdd598ddbe3be166112e67e344da358e13c9ae09)) - Jack McNicol, Claude Opus 5.6
+- skills and the dash answer while you attack - ([d33b698](https://github.com/jackmcpickle/ashen-banners/commit/d33b69848c3737a09003b0b32efa6a96ddec0326)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.3.0](https://github.com/jackmcpickle/ashen-banners/compare/eaf649984392191f65200fbcddc8dfd881f4c99d..v0.3.0) - 2026-12-27
 #### Features
 - the six champions are evenly matched - ([95c29ea](https://github.com/jackmcpickle/ashen-banners/commit/95c29eaaa003ab4b90c809409be937dd74245815)) - Jack McNicol, Claude Opus 5.6
