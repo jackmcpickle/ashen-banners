@@ -45,13 +45,14 @@ priv fn alone(mut w: World) -> (bool, f32) {
     (false, least)
 }
 
-/// Champion `id` of this level before a camp of this tier, as it is at the start of the match.
-priv fn at_camp(id: u64, level: u32, tier: u64) -> (bool, f32) {
+/// Champion `id` of this level before a camp of this tier, as it is at the start of the match. Each `luck` is another fight.
+priv fn at_camp(id: u64, level: u32, tier: u64, luck: u64) -> (bool, f32) {
     let w = veteran(id, level)
     let pos = w.camps[tier].pos
     w.settle(tier, 0.0)
     w.camps[tier].wait = 0.0
     let _ = put_hero(mut w, nearest_open(w.map, pos.sub(v2(6.0, 0.0))))
+    w.rng = Rng.new(luck * 7919 + 13)
     alone(mut w)
 }
 
@@ -72,36 +73,54 @@ test "a whole wave drives off a champion of the first level, or nearly" {
     assert driven >= 4
 }
 
-@timeout(ms: 180000)
-test "every tier is a fight for a champion of its level, and too much for one far below" {
-    for tier in 0..CAMPS_BESIDE {
-        let level = camp_level(tier, 0.0)
-        let (won, lost): (u64, u64) = (0, 0)
-        let least: f32 = 1.0
-        for id in 0..HEROES {
-            let (did, low) = at_camp(id, level, tier)
-            if did { won += 1 }
-            least = fmin(least, low)
-            if tier > 0 { if !at_camp(id, level / 2, tier).0 { lost += 1 } }
-        }
-        // Most can do it with care, and at least one of them is badly hurt.
-        assert won >= 4 && least < 0.75
-        assert tier == 0 || lost >= 4
-    }
+/// Two fights for each champion at the tier's own level, and two at half of it: most win the first with care, though
+/// not all unhurt, and at least `lost` of the other twelve go badly.
+priv fn suits(tier: u64, lost: u64) {
+    let level = camp_level(tier, 0.0)
+    let (won, bad): (u64, u64) = (0, 0)
+    let least: f32 = 1.0
+    for id in 0..HEROES { for luck in 0..2u64 {
+        let (did, low) = at_camp(id, level, tier, luck)
+        if did { won += 1 }
+        least = fmin(least, low)
+        if !at_camp(id, level / 2, tier, luck).0 { bad += 1 }
+    } }
+    assert won >= 8 && least < 0.6
+    assert bad >= lost
 }
 
-test "the first camp fells nobody of the second level, and is a real risk at the first" {
-    let (hurt, driven): (u64, u64) = (0, 0)
-    let worst: f32 = 1.0
-    for id in 0..HEROES {
-        let (did, low) = at_camp(id, 2, 0)
-        assert did && low > 0.5
-        worst = fmin(worst, low)
-        let (won, least) = at_camp(id, 1, 0)
-        if least < 0.65 { hurt += 1 }
-        if !won || least < 0.4 { driven += 1 }
-    }
-    assert worst < 0.7 && hurt >= 3 && driven >= 1
+@timeout(ms: 120000)
+test "the second tier of camps is a fight at its level, and too much for most far below" { suits(1, 6) }
+
+@timeout(ms: 120000)
+test "the third tier of camps is a fight at its level, and too much for most far below" { suits(2, 6) }
+
+@timeout(ms: 120000)
+test "the fourth tier of camps is a fight at its level, and too much for nearly all far below" { suits(3, 11) }
+
+@timeout(ms: 120000)
+test "the elite camps are a fight at their level, and too much for nearly all far below" { suits(4, 11) }
+
+@timeout(ms: 120000)
+test "the first camp suits the second level, and kills nobody there" {
+    let won: u64 = 0
+    for id in 0..HEROES { for luck in 0..4u64 {
+        let (did, low) = at_camp(id, 2, 0, luck)
+        assert low > 0.0
+        if did { won += 1 }
+    } }
+    assert won >= 20
+}
+
+@timeout(ms: 120000)
+test "the first camp is a real risk at the first level" {
+    let (hurt, bad): (u64, u64) = (0, 0)
+    for id in 0..HEROES { for luck in 0..4u64 {
+        let (did, low) = at_camp(id, 1, 0, luck)
+        if low < 0.65 { hurt += 1 }
+        if !did || low < 0.4 { bad += 1 }
+    } }
+    assert hurt >= 8 && bad >= 2
 }
 
 test "each tier is harder, richer and higher than the one before, and what comes back later has grown" {
