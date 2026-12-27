@@ -66,6 +66,11 @@ pub struct Hero {
 @derive(Copy, Eq)
 pub enum Plan { March, Fight, Retreat, Hunt }
 
+/// Camps beside each side lane on each half. The two bosses' come after all of those.
+pub const CAMPS_BESIDE: u64 = 3
+pub const SLEEPER_CAMP: u64 = 4 * CAMPS_BESIDE
+pub const SERPENT_CAMP: u64 = SLEEPER_CAMP + 1
+
 @derive(Copy)
 pub struct Camp { pos: V2, kind: Kind, count: u32, wait: f32, every: f32 }
 
