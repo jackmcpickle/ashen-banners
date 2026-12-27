@@ -2,6 +2,47 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.3.1](https://github.com/jackmcpickle/ashen-banners/compare/d33b69848c3737a09003b0b32efa6a96ddec0326..v0.3.1) - 2026-12-27
+#### Bug Fixes
+- a tower's health stays on the screen when you stand right under it - ([cdd598d](https://github.com/jackmcpickle/ashen-banners/commit/cdd598ddbe3be166112e67e344da358e13c9ae09)) - Jack McNicol, Claude Opus 5.6
+- skills and the dash answer while you attack - ([d33b698](https://github.com/jackmcpickle/ashen-banners/commit/d33b69848c3737a09003b0b32efa6a96ddec0326)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
+## [v0.3.0](https://github.com/jackmcpickle/ashen-banners/compare/eaf649984392191f65200fbcddc8dfd881f4c99d..v0.3.0) - 2026-12-27
+#### Features
+- the six champions are evenly matched - ([95c29ea](https://github.com/jackmcpickle/ashen-banners/commit/95c29eaaa003ab4b90c809409be937dd74245815)) - Jack McNicol, Claude Opus 5.6
+- walls crumble from the 33rd minute, and faster - ([dcae40a](https://github.com/jackmcpickle/ashen-banners/commit/dcae40a47e5a9c821ddcbaf5e9f0776ee8e9c836)) - Jack McNicol, Claude Opus 5.6
+- champions who fall late in a match wait longer to come back - ([607b5dc](https://github.com/jackmcpickle/ashen-banners/commit/607b5dc94eae73498636f51839bb14a452e0cf9a)) - Jack McNicol, Claude Opus 5.6
+- from the 35th minute walls crumble, so that no match drags on - ([49d3f4b](https://github.com/jackmcpickle/ashen-banners/commit/49d3f4b37095924e8c50ab5ff571e452d5487255)) - Jack McNicol, Claude Opus 5.6
+- a warning when a tower takes aim at you - ([675ccb2](https://github.com/jackmcpickle/ashen-banners/commit/675ccb2fd6df9880b277cb9995fede8b2ceff86c)) - Jack McNicol, Claude Opus 5.6
+- the six champions are more evenly matched - ([691547d](https://github.com/jackmcpickle/ashen-banners/commit/691547d39c2c6666173cb8036b82279857b0b0ef)) - Jack McNicol, Claude Opus 5.6
+- each soldier pays a little less, so that bigger waves don't rush the shopping - ([d8621a6](https://github.com/jackmcpickle/ashen-banners/commit/d8621a654eb2092ffc55c38230e84afd3d9f8d00)) - Jack McNicol, Claude Opus 5.6
+- outer towers hold out for longer - ([e2ca71b](https://github.com/jackmcpickle/ashen-banners/commit/e2ca71b6b63686eec33283928b09872fab5f3bb1)) - Jack McNicol, Claude Opus 5.6
+- towers stand longer and burn champions who come without troops - ([2d5962e](https://github.com/jackmcpickle/ashen-banners/commit/2d5962e339e841aa465d67ad28b19d31ce8d3fbe)) - Jack McNicol, Claude Opus 5.6
+- see the gold and experience each kill earns you, or hide it with G on the pause screen - ([e6d5523](https://github.com/jackmcpickle/ashen-banners/commit/e6d552353957ab6cfc6cf642b22aaae8f2c28885)) - Jack McNicol, Claude Opus 5.6
+- half as many troops again march in every wave, on both sides - ([54e657a](https://github.com/jackmcpickle/ashen-banners/commit/54e657a3f2594cb9ca254652e256b46fa0685662)) - Jack McNicol, Claude Opus 5.6
+- raise your skills as you level, and choose a talent every fifth level - ([44797c7](https://github.com/jackmcpickle/ashen-banners/commit/44797c73c973cf934e11fdbdd04ee6b499ebc3c1)) - Jack McNicol, Claude Opus 5.6
+- melee champions dash further and come out of it at a sprint - ([77d3bae](https://github.com/jackmcpickle/ashen-banners/commit/77d3bae44fe829245593149d355fb375f067b9b0)) - Jack McNicol, Claude Opus 5.6
+- every upgrade is made from two things, and the shop shows what goes with what - ([05d135a](https://github.com/jackmcpickle/ashen-banners/commit/05d135ade9fcbf7d16b72d13bfc0bc401d31cddc)) - Jack McNicol, Claude Opus 5.6
+- Han Lian has stronger brows and a finer jaw, and she blinks - ([effe14e](https://github.com/jackmcpickle/ashen-banners/commit/effe14e48dc4fde7639e2fe33b7b53fc726bf860)) - Jack McNicol, Claude Opus 5.6
+- Shen Yu has narrow violet eyes under low brows, and he blinks - ([ccf9a55](https://github.com/jackmcpickle/ashen-banners/commit/ccf9a557319153d35bb9e7f6bbdcad305efcf96f)) - Jack McNicol, Claude Opus 5.6
+- Gu Moran is young and severe, with amber eyes that blink - ([01466ab](https://github.com/jackmcpickle/ashen-banners/commit/01466abfeb10c2bc5c940466586b6b00575386c9)) - Jack McNicol, Claude Opus 5.6
+- Bao Tie has a heavier brow, a closed fist, and eyes that blink - ([eaf6499](https://github.com/jackmcpickle/ashen-banners/commit/eaf649984392191f65200fbcddc8dfd881f4c99d)) - Jack McNicol, Claude Opus 5.6
+#### Bug Fixes
+- in the side lanes, opposing waves form up face to face - ([5579ba2](https://github.com/jackmcpickle/ashen-banners/commit/5579ba2cec695df0b262df95481718ed0aea2b4c)) - Jack McNicol, Claude Opus 5.6
+- champions no longer get stuck on a corner on the way to a camp - ([cf0db0d](https://github.com/jackmcpickle/ashen-banners/commit/cf0db0dae6c0829cfde6516884ba4aa591c3655c)) - Jack McNicol, Claude Opus 5.6
+- wait for both armies to fit before sending a wave - ([4caebc8](https://github.com/jackmcpickle/ashen-banners/commit/4caebc8858366bb0c56fc3c70d02ae5f9b323dca)) - Jack McNicol
+- prevent a level from Thorns from undoing a lethal blow - ([943b1b4](https://github.com/jackmcpickle/ashen-banners/commit/943b1b41fc4be70d03d99e98f36bdc088ecd847a)) - Jack McNicol
+- beasts, towers and arrows go for whoever is nearest, whichever side they come from - ([2c0edb4](https://github.com/jackmcpickle/ashen-banners/commit/2c0edb46719f7725f9baa522e5371ec02bb13490)) - Jack McNicol, Claude Opus 5.6
+- both sides find the same camps beside each lane - ([b2b34e1](https://github.com/jackmcpickle/ashen-banners/commit/b2b34e12d8cce478a32d82d94352b63e3048764b)) - Jack McNicol, Claude Opus 5.6
+- both armies march by the same roads, and champions hunt the nearest camp - ([5f5f48b](https://github.com/jackmcpickle/ashen-banners/commit/5f5f48bc20f83b955382b204ebac00d49bad20cb)) - Jack McNicol, Claude Opus 5.6
+- limit healing and fury from killing blows to remaining health - ([85917d8](https://github.com/jackmcpickle/ashen-banners/commit/85917d8a0690b05032a8ce23c5f0e7e52160d116)) - Jack McNicol
+#### Performance Improvements
+- a match takes half the processor time it did - ([1766110](https://github.com/jackmcpickle/ashen-banners/commit/176611078a80962f362d4868e1e15b7d687d18ef)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.2.0](https://github.com/jackmcpickle/ashen-banners/compare/a8543e111f70f4e714e3ec47e46496203d9ebbf0..v0.2.0) - 2026-12-27
 #### Features
 - Luo Qing has a younger, sharper face, and she blinks - ([b233359](https://github.com/jackmcpickle/ashen-banners/commit/b23335938fc33fc95e2778a3ead2759d073a33eb)) - Jack McNicol, Claude Opus 5.6
