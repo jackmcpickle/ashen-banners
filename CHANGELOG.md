@@ -2,6 +2,63 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.2.0](https://github.com/jackmcpickle/ashen-banners/compare/a8543e111f70f4e714e3ec47e46496203d9ebbf0..v0.2.0) - 2026-12-27
+#### Features
+- Luo Qing has a younger, sharper face, and she blinks - ([b233359](https://github.com/jackmcpickle/ashen-banners/commit/b23335938fc33fc95e2778a3ead2759d073a33eb)) - Jack McNicol, Claude Opus 5.6
+- Wei Shan has a sharper face and a firmer grip, and champions stand at ease - ([21a5869](https://github.com/jackmcpickle/ashen-banners/commit/21a58697d4644dc6f1e86f45d7bc1d45f8d94cc3)) - Jack McNicol, Claude Opus 5.6
+- the Serpent follows its own track, with a greyer wolf and weathered guardians - ([b53f266](https://github.com/jackmcpickle/ashen-banners/commit/b53f2669f888e6d81ea9b597ddd26e7c8ab06f4f)) - Jack McNicol, Claude Opus 5.6
+- the Serpent warns before it slams, and the Sleeper is up before he strikes - ([970983c](https://github.com/jackmcpickle/ashen-banners/commit/970983c4ee382dcf14c5796bd4534105e4e8a93f)) - Jack McNicol, Claude Opus 5.6
+- the Sleeper wakes in his tomb and fights with his own seal - ([5a0b8d4](https://github.com/jackmcpickle/ashen-banners/commit/5a0b8d43792902dc3bd42082d8d6c55f91e0c0f0)) - Jack McNicol, Claude Opus 5.6
+- the Serpent rises from its pool, and Black Rain falls thick and dark - ([9b1cd87](https://github.com/jackmcpickle/ashen-banners/commit/9b1cd87824f619a723269f73eb2b7043c1e70096)) - Jack McNicol, Claude Opus 5.6
+- mossy riverbanks, gentler peaks and trees that change smoothly with distance - ([9523b29](https://github.com/jackmcpickle/ashen-banners/commit/9523b29fd86135747b8ce58451100bc40f62ebce)) - Jack McNicol, Claude Opus 5.6
+- trees with real leaves, and slimmer guard towers - ([2641aab](https://github.com/jackmcpickle/ashen-banners/commit/2641aab3dd796513e697586a0e0e611f4be8f3ab)) - Jack McNicol, Claude Opus 5.6
+- Shen Yu the Storm Reader, wolves, bandits and clay guardians - ([cc82538](https://github.com/jackmcpickle/ashen-banners/commit/cc825385ac9924dd66ab466d0a58616cb2c2a7b0)) - Jack McNicol, Claude Opus 5.6
+- sculpted champions and soldiers, skills of water, fire and feathers, and the court of the Last Bell - ([3e6c7e2](https://github.com/jackmcpickle/ashen-banners/commit/3e6c7e262deac5887922bf4e6743e3aeffa30d6d)) - Jack McNicol, Claude Opus 5.6
+- a run with weight in it, a guard that reads as one, and hands that never leave the shaft - ([805e87b](https://github.com/jackmcpickle/ashen-banners/commit/805e87b595e554ab10a91d361df454aa4463da55)) - Jack McNicol, Claude Opus 5.6
+- leaves under every crown, and greenery that spills down the peaks - ([b3b9065](https://github.com/jackmcpickle/ashen-banners/commit/b3b906552100bf1272a77d1b33d16d3fd2cd469e)) - Jack McNicol, Claude Opus 5.6
+- Wei Shan runs, cuts, guards, falls and casts with moves of his own - ([5619eac](https://github.com/jackmcpickle/ashen-banners/commit/5619eac260ade2e0f208c0404e9861ff03a7165e)) - Jack McNicol, Claude Opus 5.6
+- a glint along blades, livelier skin, and a calm dark sky at night - ([721155f](https://github.com/jackmcpickle/ashen-banners/commit/721155fa3f692d74dd597e3af78bc8ef1ba16128)) - Jack McNicol, Claude Opus 5.6
+- gold and steel that mirror the sky, the horizon and dark ground - ([5bbfda3](https://github.com/jackmcpickle/ashen-banners/commit/5bbfda3db83f86ca1df3415db0f642e31370b1c3)) - Jack McNicol, Claude Opus 5.6
+- sounder, smaller Wei Shan, with matt cloth that hangs in round folds - ([4705400](https://github.com/jackmcpickle/ashen-banners/commit/4705400d74db77b625ed1cea77522015918e7724)) - Jack McNicol, Claude Opus 5.6
+- hang the Last Bell under its pavilion, and let it fall and break - ([3cf9fd8](https://github.com/jackmcpickle/ashen-banners/commit/3cf9fd8722fe8f4b735588284de337d25bc3ae49)) - Jack McNicol, Claude Opus 5.6
+- torn snow, a softer edge of light round champions, and a portrait on the title screen - ([3dac156](https://github.com/jackmcpickle/ashen-banners/commit/3dac156ee3c0f004d02015a97e9b15ed9ca0b695)) - Jack McNicol, Claude Opus 5.6
+- wall both fortresses with gatehouses, towers, fire bowls and gilded lions - ([ad969b4](https://github.com/jackmcpickle/ashen-banners/commit/ad969b4121ad635d4f4887b35f0403f70fc17378)) - Jack McNicol, Claude Opus 5.6
+- warm lamps on both sides, stone watchtowers, and flags that differ in brightness - ([2a9d094](https://github.com/jackmcpickle/ashen-banners/commit/2a9d0944856c986c40421e9e6346340a8ffd99fa)) - Jack McNicol, Claude Opus 5.6
+- build quays where the outer lanes pass the river's ends - ([80bc856](https://github.com/jackmcpickle/ashen-banners/commit/80bc856862180ae5003b78dbc28a2ee439d3b5e8)) - Jack McNicol, Claude Opus 5.6
+- hair with bands of light, warmer skin, and a log of late frames - ([63b7614](https://github.com/jackmcpickle/ashen-banners/commit/63b761421229893de405744f6493552087f36bbc)) - Jack McNicol, Claude Opus 5.6
+- Wei Shan fights as a sculpted champion with armour, cloth and a face of his own - ([58bcc1c](https://github.com/jackmcpickle/ashen-banners/commit/58bcc1cd00998590840744ee2793959a561828da)) - Jack McNicol, Claude Opus 5.6
+- raise slender peaks out of the mist, with falls that drop from their gullies - ([70a1536](https://github.com/jackmcpickle/ashen-banners/commit/70a1536b60891bdfb94fca2776906d3c87e9bdbe)) - Jack McNicol, Claude Opus 5.6
+- regrow the woods in layered pads of leaves over open boughs - ([60de234](https://github.com/jackmcpickle/ashen-banners/commit/60de23415f7c3e5cffb5f986d77a87eccfca0e66)) - Jack McNicol, Claude Opus 5.6
+- misty afternoon at the fords, snowy sunset at the walls, moonlight in the temples - ([419ccff](https://github.com/jackmcpickle/ashen-banners/commit/419ccff9890dc7f252254807b9af36859d9309a7)) - Jack McNicol, Claude Opus 5.6
+- pave the ford in worn slabs, and give its stone, rock and timber real grain - ([0edc7e7](https://github.com/jackmcpickle/ashen-banners/commit/0edc7e7bd52a4c308b75cc2112e984db29d6d78a)) - Jack McNicol, Claude Opus 5.6
+- draw as sharply as the Mac can manage - ([71e1abf](https://github.com/jackmcpickle/ashen-banners/commit/71e1abfe3c894c43c8c9bb88864d28a203c6054b)) - Jack McNicol, Claude Opus 5.6
+- textured scenery can carry its own paint and moss - ([51281f4](https://github.com/jackmcpickle/ashen-banners/commit/51281f47fea838a0210eb4e73ca169668c9996fa)) - Jack McNicol, Claude Opus 5.6
+- carve the ford's stones and thin the woods - ([bfe0922](https://github.com/jackmcpickle/ashen-banners/commit/bfe092287b2c1d5351e15ac1f0572ea3b1ebdc62)) - Jack McNicol, Claude Opus 5.6
+- models can wear compressed textures with carved detail - ([ec5daaa](https://github.com/jackmcpickle/ashen-banners/commit/ec5daaaf49b3f1502cbef9f3a7100aeca206812e)) - Jack McNicol, Claude Opus 5.6
+- build the Jade Ford where the middle road meets the river - ([2cd9d59](https://github.com/jackmcpickle/ashen-banners/commit/2cd9d59d46c7bb5a64a2b1e46be15b24191f420b)) - Jack McNicol, Claude Opus 5.6
+- clear water over the river bed, falling water, and effects that melt into the ground - ([3ef2d87](https://github.com/jackmcpickle/ashen-banners/commit/3ef2d87e524f70709e01cdff89ef1db1f8a19836)) - Jack McNicol, Claude Opus 5.6
+- replace the forge with a shop of twenty items - ([d9b2511](https://github.com/jackmcpickle/ashen-banners/commit/d9b251126ca7a3b6af1f6a044961dd275df6c989)) - Jack McNicol, Claude Opus 5.6
+- draw smooth models bent by skeletons, with levels of detail - ([292f200](https://github.com/jackmcpickle/ashen-banners/commit/292f2007d413be06582bdf9166b8f6ba313c637c)) - Jack McNicol, Claude Opus 5.6
+- give every champion a fury of their own, and clear the view - ([dc80223](https://github.com/jackmcpickle/ashen-banners/commit/dc802238c1e5c76399d1bd1850efe1695a388300)) - Jack McNicol, Claude Opus 5.6
+- redraw the champions, hosts, beasts, woods, cliffs and strongholds - ([a2a397e](https://github.com/jackmcpickle/ashen-banners/commit/a2a397ed90d674c23e3eeb8f38a2bbf0629b5497)) - Jack McNicol, Claude Opus 5.6
+- light the world with a low sun, cool shade, glow, haze and a real sky - ([7c3eeec](https://github.com/jackmcpickle/ashen-banners/commit/7c3eeec83c4b3ff1df99fb8e8f55ff477b4da36a)) - Jack McNicol, Claude Opus 5.6
+- sound effects and music, with M to mute and volumes on the pause screen - ([aa328d3](https://github.com/jackmcpickle/ashen-banners/commit/aa328d39b34611c9d4d7933f2e5d50a5809abb7b)) - Jack McNicol, Claude Opus 5.6
+- give stone, wood, metal, cloth, leaves, roofs and ground their own look - ([b5fec46](https://github.com/jackmcpickle/ashen-banners/commit/b5fec465bac323c9ee12d6cecf3837b9b1ba418e)) - Jack McNicol, Claude Opus 5.6
+#### Bug Fixes
+- keep wet paving and lamp reflections from slowing every pixel - ([871dd81](https://github.com/jackmcpickle/ashen-banners/commit/871dd81c5604cce7e3cc325b010f42b95a8c4af7)) - Jack McNicol, Claude Opus 5.6
+- mark a tower's reach on the ground, not as a red film over the river - ([f273c3e](https://github.com/jackmcpickle/ashen-banners/commit/f273c3e7c2abb136742c70930c5f959818b5ae40)) - Jack McNicol, Claude Opus 5.6
+#### Performance Improvements
+- make room for a crowded fight at the start, so that no buffer grows in the middle of one - ([7add101](https://github.com/jackmcpickle/ashen-banners/commit/7add101cd58a8cc337a83c7426d8abd19c2d42b1)) - Jack McNicol, Claude Opus 5.6
+- draw the scene in half the memory, and judge crowds by the real levels of detail - ([f0d52eb](https://github.com/jackmcpickle/ashen-banners/commit/f0d52ebb7cdaa9f77057f426ebf5b16bb32f36a5)) - Jack McNicol, Claude Opus 5.6
+- read lamp light from a grid, and give people and places shaders of their own - ([428a849](https://github.com/jackmcpickle/ashen-banners/commit/428a849d04c5d277a288dcb06abb3878db361d98)) - Jack McNicol, Claude Opus 5.6
+- work out lamp reflections only on what is wet or polished - ([b8605fc](https://github.com/jackmcpickle/ashen-banners/commit/b8605fc96f8be6e5926c62c84f6c53fd407ef815)) - Jack McNicol, Claude Opus 5.6
+- cheaper occlusion, water and distant shadows on large screens - ([b7b153d](https://github.com/jackmcpickle/ashen-banners/commit/b7b153d25103c7cca6ae180967b5020c5cb060fb)) - Jack McNicol, Claude Opus 5.6
+- count the many glows of a spell as one lamp, and sort lamps by distance too - ([d66fa57](https://github.com/jackmcpickle/ashen-banners/commit/d66fa57e87e851ed4e5de3d463f41fee516ef036)) - Jack McNicol, Claude Opus 5.6
+- light each pixel only by the lamps that reach it, and skip shading that can't be seen - ([0c4da8d](https://github.com/jackmcpickle/ashen-banners/commit/0c4da8d5c05e3cf00f4b17e2929c8f70449a9fd7)) - Jack McNicol, Claude Opus 5.6
+- draw the distant shadows once for the whole battlefield - ([8841b9e](https://github.com/jackmcpickle/ashen-banners/commit/8841b9e46bb3fa9705ff0624c4edd5e70447536d)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.1.0](https://github.com/jackmcpickle/ashen-banners/compare/e5820a8294e00aabf62c571d959bc6967b1130a9..v0.1.0) - 2026-12-26
 #### Features
 - ship each release as a disk image with a version and changelog - ([dc50939](https://github.com/jackmcpickle/ashen-banners/commit/dc50939e6bdf8d44bba9a74f306e8344ffbdb0ac)) - Jack McNicol, Claude Opus 5.6
