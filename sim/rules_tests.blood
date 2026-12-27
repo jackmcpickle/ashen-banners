@@ -393,3 +393,33 @@ test "side-lane champions start on their own lane's side of the fountain" {
         assert hero_spawn(.Cinder, lane).dist(v2(SIZEF - a.y, SIZEF - a.x)) < 0.01
     }
 }
+
+test "from the corner where one used to jam, a bot makes the turn first and then arrives" {
+    // The measured spot, the safe turn beside it, and the open stretch behind the rock.
+    let from = v2(23.921, 59.003)
+    let turn = v2(24.5, 59.5)
+    let beyond = v2(33.5, 58.5)
+    for seat in [0u64, 5u64] {
+        let c: u64 = if seat == 0 { 0 } else { 6 }
+        let w = World.new(7, [0, 1, 2, 3, 4, 5], HEROES)
+        for h in 0..6u64 { w.heroes[h].bot = h == seat }
+        w.next_wave = 100000.0
+        w.heroes[seat].level = 5
+        w.refresh_hero(seat)
+        let i = w.heroes[seat].unit.ix.to_u64()
+        w.units[i].hp = w.units[i].max_hp
+        w.units[i].pos = if seat == 0 { from } else { mirror(from) }
+        let there = false
+        while !there && w.time < 6.0 {
+            for k in 0..14u64 { w.camps[k].wait = if k == c { 0.0 } else { 50.0 } }
+            w.step()
+            if w.tick == 1 && seat == 0 {
+                assert w.heroes[0].plan is .Hunt && w.heroes[0].path_goal.dist(w.camps[0].pos) < 0.1
+                let walk = w.heroes[0].orders.walk
+                assert walk.dot(turn.sub(from).norm()) > 0.99 && walk.dot(turn.sub(from).norm()) > walk.dot(beyond.sub(from).norm())
+            }
+            there = w.units[i].pos.dist(w.camps[c].pos) < 3.0
+        }
+        assert there
+    }
+}
