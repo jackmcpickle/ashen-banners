@@ -269,15 +269,27 @@ test "growth is long: the last level is several times the first, and takes many 
 test "both sides, and both side lanes, meet the same camp, body for body" {
     let w = arena(0)
     for c in 0..SLEEPER_CAMP { w.settle(c, 0.0) }
+    for c in 0..SLEEPER_CAMP {
+        let count: u32 = 0
+        for u in w.units { if u.alive && u.tier != NO_TIER && u.lane.to_u64() == c { count += 1 } }
+        assert count > 0 && count == w.camps[c].count
+    }
     let half = SLEEPER_CAMP / 2
     for a in w.units {
         if !a.alive || a.lane.to_u64() >= CAMPS_BESIDE || a.tier == NO_TIER { continue }
         let c = a.lane.to_u64()
         let there: [V2; 3] = [across(a.pos), mirror(a.pos), mirror(across(a.pos))]
+        let face = from_angle(a.facing)
+        let facing: [V2; 3] = [across(face), face.mul(-1.0), across(face).mul(-1.0)]
         let camps: [u64; 3] = [c + CAMPS_BESIDE, c + half, c + half + CAMPS_BESIDE]
         for k in 0..3u64 {
             let twin = false
-            for b in w.units { if b.alive && b.tier == a.tier && b.lane.to_u64() == camps[k] && b.kind == a.kind && b.pos.dist(there[k]) < 0.05 { twin = true } }
+            for b in w.units {
+                if !b.alive || b.tier != a.tier || b.lane.to_u64() != camps[k] || b.kind != a.kind { continue }
+                if b.pos.dist(there[k]) >= 0.05 { continue }
+                assert from_angle(b.facing).dist(facing[k]) < 0.001
+                twin = true
+            }
             assert twin
         }
     }
