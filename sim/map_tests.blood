@@ -12,6 +12,79 @@ test "the map is the same from both sides" {
     assert bad == 0
 }
 
+/// The same spot seen by the other side in the same side lane.
+priv fn fold(p: V2) -> V2 { mirror(across(p)) }
+
+/// Whether the fold need not hold at `p`: round the bent middle of the road and the river, and at the hidden places,
+/// of which each half has one of a kind.
+priv fn lopsided(p: V2) -> bool {
+    for q in [p, fold(p), mirror(p), across(p)] {
+        if polyline_dist(q, lane_points(1)) < 7.0 || q.dist(TOMB) < 24.0 { return true }
+        if polyline_dist(q, river_points()) < 7.0 && q.dist(MID) < 60.0 { return true }
+        if seg_dist(q, clearings()[1], MOONWELL) < 6.0 || seg_dist(q, clearings()[7], PASSAGE) < 6.0 { return true }
+    }
+    false
+}
+
+test "both sides of a side lane find the same ground, road, water and all" {
+    let m = Map.new()
+    let list = ""
+    let (bad, seen) = (0u64, 0u64)
+    for c in 0..SIZE * SIZE {
+        let p = cell_center(c)
+        if lopsided(p) { continue }
+        seen += 1
+        if m.tile_at(p) != m.tile_at(fold(p)) {
+            bad += 1
+            list.push("${p.x.to_u64()},${p.y.to_u64()} ")
+        }
+    }
+    assert list == ""
+    assert bad == 0
+    // Nearly the whole field, or the test says little.
+    assert seen > SIZE * SIZE * 3 / 4
+    for n in [0u64, 2] {
+        let pts = lane_points(n)
+        for k in 0..pts.len() { assert fold(pts[k]).dist(pts[pts.len() - 1 - k]) < 0.01 }
+    }
+    for k in 0..3u64 { assert fold(tower_pos(.Jade, k * 2 % 3)).dist(tower_pos(.Cinder, k * 2 % 3)) < 0.01 || k * 2 % 3 == 1 }
+    for k in [3u64, 5] { assert fold(tower_pos(.Jade, k)).dist(tower_pos(.Cinder, k)) < 0.01 }
+}
+
+test "every clearing is as wide as its camp needs, and none wakes a tower, a lane or another camp" {
+    let m = Map.new()
+    let cs = clearings()
+    let all: Vec<V2> = []
+    for c in cs { all.push(c) }
+    for c in cs { all.push(mirror(c)) }
+    let river = river_points()
+    // What each tier needs, a giant and its guards most. Written out, so that shrinking `CLEARING_R` shows here.
+    let need: [f32; 5] = [5.4, 5.9, 5.9, 6.9, 8.4]
+    for k in 0..all.len() {
+        let c = all[k]
+        let tier = k % CAMPS_BESIDE
+        for a in 0..32u64 { for r in 0..5u64 { assert m.open_at(c.add(from_angle(a.to_f32() / 32.0 * TAU).mul(need[tier] * r.to_f32() / 4.0))) } }
+        for lane in 0..LANES { assert polyline_dist(c, lane_points(lane)) >= (if tier == 4 { 16.0 } else { 14.0 }) }
+        for slot in 0..8u64 { assert c.dist(tower_pos(.Jade, slot)) >= 18.0 && c.dist(tower_pos(.Cinder, slot)) >= 18.0 }
+        for j in 0..k { assert c.dist(all[j]) >= 20.0 }
+        assert polyline_dist(c, river) - 6.0 >= 11.5
+        // From the base towards the river.
+        if tier > 0 && k < cs.len() { assert polyline_dist(c, river) < polyline_dist(all[k - 1], river) }
+    }
+}
+
+test "trails into the hard camps are wide enough for two" {
+    let m = Map.new()
+    let cs = clearings()
+    for k in 3..5u64 { for t in 0..2u64 {
+        let (a, b) = if t == 0 { (cs[k - 1], cs[k]) } else { (across(cs[k - 1]), across(cs[k])) }
+        for i in 0..41u64 {
+            let p = a.add(b.sub(a).mul(i.to_f32() / 40.0))
+            assert m.fits(p, 2.0) && m.fits(mirror(p), 2.0)
+        }
+    } }
+}
+
 test "every lane reaches the enemy citadel" {
     let m = Map.new()
     for lane in 0..LANES {
@@ -49,7 +122,7 @@ test "both armies march by the same roads, turned about" {
 
 test "the middle bridge has unbroken rails, a clear road, and a way up from the water at every corner" {
     let m = Map.new()
-    let along = v2(102.0, 94.0).sub(BRIDGE).norm()
+    let along = lane_points(1)[5].sub(BRIDGE).norm()
     let side = v2(0.0 - along.y, along.x)
     for i in 0..41u64 {
         let p = BRIDGE.add(along.mul(i.to_f32() * 0.45 - 9.0))
@@ -72,12 +145,12 @@ test "the middle bridge has unbroken rails, a clear road, and a way up from the 
 
 test "secrets are shut until they are opened" {
     let m = Map.new()
-    assert find_path(m, v2(37.0, 84.0), MOONWELL).len() == 0
-    assert m.open_near(v2(46.0, 83.0), 5.0, .Cracked) > 0
-    assert find_path(m, v2(37.0, 84.0), MOONWELL).len() > 0
-    assert find_path(m, v2(28.0, 132.0), TOMB).len() == 0
-    assert m.open_near(v2(23.0, 137.0), 6.0, .Sealed) > 0
-    assert find_path(m, v2(28.0, 132.0), TOMB).len() > 0
+    assert find_path(m, clearings()[1], MOONWELL).len() == 0
+    assert m.open_near(CRACK, 5.0, .Cracked) > 0
+    assert find_path(m, clearings()[1], MOONWELL).len() > 0
+    assert find_path(m, BEND, TOMB).len() == 0
+    assert m.open_near(BEND.add(v2(-5.0, 5.0)), 6.0, .Sealed) > 0
+    assert find_path(m, BEND, TOMB).len() > 0
 }
 
 test "each lane enters each base by one gate of the right width, with solid ground between" {
@@ -132,8 +205,8 @@ test "a troop knocked against the wall beside a gate finds its own way through" 
 
 test "routes stay on open ground and end at the goal" {
     let m = Map.new()
-    let a = v2(35.0, 57.0)
-    let b = mirror(v2(84.0, 37.0))
+    let a = clearings()[0]
+    let b = mirror(clearings()[7])
     let path = find_path(m, a, b)
     assert path.len() > 1
     let at = a
@@ -149,8 +222,8 @@ test "clearings, towers and hidden places stand on open ground" {
     for c in clearings() { assert m.fits(c, 1.0) && m.fits(mirror(c), 1.0) }
     for i in 0..8u64 { assert m.fits(tower_spot(i), 2.0) && m.fits(mirror(tower_spot(i)), 2.0) }
     assert m.fits(PASSAGE, 1.0) && m.fits(POOL, 1.0) && m.fits(SEAL, 0.8) && m.fits(FOUNTAIN, 0.8)
-    assert find_path(m, v2(84.0, 37.0), PASSAGE).len() > 0
-    assert find_path(m, v2(132.0, 28.0), POOL).len() > 0
+    assert find_path(m, clearings()[7], PASSAGE).len() > 0
+    assert find_path(m, across(BEND), POOL).len() > 0
 }
 
 test "the temple court is clear in front of the bell, and the base holds everything else around it" {
@@ -228,7 +301,7 @@ test "striding over open ground sees what small steps see" {
     let r = Rng.new(3)
     let clear: u64 = 0
     for _ in 0..20000u64 {
-        let a = v2(r.span(6.0, 154.0), r.span(6.0, 154.0))
+        let a = v2(r.span(6.0, SIZEF - 6.0), r.span(6.0, SIZEF - 6.0))
         let b = a.add(from_angle(r.span(0.0, TAU)).mul(r.span(0.0, 14.0)))
         let seen = clear_line(m, a, b)
         assert seen == clear_slowly(m, a, b)
@@ -265,7 +338,7 @@ test "a marcher's shortcuts lead exactly where the long way does" {
     for lane in 0..LANES {
         let f = Field.build(m, mirror(CITADEL), lane)
         for _ in 0..20000u64 {
-            let p = v2(r.span(6.0, 154.0), r.span(6.0, 154.0))
+            let p = v2(r.span(6.0, SIZEF - 6.0), r.span(6.0, SIZEF - 6.0))
             let (quick, slow) = (f.dir(p), dir_slowly(f, p))
             assert quick.x == slow.x && quick.y == slow.y
         }
@@ -275,5 +348,5 @@ test "a marcher's shortcuts lead exactly where the long way does" {
 test "a walk that goes nowhere is a single step, on open ground and beside a wall" {
     assert strides(12, 0.45, 0.0) == 1 && strides(0, 0.45, 0.0) == 1
     let m = Map.new()
-    for p in [v2(22.0, 22.0), v2(80.0, 80.0), cell_center(cell(3, 3))] { assert clear_line(m, p, p) == m.fits(p, 0.45) }
+    for p in [v2(22.0, 22.0), MID, cell_center(cell(3, 3))] { assert clear_line(m, p, p) == m.fits(p, 0.45) }
 }

@@ -197,6 +197,21 @@ priv fn World.item_helps(w: World, h: u64, i: u64, foe_near: f32, crowd: u64) ->
     }
 }
 
+/// Whether a bot with this part of its health takes on camp `k`: its own level must match the camp's, or nearly so
+/// with a friend beside it, and the hard ones want it healthy.
+pub fn World.dares(w: World, h: u64, k: u64, life: f32) -> bool {
+    let c = w.camps[k]
+    let hard = c.tier >= 3
+    if life < (if hard { 0.85 } else { 0.6 }) { return false }
+    let at = w.units[w.heroes[h].unit.ix.to_u64()].pos
+    let help: u32 = 0
+    for o in 0..w.heroes.len() {
+        if o == h || w.heroes[o].team != w.heroes[h].team { continue }
+        if w.live(w.heroes[o].unit) is .Some(a) { if w.units[a].pos.dist(at) < 16.0 { help = 3 } }
+    }
+    w.heroes[h].level + help >= c.level
+}
+
 /// Bots choose a plan a few times a second and steer every step in between.
 pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let .Some(i) = w.live(w.heroes[h].unit) else {
@@ -330,20 +345,21 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let goal = front
     let hunting = false
     if !danger && life > 0.6 && w.heroes[h].level >= 2 && u.lane != 1 {
-        // The nearest one, whoever's half it lies in.
-        let near: f32 = 24.0
+        // The nearest one it is a match for, whoever's half it lies in. The richer ones are worth a longer walk.
+        let near: f32 = 1.0e9
         for k in 0..SLEEPER_CAMP {
             let c = w.camps[k]
             let d = c.pos.dist(u.pos)
-            if c.wait <= 0.0 && d < near && front.dist(u.pos) > 16.0 {
-                near = d
+            let far: f32 = if c.tier < 3 { 24.0 } else { 48.0 }
+            if c.wait <= 0.0 && d < far && d - c.tier.to_f32() * 6.0 < near && front.dist(u.pos) > 16.0 && w.dares(h, k, life) {
+                near = d - c.tier.to_f32() * 6.0
                 goal = c.pos
                 hunting = true
             }
         }
     }
     // A strong, healthy side goes for the serpent.
-    if life > 0.8 && w.heroes[h].level >= 8 && w.camps[SERPENT_CAMP].wait <= 0.0 && u.lane == 2 && front.dist(u.pos) > 10.0 {
+    if life > 0.8 && w.camps[SERPENT_CAMP].wait <= 0.0 && w.dares(h, SERPENT_CAMP, life) && u.lane == 2 && front.dist(u.pos) > 10.0 {
         goal = POOL
         hunting = true
     }
