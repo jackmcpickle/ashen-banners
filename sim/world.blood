@@ -324,6 +324,19 @@ pub fn World.near(w: World, p: V2, r: f32, mut out: Vec<u64>) {
     }
 }
 
+/// `near`, closest first. The plain search runs from Jade's corner to Cinder's, so whoever has to pick one
+/// of several must use this, or one side is picked on.
+pub fn World.near_first(w: World, p: V2, r: f32, mut out: Vec<u64>) {
+    w.near(p, r, mut out)
+    for n in 1..out.len() {
+        let k = n
+        while k > 0 && w.units[out[k]].pos.sub(p).len2() < w.units[out[k - 1]].pos.sub(p).len2() {
+            out.swap(k, k - 1)
+            k -= 1
+        }
+    }
+}
+
 /// Towers fall from the outside in, and the citadel can't be hurt while both of its guards stand.
 pub fn World.exposed(w: World, i: u64) -> bool { w.exposed_unit(w.units[i]) }
 

@@ -319,7 +319,7 @@ pub fn World.step_shots(mut w: World) {
                 .None => { gone = true }
             }
         } else {
-            w.near(s.pos, s.radius, mut found)
+            w.near_first(s.pos, s.radius, mut found)
             for t in found {
                 let body = w.ref_of(t)
                 if gone || s.passed(body) || !w.hostile(s.team, t) { continue }

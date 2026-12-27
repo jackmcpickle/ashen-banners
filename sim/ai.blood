@@ -60,8 +60,13 @@ pub fn World.think_beast(mut w: World, i: u64, mut found: Vec<u64>) {
     if away > leash { w.units[i].target = NOBODY }
     let near_home = away < leash * 0.8
     if near_home && (w.tick + i) % 15 == 0 && w.live(u.target) is .None {
-        w.near(u.pos, if u.kind.boss() { 7.5 } else { 5.0 }, mut found)
-        for t in found { if w.units[t].kind is .Hero { w.units[i].target = w.ref_of(t) } }
+        w.near_first(u.pos, if u.kind.boss() { 7.5 } else { 5.0 }, mut found)
+        for t in found {
+            if w.units[t].kind is .Hero {
+                w.units[i].target = w.ref_of(t)
+                break
+            }
+        }
     }
     if w.live(w.units[i].target) is .Some(t) {
         let to = w.units[t].pos.sub(u.pos)
@@ -89,11 +94,16 @@ pub fn World.think_tower(mut w: World, i: u64, mut found: Vec<u64>) {
         let keep = match w.live(u.target) { .Some(t) => w.gap(i, t) < u.reach, .None => false }
         if !keep { w.units[i].target = w.pick(i, u.reach, mut found) }
         // A champion who strikes a champion under the tower becomes its target.
-        w.near(u.pos, u.reach, mut found)
+        w.near_first(u.pos, u.reach, mut found)
+        let taken = false
         for t in found {
+            if taken { break }
             let v = w.units[t]
             if v.kind is .Hero && v.team != u.team && v.act is .Light | .Heavy | .Skill {
-                for a in found { if w.units[a].kind is .Hero && w.units[a].team == u.team && w.units[a].since_hit < 0.4 { w.units[i].target = w.ref_of(t) } }
+                for a in found { if w.units[a].kind is .Hero && w.units[a].team == u.team && w.units[a].since_hit < 0.4 {
+                    w.units[i].target = w.ref_of(t)
+                    taken = true
+                } }
             }
         }
     }
