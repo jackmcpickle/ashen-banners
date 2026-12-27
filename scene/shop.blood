@@ -156,12 +156,12 @@ pub fn can_shop(w: sim.World, seat: u64) -> bool {
 }
 
 /// Writes `s` small enough to fit in `wide`.
-priv fn Frame.text_fit(mut fr: Frame, f: Fonts, font: u64, s: str, x: f32, y: f32, px: f32, wide: f32, i: Ink) {
+pub fn Frame.text_fit(mut fr: Frame, f: Fonts, font: u64, s: str, x: f32, y: f32, px: f32, wide: f32, i: Ink) {
     let _ = fr.text(f, font, s, x, y, px * sim.fmin(wide / sim.fmax(f.measure(font, s, px), 1.0), 1.0), i)
 }
 
 /// Writes `s` over as many lines as it needs. Returns the y below the last one.
-priv fn Frame.text_wrap(mut fr: Frame, f: Fonts, s: str, x: f32, y: f32, px: f32, wide: f32, i: Ink) -> f32 {
+pub fn Frame.text_wrap(mut fr: Frame, f: Fonts, s: str, x: f32, y: f32, px: f32, wide: f32, i: Ink) -> f32 {
     let gap = f.measure(BODY, " ", px)
     let at = x
     let line = y
@@ -322,6 +322,13 @@ priv fn Frame.recipe(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, id: u64, 
     fr.text_right(f, BODY, "${bill.price.to_u64()}", r.x + r.w - 6.0 * k, r.y + 8.0 * k, 18.0 * k, paint(if ready { GOLD.mul(1.5) } else { DIM.mul(1.7) }, 1.0))
 }
 
+/// Whole gold still needed, never rounded down to nothing.
+pub fn short_by(price: f32, gold: f32) -> u64 {
+    let gap = sim.fmax(price - gold, 0.0)
+    let whole = gap.to_u64()
+    if gap > whole.to_f32() { whole + 1 } else { whole }
+}
+
 /// What the button says about spot `at`, and whether pressing it does anything.
 priv fn answer(w: sim.World, seat: u64, at: u64) -> (str, bool) {
     if at >= sim.ITEMS {
@@ -338,6 +345,6 @@ priv fn answer(w: sim.World, seat: u64, at: u64) -> (str, bool) {
         .Twin => ("You already carry one", false)
         .SecondActive => ("Only one item with a key at a time", false)
         .Full => ("No room. Sell something first", false)
-        .Poor => ("${(price - w.heroes[seat].gold + 0.99).to_u64()} gold short", false)
+        .Poor => ("${short_by(price, w.heroes[seat].gold)} gold short", false)
     }
 }

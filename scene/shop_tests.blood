@@ -167,3 +167,8 @@ test "recipe rows stay on the panel, clear of the button and the goods" {
         }
     }
 }
+
+test "being short of gold never reads as nothing" {
+    assert short_by(675.0, 674.995) == 1 && short_by(675.0, 674.0) == 1
+    assert short_by(675.0, 0.5) == 675 && short_by(675.0, 675.0) == 0 && short_by(675.0, 900.0) == 0
+}

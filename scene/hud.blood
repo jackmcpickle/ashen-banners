@@ -42,6 +42,10 @@ pub fn listen_news(mut notes: Vec<Note>, w: sim.World, team: sim.Team, seat: u8)
             }
             .Shrine => if e.hero == seat { "The Moonwell blesses you" } else { "" }
             .LevelUp => if e.hero == seat { "Level ${e.value.to_u64()}" } else { "" }
+            .Learned => if e.hero != seat { "" } else {
+                let who = w.heroes[seat].id.to_u64()
+                if e.ix < 4 { "${sim.skill_name(who, e.ix.to_u64())} rises to rank ${e.value.to_u64()}" } else { "${sim.talent_name(who, e.value.to_u64(), (e.ix - 4).to_u64())} is yours" }
+            }
             .Fury => if e.hero == seat { "Fury is full. Press R" } else { "" }
             .Bought => if e.hero == seat { "${sim.item_name(e.ix.to_u64())} is yours" } else { "" }
             .Sold => if e.hero == seat { "${sim.item_name(e.ix.to_u64())} sold" } else { "" }
@@ -67,6 +71,33 @@ pub fn draw_bar(mut fr: Frame, p: sim.V2, w: f32, h: f32, part: f32, shield: f32
     fr.panel(x - 1.0, p.y - 1.0, w + 2.0, h + 2.0, NIGHT, 0.75, 2.0, 0.0, 0.0)
     fr.panel(x, p.y, w * sim.clampf(part, 0.0, 1.0), h, col, 1.0, 1.0, 0.0, 0.5)
     if shield > 0.0 { fr.panel(x, p.y, w * sim.clampf(shield, 0.0, 1.0), h * 0.45, v3(0.75, 0.85, 1.0), 0.9, 1.0, 0.0, 0.0) }
+}
+
+/// One mark for each rank a skill can reach, bright for those it has.
+priv fn Frame.rank_pips(mut fr: Frame, rank: u8, most: u8, cx: f32, y: f32, k: f32) {
+    for p in 0..most.to_u64() {
+        let at = cx + (p.to_f32() - (most.to_f32() - 1.0) * 0.5) * 8.0 * k
+        fr.dial(at, y, 3.2 * k, 1.0, 0.0, NIGHT, 0.9)
+        fr.dial(at, y, 2.4 * k, 1.0, 0.0, if p < rank.to_u64() { GOLD.mul(1.5) } else { DIM.mul(0.6) }, 1.0)
+    }
+}
+
+/// Where talent card `side` lies: above the skills, below the middle of the fight.
+pub fn talent_card(side: u64, sw: f32, sh: f32, k: f32) -> Rect {
+    Rect { x: sw * 0.5 + (if side == 0 { 0.0 - 266.0 } else { 6.0 }) * k, y: sh - 196.0 * k, w: 260.0 * k, h: 66.0 * k }
+}
+
+/// The two talents on offer. They wait there until one is taken.
+priv fn Frame.talent_cards(mut fr: Frame, f: Fonts, id: u64, tier: u64, sw: f32, sh: f32, k: f32) {
+    for side in 0..2u64 {
+        let r = talent_card(side, sw, sh, k)
+        fr.panel(r.x, r.y, r.w, r.h, NIGHT, 0.86, 7.0 * k, 0.0, 0.0)
+        fr.panel(r.x, r.y, r.w, r.h, hero_glow(id), 0.9, 7.0 * k, 1.4 * k, 0.0)
+        fr.dial(r.x + 21.0 * k, r.y + 22.0 * k, 13.0 * k, 1.0, 0.0, GOLD.mul(0.5), 1.0)
+        fr.text_mid(f, BODY, "${side + 4}", r.x + 21.0 * k, r.y + 11.0 * k, 20.0 * k, paint(BONE, 1.0))
+        fr.text_fit(f, TITLE, sim.talent_name(id, tier, side), r.x + 42.0 * k, r.y + 7.0 * k, 20.0 * k, r.w - 52.0 * k, paint(BONE, 1.0))
+        let _ = fr.text_wrap(f, sim.talent_text(sim.talent_def(id, tier, side)), r.x + 42.0 * k, r.y + 29.0 * k, 14.5 * k, r.w - 50.0 * k, paint(BONE, 0.85))
+    }
 }
 
 pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32) {
@@ -112,7 +143,7 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
         let cy = sh - 58.0 * k
         let r = 24.0 * k
         let left: f32 = if n < 2 { h.cool[n] } else if n == 2 { 0.0 } else { h.dash_cool }
-        let whole: f32 = if n < 2 { sim.skill_move(id, (n + 1).to_u8()).cooldown } else { sim.DASH_WAIT }
+        let whole: f32 = if n < 2 { w.skill_of(seat, (n + 1).to_u8()).cooldown } else { sim.DASH_WAIT }
         let ready = if n == 2 { h.fury >= 100.0 } else { left <= 0.0 }
         fr.dial(cx, cy, r + 3.0 * k, 1.0, 0.0, NIGHT, 0.78)
         fr.dial(cx, cy, r, 1.0, 0.0, glow.mul(if ready { 0.20 } else { 0.05 }), 1.0)
@@ -123,7 +154,17 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
         if left > 0.4 && n < 2 { fr.text_mid(f, BODY, "${(left + 0.99).to_u64()}", cx, cy - 16.0 * k, 28.0 * k, paint(BONE, 1.0)) }
         else { fr.text_mid(f, BODY, keys[n], cx, cy - (if n == 3 { 10.0 } else { 16.0 }) * k, (if n == 3 { 17.0 } else { 27.0 }) * k, paint(c, 1.0)) }
         fr.text_mid(f, BODY, if n < 3 { sim.skill_name(id, n + 1) } else { "Dash" }, cx, cy + 28.0 * k, 15.5 * k, paint(c, 1.0))
+        if n < 3 { fr.rank_pips(h.ranks[n], sim.max_rank(n), cx, cy - 35.0 * k, k) }
+        if n < 3 && w.can_rank(seat, n) {
+            // A point to spend, and the key that spends it here.
+            let beat: f32 = 1.2 + std.f32.sin(w.time * 5.0) * 0.25
+            fr.panel(cx - 21.0 * k, cy - 63.0 * k, 42.0 * k, 21.0 * k, GOLD.mul(0.45), 0.95, 5.0 * k, 0.0, 0.4)
+            fr.panel(cx - 21.0 * k, cy - 63.0 * k, 42.0 * k, 21.0 * k, GOLD.mul(beat), 1.0, 5.0 * k, 1.4 * k, 0.0)
+            fr.text_mid(f, BODY, "${n + 1}  +", cx, cy - 62.0 * k, 18.0 * k, paint(BONE, 1.0))
+        }
     }
+
+    if w.talent_due(seat) is .Some(tier) { fr.talent_cards(f, id, tier, sw, sh, k) }
 
     // Items, between the skills and the map.
     for n in 0..sim.SLOTS {
@@ -229,11 +270,12 @@ pub fn draw_board(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh:
     }
 }
 
-pub const CONTROLS: [str; 7] = [
+pub const CONTROLS: [str; 8] = [
     "WASD  move          Mouse  look",
     "Left click  light attack      Right click  heavy attack",
     "Shift  guard          Space  dash",
     "Q  E  skills          R  fury art",
+    "On a new level:  1  2  3  raise a skill          4  5  take a talent",
     "B  shop at your fountain          F  use your item",
     "Tab  scores          Esc  pause",
     "Light, then heavy: each chain length ends in a different finisher",
@@ -242,7 +284,7 @@ pub const CONTROLS: [str; 7] = [
 pub fn draw_pause(mut fr: Frame, f: Fonts, sw: f32, sh: f32, k: f32) {
     fr.panel(0.0, 0.0, sw, sh, NIGHT, 0.66, 0.0, 0.0, 0.0)
     fr.text_mid(f, TITLE, "Paused", sw * 0.5, sh * 0.16, 54.0 * k, paint(BONE, 1.0))
-    for n in 0..7u64 { fr.text_mid(f, BODY, CONTROLS[n], sw * 0.5, sh * 0.32 + n.to_f32() * 34.0 * k, 23.0 * k, paint(if n == 6 { GOLD.mul(1.2) } else { BONE }, 0.95)) }
+    for n in 0..8u64 { fr.text_mid(f, BODY, CONTROLS[n], sw * 0.5, sh * 0.32 + n.to_f32() * 31.0 * k, 22.0 * k, paint(if n == 7 { GOLD.mul(1.2) } else { BONE }, 0.95)) }
     fr.text_mid(f, BODY, "Esc or click to return        Backspace to leave the match", sw * 0.5, sh * 0.80, 21.0 * k, paint(DIM.mul(1.8), 1.0))
 }
 

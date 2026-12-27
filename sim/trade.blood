@@ -92,9 +92,11 @@ priv fn World.bearer(w: World, h: u64, e: Effect) -> Option<u64> {
     .None
 }
 
-/// How strongly an effect works for a champion: zero when they carry nothing that has it.
+/// How strongly an effect works for a champion, by what they carry and their talents together.
 pub fn World.effect(w: World, h: u64, e: Effect) -> f32 {
-    match w.bearer(h, e) { .Some(id) => item_def(id).amount, .None => 0.0 }
+    let sum = match w.bearer(h, e) { .Some(id) => item_def(id).amount, .None => 0.0 }
+    for t in 0..TALENTS { if w.talent_at(h, t) is .Some(d) { if d.effect == e { sum += d.amount } } }
+    sum
 }
 
 /// The item that answers to the item key.

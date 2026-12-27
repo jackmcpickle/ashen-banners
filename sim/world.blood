@@ -37,6 +37,11 @@ pub struct Hero {
     respawn: f32 = 0.0
     /// Item ids, or `NO_ITEM`.
     items: [u8; 6]
+    /// What the two skills and the fury art have been raised to, and points not yet spent on them.
+    ranks: [u8; 3]
+    points: u8 = 0
+    /// For each tier 1 or 2, the talent taken; 0 while none is.
+    talents: [u8; 3]
     /// Seconds until the item with a key, a last stand and a surge can happen again.
     item_cool: f32 = 0.0
     stand_cool: f32 = 0.0
@@ -192,6 +197,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         w.heroes.push(Hero {
             id, unit: NOBODY, team, lane, bot: seat != player,
             cool: [0.0, 0.0, 0.0], items: [NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM], plan: .March,
+            ranks: [1, 1, 1], talents: [0, 0, 0],
             path: [], path_goal: pos, orders: Orders {},
         })
         if w.spawn(Unit { kind: .Hero, team, hide: .Hero, hero: seat.to_u8(), lane, pos, radius: 0.5 }) is .Some(i) {
@@ -260,22 +266,23 @@ pub fn World.refresh_hero(mut w: World, h: u64) {
     w.units[i].max_poise = d.poise * (1.0 + lv * 0.03)
 }
 
-/// The stats of everything a champion carries, added up.
+/// The stats of everything a champion carries and of their talents, added up.
 pub fn World.kit(w: World, h: u64) -> ItemDef {
     let sum = ItemDef { price: 0.0 }
-    for s in w.heroes[h].items {
-        if s == NO_ITEM { continue }
-        let d = item_def(s.to_u64())
-        sum.price += d.price
-        sum.power += d.power
-        sum.spirit += d.spirit
-        sum.hp += d.hp
-        sum.armor += d.armor
-        sum.ward += d.ward
-        sum.regen += d.regen
-        sum.speed += d.speed
-    }
+    for s in w.heroes[h].items { if s != NO_ITEM { sum.wear(item_def(s.to_u64())) } }
+    for t in 0..TALENTS { if w.talent_at(h, t) is .Some(d) { sum.wear(d) } }
     sum
+}
+
+priv fn ItemDef.wear(mut sum: ItemDef, d: ItemDef) {
+    sum.price += d.price
+    sum.power += d.power
+    sum.spirit += d.spirit
+    sum.hp += d.hp
+    sum.armor += d.armor
+    sum.ward += d.ward
+    sum.regen += d.regen
+    sum.speed += d.speed
 }
 
 pub fn World.spirit_of(w: World, h: u64) -> f32 {

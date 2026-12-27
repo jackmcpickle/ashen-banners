@@ -149,7 +149,7 @@ pub struct Zone {
 
 @derive(Copy, Eq)
 pub enum What {
-    Hit, Crit, Block, Death, HeroDown, Swing, Cast, Shot, Land, LevelUp, Fury
+    Hit, Crit, Block, Death, HeroDown, Swing, Cast, Shot, Land, LevelUp, Learned, Fury
     TowerDown, Secret, SealBroken, TombOpen, BossDown, Shrine, Warp, Wave, Bought, Win
     /// `ix` is the item.
     Sold, ItemUsed
@@ -184,6 +184,8 @@ pub struct Orders {
     buy: u8 = 0
     /// The slot to sell, plus one; 0 for none.
     sell: u8 = 0
+    /// What to learn: 1-3 a rank of a skill, 4-5 a talent; 0 for nothing.
+    learn: u8 = 0
     /// Use the item that has a key.
     use_item: bool = false
 }

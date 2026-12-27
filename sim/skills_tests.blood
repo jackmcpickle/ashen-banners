@@ -1,0 +1,87 @@
+/// Skill ranks and talents.
+/// `arena` and `put_hero` live in combat_tests.blood; `order` in rules_tests.blood; `shopper` in items_tests.blood.
+namespace sim
+
+/// Seat 0 as champion `id`, taught up to `level`.
+priv fn pupil(id: u64, level: u32) -> World {
+    let w = arena(id.to_u8())
+    let _ = put_hero(mut w, FOUNTAIN)
+    while w.heroes[0].level < level { w.give_xp(0, xp_need(w.heroes[0].level)) }
+    move w
+}
+
+test "the last level brings exactly enough to learn everything" {
+    let w = pupil(0, MAX_LEVEL)
+    for _ in 0..40u64 { for what in 1..5u8 { order(mut w, Orders { learn: what }) } }
+    assert w.heroes[0].points == 0 && w.talent_due(0) is .None
+    for n in 0..3u64 { assert w.heroes[0].ranks[n] == max_rank(n) }
+    for t in w.heroes[0].talents { assert t == 1 }
+}
+
+test "a point can always be spent on the level that brings it" {
+    let w = pupil(0, 1)
+    while w.heroes[0].level < MAX_LEVEL {
+        w.give_xp(0, xp_need(w.heroes[0].level))
+        let what = w.study(0)
+        assert what > 0
+        w.learn(0, what)
+        assert w.heroes[0].points == 0 && w.talent_due(0) is .None
+    }
+}
+
+test "nothing is learned without a point, too early, or by a nonsense order" {
+    let w = pupil(0, 1)
+    for what in 0..255u8 { w.learn(0, what) }
+    assert w.heroes[0].ranks == [1, 1, 1] && w.heroes[0].talents == [0, 0, 0]
+    let early = pupil(0, 3)
+    early.learn(0, 3)
+    assert early.heroes[0].ranks[2] == 1 && early.heroes[0].points == 2
+    early.learn(0, 1)
+    early.learn(0, 1)
+    // The third rank waits for the fourth level.
+    assert early.heroes[0].ranks[0] == 2 && early.heroes[0].points == 1
+}
+
+test "a rank makes a skill stronger and quicker, and leaves its reach alone" {
+    for id in 0..HEROES { for n in 1..4u8 {
+        let k = (n - 1).to_u64()
+        let low = ranked(skill_move(id, n), k, 1)
+        let high = ranked(skill_move(id, n), k, max_rank(k))
+        assert low.mult == skill_move(id, n).mult && low.cooldown == skill_move(id, n).cooldown
+        assert high.mult > low.mult || high.shield > low.shield
+        assert high.range == low.range && high.dur == low.dur && high.hits == low.hits
+        assert n == 3 || high.cooldown < low.cooldown
+    } }
+    let w = pupil(0, 2)
+    w.learn(0, 1)
+    order(mut w, Orders { skill: 1 })
+    assert fabs(w.heroes[0].cool[0] - skill_move(0, 1).cooldown * 0.95) < 0.001
+}
+
+test "every talent has a name, says what it does and does it" {
+    let names: Vec<str> = []
+    for id in 0..HEROES { for tier in 0..TALENTS { for side in 0..2u64 {
+        let name = talent_name(id, tier, side)
+        assert !names.contains(name)
+        names.push(name)
+        let d = talent_def(id, tier, side)
+        assert talent_text(d).len() > 0 && !d.effect.active() && !(d.effect is .Surge | .Stand)
+        let w = pupil(id, (tier.to_u32() + 1) * TALENT_EVERY)
+        for _ in 0..tier { w.learn(0, 4) }
+        let plain = w.kit(0)
+        let power = w.effect(0, d.effect)
+        w.learn(0, side.to_u8() + 4)
+        assert w.heroes[0].talents[tier] == side.to_u8() + 1
+        assert d.effect is .Plain || fabs(w.effect(0, d.effect) - power - d.amount) < 0.0001
+        assert w.kit(0).hp == plain.hp + d.hp && w.kit(0).power == plain.power + d.power && w.kit(0).spirit == plain.spirit + d.spirit
+    } } }
+    assert names.len() == 36
+}
+
+test "a talent adds to an item that does the same" {
+    let w = pupil(1, 10)
+    w.heroes[0].items[0] = 6
+    w.learn(0, 4)
+    w.learn(0, 4)
+    assert fabs(w.effect(0, .Leech) - item_def(6).amount - talent_def(1, 1, 0).amount) < 0.0001
+}

@@ -175,7 +175,7 @@ priv fn World.item_helps(w: World, h: u64, i: u64, foe_near: f32, crowd: u64) ->
 pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let .Some(i) = w.live(w.heroes[h].unit) else {
         // Spend the wait at the shop.
-        w.heroes[h].orders = w.errand(h)
+        w.heroes[h].orders = Orders { learn: w.study(h), ..w.errand(h) }
         return
     }
     w.heroes[h].think -= DT
@@ -189,7 +189,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let team = u.team
     let id = w.heroes[h].id.to_u64()
     let life = u.hp / u.max_hp
-    let o = Orders { aim: w.heroes[h].orders.aim, ..w.errand(h) }
+    let o = Orders { aim: w.heroes[h].orders.aim, learn: w.study(h), ..w.errand(h) }
     let ranged = !melee(id)
     let base = fountain(team)
 
@@ -271,7 +271,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
         if v.kind is .Hero && !danger && w.can_blink(h) {
             if ranged && d < 3.5 {
                 // Too close for a bow: be somewhere else.
-                o = Orders { aim: wrap_angle(o.aim + PI), use_item: true, buy: o.buy, sell: o.sell }
+                o = Orders { aim: wrap_angle(o.aim + PI), use_item: true, buy: o.buy, sell: o.sell, learn: o.learn }
             } else if !ranged && d > 4.0 && d < 10.0 && v.hp / v.max_hp < 0.45 { o.use_item = true }
         }
         if danger && d > want { o.walk = w.route(h, i, base) }
@@ -305,7 +305,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     w.heroes[h].plan = if hunting { .Hunt } else { .March }
     if danger { goal = citadel_pos(team) }
     // Go home to spend a fat purse when nothing is happening.
-    if w.errand_ready(h) && foe_heroes == 0 { goal = base }
+    if foe_heroes == 0 && w.errand_ready(h) { goal = base }
     let hold: f32 = if hunting || goal.dist(base) < 1.0 { 1.0 } else { 2.5 }
     if u.pos.dist(goal) > hold {
         o.walk = w.route(h, i, goal)

@@ -145,6 +145,7 @@ pub fn World.give_xp(mut w: World, h: u64, n: f32) {
     while w.heroes[h].level < MAX_LEVEL && w.heroes[h].xp >= xp_need(w.heroes[h].level) {
         w.heroes[h].xp -= xp_need(w.heroes[h].level)
         w.heroes[h].level += 1
+        if w.heroes[h].level % TALENT_EVERY != 0 { w.heroes[h].points += 1 }
         w.refresh_hero(h)
         let i = w.heroes[h].unit.ix.to_u64()
         w.emit(Event { what: .LevelUp, pos: w.units[i].pos, hero: h.to_u8(), value: w.heroes[h].level.to_f32() })

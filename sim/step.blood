@@ -92,7 +92,8 @@ priv fn World.tick_hero(mut w: World, h: u64) {
 /// Turns one hero's orders into actions, honouring combo windows and recovery.
 priv fn World.obey(mut w: World, h: u64) {
     let o = w.heroes[h].orders
-    // The fallen can still shop.
+    // The fallen can still learn and shop.
+    if o.learn > 0 { w.learn(h, o.learn) }
     if o.sell > 0 { w.sell(h, (o.sell - 1).to_u64()) }
     if o.buy > 0 { w.buy(h, (o.buy - 1).to_u64()) }
     let .Some(i) = w.live(w.heroes[h].unit) else { return }
@@ -122,7 +123,7 @@ priv fn World.obey(mut w: World, h: u64) {
     if free && o.skill > 0 && o.skill < 4 {
         let ready = if o.skill == 3 { w.heroes[h].fury >= 100.0 } else { w.heroes[h].cool[(o.skill - 1).to_u64()] <= 0.0 }
         if ready {
-            let m = skill_move(id, o.skill)
+            let m = w.skill_of(h, o.skill)
             if o.skill == 3 { w.heroes[h].fury = 0.0 } else {
                 w.heroes[h].cool[(o.skill - 1).to_u64()] = m.cooldown * (1.0 - w.effect(h, .Haste))
             }
@@ -167,7 +168,7 @@ priv fn World.obey(mut w: World, h: u64) {
 pub fn World.move_of(w: World, u: Unit) -> Move {
     if u.hero != NO_HERO {
         let id = w.heroes[u.hero.to_u64()].id.to_u64()
-        if u.act is .Skill { return skill_move(id, u.act_ix) }
+        if u.act is .Skill { return w.skill_of(u.hero.to_u64(), u.act_ix) }
         let m = if u.act is .Heavy { heavy_move(id, u.act_ix) } else { light_move(id, u.act_ix) }
         return Move { range: m.range * (1.0 + w.effect(u.hero.to_u64(), .Reach)), ..m }
     }
