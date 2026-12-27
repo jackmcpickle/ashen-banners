@@ -292,8 +292,12 @@ priv fn World.move_units(mut w: World) {
                     let dir = if gap < 0.01 { from_angle((i * 7 % 13).to_f32()) } else { away.mul(1.0 / gap) }
                     // The lighter body gives way; walls and towers never do.
                     let give: f32 = if v.kind.fixed() { 1.0 } else { v.radius / (u.radius + v.radius) * 0.35 }
-                    // Slide round a tower instead of pressing into it.
-                    let side = if v.kind.fixed() { v2(0.0 - dir.y, dir.x).mul(u.speed * DT * (if i % 2 == 0 { 0.7 } else { 0.0 - 0.7 })) } else { v2(0.0, 0.0) }
+                    // Slide round a tower instead of pressing into it, on the side where the walk leads already. By number
+                    // alone, half of them would be held back as fast as they walk. Only those headed for its middle split up.
+                    let round = v2(0.0 - dir.y, dir.x)
+                    let lean = u.vel.dot(round)
+                    let left = if fabs(lean) < 0.05 { i % 2 == 0 } else { lean > 0.0 }
+                    let side = if v.kind.fixed() { round.mul(u.speed * DT * (if left { 0.7 } else { 0.0 - 0.7 })) } else { v2(0.0, 0.0) }
                     move_by = move_by.add(dir.mul(fmin(overlap * give, 0.25))).add(side)
                 }
             }

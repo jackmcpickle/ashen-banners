@@ -145,7 +145,7 @@ test "both armies march by the same roads, turned about" {
 
 test "the middle bridge has unbroken rails, a clear road, and a way up from the water at every corner" {
     let m = Map.new()
-    let along = lane_points(1)[5].sub(BRIDGE).norm()
+    let along = v2(134.0, 126.0).sub(BRIDGE).norm()
     let side = v2(0.0 - along.y, along.x)
     for i in 0..41u64 {
         let p = BRIDGE.add(along.mul(i.to_f32() * 0.45 - 9.0))
@@ -224,6 +224,29 @@ test "a troop knocked against the wall beside a gate finds its own way through" 
     }
     for _ in 0..900u64 { w.step() }
     for i in sent { assert w.units[i].pos.dist(v2(22.0, 22.0)) > 30.0 }
+}
+
+test "a troop pushed against any tower on its road, its own or a foe's, walks round it" {
+    for t in 0..2u64 { for slot in 0..8u64 {
+        let w = arena(0)
+        w.next_wave = 100000.0
+        for u in mut w.units { if u.alive && u.kind is .Citadel { u.alive = false } }
+        let at = tower_pos(if t == 0 { .Jade } else { .Cinder }, slot)
+        let sent: Vec<u64> = []
+        for lane in 0..LANES {
+            if slot < 6 && lane != slot % 3 { continue }
+            for k in 0..12u64 {
+                // Pressed to its foot, all the way round.
+                let p = at.add(from_angle(k.to_f32() / 12.0 * TAU).mul(2.16))
+                if w.map.fits(p, 0.45) && w.spawn(troop(.Spear, .Jade, lane.to_u8(), p, 0.0, false)) is .Some(i) { sent.push(i) }
+            }
+        }
+        assert sent.len() >= 8
+        // Nobody else about: only the tower itself is in the way.
+        for i in 0..MAX_UNITS { if w.units[i].kind is .Tower { w.units[i].team = .Jade } else if !(w.units[i].kind.troop()) { w.units[i].alive = false } }
+        for _ in 0..240u64 { w.step() }
+        for i in sent { assert w.units[i].pos.dist(at) > 6.0 }
+    } }
 }
 
 test "routes stay on open ground and end at the goal" {
