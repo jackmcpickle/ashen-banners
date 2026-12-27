@@ -9,7 +9,8 @@ pub const WAVE_EVERY: f32 = 28.0
 pub const SPEARS: u64 = 12
 pub const ARCHERS: u64 = 6
 const BUCKET: f32 = 4.0
-const BUCKETS: u64 = 40
+/// Buckets along one side: enough to cover `SIZE`.
+const BUCKETS: u64 = 56
 const NO_BUCKET: u32 = 0xffffffff
 
 pub struct Hero {
@@ -230,18 +231,17 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         let pos = if t == 0 { CITADEL } else { mirror(CITADEL) }
         let _ = w.spawn(Unit { kind: .Citadel, team, hide: .Stone, lane: 9, pos, radius: 3.6, hp: 6500.0, max_hp: 6500.0, armor: 35.0, ward: 35.0, power: 90.0, speed: 0.0, reach: 12.0 })
         // The cracked wall in front of the moonwell, and one of the two seal stones.
-        let wall = v2(46.1, 83.0)
-        let _ = w.spawn(Unit { kind: .Wall, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { wall } else { mirror(wall) }, radius: 1.9, hp: 420.0, max_hp: 420.0, speed: 0.0 })
+        let _ = w.spawn(Unit { kind: .Wall, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { CRACK } else { mirror(CRACK) }, radius: 1.9, hp: 420.0, max_hp: 420.0, speed: 0.0 })
         let _ = w.spawn(Unit { kind: .Seal, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { SEAL } else { mirror(SEAL) }, radius: 0.8, hp: 500.0, max_hp: 500.0, speed: 0.0 })
     }
 
-    let kinds: [Kind; 6] = [.Wolf, .Clay, .Bandit, .Wolf, .Clay, .Bandit]
-    let sizes: [u32; 6] = [5, 2, 5, 5, 2, 5]
+    let kinds: [Kind; 5] = [.Wolf, .Wolf, .Bandit, .Clay, .Clay]
+    let sizes: [u32; 5] = [3, 5, 5, 2, 2]
     let cs = clearings()
     for t in 0..2u64 {
-        for k in 0..6u64 {
+        for k in 0..cs.len() {
             let pos = if t == 0 { cs[k] } else { mirror(cs[k]) }
-            w.camps.push(Camp { pos, kind: kinds[k], count: sizes[k], wait: 14.0, every: 75.0 })
+            w.camps.push(Camp { pos, kind: kinds[k % CAMPS_BESIDE], count: sizes[k % CAMPS_BESIDE], wait: 14.0, every: 75.0 })
         }
     }
     w.camps.push(Camp { pos: TOMB, kind: .Sleeper, count: 1, wait: 1.0, every: 300.0 })
@@ -328,7 +328,7 @@ pub fn World.index(mut w: World) {
     }
 }
 
-priv fn axis(v: f32) -> u64 { clampf(v / BUCKET, 0.0, 39.0).to_u64() }
+priv fn axis(v: f32) -> u64 { clampf(v / BUCKET, 0.0, (BUCKETS - 1).to_f32()).to_u64() }
 priv fn bucket(p: V2) -> u64 { axis(p.y) * BUCKETS + axis(p.x) }
 
 /// Units whose bodies touch the circle. Clears `out` first.

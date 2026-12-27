@@ -403,7 +403,7 @@ priv fn World.step_spawns(mut w: World) {
                 }
             }
         }
-        w.emit(Event { what: .Wave, pos: v2(80.0, 80.0), value: w.wave.to_f32() })
+        w.emit(Event { what: .Wave, pos: MID, value: w.wave.to_f32() })
     }
     for c in 0..w.camps.len() {
         let camp = w.camps[c]

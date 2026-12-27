@@ -1,11 +1,11 @@
-/// The battlefield: a 160 m square, point-symmetric so both sides get the same ground.
+/// The battlefield: a 224 m square, point-symmetric so both sides get the same ground.
 ///
 /// Everything starts as cliff and forest, then lanes, the river, jungle trails and secret
 /// places are carved out of it. Jade holds the south-west corner, Cinder the north-east.
 namespace sim
 
-pub const SIZE: u64 = 160
-pub const SIZEF: f32 = 160.0
+pub const SIZE: u64 = 224
+pub const SIZEF: f32 = 224.0
 pub const LANES: u64 = 3
 
 @derive(Copy, Eq)
@@ -45,32 +45,54 @@ pub fn cell_center(c: u64) -> V2 {
 /// The same spot from the other side's point of view.
 pub fn mirror(p: V2) -> V2 { v2(SIZEF - p.x, SIZEF - p.y) }
 
+/// The same spot beside the other side lane. Swapping x and y keeps each base where it is and swaps lanes 0 and 2;
+/// with `mirror` as well, the two sides of one side lane change places.
+pub fn across(p: V2) -> V2 { v2(p.y, p.x) }
+
+/// The middle of the map, where the middle road crosses the river.
+pub const MID: V2 = V2 { x: 112.0, y: 112.0 }
+
 /// Lane `n` as a polyline from the Jade base to the Cinder base.
 pub fn lane_points(n: u64) -> Vec<V2> {
-    if n == 0 {
-        [v2(22.0, 22.0), v2(18.0, 60.0), v2(16.0, 100.0), v2(28.0, 132.0), v2(60.0, 144.0), v2(100.0, 142.0), v2(138.0, 138.0)]
-    } else if n == 1 {
-        [v2(22.0, 22.0), v2(48.0, 44.0), v2(58.0, 66.0), v2(80.0, 80.0), v2(102.0, 94.0), v2(112.0, 116.0), v2(138.0, 138.0)]
-    } else {
-        [v2(22.0, 22.0), v2(60.0, 18.0), v2(100.0, 16.0), v2(132.0, 28.0), v2(144.0, 60.0), v2(142.0, 100.0), v2(138.0, 138.0)]
+    if n == 1 {
+        return [v2(22.0, 22.0), v2(56.0, 56.0), v2(74.0, 84.0), v2(90.0, 98.0), MID, v2(134.0, 126.0), v2(150.0, 140.0), v2(168.0, 168.0), v2(202.0, 202.0)]
     }
+    let pts: Vec<V2> = [v2(22.0, 22.0), v2(18.0, 60.0), v2(15.0, 98.0), v2(19.0, 132.0), v2(16.0, 164.0), BEND, v2(60.0, 208.0), v2(92.0, 205.0), v2(126.0, 209.0), v2(164.0, 206.0), v2(202.0, 202.0)]
+    if n == 2 { for p in mut pts { p = across(p) } }
+    move pts
 }
 
+/// The river runs straight from corner to corner, as `across` and `mirror` need beside the side lanes, and winds
+/// only round the middle road.
 pub fn river_points() -> Vec<V2> {
-    [v2(30.0, 130.0), v2(52.0, 112.0), v2(62.0, 92.0), v2(80.0, 80.0), v2(98.0, 68.0), v2(108.0, 48.0), v2(130.0, 30.0)]
+    [v2(30.0, 194.0), v2(72.0, 152.0), v2(84.0, 143.0), v2(94.0, 124.0), MID, v2(130.0, 100.0), v2(140.0, 81.0), v2(152.0, 72.0), v2(194.0, 30.0)]
 }
 
-/// Jungle clearings on Jade's half, three beside each outer lane; the other half is their mirror image.
-/// The two threes match as well, so whoever walks lane 2 finds the same jungle on the way to the Pool.
-pub fn clearings() -> [V2; 6] {
-    [v2(35.0, 57.0), v2(37.0, 84.0), v2(40.0, 104.0), v2(57.0, 35.0), v2(84.0, 37.0), v2(104.0, 40.0)]
+/// Camps beside each side lane on each half. Camps are numbered by half, Jade's first, then by lane, 0 before 2,
+/// then from the base towards the river. The two bosses come last.
+pub const CAMPS_BESIDE: u64 = 5
+pub const SLEEPER_CAMP: u64 = 20
+pub const SERPENT_CAMP: u64 = 21
+
+/// Jungle clearings on Jade's half: `CAMPS_BESIDE` beside lane 0, from the base towards the river, then the same
+/// beside lane 2. The other half is their mirror image, so whoever walks a side lane finds the same jungle.
+pub fn clearings() -> [V2; 10] {
+    let west: [V2; 5] = [v2(36.0, 58.0), v2(38.0, 84.0), v2(39.0, 110.0), v2(63.0, 120.0), v2(54.0, 144.0)]
+    [west[0], west[1], west[2], west[3], west[4], across(west[0]), across(west[1]), across(west[2]), across(west[3]), across(west[4])]
 }
 
-pub const MOONWELL: V2 = V2 { x: 53.0, y: 82.0 }
-pub const TOMB: V2 = V2 { x: 15.0, y: 145.0 }
-pub const POOL: V2 = V2 { x: 145.0, y: 15.0 }
-pub const PASSAGE: V2 = V2 { x: 72.0, y: 52.0 }
-pub const SEAL: V2 = V2 { x: 60.0, y: 37.0 }
+/// How far open ground reaches round the middle of each clearing, by its place in the five. The last holds a giant.
+pub const CLEARING_R: [f32; 5] = [6.0, 6.5, 6.5, 7.5, 9.0]
+
+/// Where lane 0 turns round the head of the river.
+pub const BEND: V2 = V2 { x: 28.0, y: 196.0 }
+/// The cracked wall that hides the moonwell.
+pub const CRACK: V2 = V2 { x: 47.1, y: 83.0 }
+pub const MOONWELL: V2 = V2 { x: 54.0, y: 82.0 }
+pub const TOMB: V2 = V2 { x: 15.0, y: 209.0 }
+pub const POOL: V2 = V2 { x: 209.0, y: 15.0 }
+pub const PASSAGE: V2 = V2 { x: 98.0, y: 54.0 }
+pub const SEAL: V2 = V2 { x: 61.0, y: 38.0 }
 pub const CITADEL: V2 = V2 { x: 15.0, y: 15.0 }
 pub const FOUNTAIN: V2 = V2 { x: 10.5, y: 10.5 }
 /// The middle of the temple court, in front of the bell. Nothing that stands still may come within `COURT_R`.
@@ -79,7 +101,7 @@ pub const COURT_R: f32 = 6.0
 
 /// The middle of the bridge that carries lane 1 over the river, how far its rails run to either
 /// side, and how far they stand from the middle of the road.
-pub const BRIDGE: V2 = V2 { x: 80.0, y: 80.0 }
+pub const BRIDGE: V2 = MID
 pub const RAIL_LONG: f32 = 10.6
 pub const RAIL_AT: f32 = 3.0
 
@@ -98,8 +120,8 @@ priv fn Map.disc(mut m: Map, c: V2, r: f32, t: Tile, secret: u8) {
 }
 
 priv fn Map.capsule(mut m: Map, a: V2, b: V2, r: f32, t: Tile, secret: u8) {
-    for y in 0..SIZE {
-        for x in 0..SIZE {
+    for y in coord(fmin(a.y, b.y) - r)..coord(fmax(a.y, b.y) + r) + 1 {
+        for x in coord(fmin(a.x, b.x) - r)..coord(fmax(a.x, b.x) + r) + 1 {
             let c = cell(x, y)
             if seg_dist(cell_center(c), a, b) <= r {
                 m.tiles[c] = t
@@ -113,6 +135,12 @@ priv fn Map.capsule(mut m: Map, a: V2, b: V2, r: f32, t: Tile, secret: u8) {
 priv fn Map.both(mut m: Map, a: V2, b: V2, r: f32, t: Tile) {
     m.capsule(a, b, r, t, 0)
     m.capsule(mirror(a), mirror(b), r, t, 0)
+}
+
+/// Carves the same shape beside both side lanes, on both halves.
+priv fn Map.four(mut m: Map, a: V2, b: V2, r: f32, t: Tile) {
+    m.both(a, b, r, t)
+    m.both(across(a), across(b), r, t)
 }
 
 pub fn Map.new() -> Map {
@@ -129,38 +157,33 @@ pub fn Map.new() -> Map {
         }
     }
 
-    // Jungle clearings and the trails between them.
+    // Jungle clearings and the trails between them, laid out beside lane 0.
     let cs = clearings()
-    for c in cs { m.both(c, c, 6.5, .Grass) }
-    m.both(v2(18.0, 64.0), cs[0], 2.6, .Grass)
-    m.both(cs[0], v2(50.0, 48.0), 2.6, .Grass)
-    m.both(cs[0], cs[1], 2.6, .Grass)
-    m.both(cs[1], cs[2], 2.6, .Grass)
-    m.both(cs[1], v2(16.0, 92.0), 2.4, .Grass)
-    m.both(cs[2], v2(52.0, 112.0), 2.8, .Grass)
-    m.both(v2(64.0, 18.0), cs[3], 2.6, .Grass)
-    m.both(cs[3], v2(48.0, 44.0), 2.6, .Grass)
-    m.both(cs[3], cs[4], 2.6, .Grass)
-    m.both(cs[4], cs[5], 2.6, .Grass)
-    m.both(cs[4], v2(92.0, 16.0), 2.4, .Grass)
-    m.both(cs[5], v2(108.0, 48.0), 2.8, .Grass)
+    for k in 0..CAMPS_BESIDE { m.four(cs[k], cs[k], CLEARING_R[k], .Grass) }
+    for k in 1..CAMPS_BESIDE { m.four(cs[k - 1], cs[k], 2.7, .Grass) }
+    m.four(v2(18.6, 54.0), cs[0], 2.6, .Grass)
+    m.four(cs[0], v2(52.0, 52.0), 2.6, .Grass)
+    m.four(v2(15.7, 104.0), cs[2], 2.4, .Grass)
+    m.four(cs[3], v2(86.0, 86.0), 2.7, .Grass)
+    m.four(v2(17.1, 152.0), cs[4], 2.7, .Grass)
+    // The two hardest camps of a lane face each other over the water.
+    m.four(cs[4], v2(67.0, 157.0), 2.8, .Grass)
 
     // Hidden places come before the lanes so that lanes always stay open.
-    m.capsule(cs[1], MOONWELL, 1.8, .Cave, 0)
-    m.capsule(mirror(cs[1]), mirror(MOONWELL), 1.8, .Cave, 0)
+    m.both(cs[1], MOONWELL, 1.8, .Cave)
     m.disc(MOONWELL, 4.6, .Cave, SECRET_MOONWELL_J)
     m.disc(mirror(MOONWELL), 4.6, .Cave, SECRET_MOONWELL_C)
-    m.both(v2(45.6, 83.0), v2(46.6, 83.0), 2.4, .Cracked)
+    m.both(v2(CRACK.x - 0.5, CRACK.y), v2(CRACK.x + 0.5, CRACK.y), 2.4, .Cracked)
 
-    m.both(v2(80.0, 41.0), PASSAGE, 1.7, .Thicket)
+    m.both(cs[7].add(v2(-4.0, 4.0)), PASSAGE, 1.7, .Thicket)
     m.disc(PASSAGE, 3.2, .Cave, SECRET_GATE_J)
     m.disc(mirror(PASSAGE), 3.2, .Cave, SECRET_GATE_C)
 
-    m.capsule(v2(28.0, 132.0), TOMB, 2.6, .Cave, 0)
+    m.capsule(BEND, TOMB, 2.6, .Cave, 0)
     m.disc(TOMB, 8.0, .Cave, SECRET_TOMB)
-    m.capsule(v2(22.6, 137.4), v2(23.4, 136.6), 2.9, .Sealed, 0)
+    m.capsule(BEND.add(v2(-5.4, 5.4)), BEND.add(v2(-4.6, 4.6)), 2.9, .Sealed, 0)
 
-    m.capsule(v2(132.0, 28.0), POOL, 2.4, .Thicket, 0)
+    m.capsule(across(BEND), POOL, 2.4, .Thicket, 0)
     m.disc(POOL, 8.0, .Water, SECRET_POOL)
 
     let river = river_points()
@@ -182,7 +205,7 @@ pub fn Map.new() -> Map {
     }
     // Rails along the middle bridge. Shots fly over them, but nobody climbs them. The bank outside them
     // is wide enough to walk up out of the water at every corner.
-    let along = v2(102.0, 94.0).sub(BRIDGE).norm()
+    let along = lane_points(1)[5].sub(BRIDGE).norm()
     for c in 0..n {
         let d = cell_center(c).sub(BRIDGE)
         let off = fabs(d.x * along.y - d.y * along.x)
@@ -227,8 +250,8 @@ pub fn Map.new() -> Map {
 /// Jade's towers: lane outer 0-2, lane inner 3-5, citadel guard 6-7.
 pub fn tower_spot(i: u64) -> V2 {
     let spots: [V2; 8] = [
-        v2(22.0, 86.0), v2(66.0, 67.5), v2(86.0, 22.0),
-        v2(23.0, 54.0), v2(52.5, 43.0), v2(54.0, 23.0),
+        v2(24.0, 132.0), v2(80.0, 82.5), v2(132.0, 24.0),
+        v2(22.4, 72.0), v2(60.3, 54.2), v2(72.0, 22.4),
         v2(24.0, 31.0), v2(31.0, 24.0),
     ]
     spots[i]
