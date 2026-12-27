@@ -120,15 +120,16 @@ test "the match ends when a citadel falls, and only then" {
     assert w.time == t
 }
 
-test "walls start weakening at the first threshold" {
-    let early = arena(0)
-    let late = arena(0)
+test "walls take normal damage through the weakening threshold" {
+    let w = arena(0)
     let blow = Blow { damage: 100.0, ..KILL }
-    let k = building(early, .Tower, .Cinder, 0)
-    early.time = WEAKEN_T
-    late.time = WEAKEN_T + 240.0
-    assert early.strike(k, blow) == 100.0
-    assert late.strike(k, blow) == 200.0
+    let k = building(w, .Tower, .Cinder, 0)
+    w.time = WEAKEN_T - 1.0
+    assert w.strike(k, blow) == 100.0
+    w.time = WEAKEN_T
+    assert w.strike(k, blow) == 100.0
+    w.time = WEAKEN_T + 240.0
+    assert w.strike(k, blow) == 200.0
 }
 
 test "each wave sends the same troops down every lane for both sides" {
@@ -372,16 +373,18 @@ test "after the crumble threshold towers and citadels weaken faster but champion
     assert w.strike(w.heroes[3].unit.ix.to_u64(), blow) == 80.0
 }
 
-test "falling costs more time late in a match, but never more than half a minute more" {
-    let wait: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
-    let at: [f32; 4] = [600.0, LONG_WAIT_T, LONG_WAIT_T + 300.0, LONG_WAIT_T + 900.0]
-    for n in 0..4u64 {
+test "respawn waits increase only after the threshold and cap at thirty extra seconds" {
+    let wait: [f32; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let at: [f32; 6] = [0.0, LONG_WAIT_T - 1.0, LONG_WAIT_T, LONG_WAIT_T + 300.0, LONG_WAIT_T + 600.0, LONG_WAIT_T + 900.0]
+    for n in 0..6u64 {
         let w = arena(0)
         w.time = at[n]
         let _ = w.strike(w.heroes[3].unit.ix.to_u64(), KILL)
         wait[n] = w.heroes[3].respawn
     }
-    assert wait[0] == wait[1] && wait[2] == wait[1] + 15.0 && wait[3] == wait[1] + 30.0
+    assert wait[0] == wait[1] && wait[1] == wait[2]
+    assert wait[3] == wait[0] + 15.0
+    assert wait[4] == wait[0] + 30.0 && wait[5] == wait[4]
 }
 
 test "a bot always heads for a point it can walk straight to" {
