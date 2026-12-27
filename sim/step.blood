@@ -392,7 +392,8 @@ priv fn World.step_spawns(mut w: World) {
                 let ahead = w.fields[if t == 0 { lane } else { LANES - 1 - lane }].dir(v2(22.0, 22.0))
                 let dir = if t == 0 { ahead } else { v2(0.0 - ahead.x, 0.0 - ahead.y) }
                 let gate = (if t == 0 { v2(22.0, 22.0) } else { mirror(v2(22.0, 22.0)) }).add(dir.mul(6.0))
-                let across = v2(0.0 - dir.y, dir.x)
+                // In a side lane each wave is the other in a mirror, so that captains meet captains.
+                let across = if t == 1 && lane != 1 { v2(dir.y, 0.0 - dir.x) } else { v2(0.0 - dir.y, dir.x) }
                 for n in 0..SPEARS + ARCHERS + captains {
                     let kind: Kind = if n < captains { .Captain } else if n < captains + SPEARS { .Spear } else { .Archer }
                     let row = (n / 5).to_f32()

@@ -106,7 +106,7 @@ test "a bot walks away from a tower that has taken aim, even with troops beside 
     }
 }
 
-test "both sides' waves are twins, body for body" {
+test "both sides' waves are twins, body for body, and face to face in the side lanes" {
     let w = World.new(3, [0, 1, 2, 3, 4, 5], HEROES)
     w.next_wave = DT * 0.5
     w.step()
@@ -115,9 +115,10 @@ test "both sides' waves are twins, body for body" {
         if !a.alive || !a.kind.troop() || !(a.team is .Jade) { continue }
         jade += 1
         let twin = false
+        // Folding the map keeps the side lanes; the bent middle road is the same only turned about.
+        let there = if a.lane == 1 { mirror(a.pos) } else { v2(SIZEF - a.pos.y, SIZEF - a.pos.x) }
         for b in w.units {
-            // Lanes 0 and 2 swap when the map turns over.
-            if b.alive && b.team is .Cinder && b.kind == a.kind && b.lane + a.lane == 2 && b.pos.dist(mirror(a.pos)) < 0.2 && b.hp == a.hp && b.power == a.power { twin = true }
+            if b.alive && b.team is .Cinder && b.kind == a.kind && b.lane == a.lane && b.pos.dist(there) < 0.2 && b.hp == a.hp && b.power == a.power { twin = true }
         }
         assert twin
         assert w.map.fits(a.pos, 0.45)
