@@ -112,7 +112,12 @@ test "each tier is harder, richer and higher than the one before, and what comes
             let u = camp_beast(tier, n, 0, v2(40.0, 40.0), late.to_f32() * 20.0)
             assert u.tier.to_u64() == tier && u.level.to_u32() == camp_level(tier, late.to_f32() * 20.0)
             sum[late].0 += u.max_hp * u.power
-            sum[late].1 += camp_pay(u).0 + camp_pay(u).1
+            let (gold, xp) = camp_pay(u)
+            if late == 1 {
+                let base = dweller(tier, n)
+                assert gold > base.gold && xp > base.xp
+            }
+            sum[late].1 += gold + xp
         } }
         assert sum[1].0 > sum[0].0 * 1.5 && sum[1].1 > sum[0].1 * 1.2 && camp_level(tier, 20.0) > camp_level(tier, 0.0)
         assert sum[0].0 > last.0 * 1.3 && sum[0].1 > last.1 && camp_level(tier, 0.0) > last.2
@@ -221,10 +226,12 @@ test "a bot takes on a camp of its level when healthy, one above it with a frien
         w.heroes[0].level = level - 1
         assert !w.dares(0, tier, 1.0)
     }
-    w.heroes[0].level = 13
+    w.heroes[0].level = w.camps[4].level - 3
     assert !w.dares(0, 4, 1.0)
     w.units[w.heroes[1].unit.ix.to_u64()].pos = w.camps[2].pos.add(v2(3.0, 0.0))
     assert w.dares(0, 4, 1.0)
+    w.heroes[0].level -= 1
+    assert !w.dares(0, 4, 1.0)
 }
 
 test "a bot goes through with the camp it set out for, even when the trail first leads away" {
@@ -374,4 +381,65 @@ test "a hunter keeps clear of both of two towers, whichever is found first" {
         }
     }
     assert tried == 2
+}
+
+test "a light swing gives full damage to the nearest four foes even when the farthest are found first" {
+    let w = arena(0)
+    let at = MID.add(v2(2.0, 0.0))
+    let i = put_hero(mut w, at)
+    w.units[i].facing = PI
+    let foes: Vec<u64> = []
+    // Face west across a grid boundary so the farthest spears are found first.
+    for n in 0..6u64 { foes.push(put_spear(mut w, at.sub(v2(3.5 - n.to_f32() * 0.45, 0.0)))) }
+    w.index()
+    let m = light_move(0, 0)
+    w.act(i, .Light, 0, m.dur)
+    w.land(i, m)
+    for n in 0..foes.len() {
+        let t = w.units[foes[n]]
+        let full = after_armor(w.units[i].power * m.mult * bite(m.school, t.hide), t.armor, m.school)
+        let lost = t.max_hp - t.hp
+        // Even a critical glancing hit falls short of a normal full hit.
+        assert lost > 0.0 && (lost >= full - 0.001) == (n >= 2)
+    }
+}
+
+test "get-up protection lasts until its level-adjusted expiry" {
+    let w = arena(0)
+    for level in [1u32, 5u32] {
+        w.heroes[0].level = level
+        let until = BRACE * (1.0 - (level - 1).to_f32() / (BRACE_NONE - 1).to_f32())
+        for elapsed in [until - DT, until] {
+            let a = put_spear(mut w, MID)
+            w.units[a].up_t = elapsed
+            let _ = w.strike(a, Blow { from: w.heroes[0].unit, hero: 0, impact: 30.0, damage: 1.0, ..KILL })
+            assert (w.units[a].act is .Stagger) == (elapsed == until)
+        }
+    }
+}
+
+test "only a recent hit on a living friendly tower in this lane calls for help" {
+    let w = arena(0)
+    let i = building(w, .Tower, .Jade, 0)
+    w.units[i].since_hit = 6.0 - DT
+    assert w.pressed(.Jade, 0) && !w.pressed(.Jade, 2) && !w.pressed(.Cinder, 0)
+    w.units[i].since_hit = 6.0
+    assert !w.pressed(.Jade, 0)
+    let _ = w.strike(i, Blow { team: .Cinder, ..KILL })
+    assert !w.pressed(.Jade, 0)
+}
+
+test "a tower hit calls back a hunter unless the camp is almost reached" {
+    let w = arena(0)
+    w.units[building(w, .Tower, .Jade, 0)].since_hit = 1.0
+    w.camps[0].wait = 0.0
+    let found: Vec<u64> = []
+    for close in [true, false] {
+        let _ = put_hero(mut w, if close { w.camps[0].pos } else { w.camps[2].pos })
+        w.heroes[0].prey = 0
+        w.heroes[0].think = 0.0
+        w.index()
+        w.think_bot(0, mut found)
+        assert (w.heroes[0].prey == 0) == close
+    }
 }
