@@ -239,3 +239,84 @@ test "overkill gives neither extra healing nor extra fury" {
     assert w.units[i].hp == 105.0
     assert w.heroes[3].fury == 5.5
 }
+
+/// Clicks without pause, presses one other key once, `at` steps in, and says how many steps later it was answered,
+/// or 99. `heavy` makes every click a heavy one.
+priv fn answer(mut w: World, at: u64, heavy: bool, key: Orders, what: What) -> u64 {
+    for t in 0..at + 45 {
+        let o = Orders { aim: 0.0, light: !heavy, heavy }
+        if t == at { o = Orders { skill: key.skill, dash: key.dash, ..o } }
+        w.heroes[0].orders = o
+        w.step()
+        if t < at { continue }
+        if what is .Cast { for e in w.events { if e.what is .Cast && e.hero == 0 && e.ix == key.skill { return t - at } } }
+        else if w.units[w.heroes[0].unit.ix.to_u64()].act is .Dash { return t - at }
+    }
+    99
+}
+
+/// Lets go of everything until the champion stands still with nothing to wait for.
+priv fn settle(mut w: World) {
+    // Longer than any press is remembered, and until a fury art has run its course.
+    for t in 0..240u64 {
+        w.heroes[0].orders = Orders {}
+        w.step()
+        if t > 32 && w.units[w.heroes[0].unit.ix.to_u64()].act is .Idle { break }
+    }
+    w.heroes[0].cool = [0.0, 0.0, 0.0]
+    w.heroes[0].dash_cool = 0.0
+    w.heroes[0].fury = 100.0
+}
+
+test "skills and the dash answer at every moment of a chain, however fast the clicks" {
+    for id in 0..HEROES {
+        let w = arena(id.to_u8())
+        let _ = put_hero(mut w, v2(112.0, 112.0))
+        for n in 1..4u8 {
+            for at in 0..12u64 {
+                settle(mut w)
+                // Half a second is the longest wait there may be: the slowest finisher's wind-up.
+                assert answer(mut w, at * 5, false, Orders { skill: n }, .Cast) <= 30
+                settle(mut w)
+                assert answer(mut w, at * 5, true, Orders { skill: n }, .Cast) <= 30
+            }
+        }
+        for at in 0..12u64 {
+            settle(mut w)
+            assert answer(mut w, at * 5, false, Orders { dash: true }, .Swing) <= 10
+        }
+    }
+}
+
+test "a skill cuts an attack short only once its blow has landed" {
+    for id in 0..HEROES {
+        let w = arena(id.to_u8())
+        let _ = put_hero(mut w, v2(112.0, 112.0))
+        w.units[w.heroes[0].unit.ix.to_u64()].facing = 0.0
+        let a = put_spear(mut w, v2(114.0, 112.0))
+        w.units[a].hp = 5000.0
+        w.units[a].max_hp = 5000.0
+        let cast_t: u64 = 99
+        let struck_t: u64 = 99
+        for t in 0..60u64 {
+            w.heroes[0].orders = Orders { aim: 0.0, light: t == 0, skill: if t == 2 { 1 } else { 0 } }
+            w.step()
+            if struck_t == 99 && w.units[w.heroes[0].unit.ix.to_u64()].hits > 0 { struck_t = t }
+            for e in w.events { if e.what is .Cast && e.hero == 0 { cast_t = t } }
+        }
+        assert struck_t < cast_t && cast_t <= struck_t + 1
+        assert w.units[a].hp < 5000.0
+    }
+}
+
+test "a skill pressed late in another follows it, and one that is far from ready is forgotten" {
+    let w = arena(0)
+    let _ = put_hero(mut w, v2(112.0, 112.0))
+    let casts: Vec<u8> = []
+    for t in 0..120u64 {
+        w.heroes[0].orders = Orders { aim: 0.0, skill: if t == 0 || t == 60 { 1 } else if t == 20 { 2 } else { 0 } }
+        w.step()
+        for e in w.events { if e.what is .Cast && e.hero == 0 { casts.push(e.ix) } }
+    }
+    assert casts == [1, 2]
+}
