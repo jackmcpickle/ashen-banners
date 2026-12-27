@@ -332,7 +332,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     if !danger && life > 0.6 && w.heroes[h].level >= 2 && u.lane != 1 {
         // The nearest one, whoever's half it lies in.
         let near: f32 = 24.0
-        for k in 0..12u64 {
+        for k in 0..SLEEPER_CAMP {
             let c = w.camps[k]
             let d = c.pos.dist(u.pos)
             if c.wait <= 0.0 && d < near && front.dist(u.pos) > 16.0 {
@@ -343,7 +343,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
         }
     }
     // A strong, healthy side goes for the serpent.
-    if life > 0.8 && w.heroes[h].level >= 8 && w.camps[13].wait <= 0.0 && u.lane == 2 && front.dist(u.pos) > 10.0 {
+    if life > 0.8 && w.heroes[h].level >= 8 && w.camps[SERPENT_CAMP].wait <= 0.0 && u.lane == 2 && front.dist(u.pos) > 10.0 {
         goal = POOL
         hunting = true
     }
