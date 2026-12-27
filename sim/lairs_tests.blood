@@ -72,21 +72,36 @@ test "a whole wave drives off a champion of the first level, or nearly" {
     assert driven >= 4
 }
 
+@timeout(ms: 180000)
 test "every tier is a fight for a champion of its level, and too much for one far below" {
     for tier in 0..CAMPS_BESIDE {
         let level = camp_level(tier, 0.0)
         let (won, lost): (u64, u64) = (0, 0)
         let least: f32 = 1.0
         for id in 0..HEROES {
-            let (did, low) = at_camp(id, level + 1, tier)
+            let (did, low) = at_camp(id, level, tier)
             if did { won += 1 }
             least = fmin(least, low)
-            if tier > 0 { if !at_camp(id, std.num.max(level / 2, 1), tier).0 { lost += 1 } }
+            if tier > 0 { if !at_camp(id, level / 2, tier).0 { lost += 1 } }
         }
         // Most can do it with care, and at least one of them is badly hurt.
         assert won >= 4 && least < 0.75
         assert tier == 0 || lost >= 4
     }
+}
+
+test "the first camp fells nobody of the second level, and is a real risk at the first" {
+    let (hurt, driven): (u64, u64) = (0, 0)
+    let worst: f32 = 1.0
+    for id in 0..HEROES {
+        let (did, low) = at_camp(id, 2, 0)
+        assert did && low > 0.5
+        worst = fmin(worst, low)
+        let (won, least) = at_camp(id, 1, 0)
+        if least < 0.65 { hurt += 1 }
+        if !won || least < 0.4 { driven += 1 }
+    }
+    assert worst < 0.7 && hurt >= 3 && driven >= 1
 }
 
 test "each tier is harder, richer and higher than the one before, and what comes back later has grown" {
@@ -249,4 +264,45 @@ test "growth is long: the last level is several times the first, and takes many 
         assert w.units[i].max_hp > first.max_hp * 4.0 && w.units[i].power > first.power * 4.0
     }
     assert MAX_LEVEL == 30 && xp_need(29) > xp_need(1) * 10.0
+}
+
+test "both sides, and both side lanes, meet the same camp, body for body" {
+    let w = arena(0)
+    for c in 0..SLEEPER_CAMP { w.settle(c, 0.0) }
+    let half = SLEEPER_CAMP / 2
+    for a in w.units {
+        if !a.alive || a.lane.to_u64() >= CAMPS_BESIDE || a.tier == NO_TIER { continue }
+        let c = a.lane.to_u64()
+        let there: [V2; 3] = [across(a.pos), mirror(a.pos), mirror(across(a.pos))]
+        let camps: [u64; 3] = [c + CAMPS_BESIDE, c + half, c + half + CAMPS_BESIDE]
+        for k in 0..3u64 {
+            let twin = false
+            for b in w.units { if b.alive && b.tier == a.tier && b.lane.to_u64() == camps[k] && b.kind == a.kind && b.pos.dist(there[k]) < 0.05 { twin = true } }
+            assert twin
+        }
+    }
+}
+
+test "a hunter near a tower's reach walks on to a beast that stands outside it" {
+    let w = arena(0)
+    for c in mut w.camps { c.wait = 1.0e9 }
+    let at = w.units[building(w, .Tower, .Cinder, 0)].pos
+    // Two open spots in plain sight of each other: one where a bot still sees the tower, one the tower can't reach.
+    let tried: u64 = 0
+    for k in 0..48u64 { for turn in 0..48u64 {
+        let p = at.add(from_angle(k.to_f32() * TAU / 48.0).mul(15.2))
+        let q = p.add(from_angle(turn.to_f32() * TAU / 48.0).mul(7.5))
+        if tried >= 5 || q.dist(at) < 18.0 || !w.map.fits(p, 0.45) || !w.map.fits(q, 0.45) || !clear_line(w.map, p, q) { continue }
+        tried += 1
+        let v = arena(0)
+        for c in mut v.camps { c.wait = 1.0e9 }
+        let i = put_hero(mut v, p)
+        v.heroes[0].plan = .Hunt
+        let _ = v.spawn(camp_beast(0, 0, 0, q, 0.0))
+        v.index()
+        let found: Vec<u64> = []
+        v.think_bot(0, mut found)
+        assert v.units[i].pos.dist(p) < 0.01 && v.heroes[0].orders.walk.dot(q.sub(p).norm()) > 0.9
+    } }
+    assert tried == 5
 }

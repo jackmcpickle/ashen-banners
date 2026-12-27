@@ -401,7 +401,11 @@ pub fn World.settle(mut w: World, c: u64, minute: f32) {
     for n in 0..camp.count.to_u64() {
         let a = n.to_f32() / camp.count.to_f32() * TAU
         let ring: f32 = if !led { 2.2 } else if n == 0 { 0.0 } else { 3.0 }
-        let _ = w.spawn(Unit { facing: a, ..camp_beast(tier, n, c.to_u8(), camp.pos.add(from_angle(a).mul(ring)), minute) })
+        // Turned about and swapped like the ground they stand on, so that both sides meet the same camp.
+        let out = from_angle(a)
+        if c % (SLEEPER_CAMP / 2) >= CAMPS_BESIDE { out = across(out) }
+        if c >= SLEEPER_CAMP / 2 { out = v2(0.0 - out.x, 0.0 - out.y) }
+        let _ = w.spawn(Unit { facing: out.angle(), ..camp_beast(tier, n, c.to_u8(), camp.pos.add(out.mul(ring)), minute) })
     }
 }
 

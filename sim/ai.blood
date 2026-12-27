@@ -339,7 +339,9 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
                 o = Orders { aim: wrap_angle(o.aim + PI), use_item: true, buy: o.buy, sell: o.sell, learn: o.learn }
             } else if !ranged && d > 4.0 && d < 10.0 && v.hp / v.max_hp < 0.45 { o.use_item = true }
         }
-        if danger && d > want { o.walk = w.route(h, i, base) }
+        // A beast out of the tower's reach is safe to walk to, even past the edge of that reach.
+        let safe = v.team is .Wild && (match tower { .Some(k) => w.gap(k, t) > w.units[k].reach, .None => true })
+        if danger && d > want && !safe { o.walk = w.route(h, i, base) }
         w.heroes[h].plan = if w.heroes[h].plan is .Hunt { .Hunt } else { .Fight }
         w.heroes[h].orders = o
         return
