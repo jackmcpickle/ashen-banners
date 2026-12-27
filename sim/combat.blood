@@ -109,14 +109,16 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     }
     let what: What = if blocked { .Block } else if crit { .Crit } else { .Hit }
     w.emit(Event { what, pos: t.pos, z: t.z + 1.1 * t.radius / 0.45, value: dmg, dir: dir.angle(), hero: b.hero, team: b.team, size: b.impact / 10.0 })
+    // Thorns can earn a level and refresh health before this blow finishes.
+    let lethal = w.units[i].hp <= 0.0
     if t.hero != NO_HERO && !(b.via is .Item) {
         let back = w.effect(t.hero.to_u64(), .Thorns)
         if back > 0.0 { if w.live(b.from) is .Some(f) {
             if !w.units[f].kind.fixed() { let _ = w.strike(f, Blow { from: w.ref_of(i), team: t.team, hero: t.hero, origin: t.pos, damage: dmg * back, school: .True, via: .Item }) }
         } }
     }
-    let saved = w.units[i].hp <= 0.0 && t.hero != NO_HERO && w.stand(t.hero.to_u64(), i)
-    if w.units[i].hp <= 0.0 && !saved { w.fell(i, b) }
+    let saved = lethal && t.hero != NO_HERO && w.stand(t.hero.to_u64(), i)
+    if lethal && !saved { w.fell(i, b) }
     if armed && b.via is .Attack { w.surge(h, i, b) }
     hurt
 }
@@ -152,6 +154,13 @@ pub fn World.give_xp(mut w: World, h: u64, n: f32) {
     }
 }
 
+/// All the experience that counted on the way to `level` and `xp` past it. Nothing does beyond the last level.
+priv fn learned(level: u32, xp: f32) -> f32 {
+    let all: f32 = if level < MAX_LEVEL { xp } else { 0.0 }
+    for l in 1..level { all += xp_need(l) }
+    all
+}
+
 /// Everything that follows from a death: pay, credit, towers, secrets, victory.
 priv fn World.fell(mut w: World, i: u64, b: Blow) {
     let t = w.units[i]
@@ -166,6 +175,8 @@ priv fn World.fell(mut w: World, i: u64, b: Blow) {
         .Wolf => (20.0, 23.0), .Bandit => (25.0, 25.0), .Clay => (75.0, 72.0), .Sleeper => (450.0, 450.0), .Serpent => (260.0, 260.0)
         .Tower => (220.0, 130.0), _ => (30.0, 30.0)
     }
+    let had: Vec<(f32, f32)> = []
+    for h in w.heroes { had.push((h.gold, learned(h.level, h.xp))) }
     // Everyone on the winning side who stood close learns something.
     let share: Vec<u64> = []
     for h in 0..w.heroes.len() {
@@ -229,6 +240,11 @@ priv fn World.fell(mut w: World, i: u64, b: Blow) {
             }
         }
         _ => {}
+    }
+    for h in 0..w.heroes.len() {
+        let now = w.heroes[h]
+        let (paid, taught) = (now.gold - had[h].0, learned(now.level, now.xp) - had[h].1)
+        if paid > 0.0 || taught > 0.0 { w.emit(Event { what: .Gain, pos: t.pos, hero: h.to_u8(), team: now.team, value: paid, xp: taught, ix: if t.kind is .Hero || t.kind.fixed() || t.kind.boss() { 1 } else { 0 } }) }
     }
 }
 

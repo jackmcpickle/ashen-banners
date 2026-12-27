@@ -21,6 +21,7 @@
 ///   ASHEN_LEARN=1     capture with skill points and a talent waiting to be spent
 ///   ASHEN_PACK=0,1,6  what you carry in a capture, by item number
 ///   ASHEN_MUTE=1      start with the sound off
+///   ASHEN_GAINS=0     start with what kills earn you hidden
 namespace game
 
 @derive(Copy, Eq)
@@ -163,6 +164,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
     load_scenery()?
     let stage = scene.Stage.new(move ground, move fonts)
     stage.frame.flatten_small()
+    stage.show_gains = env_num("ASHEN_GAINS", 1.0) > 0.0
     upload_map(w, side)
 
     if shot is .Some(path) {
@@ -302,8 +304,12 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
             .Pause => {
                 stage.follow(w, seat, yaw, pitch, dist, 1.0, false)
                 stage.world(w, seat, 1.0)
-                scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, k)
+                scene.draw_pause(mut stage.frame, stage.fonts, stage.show_gains, sw, sh, k)
                 volumes.draw(mut stage, sw, sh, k)
+                if input.hit(KEY_G) {
+                    stage.show_gains = !stage.show_gains
+                    director.ui(sound.UI_MOVE)
+                }
                 if input.hit(KEY_ESC) || input.hit(KEY_LEFT_CLICK) {
                     screen = .Play
                     director.pause(false)
@@ -475,7 +481,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         stage.world(w, seat, 1.0)
         if what == "end" { scene.draw_end(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
         else if what == "pause" {
-            scene.draw_pause(mut stage.frame, stage.fonts, sw, sh, 1.0)
+            scene.draw_pause(mut stage.frame, stage.fonts, stage.show_gains, sw, sh, 1.0)
             Volumes {}.draw(mut stage, sw, sh, 1.0)
         }
         else {

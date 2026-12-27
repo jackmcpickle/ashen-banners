@@ -1,0 +1,29 @@
+/// The pause screen with everything the program writes on it.
+namespace game
+
+test "the pause screen fits at every size, and no line runs into another" {
+    let g = scene.Glyph { w: 6.0, h: 14.0, adv: 7.6 }
+    let fonts = scene.Fonts { glyphs: Vec.filled<scene.Glyph>(256, g), size: [20.0, 20.0], asc: [16.0, 16.0], w: 100.0, h: 100.0, spread: 4.0 }
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 0)
+    let (ground, _) = scene.build_ground(w.map)
+    let s = scene.Stage.new(move ground, move fonts)
+    for size in [[640.0f32, 400.0f32], [800.0f32, 1200.0f32], [1024.0f32, 768.0f32], [1280.0f32, 720.0f32], [2560.0f32, 1080.0f32]] {
+        let k = sim.fmin(size[1] / 720.0, size[0] / 1180.0)
+        for gains in [true, false] {
+            s.frame.clear()
+            scene.draw_pause(mut s.frame, s.fonts, gains, size[0], size[1], k)
+            Volumes {}.draw(mut s, size[0], size[1], k)
+            // The first quad dims the match behind.
+            let n = s.frame.quads.len()
+            assert n > 300
+            for a in 1..n {
+                let p = s.frame.quads[a].rect
+                assert p[0] >= 0.0 && p[1] >= 0.0 && p[0] + p[2] <= size[0] && p[1] + p[3] <= size[1]
+                for b in 1..a {
+                    let q = s.frame.quads[b].rect
+                    assert p[0] >= q[0] + q[2] - 0.01 || q[0] >= p[0] + p[2] - 0.01 || p[1] >= q[1] + q[3] || q[1] >= p[1] + p[3]
+                }
+            }
+        }
+    }
+}

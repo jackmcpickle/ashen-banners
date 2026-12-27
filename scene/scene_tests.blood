@@ -337,7 +337,7 @@ test "every champion can be shown, and every screen laid out" {
     }
     w.winner = .Some(.Jade)
     s.frame.clear()
-    draw_pause(mut s.frame, s.fonts, SW, SH, 1.0)
+    draw_pause(mut s.frame, s.fonts, true, SW, SH, 1.0)
     let paused = s.frame.quads.len()
     draw_end(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
     assert paused > 0 && s.frame.quads.len() > paused
