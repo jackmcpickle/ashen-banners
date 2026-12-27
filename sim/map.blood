@@ -144,6 +144,23 @@ priv fn Map.four(mut m: Map, a: V2, b: V2, r: f32, t: Tile) {
     m.both(across(a), across(b), r, t)
 }
 
+/// Visit only cells within a segment's bounding box, padded by the width of the bank.
+/// Keep the smallest distance at bends so a verge never paints over the road.
+priv fn trace_line(pts: Vec<V2>, width: f32) -> Vec<f32> {
+    let distances = Vec.filled<f32>(SIZE * SIZE, width)
+    for i in 1..pts.len() {
+        let a = pts[i - 1]
+        let b = pts[i]
+        for y in coord(fmin(a.y, b.y) - width)..coord(fmax(a.y, b.y) + width) + 1 {
+            for x in coord(fmin(a.x, b.x) - width)..coord(fmax(a.x, b.x) + width) + 1 {
+                let c = cell(x, y)
+                distances[c] = fmin(distances[c], seg_dist(cell_center(c), a, b))
+            }
+        }
+    }
+    move distances
+}
+
 pub fn Map.new() -> Map {
     let n = SIZE * SIZE
     let m = Map {
@@ -188,16 +205,13 @@ pub fn Map.new() -> Map {
     m.capsule(across(BEND), POOL, 2.4, .Thicket, 0)
     m.disc(POOL, 8.0, .Water, SECRET_POOL)
 
-    let river = river_points()
-    for c in 0..n {
-        let p = cell_center(c)
-        if polyline_dist(p, river) < 6.0 { m.tiles[c] = .Water }
-    }
+    let river = trace_line(river_points(), 6.0)
+    for c in 0..n { if river[c] < 6.0 { m.tiles[c] = .Water } }
     for lane in 0..LANES {
-        let pts = lane_points(lane)
+        let road = trace_line(lane_points(lane), 5.4)
         let bit: u8 = 1u8 << lane.to_u8()
         for c in 0..n {
-            let d = polyline_dist(cell_center(c), pts)
+            let d = road[c]
             if d < 5.4 {
                 let wet = m.tiles[c] is .Water
                 if d < 3.0 { m.tiles[c] = .Road } else if !wet { m.tiles[c] = .Grass }
@@ -235,12 +249,16 @@ pub fn Map.new() -> Map {
         for lane in 0..LANES { near = fmin(near, polyline_dist(if jade { p } else { mirror(p) }, lane_points(lane))) }
         if near > GATE_HALF { m.tiles[c] = .Cliff }
     }
-    // Pads so that a tower beside the road never stands in trees.
+    // Only the cells inside a tower pad can change.
     for i in 0..8u64 {
         let t = tower_spot(i)
-        for c in 0..n {
-            let p = cell_center(c)
-            if (p.dist(t) < 3.4 || p.dist(mirror(t)) < 3.4) && m.tiles[c].solid() { m.tiles[c] = .Grass }
+        for pad in [t, mirror(t)] {
+            for y in coord(pad.y - 3.4)..coord(pad.y + 3.4) + 1 {
+                for x in coord(pad.x - 3.4)..coord(pad.x + 3.4) + 1 {
+                    let c = cell(x, y)
+                    if m.tiles[c].solid() && cell_center(c).dist(pad) < 3.4 { m.tiles[c] = .Grass }
+                }
+            }
         }
     }
     let open: Vec<bool> = Vec.with_capacity<bool>(n)

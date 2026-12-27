@@ -17,10 +17,10 @@ priv fn fold(p: V2) -> V2 { mirror(across(p)) }
 
 /// Whether the fold need not hold at `p`: round the bent middle of the road and the river, and at the hidden places,
 /// of which each half has one of a kind. There only the point mirror holds, which the test above looks at.
-priv fn lopsided(p: V2) -> bool {
+priv fn lopsided(p: V2, road: Vec<V2>, river: Vec<V2>) -> bool {
     for q in [p, fold(p), mirror(p), across(p)] {
-        if polyline_dist(q, lane_points(1)) < 7.0 || q.dist(TOMB) < 24.0 { return true }
-        if polyline_dist(q, river_points()) < 7.0 && q.dist(MID) < 60.0 { return true }
+        if polyline_dist(q, road) < 7.0 || q.dist(TOMB) < 24.0 { return true }
+        if q.dist(MID) < 60.0 && polyline_dist(q, river) < 7.0 { return true }
         if seg_dist(q, clearings()[1], MOONWELL) < 6.0 || seg_dist(q, clearings()[7], PASSAGE) < 6.0 { return true }
     }
     false
@@ -53,9 +53,11 @@ test "away from the bent middle and the hidden places, both sides of a side lane
     let m = Map.new()
     let list = ""
     let (bad, seen) = (0u64, 0u64)
+    let road = lane_points(1)
+    let river = river_points()
     for c in 0..SIZE * SIZE {
         let p = cell_center(c)
-        if lopsided(p) { continue }
+        if lopsided(p, road, river) { continue }
         seen += 1
         if m.tile_at(p) != m.tile_at(fold(p)) {
             bad += 1
@@ -408,4 +410,28 @@ test "a walk that goes nowhere is a single step, on open ground and beside a wal
     assert strides(12, 0.45, 0.0) == 1 && strides(0, 0.45, 0.0) == 1
     let m = Map.new()
     for p in [v2(22.0, 22.0), MID, cell_center(cell(3, 3))] { assert clear_line(m, p, p) == m.fits(p, 0.45) }
+}
+
+test "bodies across a bucket edge separate in turn using each other's latest position" {
+    let w = arena(0)
+    let a = put_hero(mut w, MID.add(v2(0.25, 0.0)))
+    let b = w.heroes[1].unit.ix.to_u64()
+    w.units[b].pos = MID.sub(v2(0.25, 0.0))
+    w.step()
+    // Equal radii give each body 17.5% of the overlap still present when it moves.
+    // The first sees 0.5 m, the second only 0.4125 m.
+    assert fabs(w.units[a].pos.x - MID.x - 0.3375) < 0.0001
+    assert fabs(MID.x - w.units[b].pos.x - 0.3221875) < 0.0001
+}
+
+test "a landing body starts its move in the air and finishes within reach of the next body" {
+    let w = arena(0)
+    let a = put_hero(mut w, MID)
+    let b = w.heroes[1].unit.ix.to_u64()
+    w.units[a].z = 0.41
+    w.units[a].vz = -2.0
+    w.units[b].pos = MID.add(v2(0.5, 0.0))
+    w.step()
+    assert w.units[a].z < 0.4 && w.units[a].pos.x == MID.x
+    assert w.units[b].pos.x > MID.x + 0.5
 }
