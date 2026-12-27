@@ -25,7 +25,11 @@ description = "Type-check the Blood workspace"
 run = "blood check"
 
 [tasks.test]
-description = "Run the Blood tests"
+description = "Run the full Blood suite with optimization and runtime guards"
+run = "blood test --release --guard"
+
+[tasks."test:dev"]
+description = "Run the full Blood suite in development mode, as in CI"
 run = "blood test"
 
 [tasks.dmg]
