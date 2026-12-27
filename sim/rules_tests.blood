@@ -172,7 +172,7 @@ test "a bot hunts the nearest camp, on either half of the map, and an elite only
         let team = w.heroes[h].team
         if way != 1 {
             let road = lane_points(0)
-            let _ = w.spawn(troop(.Spear, team, 0, road[if side == 0 { road.len() - 2 } else { 1 }], 0.0, false))
+            let _ = w.spawn(troop(.Spear, team, 0, road[if side == 0 { road.len() - 2 } else { 1 }], 1.0, false))
         }
         let i = w.heroes[h].unit.ix.to_u64()
         let to = w.camps[far].pos.sub(w.camps[near].pos)

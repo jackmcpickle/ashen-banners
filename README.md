@@ -54,6 +54,7 @@ Champions grow to level 30, and the start is hard: a whole wave will drive off a
 towers stand behind a guard that wears off by the tenth minute. Beside each side lane lie five camps, the
 easiest near your base and an elite near the river. The number over a beast is its level. One `!` means it is
 above yours, and `!!` means leave it be, or bring a friend. Camps that come back later have grown.
+Soldiers rise with the champions on both sides: every wave is as tough as their average level, and more march in it.
 
 Melee champions dash further than ranged ones and come out of it at a sprint. A tower burns a champion
 harder with every shot in a row, so go in with your troops, and leave its reach when it takes aim at you.

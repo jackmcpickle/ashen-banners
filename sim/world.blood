@@ -6,9 +6,12 @@ pub const DT: f32 = 0.016666668
 pub const MAX_UNITS: u64 = 768
 pub const MAX_LEVEL: u32 = 30
 pub const WAVE_EVERY: f32 = 28.0
-/// Who marches in every wave down each lane, besides the captains.
+/// Who marches in the first wave down each lane, besides the captains. More join as the champions rise.
 pub const SPEARS: u64 = 12
 pub const ARCHERS: u64 = 6
+/// Levels for one more spear, and for one more archer.
+const SPEAR_EVERY: f32 = 5.0
+const ARCHER_EVERY: f32 = 10.0
 const BUCKET: f32 = 4.0
 /// Buckets along one side: enough to cover `SIZE`.
 const BUCKETS: u64 = 56
@@ -157,9 +160,27 @@ pub fn World.spawn(mut w: World, proto: Unit) -> Option<u64> {
     .None
 }
 
-/// Troops grow slowly through the match so that lanes don't stall.
-pub fn troop(kind: Kind, team: Team, lane: u8, pos: V2, minute: f32, warpath: bool) -> Unit {
-    let grow = 1.0 + minute * 0.055
+/// The level that both armies march at: the average of all six champions, so that soldiers keep up with whoever cuts
+/// through them, and neither side's are ever the stronger for it.
+pub fn World.march_level(w: World) -> f32 {
+    let sum: f32 = 0.0
+    for h in w.heroes { sum += h.level.to_f32() }
+    sum / HEROES.to_f32()
+}
+
+/// Spears and archers in a wave at this level.
+pub fn marchers(level: f32) -> (u64, u64) { (SPEARS + (level / SPEAR_EVERY).to_u64(), ARCHERS + (level / ARCHER_EVERY).to_u64()) }
+
+/// How much more health and power a soldier of this level has than one of the first. Health climbs ever faster, as the
+/// blows it has to take do.
+pub fn seasoned(level: f32) -> (f32, f32) {
+    let up = fmax(level - 1.0, 0.0)
+    (1.0 + up * 0.075 + up * up * 0.0045, 1.0 + up * 0.080)
+}
+
+/// A soldier at the level its army marches at.
+pub fn troop(kind: Kind, team: Team, lane: u8, pos: V2, level: f32, warpath: bool) -> Unit {
+    let (tough, strong) = seasoned(level)
     let k: f32 = if warpath { 1.45 } else { 1.0 }
     let base = Unit { kind, team, lane, pos, facing: if team is .Jade { 0.8 } else { 0.0 - 2.35 } }
     let u: Unit = match kind {
@@ -167,8 +188,8 @@ pub fn troop(kind: Kind, team: Team, lane: u8, pos: V2, minute: f32, warpath: bo
         .Captain => Unit { hp: 1250.0, power: 62.0, speed: 4.1, reach: 2.3, radius: 0.62, armor: 20.0, hide: .Plate, max_poise: 96.0, ..base }
         _ => Unit { hp: 500.0, power: 30.0, speed: 4.4, reach: 1.9, armor: 5.0, max_poise: 28.0, ..base }
     }
-    let hp = u.hp * grow * k
-    Unit { hp, max_hp: hp, power: u.power * grow * k, bless_t: if warpath { 60.0 } else { 0.0 }, ..u }
+    let hp = u.hp * tough * k
+    Unit { hp, max_hp: hp, power: u.power * strong * k, bless_t: if warpath { 60.0 } else { 0.0 }, ..u }
 }
 
 /// A beast as it is before its camp makes it larger or stronger. The bosses grow through the match by themselves.

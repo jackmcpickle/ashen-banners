@@ -133,6 +133,7 @@ pub struct Shot {
     slow: f32 = 0.0
     via: Via = Via.Attack
     light: bool = false
+    soldier: bool = false
 }
 
 /// Ground that keeps hurting (or healing) whoever stands in it.

@@ -20,6 +20,8 @@ pub struct Blow {
     via: Via = Via.Attack
     /// An ordinary blow of a chain, which sturdy bodies shrug off until the striker has grown.
     light: bool = false
+    /// Struck by a soldier, who may have fallen by the time an arrow lands.
+    soldier: bool = false
 }
 
 /// How well a school bites into a hide.
@@ -49,6 +51,9 @@ pub const GUARD: f32 = 0.65
 pub const GUARD_T: f32 = 600.0
 pub fn World.guard_of(w: World, u: Unit) -> f32 { if u.kind is .Tower && u.slot < 3 { GUARD * fmax(1.0 - w.time / GUARD_T, 0.0) } else { 0.0 } }
 
+/// The part of a soldier's blow that tells on a tower or a citadel. Soldiers grow with the champions, and walls don't.
+pub const SOLDIER_SIEGE: f32 = 0.65
+
 /// Lands a blow on unit `i`. Returns the health it took.
 pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     if !w.hostile(b.team, i) { return 0.0 }
@@ -59,6 +64,7 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     let resist = if b.school is .Spirit { t.ward } else { t.armor }
     let dmg = after_armor(b.damage * bite(b.school, t.hide), resist, b.school)
     if w.live(b.from) is .Some(f) { if w.units[f].bless_t > 0.0 { dmg *= 1.2 } }
+    if b.soldier && t.kind is .Tower | .Citadel { dmg *= SOLDIER_SIEGE }
     dmg *= 1.0 - w.guard_of(t)
     if t.kind is .Tower | .Citadel { dmg *= 1.0 + fmax(w.time - WEAKEN_T, 0.0) / 240.0 + fmax(w.time - CRUMBLE_T, 0.0) / 15.0 }
     // What the striker carries. Blows made by an item set off nothing more.
@@ -396,7 +402,7 @@ pub fn World.step_shots(mut w: World) {
                     w.shots[k].dir = to.norm()
                     if to.length() < s.speed * DT + w.units[t].radius {
                         gone = true
-                        let _ = w.strike(t, Blow { from: s.from, team: s.team, hero: s.hero, origin: s.pos, damage: s.damage, school: s.school, impact: s.impact })
+                        let _ = w.strike(t, Blow { from: s.from, team: s.team, hero: s.hero, origin: s.pos, damage: s.damage, school: s.school, impact: s.impact, soldier: s.soldier })
                     }
                 }
                 .None => { gone = true }

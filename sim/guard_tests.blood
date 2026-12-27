@@ -8,18 +8,19 @@ test "the outer guard fades evenly for champions and troops in every lane" {
         for lane in 0..3u8 {
             let outer = building(w, .Tower, team, lane)
             let h = foe.ix() * 3 + lane.to_u64()
-            let .Some(i) = w.spawn(troop(.Spear, foe, lane, w.units[outer].pos, 0.0, false)) else { return assert false }
+            let .Some(i) = w.spawn(troop(.Spear, foe, lane, w.units[outer].pos, 1.0, false)) else { return assert false }
             let champion = Blow { from: w.heroes[h].unit, hero: h.to_u8(), team: foe, damage: 200.0, ..KILL }
-            let soldier = Blow { from: w.ref_of(i), hero: NO_HERO, ..champion }
+            let soldier = Blow { from: w.ref_of(i), hero: NO_HERO, soldier: true, ..champion }
             for blow in [champion, soldier] {
+                let whole = blow.damage * (if blow.soldier { SOLDIER_SIEGE } else { 1.0 })
                 w.time = 0.0
-                assert fabs(w.strike(outer, blow) - blow.damage * (1.0 - GUARD)) < 0.001
+                assert fabs(w.strike(outer, blow) - whole * (1.0 - GUARD)) < 0.001
                 w.time = GUARD_T * 0.5
-                assert fabs(w.strike(outer, blow) - blow.damage * (1.0 - GUARD * 0.5)) < 0.001
+                assert fabs(w.strike(outer, blow) - whole * (1.0 - GUARD * 0.5)) < 0.001
                 w.time = GUARD_T
-                assert w.strike(outer, blow) == blow.damage
+                assert fabs(w.strike(outer, blow) - whole) < 0.001
                 w.time = GUARD_T * 1.5
-                assert w.strike(outer, blow) == blow.damage
+                assert fabs(w.strike(outer, blow) - whole) < 0.001
             }
         }
     }

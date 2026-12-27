@@ -20,7 +20,7 @@ priv fn put_hero(mut w: World, p: V2) -> u64 {
 }
 
 priv fn put_spear(mut w: World, p: V2) -> u64 {
-    match w.spawn(Unit { speed: 0.0, power: 0.0, ..troop(.Spear, .Cinder, 0, p, 0.0, false) }) { .Some(i) => i, .None => 0 }
+    match w.spawn(Unit { speed: 0.0, power: 0.0, ..troop(.Spear, .Cinder, 0, p, 1.0, false) }) { .Some(i) => i, .None => 0 }
 }
 
 test "armour halves damage at 100 and true damage ignores it" {

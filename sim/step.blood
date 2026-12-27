@@ -223,14 +223,14 @@ priv fn World.run_action(mut w: World, i: u64) {
         w.units[i].hits = 1
         if u.kind is .Archer {
             if w.live(u.target) is .Some(_) {
-                w.shots.push(Shot { pos: u.pos, dir: from_angle(u.facing), speed: 22.0, life: 1.5, team: u.team, from: w.ref_of(i), damage: u.power, school: .Steel, impact: 1.0, seek: u.target, kind: .Arrow })
+                w.shots.push(Shot { pos: u.pos, dir: from_angle(u.facing), speed: 22.0, life: 1.5, team: u.team, from: w.ref_of(i), damage: u.power, school: .Steel, impact: 1.0, seek: u.target, kind: .Arrow, soldier: true })
             }
         } else if u.kind.boss() {
             w.land(i, m)
         } else if w.live(u.target) is .Some(t) {
             if w.gap(i, t) < u.reach + 1.0 {
                 let siege = u.kind is .Captain && w.units[t].kind.fixed()
-                let _ = w.strike(t, Blow { from: w.ref_of(i), team: u.team, origin: u.pos, damage: u.power, school: if siege { .Siege } else { .Steel }, impact: m.impact, shove: m.shove })
+                let _ = w.strike(t, Blow { from: w.ref_of(i), team: u.team, origin: u.pos, damage: u.power, school: if siege { .Siege } else { .Steel }, impact: m.impact, shove: m.shove, soldier: u.kind.troop() })
             }
         }
     } else if !light_foot {
@@ -408,7 +408,8 @@ fn World.captains(w: World, t: u64, lane: u64, wave: u32) -> u64 {
 
 /// Wait for room for both armies so the side that forms up first gets no advantage.
 priv fn World.wave_fits(w: World) -> bool {
-    let need = 2 * LANES * (SPEARS + ARCHERS)
+    let (spears, archers) = marchers(w.march_level())
+    let need = 2 * LANES * (spears + archers)
     for t in 0..2u64 { for lane in 0..LANES { need += w.captains(t, lane, w.wave + 1) } }
     for i in 0..MAX_UNITS {
         if w.units[i].alive { continue }
@@ -447,6 +448,8 @@ priv fn World.step_spawns(mut w: World) {
     if w.next_wave <= 0.0 && w.wave_fits() {
         w.next_wave = WAVE_EVERY
         w.wave += 1
+        let level = w.march_level()
+        let (spears, archers) = marchers(level)
         for t in 0..2u64 {
             let team: Team = if t == 0 { .Jade } else { .Cinder }
             for lane in 0..LANES {
@@ -457,12 +460,12 @@ priv fn World.step_spawns(mut w: World) {
                 let gate = (if t == 0 { v2(22.0, 22.0) } else { mirror(v2(22.0, 22.0)) }).add(dir.mul(6.0))
                 // In a side lane each wave is the other in a mirror, so that captains meet captains.
                 let across = if t == 1 && lane != 1 { v2(dir.y, 0.0 - dir.x) } else { v2(0.0 - dir.y, dir.x) }
-                for n in 0..SPEARS + ARCHERS + captains {
-                    let kind: Kind = if n < captains { .Captain } else if n < captains + SPEARS { .Spear } else { .Archer }
+                for n in 0..spears + archers + captains {
+                    let kind: Kind = if n < captains { .Captain } else if n < captains + spears { .Spear } else { .Archer }
                     let row = (n / 5).to_f32()
                     let col = (n % 5).to_f32() - 2.0
                     let pos = gate.add(across.mul(col * 1.2)).sub(dir.mul(row * 1.3))
-                    let _ = w.spawn(troop(kind, team, lane.to_u8(), pos, minute, w.warpath[t] > 0.0))
+                    let _ = w.spawn(troop(kind, team, lane.to_u8(), pos, level, w.warpath[t] > 0.0))
                 }
             }
         }

@@ -220,7 +220,7 @@ test "a troop knocked against the wall beside a gate finds its own way through" 
         for k in 0..9u64 {
             for r in [13.0f32, 15.0, 17.0, 19.0] {
                 let p = nearest_open(w.map, pts[0].add(along.mul(r)).add(across.mul(k.to_f32() * 1.5 - 6.0)))
-                if w.spawn(troop(.Spear, .Jade, lane.to_u8(), p, 0.0, false)) is .Some(i) { sent.push(i) }
+                if w.spawn(troop(.Spear, .Jade, lane.to_u8(), p, 1.0, false)) is .Some(i) { sent.push(i) }
             }
         }
     }
@@ -240,7 +240,7 @@ priv fn check_tower_clearance(team: Team) {
             for k in 0..12u64 {
                 // Pressed to its foot, all the way round.
                 let p = at.add(from_angle(k.to_f32() / 12.0 * TAU).mul(2.16))
-                if w.map.fits(p, 0.45) && w.spawn(troop(.Spear, team, lane.to_u8(), p, 0.0, false)) is .Some(i) { sent.push(i) }
+                if w.map.fits(p, 0.45) && w.spawn(troop(.Spear, team, lane.to_u8(), p, 1.0, false)) is .Some(i) { sent.push(i) }
             }
         }
         assert sent.len() >= 8

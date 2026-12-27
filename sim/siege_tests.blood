@@ -162,3 +162,62 @@ test "each tower lost in a lane brings more captains down it, for either side" {
         assert w.captains(t, 1, 1) == 4 && w.captains(1 - t, 1, 5) == 1
     }
 }
+
+test "waves grow with the champions, the same for both sides whoever is ahead" {
+    let last: (u64, u64) = (0, 0)
+    for level in [1u32, 10, 20, 30] {
+        let w = World.new(5, [0, 1, 2, 3, 4, 5], HEROES)
+        // Jade is far ahead at the same average.
+        let gap: u32 = if level > 5 && level < 30 { 5 } else { 0 }
+        for h in 0..6u64 { w.heroes[h].level = if h < 3 { level + gap } else { level - gap } }
+        assert w.march_level() == level.to_f32()
+        w.next_wave = DT * 0.5
+        w.step()
+        let (spears, archers) = marchers(level.to_f32())
+        assert spears > last.0 && archers > last.1
+        last = (spears, archers)
+        for team in [Team.Jade, Team.Cinder] {
+            assert w.count(team, .Spear) == LANES * spears && w.count(team, .Archer) == LANES * archers
+        }
+        for u in w.units { if u.alive && u.kind is .Spear { assert u.max_hp == troop(.Spear, u.team, 0, MID, level.to_f32(), false).max_hp } }
+    }
+    assert marchers(1.0) == (SPEARS, ARCHERS)
+}
+
+test "a soldier's health keeps up with the blows of a champion at its level, from first to last" {
+    for l in 1..MAX_LEVEL + 1 {
+        let up = (l - 1).to_f32()
+        let (tough, strong) = seasoned(l.to_f32())
+        let blow = (POWER_FIRST + POWER_STEP * up) / POWER_FIRST
+        assert tough >= blow * 0.9 && strong <= tough * 1.05
+    }
+    assert seasoned(1.0) == (1.0, 1.0) && seasoned(0.0) == (1.0, 1.0)
+}
+
+test "a soldier's blow tells less on a tower than a champion's, and an arrow no more once its archer has fallen" {
+    for kind in [Kind.Spear, Kind.Captain, Kind.Archer] { for falls in [false, true] {
+        let w = arena(0)
+        w.time = GUARD_T
+        let t = building(w, .Tower, .Cinder, 1)
+        let u = troop(kind, .Jade, 1, w.units[t].pos.sub(v2(if kind is .Archer { 8.0 } else { 3.0 }, 0.0)), 1.0, false)
+        // Too sturdy for the tower to fell before we do.
+        let .Some(s) = w.spawn(Unit { hp: 1.0e6, max_hp: 1.0e6, speed: 0.0, target: w.ref_of(t), ..u }) else { return assert false }
+        let full = w.units[t].hp
+        w.act(s, .Light, 0, 1.0)
+        for n in 0..90u64 {
+            if w.units[t].hp < full { break }
+            // Its arrow is on the way.
+            if falls && n > 0 && w.shots.any(|a| a.soldier) { w.units[s].act = .Dead }
+            w.step()
+        }
+        let school: School = if kind is .Captain { .Siege } else { .Steel }
+        let plain = after_armor(u.power * bite(school, .Stone), w.units[t].armor, school)
+        assert fabs(full - w.units[t].hp - plain * SOLDIER_SIEGE) < 0.01
+    } }
+    let w = arena(0)
+    w.time = GUARD_T
+    let t = building(w, .Tower, .Cinder, 1)
+    let blow = Blow { from: w.heroes[0].unit, hero: 0, team: .Jade, origin: MID, damage: 100.0 }
+    let by_hero = w.strike(t, blow)
+    assert fabs(w.strike(t, Blow { hero: NO_HERO, soldier: true, ..blow }) - by_hero * SOLDIER_SIEGE) < 0.001
+}
