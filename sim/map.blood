@@ -254,10 +254,10 @@ pub fn room_of(open: Vec<bool>) -> Vec<u8> {
 }
 
 /// How many steps of `step` metres a walk may take from a spot with this much room before a body of radius `r`
-/// could meet anything closed. At least 1: the spot itself has been looked at.
+/// could meet anything closed. At least 1: the spot itself has been looked at. A walk that goes nowhere has one step.
 pub fn strides(room: u8, r: f32, step: f32) -> u64 {
     let free = room.to_f32() - r - 0.01
-    if free <= step { 1 } else { (free / step).to_u64() }
+    if step <= 0.0 || free <= step { 1 } else { (free / step).to_u64() }
 }
 
 pub fn Map.tile_at(m: Map, p: V2) -> Tile {
