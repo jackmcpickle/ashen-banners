@@ -2,7 +2,8 @@
 namespace sim
 
 pub const DT: f32 = 0.016666668
-pub const MAX_UNITS: u64 = 560
+/// Room for every wave on the long lanes at once. A wave that doesn't fit waits, which would slow both sides unseen.
+pub const MAX_UNITS: u64 = 768
 pub const MAX_LEVEL: u32 = 15
 pub const WAVE_EVERY: f32 = 28.0
 /// Who marches in every wave down each lane, besides the captains.
