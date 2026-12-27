@@ -126,6 +126,8 @@ test "the quartermaster refuses the poor, the distant, the laden and nonsense" {
     assert full.heroes[0].gold > 90000.0 - item_def(0).price * 6.0
 
     let odd = shopper(90000.0)
+    assert !(odd.deal(0, ITEMS) is .Fine)
+    assert !(odd.deal(0, NO_ITEM.to_u64()) is .Fine)
     order(mut odd, Orders { buy: 21, sell: 7 })
     order(mut odd, Orders { buy: 255, sell: 255 })
     order(mut odd, Orders { sell: 1 })

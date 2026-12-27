@@ -6,7 +6,7 @@ pub const FOUNTAIN_R: f32 = 9.0
 
 /// The answer to "may I buy this?".
 @derive(Copy, Eq)
-pub enum Deal { Fine, Far, Twin, SecondActive, Full, Poor }
+pub enum Deal { Fine, Far, Twin, SecondActive, Full, Poor, Invalid }
 
 /// Trade happens at your own fountain, or while you wait to come back to it.
 pub fn World.can_trade(w: World, h: u64) -> bool {
@@ -45,6 +45,7 @@ priv fn World.count_parts(w: World, h: u64, id: u64, mut b: Bill) {
 }
 
 pub fn World.deal(w: World, h: u64, id: u64) -> Deal {
+    if id >= ITEMS { return .Invalid }
     if !w.can_trade(h) { return .Far }
     let d = item_def(id)
     let room = false
@@ -63,7 +64,7 @@ pub fn World.deal(w: World, h: u64, id: u64) -> Deal {
 
 /// Buys an item, or makes it from the parts already carried and pays for the rest.
 pub fn World.buy(mut w: World, h: u64, id: u64) {
-    if id >= ITEMS || !(w.deal(h, id) is .Fine) { return }
+    if !(w.deal(h, id) is .Fine) { return }
     let b = w.bill(h, id)
     for k in 0..SLOTS { if b.uses & (1u32 << k.to_u32()) != 0 { w.heroes[h].items[k] = NO_ITEM } }
     for k in 0..SLOTS {

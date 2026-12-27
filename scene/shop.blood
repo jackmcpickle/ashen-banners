@@ -344,6 +344,7 @@ priv fn answer(w: sim.World, seat: u64, at: u64) -> (str, bool) {
         .Far => ("Too far from your fountain", false)
         .Twin => ("You already carry one", false)
         .SecondActive => ("Only one item with a key at a time", false)
+        .Invalid => ("Unknown item", false)
         .Full => ("No room. Sell something first", false)
         .Poor => ("${short_by(price, w.heroes[seat].gold)} gold short", false)
     }
