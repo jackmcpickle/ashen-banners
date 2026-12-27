@@ -55,7 +55,8 @@ pub const MID: V2 = V2 { x: 112.0, y: 112.0 }
 /// Lane `n` as a polyline from the Jade base to the Cinder base.
 pub fn lane_points(n: u64) -> Vec<V2> {
     if n == 1 {
-        return [v2(22.0, 22.0), v2(56.0, 56.0), v2(74.0, 84.0), v2(90.0, 98.0), MID, v2(134.0, 126.0), v2(150.0, 140.0), v2(168.0, 168.0), v2(202.0, 202.0)]
+        // It leaves the gate a little off the diagonal, or the outer file of each wave would march into a guard tower.
+        return [v2(22.0, 22.0), v2(44.0, 40.6), v2(56.0, 58.0), v2(74.0, 84.0), v2(90.0, 98.0), MID, v2(134.0, 126.0), v2(150.0, 140.0), v2(168.0, 166.0), v2(180.0, 183.4), v2(202.0, 202.0)]
     }
     let pts: Vec<V2> = [v2(22.0, 22.0), v2(18.0, 60.0), v2(15.0, 98.0), v2(19.0, 132.0), v2(16.0, 164.0), BEND, v2(60.0, 208.0), v2(92.0, 205.0), v2(126.0, 209.0), v2(164.0, 206.0), v2(202.0, 202.0)]
     if n == 2 { for p in mut pts { p = across(p) } }
@@ -206,7 +207,7 @@ pub fn Map.new() -> Map {
     }
     // Rails along the middle bridge. Shots fly over them, but nobody climbs them. The bank outside them
     // is wide enough to walk up out of the water at every corner.
-    let along = lane_points(1)[5].sub(BRIDGE).norm()
+    let along = v2(134.0, 126.0).sub(BRIDGE).norm()
     for c in 0..n {
         let d = cell_center(c).sub(BRIDGE)
         let off = fabs(d.x * along.y - d.y * along.x)
