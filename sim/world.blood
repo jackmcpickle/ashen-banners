@@ -240,7 +240,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         let team: Team = if t == 0 { .Jade } else { .Cinder }
         for slot in 0..8u64 {
             let inner = slot >= 3
-            let hp: f32 = if slot < 3 { 17000.0 } else if slot < 6 { 10000.0 } else { 8000.0 }
+            let hp: f32 = if slot < 3 { 15500.0 } else if slot < 6 { 10000.0 } else { 8000.0 }
             let lane = if slot < 6 { (slot % 3).to_u8() } else { 9 }
             let _ = w.spawn(Unit {
                 kind: .Tower, team, hide: .Stone, lane, slot: slot.to_u8(), pos: tower_pos(team, slot), radius: 1.7,
@@ -320,7 +320,7 @@ pub fn World.spirit_of(w: World, h: u64) -> f32 {
 
 /// What it takes to go from `level` to the next. A match of the usual length brings about 20; only a long or a
 /// dominant one brings the last.
-pub fn xp_need(level: u32) -> f32 { 170.0 + (level - 1).to_f32() * 66.0 }
+pub fn xp_need(level: u32) -> f32 { 170.0 + (level - 1).to_f32() * 74.0 }
 
 /// Rebuilds the bucket grid that every neighbour search uses.
 pub fn World.index(mut w: World) {

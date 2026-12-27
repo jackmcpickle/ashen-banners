@@ -120,13 +120,13 @@ test "the match ends when a citadel falls, and only then" {
     assert w.time == t
 }
 
-test "walls weaken only after the twenty-fifth minute" {
+test "walls start weakening at the first threshold" {
     let early = arena(0)
     let late = arena(0)
     let blow = Blow { damage: 100.0, ..KILL }
     let k = building(early, .Tower, .Cinder, 0)
-    early.time = 1499.0
-    late.time = 1500.0 + 240.0
+    early.time = WEAKEN_T
+    late.time = WEAKEN_T + 240.0
     assert early.strike(k, blow) == 100.0
     assert late.strike(k, blow) == 200.0
 }
@@ -156,26 +156,56 @@ test "bot matches keep every number sane" {
     }
 }
 
-test "a bot hunts the nearest camp, on either half of the map" {
-    for side in 0..2u64 {
+test "a bot hunts the nearest camp, on either half of the map, and an elite only when it is ready" {
+    // At a level to match and with the lane pushed; at that level with the lane not pushed; and far too soon.
+    for way in 0..3u64 { for side in 0..2u64 {
         let w = World.new(5, [0, 1, 2, 3, 4, 5], HEROES)
         // Between the last clearing beside lane 0 on Jade's half and the one across the river, nearer to its own side's.
         let near: u64 = if side == 0 { 4 } else { 19 }
         let far: u64 = if side == 0 { 19 } else { 4 }
-        for k in 0..SLEEPER_CAMP { w.camps[k].wait = if k == near || k == far { 0.0 } else { 50.0 } }
+        for k in 0..SLEEPER_CAMP {
+            w.camps[k].wait = if k == near || k == far { 0.0 } else { 50.0 }
+            w.camps[k].level = camp_level(k % CAMPS_BESIDE, 0.0)
+        }
         let h: u64 = side * 3
+        let team = w.heroes[h].team
+        if way != 1 {
+            let road = lane_points(0)
+            let _ = w.spawn(troop(.Spear, team, 0, road[if side == 0 { road.len() - 2 } else { 1 }], 0.0, false))
+        }
         let i = w.heroes[h].unit.ix.to_u64()
         let to = w.camps[far].pos.sub(w.camps[near].pos)
-        w.heroes[h].level = 5
+        w.heroes[h].level = if way < 2 { camp_level(4, 0.0) } else { 5 }
         w.refresh_hero(h)
         w.units[i].hp = w.units[i].max_hp
         w.units[i].pos = nearest_open(w.map, w.camps[near].pos.add(to.mul(0.3)))
         w.index()
         let found: Vec<u64> = []
         w.think_bot(h, mut found)
-        assert w.heroes[h].plan is .Hunt
-        assert w.heroes[h].path_goal.dist(w.camps[near].pos) < 0.1
-    }
+        if way == 0 {
+            assert w.heroes[h].plan is .Hunt
+            assert w.heroes[h].path_goal.dist(w.camps[near].pos) < 0.1
+        } else { assert !(w.heroes[h].plan is .Hunt) && w.heroes[h].prey == NO_PREY }
+    } }
+}
+
+test "nobody sets out for a camp while the enemy is at their own tower" {
+    for side in 0..2u64 { for struck in [false, true] {
+        let w = World.new(5, [0, 1, 2, 3, 4, 5], HEROES)
+        let camp: u64 = if side == 0 { 0 } else { 15 }
+        for k in 0..SLEEPER_CAMP { w.camps[k].wait = if k == camp { 0.0 } else { 50.0 } }
+        let h: u64 = side * 3
+        let i = w.heroes[h].unit.ix.to_u64()
+        w.heroes[h].level = 10
+        w.refresh_hero(h)
+        w.units[i].hp = w.units[i].max_hp
+        w.units[i].pos = w.camps[camp].pos
+        if struck { w.units[building(w, .Tower, w.heroes[h].team, 0)].since_hit = 1.0 }
+        w.index()
+        let found: Vec<u64> = []
+        w.think_bot(h, mut found)
+        assert (w.heroes[h].prey == camp.to_u8()) == !struck
+    } }
 }
 
 test "a melee champion's dash goes further than a ranged one's, and ends in a sprint" {
@@ -320,7 +350,7 @@ test "clearing the first enemy wave in one lane pays the same on both sides" {
     }
 }
 
-test "after 33 minutes towers and citadels weaken faster but champions do not" {
+test "after the crumble threshold towers and citadels weaken faster but champions do not" {
     let w = arena(0)
     let tower = building(w, .Tower, .Cinder, 0)
     let keep = building(w, .Citadel, .Cinder, 0)
@@ -328,22 +358,23 @@ test "after 33 minutes towers and citadels weaken faster but champions do not" {
     w.towers[1] = 0x3f
 
     for target in [tower, keep] {
-        w.time = 1920.0
+        w.time = CRUMBLE_T - 60.0
         let before = w.strike(target, blow)
-        w.time = 1980.0
+        w.time = CRUMBLE_T
         let at = w.strike(target, blow)
-        w.time = 2040.0
+        w.time = CRUMBLE_T + 60.0
         let after = w.strike(target, blow)
 
-        assert at == 240.0
-        assert after - at > at - before
+        assert fabs(at - (80.0 + (CRUMBLE_T - WEAKEN_T) / 3.0)) < 0.001
+        assert fabs(at - before - 20.0) < 0.001
+        assert fabs(after - at - 340.0) < 0.001
     }
     assert w.strike(w.heroes[3].unit.ix.to_u64(), blow) == 80.0
 }
 
 test "falling costs more time late in a match, but never more than half a minute more" {
     let wait: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
-    let at: [f32; 4] = [600.0, 1800.0, 2100.0, 9000.0]
+    let at: [f32; 4] = [600.0, LONG_WAIT_T, LONG_WAIT_T + 300.0, LONG_WAIT_T + 900.0]
     for n in 0..4u64 {
         let w = arena(0)
         w.time = at[n]

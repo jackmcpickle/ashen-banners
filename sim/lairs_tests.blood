@@ -306,3 +306,29 @@ test "a hunter near a tower's reach walks on to a beast that stands outside it" 
     } }
     assert tried == 5
 }
+
+test "a hunter doesn't walk through a tower's reach to a beast on the far side of it" {
+    let layout = arena(0)
+    let tower = layout.units[building(layout, .Tower, .Cinder, 3)]
+    let at = tower.pos
+    let tried: u64 = 0
+    for k in 0..48u64 {
+        if tried >= 4 { break }
+        // At the very edge of the reach, with the beast past a corner of it.
+        let edge = tower.reach + tower.radius + 0.5
+        let p = at.add(from_angle(k.to_f32() * TAU / 48.0).mul(edge + 0.4))
+        let q = at.add(from_angle(k.to_f32() * TAU / 48.0 + 0.75).mul(edge + 0.4))
+        if !layout.map.fits(p, 0.45) || !layout.map.fits(q, 0.45) || !clear_line(layout.map, p, q) { continue }
+        tried += 1
+        let w = arena(0)
+        for c in mut w.camps { c.wait = 1.0e9 }
+        let _ = put_hero(mut w, p)
+        w.heroes[0].plan = .Hunt
+        let _ = w.spawn(camp_beast(0, 0, 0, q, 0.0))
+        w.index()
+        let found: Vec<u64> = []
+        w.think_bot(0, mut found)
+        assert p.add(w.heroes[0].orders.walk.mul(1.5)).dist(at) > edge
+    }
+    assert tried == 4
+}

@@ -62,12 +62,12 @@ pub const SPRINT_T: f32 = 1.5
 
 pub fn hero_def(id: u64) -> HeroDef {
     match id {
-        0 => HeroDef { hp: 1110.0, regen: 4.5, armor: 34.0, ward: 28.0, power: 50.9, spirit: 44.0, speed: 7.2, poise: 26.0 }
-        1 => HeroDef { hp: 1307.0, regen: 6.0, armor: 36.0, ward: 30.0, power: 72.0, spirit: 48.0, speed: 8.2, poise: 16.0 }
+        0 => HeroDef { hp: 1090.0, regen: 4.5, armor: 34.0, ward: 28.0, power: 49.6, spirit: 44.0, speed: 7.2, poise: 26.0 }
+        1 => HeroDef { hp: 1240.0, regen: 5.8, armor: 36.0, ward: 30.0, power: 70.8, spirit: 48.0, speed: 8.2, poise: 16.0 }
         2 => HeroDef { hp: 1405.0, regen: 5.5, armor: 46.0, ward: 30.0, power: 68.0, spirit: 40.0, speed: 6.5, poise: 42.0 }
-        3 => HeroDef { hp: 880.0, regen: 3.0, armor: 22.0, ward: 34.0, power: 44.0, spirit: 62.9, speed: 7.0, poise: 14.0 }
-        4 => HeroDef { hp: 1005.0, regen: 3.0, armor: 20.0, ward: 24.0, power: 65.5, spirit: 46.0, speed: 7.4, poise: 14.0 }
-        _ => HeroDef { hp: 1192.0, regen: 3.8, armor: 26.0, ward: 34.0, power: 56.4, spirit: 65.0, speed: 7.1, poise: 20.0 }
+        3 => HeroDef { hp: 960.0, regen: 3.2, armor: 22.0, ward: 34.0, power: 44.0, spirit: 62.9, speed: 7.0, poise: 14.0 }
+        4 => HeroDef { hp: 1080.0, regen: 3.2, armor: 20.0, ward: 24.0, power: 65.5, spirit: 46.0, speed: 7.4, poise: 14.0 }
+        _ => HeroDef { hp: 1230.0, regen: 3.8, armor: 26.0, ward: 34.0, power: 57.5, spirit: 66.0, speed: 7.1, poise: 20.0 }
     }
 }
 

@@ -37,6 +37,12 @@ pub fn after_armor(damage: f32, armor: f32, s: School) -> f32 {
     if s is .True { damage } else { damage * 100.0 / (100.0 + fmax(armor, 0.0)) }
 }
 
+/// From the 22nd minute walls weaken, and from the 28th they crumble, so that no match drags on for ever. From
+/// between the two, whoever falls stays away longer.
+pub const WEAKEN_T: f32 = 1320.0
+pub const CRUMBLE_T: f32 = 1680.0
+pub const LONG_WAIT_T: f32 = 1500.0
+
 /// An outer tower starts the match behind a guard that stops this part of every blow, and wears off evenly over
 /// this many seconds.
 pub const GUARD: f32 = 0.65
@@ -54,8 +60,7 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     let dmg = after_armor(b.damage * bite(b.school, t.hide), resist, b.school)
     if w.live(b.from) is .Some(f) { if w.units[f].bless_t > 0.0 { dmg *= 1.2 } }
     dmg *= 1.0 - w.guard_of(t)
-    // From the 25th minute walls weaken, and from the 33rd they crumble, so that no match drags on for ever.
-    if t.kind is .Tower | .Citadel { dmg *= 1.0 + fmax(w.time - 1500.0, 0.0) / 240.0 + fmax(w.time - 1980.0, 0.0) / 15.0 }
+    if t.kind is .Tower | .Citadel { dmg *= 1.0 + fmax(w.time - WEAKEN_T, 0.0) / 240.0 + fmax(w.time - CRUMBLE_T, 0.0) / 15.0 }
     // What the striker carries. Blows made by an item set off nothing more.
     let h = b.hero.to_u64()
     let armed = b.hero != NO_HERO && !(b.via is .Item)
@@ -221,7 +226,7 @@ priv fn World.fell(mut w: World, i: u64, b: Blow) {
             w.heroes[h].deaths += 1
             w.heroes[h].streak = 0
             // Late falls cost more, up to half a minute, so that whoever wins a fight has time to use it.
-            w.heroes[h].respawn = 6.0 + w.heroes[h].level.to_f32() * 1.1 + clampf((w.time - 1800.0) / 20.0, 0.0, 30.0)
+            w.heroes[h].respawn = 6.0 + w.heroes[h].level.to_f32() * 1.1 + clampf((w.time - LONG_WAIT_T) / 20.0, 0.0, 30.0)
             for a in share { if a.to_u8() != killer { w.heroes[a].assists += 1 } }
             w.emit(Event { what: .HeroDown, pos: t.pos, hero: t.hero, ix: killer, team: t.team })
         }
