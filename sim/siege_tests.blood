@@ -1,0 +1,22 @@
+/// Waves and towers: how many march, and what becomes of a champion who dives alone.
+namespace sim
+
+test "both sides' waves are twins, body for body" {
+    let w = World.new(3, [0, 1, 2, 3, 4, 5], HEROES)
+    w.next_wave = DT * 0.5
+    w.step()
+    let jade: u64 = 0
+    for a in w.units {
+        if !a.alive || !a.kind.troop() || !(a.team is .Jade) { continue }
+        jade += 1
+        let twin = false
+        for b in w.units {
+            // Lanes 0 and 2 swap when the map turns over.
+            if b.alive && b.team is .Cinder && b.kind == a.kind && b.lane + a.lane == 2 && b.pos.dist(mirror(a.pos)) < 0.2 && b.hp == a.hp && b.power == a.power { twin = true }
+        }
+        assert twin
+        assert w.map.fits(a.pos, 0.45)
+    }
+    assert jade == LANES * 19
+    assert w.count(.Cinder, .Spear) == LANES * SPEARS && w.count(.Cinder, .Archer) == LANES * ARCHERS && w.count(.Cinder, .Captain) == LANES
+}

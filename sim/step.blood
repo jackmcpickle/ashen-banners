@@ -370,15 +370,15 @@ priv fn World.step_spawns(mut w: World) {
                 // Losing the inner tower lets the other side send an extra captain down that lane.
                 let foe_up = w.towers[1 - t] & (1u32 << (lane + 3).to_u32()) != 0
                 let captains: u64 = 1 + (if foe_up { 0 } else { 1 }) + (if w.wave % 5 == 0 && up { 1 } else { 0 })
-                let start = w.fields[t * LANES + lane]
-                let dir = start.dir(v2(22.0, 22.0))
-                if t == 1 { dir = start.dir(mirror(v2(22.0, 22.0))) }
+                // Both sides form up by Jade's roads, turned over for Cinder, so that the waves are exact twins.
+                let ahead = w.fields[if t == 0 { lane } else { LANES - 1 - lane }].dir(v2(22.0, 22.0))
+                let dir = if t == 0 { ahead } else { v2(0.0 - ahead.x, 0.0 - ahead.y) }
                 let gate = (if t == 0 { v2(22.0, 22.0) } else { mirror(v2(22.0, 22.0)) }).add(dir.mul(6.0))
                 let across = v2(0.0 - dir.y, dir.x)
-                for n in 0..11 + captains {
-                    let kind: Kind = if n < captains { .Captain } else if n < captains + 8 { .Spear } else { .Archer }
-                    let row = (n / 4).to_f32()
-                    let col = (n % 4).to_f32() - 1.5
+                for n in 0..SPEARS + ARCHERS + captains {
+                    let kind: Kind = if n < captains { .Captain } else if n < captains + SPEARS { .Spear } else { .Archer }
+                    let row = (n / 5).to_f32()
+                    let col = (n % 5).to_f32() - 2.0
                     let pos = gate.add(across.mul(col * 1.2)).sub(dir.mul(row * 1.3))
                     let _ = w.spawn(troop(kind, team, lane.to_u8(), pos, minute, w.warpath[t] > 0.0))
                 }

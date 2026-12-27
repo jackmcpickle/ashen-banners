@@ -5,6 +5,9 @@ pub const DT: f32 = 0.016666668
 pub const MAX_UNITS: u64 = 560
 pub const MAX_LEVEL: u32 = 15
 pub const WAVE_EVERY: f32 = 28.0
+/// Who marches in every wave down each lane, besides the captains.
+pub const SPEARS: u64 = 12
+pub const ARCHERS: u64 = 6
 const BUCKET: f32 = 4.0
 const BUCKETS: u64 = 40
 
