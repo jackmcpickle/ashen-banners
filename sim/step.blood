@@ -41,6 +41,10 @@ pub fn World.step(mut w: World) {
     w.step_spawns()
 }
 
+/// How long a skill and a dash are remembered when pressed too early, in seconds. The first outlasts the slowest wind-up.
+const WISH_T: f32 = 0.5
+const LEAP_T: f32 = 0.3
+
 priv fn World.tick_hero(mut w: World, h: u64) {
     for k in 0..3u64 { w.heroes[h].cool[k] = fmax(w.heroes[h].cool[k] - DT, 0.0) }
     w.heroes[h].dash_cool = fmax(w.heroes[h].dash_cool - DT, 0.0)
@@ -51,6 +55,9 @@ priv fn World.tick_hero(mut w: World, h: u64) {
     w.heroes[h].surge_t = fmax(w.heroes[h].surge_t - DT, 0.0)
     w.heroes[h].queued_t -= DT
     if w.heroes[h].queued_t <= 0.0 { w.heroes[h].queued = 0 }
+    w.heroes[h].wish_t -= DT
+    if w.heroes[h].wish_t <= 0.0 { w.heroes[h].wish = 0 }
+    w.heroes[h].leap_t = fmax(w.heroes[h].leap_t - DT, 0.0)
     w.heroes[h].combo_t -= DT
     if w.heroes[h].combo_t <= 0.0 { w.heroes[h].combo = 0 }
     w.heroes[h].streak_t -= DT
@@ -89,6 +96,11 @@ priv fn World.tick_hero(mut w: World, h: u64) {
     }
 }
 
+/// Seconds until skill `n`, 1 to 3, can be cast. A fury art that lacks fury has no telling when.
+priv fn World.ready_in(w: World, h: u64, n: u8) -> f32 {
+    if n == 3 { if w.heroes[h].fury >= 100.0 { 0.0 } else { 1000.0 } } else { w.heroes[h].cool[(n - 1).to_u64()] }
+}
+
 /// Turns one hero's orders into actions, honouring combo windows and recovery.
 priv fn World.obey(mut w: World, h: u64) {
     let o = w.heroes[h].orders
@@ -104,6 +116,13 @@ priv fn World.obey(mut w: World, h: u64) {
         w.heroes[h].queued = if o.heavy { 2 } else { 1 }
         w.heroes[h].queued_t = 0.28
     }
+    if o.dash { w.heroes[h].leap_t = LEAP_T }
+    // One that won't be ready in time doesn't take the place of one that will.
+    let accepted = o.skill > 0 && o.skill < 4 && w.ready_in(h, o.skill) < WISH_T
+    if accepted {
+        w.heroes[h].wish = o.skill
+        w.heroes[h].wish_t = WISH_T
+    }
     w.heroes[h].aim = o.aim
     let walking = o.walk.len2() > 0.01
 
@@ -111,29 +130,33 @@ priv fn World.obey(mut w: World, h: u64) {
     let swinging = u.act is .Light | .Heavy | .Skill
     let free = u.act is .Idle | .Run | .Guard || (u.act is .Light && u.act_t > u.act_dur * 0.62) || (u.act is .Heavy && u.act_t > u.act_dur * 0.86)
     let can_dash = free || (swinging && u.act_t > 0.12 && !(u.act is .Skill))
-    if o.dash && can_dash && w.heroes[h].dash_cool <= 0.0 {
+    // A skill needn't wait for an attack to end, only for its first blow to land.
+    let can_cast = free || (u.act is .Light | .Heavy && u.hits > 0)
+    if w.heroes[h].leap_t > 0.0 && can_dash && w.heroes[h].dash_cool <= 0.0 {
         let dir = if walking { o.walk.angle() } else { u.facing }
         w.units[i].facing = dir
+        w.heroes[h].leap_t = 0.0
+        // A dash is a change of mind: a skill still waiting from before it is dropped. One pressed during it follows.
+        if !accepted { w.heroes[h].wish = 0 }
         w.heroes[h].dash_cool = DASH_WAIT * (1.0 - w.effect(h, .Dash))
         // The sprint starts when the dash ends.
         if melee(id) { w.heroes[h].sprint_t = DASH_T + SPRINT_T }
         w.act(i, .Dash, 0, DASH_T)
         return
     }
-    if free && o.skill > 0 && o.skill < 4 {
-        let ready = if o.skill == 3 { w.heroes[h].fury >= 100.0 } else { w.heroes[h].cool[(o.skill - 1).to_u64()] <= 0.0 }
-        if ready {
-            let m = w.skill_of(h, o.skill)
-            if o.skill == 3 { w.heroes[h].fury = 0.0 } else {
-                w.heroes[h].cool[(o.skill - 1).to_u64()] = m.cooldown * (1.0 - w.effect(h, .Haste))
-            }
-            w.units[i].facing = o.aim
-            w.act(i, .Skill, o.skill, m.dur)
-            w.heroes[h].combo = 0
-            w.charge(h)
-            w.emit(Event { what: .Cast, pos: u.pos, dir: o.aim, hero: h.to_u8(), ix: o.skill, team: u.team, value: m.range })
-            return
+    let wish = w.heroes[h].wish
+    if can_cast && wish > 0 && w.ready_in(h, wish) <= 0.0 {
+        let m = w.skill_of(h, wish)
+        w.heroes[h].wish = 0
+        if wish == 3 { w.heroes[h].fury = 0.0 } else {
+            w.heroes[h].cool[(wish - 1).to_u64()] = m.cooldown * (1.0 - w.effect(h, .Haste))
         }
+        w.units[i].facing = o.aim
+        w.act(i, .Skill, wish, m.dur)
+        w.heroes[h].combo = 0
+        w.charge(h)
+        w.emit(Event { what: .Cast, pos: u.pos, dir: o.aim, hero: h.to_u8(), ix: wish, team: u.team, value: m.range })
+        return
     }
     if free && w.heroes[h].queued > 0 {
         let heavy = w.heroes[h].queued == 2

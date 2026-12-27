@@ -62,3 +62,61 @@ test "the warning fits between the score and the news at every size" {
         }
     }
 }
+
+/// How much is written over bodies when `seat` faces that tower from `gap` metres at `time`.
+priv fn labelled(seat: u64, gap: f32, time: f32) -> u64 {
+    let (w, tower) = dared(seat)
+    w.time = time
+    let i = w.heroes[seat].unit.ix.to_u64()
+    let at = w.units[tower].pos
+    let out = sim.v2(sim.SIZEF * 0.5, sim.SIZEF * 0.5).sub(at).norm()
+    w.units[i].pos = at.add(out.mul(gap))
+    w.units[i].prev = w.units[i].pos
+    let s = stage_for(w)
+    s.follow(w, seat, out.mul(0.0 - 1.0).angle(), 0.12, 10.5, 1.0, true)
+    s.frame.clear()
+    s.labels(w, seat, 1.0, SW, SH, 1.0)
+    s.frame.quads.len()
+}
+
+test "an enemy tower's health is on the screen however close one stands, and wherever one looks up from" {
+    for seat in [0u64, 3u64] {
+        let (w, tower) = dared(seat)
+        let i = w.heroes[seat].unit.ix.to_u64()
+        let at = w.units[tower].pos
+        let out = sim.v2(sim.SIZEF * 0.5, sim.SIZEF * 0.5).sub(at).norm()
+        let s = stage_for(w)
+        for size in SIZES { for gap in 2..31u64 { for tilt in 0..5u64 {
+            let (sw, sh) = (size[0], size[1])
+            let k = scale(sw, sh)
+            w.units[i].pos = at.add(out.mul(gap.to_f32()))
+            w.units[i].prev = w.units[i].pos
+            s.follow(w, seat, out.mul(0.0 - 1.0).angle(), 0.10 + tilt.to_f32() * 0.2, 10.5, 1.0, true)
+            let foot = lift(at, s.ground.at(at))
+            let .Some(q) = s.bar_spot(foot, 10.2, sw, sh, k) else {
+                // Only from further off, and looking down so steeply that none of it is on the screen.
+                let .Some(low) = s.cam.project(foot, sw, sh) else {
+                    assert false
+                    continue
+                }
+                assert gap > 12 && low.y < 0.0
+                continue
+            }
+            assert q.x > 70.0 * k && q.x < sw - 70.0 * k
+            assert q.y >= s.news_end(k) && q.y < sh * 0.75
+        } } }
+    }
+}
+
+test "a whole enemy tower shows its bar nearby, and one's own doesn't" {
+    for seat in [0u64, 3u64] {
+        assert labelled(seat, 5.0, 60.0) > labelled(seat, BAR_SHOWN + 2.0, 60.0)
+        let (w, tower) = dared(seat)
+        let s = stage_for(w)
+        view(mut s, w, seat)
+        let before = s.frame.quads.len()
+        w.units[tower].team = w.heroes[seat].team
+        view(mut s, w, seat)
+        assert s.frame.quads.len() < before
+    }
+}
