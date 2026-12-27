@@ -57,11 +57,15 @@ pub struct Hero {
     build_at: u8 = 0
     think: f32 = 0.0
     plan: Plan
+    /// The camp a bot has set out for, or `NO_PREY`.
+    prey: u8 = 255
     path: Vec<V2>
     path_goal: V2
     path_t: f32 = 0.0
     orders: Orders
 }
+
+pub const NO_PREY: u8 = 255
 
 /// What a bot is up to.
 @derive(Copy, Eq)
@@ -233,7 +237,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         let team: Team = if t == 0 { .Jade } else { .Cinder }
         for slot in 0..8u64 {
             let inner = slot >= 3
-            let hp: f32 = if slot < 3 { 18000.0 } else if slot < 6 { 12000.0 } else { 9500.0 }
+            let hp: f32 = if slot < 3 { 17000.0 } else if slot < 6 { 10000.0 } else { 8000.0 }
             let lane = if slot < 6 { (slot % 3).to_u8() } else { 9 }
             let _ = w.spawn(Unit {
                 kind: .Tower, team, hide: .Stone, lane, slot: slot.to_u8(), pos: tower_pos(team, slot), radius: 1.7,
@@ -241,7 +245,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
             })
         }
         let pos = if t == 0 { CITADEL } else { mirror(CITADEL) }
-        let _ = w.spawn(Unit { kind: .Citadel, team, hide: .Stone, lane: 9, pos, radius: 3.6, hp: 16000.0, max_hp: 16000.0, armor: 35.0, ward: 35.0, power: 90.0, speed: 0.0, reach: 12.0 })
+        let _ = w.spawn(Unit { kind: .Citadel, team, hide: .Stone, lane: 9, pos, radius: 3.6, hp: 13000.0, max_hp: 13000.0, armor: 35.0, ward: 35.0, power: 90.0, speed: 0.0, reach: 12.0 })
         // The cracked wall in front of the moonwell, and one of the two seal stones.
         let _ = w.spawn(Unit { kind: .Wall, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { CRACK } else { mirror(CRACK) }, radius: 1.9, hp: 420.0, max_hp: 420.0, speed: 0.0 })
         let _ = w.spawn(Unit { kind: .Seal, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { SEAL } else { mirror(SEAL) }, radius: 0.8, hp: 500.0, max_hp: 500.0, speed: 0.0 })
@@ -313,7 +317,7 @@ pub fn World.spirit_of(w: World, h: u64) -> f32 {
 
 /// What it takes to go from `level` to the next. A match of the usual length brings about 20; only a long or a
 /// dominant one brings the last.
-pub fn xp_need(level: u32) -> f32 { 160.0 + (level - 1).to_f32() * 55.0 }
+pub fn xp_need(level: u32) -> f32 { 170.0 + (level - 1).to_f32() * 66.0 }
 
 /// Rebuilds the bucket grid that every neighbour search uses.
 pub fn World.index(mut w: World) {

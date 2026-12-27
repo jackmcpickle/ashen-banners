@@ -35,6 +35,12 @@ pub fn after_armor(damage: f32, armor: f32, s: School) -> f32 {
     if s is .True { damage } else { damage * 100.0 / (100.0 + fmax(armor, 0.0)) }
 }
 
+/// An outer tower starts the match behind a guard that stops this part of every blow, and wears off evenly over
+/// this many seconds.
+pub const GUARD: f32 = 0.65
+pub const GUARD_T: f32 = 600.0
+pub fn World.guard_of(w: World, u: Unit) -> f32 { if u.kind is .Tower && u.slot < 3 { GUARD * fmax(1.0 - w.time / GUARD_T, 0.0) } else { 0.0 } }
+
 /// Lands a blow on unit `i`. Returns the health it took.
 pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     if !w.hostile(b.team, i) { return 0.0 }
@@ -45,6 +51,7 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     let resist = if b.school is .Spirit { t.ward } else { t.armor }
     let dmg = after_armor(b.damage * bite(b.school, t.hide), resist, b.school)
     if w.live(b.from) is .Some(f) { if w.units[f].bless_t > 0.0 { dmg *= 1.2 } }
+    dmg *= 1.0 - w.guard_of(t)
     // From the 25th minute walls weaken, and from the 33rd they crumble, so that no match drags on for ever.
     if t.kind is .Tower | .Citadel { dmg *= 1.0 + fmax(w.time - 1500.0, 0.0) / 240.0 + fmax(w.time - 1980.0, 0.0) / 15.0 }
     // What the striker carries. Blows made by an item set off nothing more.

@@ -71,6 +71,7 @@ priv fn World.tick_hero(mut w: World, h: u64) {
             w.heroes[h].unit = w.ref_of(i)
             w.heroes[h].plan = .March
             w.heroes[h].path_t = 0.0
+            w.heroes[h].prey = NO_PREY
             w.refresh_hero(h)
             w.units[i].hp = w.units[i].max_hp
         }

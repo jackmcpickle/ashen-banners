@@ -280,6 +280,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
 
     if life < 0.30 || (w.heroes[h].plan is .Retreat && life < 0.92) {
         w.heroes[h].plan = .Retreat
+        w.heroes[h].prey = NO_PREY
     } else if w.heroes[h].plan is .Retreat { w.heroes[h].plan = .March }
 
     if w.heroes[h].plan is .Retreat {
@@ -344,23 +345,29 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let front = w.front(team, u.lane)
     let goal = front
     let hunting = false
-    if !danger && life > 0.6 && w.heroes[h].level >= 2 && u.lane != 1 {
+    // Whoever has set out for a camp goes through with it. Choosing afresh on the way would turn a bot round
+    // wherever the trail first leads away from the camp.
+    if w.heroes[h].prey != NO_PREY {
+        let c = w.camps[w.heroes[h].prey.to_u64()]
+        if c.wait > 0.0 || danger || foe_heroes > 0 || life < 0.45 || c.pos.dist(u.pos) > 70.0 { w.heroes[h].prey = NO_PREY }
+    }
+    if w.heroes[h].prey == NO_PREY && !danger && foe_heroes == 0 && w.heroes[h].level >= 2 && u.lane != 1 && front.dist(u.pos) > 16.0 {
         // The nearest one it is a match for, whoever's half it lies in. The richer ones are worth a longer walk.
         let near: f32 = 1.0e9
         for k in 0..SLEEPER_CAMP {
             let c = w.camps[k]
             let d = c.pos.dist(u.pos)
             let far: f32 = if c.tier < 3 { 24.0 } else { 48.0 }
-            if c.wait <= 0.0 && d < far && d - c.tier.to_f32() * 6.0 < near && front.dist(u.pos) > 16.0 && w.dares(h, k, life) {
+            if c.wait <= 0.0 && d < far && d - c.tier.to_f32() * 6.0 < near && w.dares(h, k, life) {
                 near = d - c.tier.to_f32() * 6.0
-                goal = c.pos
-                hunting = true
+                w.heroes[h].prey = k.to_u8()
             }
         }
+        // A strong, healthy side goes for the serpent.
+        if u.lane == 2 && w.camps[SERPENT_CAMP].wait <= 0.0 && w.camps[SERPENT_CAMP].pos.dist(u.pos) < 60.0 && w.dares(h, SERPENT_CAMP, life) { w.heroes[h].prey = SERPENT_CAMP.to_u8() }
     }
-    // A strong, healthy side goes for the serpent.
-    if life > 0.8 && w.camps[SERPENT_CAMP].wait <= 0.0 && w.dares(h, SERPENT_CAMP, life) && u.lane == 2 && front.dist(u.pos) > 10.0 {
-        goal = POOL
+    if w.heroes[h].prey != NO_PREY {
+        goal = w.camps[w.heroes[h].prey.to_u64()].pos
         hunting = true
     }
     w.heroes[h].plan = if hunting { .Hunt } else { .March }
