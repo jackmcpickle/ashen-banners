@@ -332,3 +332,34 @@ test "a hunter doesn't walk through a tower's reach to a beast on the far side o
     }
     assert tried == 4
 }
+
+test "a hunter keeps clear of both of two towers, whichever is found first" {
+    let layout = arena(0)
+    let (a, b) = (building(layout, .Tower, .Cinder, 3), building(layout, .Tower, .Cinder, 4))
+    let at = layout.units[a].pos
+    let edge = layout.units[a].reach + layout.units[a].radius + 0.5
+    let tried: u64 = 0
+    for k in 0..48u64 {
+        if tried >= 2 { break }
+        let p = at.add(from_angle(k.to_f32() * TAU / 48.0).mul(edge + 0.4))
+        let q = at.add(from_angle(k.to_f32() * TAU / 48.0 + 0.75).mul(edge + 0.4))
+        if !layout.map.fits(p, 0.45) || !layout.map.fits(q, 0.45) || !clear_line(layout.map, p, q) { continue }
+        tried += 1
+        for swapped in 0..2u64 {
+            let w = arena(0)
+            for c in mut w.camps { c.wait = 1.0e9 }
+            let _ = put_hero(mut w, p)
+            w.heroes[0].plan = .Hunt
+            // One tower's reach lies across the way. The other is behind, and the way leads out of its reach.
+            let (near, behind) = if swapped == 0 { (a, b) } else { (b, a) }
+            w.units[near].pos = at
+            w.units[behind].pos = p.sub(q.sub(p).norm().mul(edge + 0.1))
+            let _ = w.spawn(camp_beast(0, 0, 0, q, 0.0))
+            w.index()
+            let found: Vec<u64> = []
+            w.think_bot(0, mut found)
+            assert p.add(w.heroes[0].orders.walk.mul(1.5)).dist(at) > edge
+        }
+    }
+    assert tried == 2
+}

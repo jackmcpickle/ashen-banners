@@ -345,9 +345,15 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
                 o = Orders { aim: wrap_angle(o.aim + PI), use_item: true, buy: o.buy, sell: o.sell, learn: o.learn }
             } else if !ranged && d > 4.0 && d < 10.0 && v.hp / v.max_hp < 0.45 { o.use_item = true }
         }
-        // A beast out of the tower's reach is safe to walk to, as long as the next stride stays out of it too.
+        // A beast out of a tower's reach is safe to walk to, as long as the next stride stays out of it too.
         let stride = u.pos.add(o.walk.mul(1.5))
-        let safe = v.team is .Wild && (match tower { .Some(k) => w.gap(k, t) > w.units[k].reach && w.units[k].pos.dist(stride) - w.units[k].radius - u.radius > w.units[k].reach, .None => true })
+        let safe = v.team is .Wild
+        // Clear of every one of them: where two stand close, one alone says nothing.
+        for k in found {
+            let f = w.units[k]
+            if !(f.kind is .Tower | .Citadel) || f.team == team || f.act is .Dead { continue }
+            if w.gap(k, t) <= f.reach || f.pos.dist(stride) - f.radius - u.radius <= f.reach { safe = false }
+        }
         if danger && d > want && !safe { o.walk = w.route(h, i, base) }
         w.heroes[h].plan = if w.heroes[h].plan is .Hunt { .Hunt } else { .Fight }
         w.heroes[h].orders = o
