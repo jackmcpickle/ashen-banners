@@ -200,7 +200,8 @@ priv fn World.fell(mut w: World, i: u64, b: Blow) {
             let h = t.hero.to_u64()
             w.heroes[h].deaths += 1
             w.heroes[h].streak = 0
-            w.heroes[h].respawn = 6.0 + w.heroes[h].level.to_f32() * 1.6
+            // Late falls cost more, up to half a minute, so that whoever wins a fight has time to use it.
+            w.heroes[h].respawn = 6.0 + w.heroes[h].level.to_f32() * 1.6 + clampf((w.time - 1800.0) / 20.0, 0.0, 30.0)
             for a in share { if a.to_u8() != killer { w.heroes[a].assists += 1 } }
             w.emit(Event { what: .HeroDown, pos: t.pos, hero: t.hero, ix: killer, team: t.team })
         }

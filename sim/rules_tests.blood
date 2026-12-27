@@ -340,3 +340,15 @@ test "after 35 minutes towers and citadels weaken faster but champions do not" {
     }
     assert w.strike(w.heroes[3].unit.ix.to_u64(), blow) == 80.0
 }
+
+test "falling costs more time late in a match, but never more than half a minute more" {
+    let wait: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let at: [f32; 4] = [600.0, 1800.0, 2100.0, 9000.0]
+    for n in 0..4u64 {
+        let w = arena(0)
+        w.time = at[n]
+        let _ = w.strike(w.heroes[3].unit.ix.to_u64(), KILL)
+        wait[n] = w.heroes[3].respawn
+    }
+    assert wait[0] == wait[1] && wait[2] == wait[1] + 15.0 && wait[3] == wait[1] + 30.0
+}
