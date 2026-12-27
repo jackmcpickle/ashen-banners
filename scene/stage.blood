@@ -299,6 +299,27 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
     s.fx.draw(mut s.frame, s.ground, c)
 }
 
+/// How near a champion has to be to be shown the bar of an enemy tower that is still whole.
+pub const BAR_SHOWN: f32 = 20.0
+
+/// The first line below the score, the tower warning and the news, for whatever hangs over the scene.
+pub fn Stage.news_end(s: Stage, k: f32) -> f32 { sim.fmax(112.0, 96.0 + 27.0 * s.notes.len().to_f32()) * k }
+
+/// Where the bar of a building goes that stands at `foot` and is `top` metres high. That is over it, or as high on it
+/// as the screen has room when one stands too close to see the top. Nothing if it is behind or far to one side.
+pub fn Stage.bar_spot(s: Stage, foot: V3, top: f32, sw: f32, sh: f32, k: f32) -> Option<sim.V2> {
+    let high = s.news_end(k) + 6.0 * k
+    for n in 0..33u64 {
+        let .Some(q) = s.cam.project(foot.add(v3(0.0, top * (1.0 - n.to_f32() / 32.0), 0.0)), sw, sh) else { continue }
+        // Its foot counts too when only that shows, up behind the score.
+        if q.y < (if n == 32 { 0.0 } else { high }) { continue }
+        if q.x < 0.0 - 100.0 * k || q.x > sw + 100.0 * k { return .None }
+        if n == 0 { return .Some(q) }
+        return .Some(sim.v2(sim.clampf(q.x, 80.0 * k, sw - 80.0 * k), high))
+    }
+    .None
+}
+
 /// Health bars and jumping numbers.
 pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, sh: f32, k: f32) {
     let me = w.heroes[seat]
@@ -306,17 +327,23 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
         if !u.alive || u.act is .Dead { continue }
         let hurt = u.hp < u.max_hp - 1.0
         let hero = u.kind is .Hero
-        if !hero && !hurt { continue }
+        let tower = u.kind is .Tower | .Citadel
+        // Told as one walks up to it, whole or not.
+        let foe_near = tower && u.team != me.team && w.units[me.unit.ix.to_u64()].pos.dist(u.pos) < BAR_SHOWN
+        if !hero && !hurt && !foe_near { continue }
         if u.kind is .Wall | .Seal && u.since_hit > 6.0 { continue }
         let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
         let top: f32 = match u.kind { .Hero => 2.55, .Captain => 3.35, .Clay => 3.2, .Sleeper => 6.4, .Serpent => 5.2, .Tower => 10.2, .Citadel => 11.0, .Wall => 3.6, .Seal => 3.0, _ => 2.15 }
         let at = lift(p, s.ground.at(p) + u.z + top)
         if at.sub(s.cam.eye).length() > (if hero || u.kind.fixed() { 62.0 } else { 34.0 }) { continue }
-        if s.cam.project(at, sw, sh) is .Some(q) {
+        let spot = if tower { s.bar_spot(at.sub(v3(0.0, top, 0.0)), top, sw, sh, k) } else { s.cam.project(at, sw, sh) }
+        if spot is .Some(q) {
             if q.x < 0.0 - 100.0 * k || q.x > sw + 100.0 * k || q.y < 0.0 - 40.0 * k || q.y > sh + 40.0 * k { continue }
-            let bw: f32 = if hero { 74.0 } else if u.kind.boss() { 150.0 } else if u.kind.fixed() { 96.0 } else if u.kind is .Captain | .Clay { 46.0 } else { 26.0 }
+            let bw: f32 = if hero { 74.0 } else if u.kind.boss() { 150.0 } else if tower { 134.0 } else if u.kind.fixed() { 96.0 } else if u.kind is .Captain | .Clay { 46.0 } else { 26.0 }
             let col = if hero && u.hero.to_u64() == seat { v3(0.95, 0.72, 0.25) } else { team_ui(u.team) }
-            draw_bar(mut s.frame, q, bw * k, (if hero { 7.0 } else { 4.0 }) * k, u.hp / u.max_hp, if u.shield_t > 0.0 { u.shield / u.max_hp } else { 0.0 }, col)
+            // Red on a red roof needs a dark edge.
+            if tower { s.frame.panel(q.x - (bw * 0.5 + 3.0) * k, q.y - 3.0 * k, (bw + 6.0) * k, 16.0 * k, v3(0.01, 0.01, 0.015), 0.92, 4.0 * k, 0.0, 0.0) }
+            draw_bar(mut s.frame, q, bw * k, (if tower { 10.0 } else if hero { 7.0 } else { 4.0 }) * k, u.hp / u.max_hp, if u.shield_t > 0.0 { u.shield / u.max_hp } else { 0.0 }, col)
             if hero && u.hero.to_u64() != seat {
                 let h = w.heroes[u.hero.to_u64()]
                 s.frame.text_mid(s.fonts, BODY, "${sim.hero_name(h.id.to_u64())}  ${h.level}", q.x, q.y - 20.0 * k, 16.0 * k, ink(0.82, 0.76, 0.64))
@@ -358,7 +385,7 @@ priv fn clear_spot(taken: Vec<Laid>, r: Rect, top: f32, low: f32, gap: f32) -> O
 /// Nothing if one of them has no room.
 priv fn Stage.place_gains(s: Stage, gains: Vec<Gain>, sw: f32, sh: f32, k: f32) -> Option<Vec<Laid>> {
     // Clear of the news above, and of the map and the skills below.
-    let top = sim.fmax(112.0, 96.0 + 27.0 * s.notes.len().to_f32()) * k
+    let top = s.news_end(k)
     let low = sh - 228.0 * k
     let laid: Vec<Laid> = []
     for g in gains {
