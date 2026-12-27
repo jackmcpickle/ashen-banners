@@ -18,7 +18,8 @@
 ///                     the scene, and nothing stays in tile memory. The picture should be the same. Works in play too
 ///   ASHEN_LOG=1       while playing, print frames that came late and why, and a summary every ten seconds
 ///   ASHEN_ITEM=n      what the shop screen has chosen: 0..19 an item, 20..25 a slot
-///   ASHEN_LEARN=1     capture with skill points and a talent waiting to be spent
+///   ASHEN_LEARN=1     capture with skill points and a talent waiting to be spent; 2..30 capture at that level, with the
+///                     talents before its own already taken
 ///   ASHEN_PACK=0,1,6  what you carry in a capture, by item number
 ///   ASHEN_MUTE=1      start with the sound off
 ///   ASHEN_GAINS=0     start with what kills earn you hidden
@@ -394,6 +395,24 @@ priv fn stand(mut w: sim.World, i: u64) needs { std.sys.Env } {
     w.units[i].prev = spot
 }
 
+/// Makes the player's champion of this level, with every point spent and the last talent still to choose.
+priv fn teach(mut w: sim.World, seat: u64, level: u32) {
+    w.heroes[seat].level = 1
+    w.heroes[seat].xp = 0.0
+    w.heroes[seat].points = 0
+    w.heroes[seat].ranks = [1, 1, 1]
+    w.heroes[seat].talents = [0, 0, 0, 0, 0, 0]
+    while w.heroes[seat].level < level {
+        for _ in 0..4u64 {
+            let what = w.study(seat)
+            if what > 0 { w.learn(seat, what) }
+        }
+        w.give_xp(seat, sim.xp_need(w.heroes[seat].level))
+    }
+    let i = w.heroes[seat].unit.ix.to_u64()
+    w.units[i].hp = w.units[i].max_hp
+}
+
 /// Brings the other five champions round the player's and has each cast skill `n` with him.
 priv fn together(mut w: sim.World, seat: u64, n: u8) {
     let mid = w.units[w.heroes[seat].unit.ix.to_u64()].pos
@@ -485,12 +504,13 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
             Volumes {}.draw(mut stage, sw, sh, 1.0)
         }
         else {
-            if env_num("ASHEN_LEARN", 0.0) > 0.0 {
+            let learn = env_num("ASHEN_LEARN", 0.0).to_u64().to_u32()
+            if learn == 1 {
                 w.heroes[seat].level = 6
                 w.heroes[seat].points = 2
                 w.heroes[seat].ranks = [3, 2, 1]
                 w.heroes[seat].talents = [0, 0, 0, 0, 0, 0]
-            }
+            } else if learn > 1 { teach(mut w, seat, learn) }
             if std.sys.Env.var("ASHEN_PACK") is .Some(pack) {
                 let k: u64 = 0
                 w.heroes[seat].items = [sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM]

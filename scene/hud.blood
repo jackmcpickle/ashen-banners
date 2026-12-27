@@ -73,6 +73,35 @@ pub fn draw_bar(mut fr: Frame, p: sim.V2, w: f32, h: f32, part: f32, shield: f32
     if shield > 0.0 { fr.panel(x, p.y, w * sim.clampf(shield, 0.0, 1.0), h * 0.45, v3(0.75, 0.85, 1.0), 0.9, 1.0, 0.0, 0.0) }
 }
 
+/// The colour of a level seen by a champion of level `mine`, and the mark beside it, which says the same without colour.
+pub fn level_look(theirs: u32, mine: u32) -> (V3, str) {
+    match sim.odds(mine, theirs) {
+        .Easy => (v3(0.46, 0.46, 0.44), ""), .Even => (BONE, "")
+        .Hard => (v3(1.0, 0.56, 0.10), "!"), .Deadly => (v3(1.0, 0.13, 0.07), "!!")
+    }
+}
+
+/// A beast's level over its head.
+pub fn draw_level(mut fr: Frame, f: Fonts, p: sim.V2, theirs: u32, mine: u32, k: f32) {
+    let (col, mark) = level_look(theirs, mine)
+    let text = if mark.len() > 0 { "${theirs} $mark" } else { "${theirs}" }
+    let px = (if mark.len() > 0 { 23.0 } else { 19.0 }) * k
+    let w = f.measure(BODY, text, px) + 12.0 * k
+    let (h, top) = (px * 1.12, p.y - px * 0.56)
+    fr.panel(p.x - w * 0.5, top, w, h, NIGHT, 0.86, 5.0 * k, 0.0, 0.0)
+    if mark.len() > 0 { fr.panel(p.x - w * 0.5, top, w, h, col, 1.0, 5.0 * k, 1.8 * k, 0.0) }
+    fr.text_mid(f, BODY, text, p.x, top - px * 0.03, px, paint(if mark.len() > 0 { col.mix(BONE, 0.25) } else { col }, 1.0))
+}
+
+/// Whether this seat has just struck a tower whose guard still holds.
+pub fn struck_guard(w: sim.World, seat: u8) -> bool {
+    for e in w.events {
+        if !(e.what is .Hit) || e.hero != seat { continue }
+        for u in w.units { if u.alive && u.kind is .Tower && w.guard_of(u) > 0.0 && u.pos.dist(e.pos) < 0.1 { return true } }
+    }
+    false
+}
+
 /// What a gain says of its gold and its experience. Sums are rounded only here; nothing earned says nothing.
 priv fn gain_words(g: Gain) -> (str, str) {
     let (gold, xp) = ((g.gold + 0.5).to_u64(), (g.xp + 0.5).to_u64())
@@ -100,10 +129,12 @@ pub fn draw_gain(mut fr: Frame, f: Fonts, g: Gain, r: Rect, px: f32) {
 
 /// One mark for each rank a skill can reach, bright for those it has.
 priv fn Frame.rank_pips(mut fr: Frame, rank: u8, most: u8, cx: f32, y: f32, k: f32) {
+    let step = 8.6 * k
+    let wide = most.to_f32() * step
+    // A plate behind them, or they are lost over snow and sunlit grass.
+    fr.panel(cx - wide * 0.5 - 2.0 * k, y - 4.5 * k, wide + 4.0 * k, 9.0 * k, NIGHT, 0.88, 3.0 * k, 0.0, 0.0)
     for p in 0..most.to_u64() {
-        let at = cx + (p.to_f32() - (most.to_f32() - 1.0) * 0.5) * 8.0 * k
-        fr.dial(at, y, 3.2 * k, 1.0, 0.0, NIGHT, 0.9)
-        fr.dial(at, y, 2.4 * k, 1.0, 0.0, if p < rank.to_u64() { GOLD.mul(1.5) } else { DIM.mul(0.6) }, 1.0)
+        fr.panel(cx - wide * 0.5 + p.to_f32() * step + 0.9 * k, y - 2.5 * k, step - 1.8 * k, 5.0 * k, if p < rank.to_u64() { GOLD.mul(1.6) } else { DIM.mul(0.42) }, 1.0, 1.4 * k, 0.0, 0.0)
     }
 }
 

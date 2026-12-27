@@ -28,6 +28,8 @@ pub struct Stage {
     /// What each soldier and beast is doing, by slot.
     troops: Vec<TroopMark>
     track: SerpentTrack
+    /// Whether the player has been told that towers begin behind a guard.
+    told_guard: bool = false
     /// Whether to show what each kill paid.
     show_gains: bool = true
 }
@@ -47,6 +49,10 @@ pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
     s.fx.listen(w, s.ground, seat)
     s.fx.step(s.ground, sim.DT)
     listen_news(mut s.notes, w, w.heroes[seat.to_u64()].team, seat)
+    if !s.told_guard && struck_guard(w, seat) {
+        s.told_guard = true
+        s.notes.push(Note { text: "The tower's guard turns your blows. It fades by ${clock(sim.GUARD_T)}", col: GOLD, t: 0.0 })
+    }
     for n in mut s.notes { n.t += sim.DT }
     s.notes.drop_front(s.notes.find_index(|n| n.t <= 4.2) ?? s.notes.len())
     for i in 0..sim.MAX_UNITS { if w.units[i].alive && (w.units[i].kind.troop() || beast_kind_of(w.units[i].kind) is .Some(_)) { s.troops[i].step(w.units[i], sim.DT) } }
@@ -237,7 +243,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
         let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
         let h = s.height(w, p)
         let at = lift(p, h + u.z)
-        let big: f32 = if u.kind is .Citadel { 10.5 } else if u.kind is .Tower { 9.0 } else if u.kind.boss() { 6.0 } else { 1.8 }
+        let big: f32 = if u.kind is .Citadel { 10.5 } else if u.kind is .Tower { 9.0 } else if u.kind.boss() { 6.0 } else { 1.8 * sim.fmax(u.size * 1.3, 1.0) }
         if !c.sees(at, big, 125.0) && at.sub(focus).length() > 24.0 { continue }
         let mine = u.kind is .Hero && u.hero.to_u64() == seat
         // Buildings in the way fade, and so do bodies that press against the lens.
@@ -306,17 +312,21 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
         if !u.alive || u.act is .Dead { continue }
         let hurt = u.hp < u.max_hp - 1.0
         let hero = u.kind is .Hero
-        if !hero && !hurt { continue }
+        let levelled = u.level > 0
+        if !hero && !hurt && !levelled { continue }
         if u.kind is .Wall | .Seal && u.since_hit > 6.0 { continue }
         let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
-        let top: f32 = match u.kind { .Hero => 2.55, .Captain => 3.35, .Clay => 3.2, .Sleeper => 6.4, .Serpent => 5.2, .Tower => 10.2, .Citadel => 11.0, .Wall => 3.6, .Seal => 3.0, _ => 2.15 }
+        let top: f32 = match u.kind { .Hero => 2.55, .Captain => 3.35, .Clay => 3.2, .Sleeper => 6.4, .Serpent => 5.2, .Tower => 10.2, .Citadel => 11.0, .Wall => 3.6, .Seal => 3.0, _ => 2.15 } * u.size
         let at = lift(p, s.ground.at(p) + u.z + top)
         if at.sub(s.cam.eye).length() > (if hero || u.kind.fixed() { 62.0 } else { 34.0 }) { continue }
         if s.cam.project(at, sw, sh) is .Some(q) {
             if q.x < 0.0 - 100.0 * k || q.x > sw + 100.0 * k || q.y < 0.0 - 40.0 * k || q.y > sh + 40.0 * k { continue }
-            let bw: f32 = if hero { 74.0 } else if u.kind.boss() { 150.0 } else if u.kind.fixed() { 96.0 } else if u.kind is .Captain | .Clay { 46.0 } else { 26.0 }
+            let bw: f32 = if hero { 74.0 } else if u.kind.boss() { 150.0 } else if u.kind.fixed() { 96.0 } else if u.kind is .Captain | .Clay { 46.0 } else { 26.0 } * u.size
             let col = if hero && u.hero.to_u64() == seat { v3(0.95, 0.72, 0.25) } else { team_ui(u.team) }
-            draw_bar(mut s.frame, q, bw * k, (if hero { 7.0 } else { 4.0 }) * k, u.hp / u.max_hp, if u.shield_t > 0.0 { u.shield / u.max_hp } else { 0.0 }, col)
+            // A tower's guard is drawn as a champion's shield is.
+            let shield = if u.shield_t > 0.0 { u.shield / u.max_hp } else { w.guard_of(u) / sim.GUARD }
+            if hero || hurt { draw_bar(mut s.frame, q, bw * k, (if hero { 7.0 } else { 4.0 }) * k, u.hp / u.max_hp, shield, col) }
+            if levelled { draw_level(mut s.frame, s.fonts, sim.v2(q.x, q.y - 13.0 * k), u.level.to_u32(), me.level, k) }
             if hero && u.hero.to_u64() != seat {
                 let h = w.heroes[u.hero.to_u64()]
                 s.frame.text_mid(s.fonts, BODY, "${sim.hero_name(h.id.to_u64())}  ${h.level}", q.x, q.y - 20.0 * k, 16.0 * k, ink(0.82, 0.76, 0.64))

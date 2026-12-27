@@ -48,20 +48,28 @@ pub fn beast_bones(kind: u64, m: TroopMark, track: SerpentTrack, u: sim.Unit, sl
     out
 }
 
+/// The cloth of bandits by the tier of their camp, and the light in clay: an elite's burns red, and so do the
+/// rags of its guards.
+fn beast_cloth(tier: u8) -> V3 { if tier == 4 { v3(0.300, 0.030, 0.022) } else { BEAST_CLOTH } }
+fn beast_ember(tier: u8) -> V3 { if tier == 4 { v3(1.000, 0.060, 0.030) } else { BEAST_EMBER } }
+
 /// Draws one that stands at `base`.
-pub fn draw_beast(mut f: Frame, c: Camera, kind: u64, m: TroopMark, track: SerpentTrack, u: sim.Unit, slot: u64, base: Mat, time: f32, alpha: f32, flash: f32) {
+pub fn draw_beast(mut f: Frame, c: Camera, kind: u64, m: TroopMark, track: SerpentTrack, unit: sim.Unit, slot: u64, base: Mat, time: f32, alpha: f32, flash: f32) {
+    // The larger it is the longer its steps, so that its feet stay where they are put.
+    let u = sim.Unit { stride: unit.stride / unit.size, ..unit }
     let luck = troop_luck(slot, u.gen)
-    let k = beast_scale(kind) * (1.0 + 0.05 * (troop_luck(slot * 7 + 3, u.gen) * 2.0 - 1.0))
+    let k = beast_scale(kind) * u.size * (1.0 + 0.05 * (troop_luck(slot * 7 + 3, u.gen) * 2.0 - 1.0))
     let at = base.scale(k, k, k)
     let bones = beast_bones(kind, m, track, u, slot, time, alpha)
     let out: Vec<Bone> = Vec.with_capacity<Bone>(beast_bone_count(kind))
     for b in 0..beast_bone_count(kind) { out.push(bone(at.after(bones[b]))) }
-    let dye = BEAST_CLOTH
+    let dye = beast_cloth(u.tier)
+    let ember = beast_ember(u.tier)
     if kind == BEAST_CLAY {
         let light = clay_light(m.clocks(u, alpha).0, luck, time)
-        dye = BEAST_EMBER.mul(light)
+        dye = ember.mul(light)
         // It lights the ground and whoever is near.
-        halo(mut f, c, at.after(bones[B_CHEST]).point(v3(0.20, 1.42, -0.16)), 0.45 + 0.40 * light, BEAST_EMBER, 0.16 * light)
+        halo(mut f, c, at.after(bones[B_CHEST]).point(v3(0.20, 1.42, -0.16)), (0.45 + 0.40 * light) * u.size, ember, 0.16 * light)
     }
     if kind == BEAST_SLEEPER {
         let now = m.clocks(u, alpha).0
