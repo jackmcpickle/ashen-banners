@@ -287,7 +287,6 @@ priv fn World.tick_unit(mut w: World, i: u64) {
 
 /// Integrates everybody, keeps bodies apart and out of the scenery.
 priv fn World.move_units(mut w: World) {
-    let found: Vec<u64> = []
     for i in 0..MAX_UNITS {
         if !w.units[i].alive { continue }
         w.units[i].prev = w.units[i].pos
@@ -302,40 +301,53 @@ priv fn World.move_units(mut w: World) {
         let slow: f32 = if u.slow_t > 0.0 && !(u.kind is .Hero) { 1.0 - u.slow } else { 1.0 }
         let wade: f32 = if w.map.tile_at(u.pos) is .Water && !(u.kind is .Serpent) { 0.82 } else { 1.0 }
         let move_by = u.vel.mul(slow * wade).add(u.push).mul(DT)
-        let ghost = u.act is .Dash || (u.act is .Skill && u.hero != NO_HERO)
-        if !(u.act is .Dead) {
-            w.near(u.pos, u.radius, mut found)
-            for t in found {
-                if t == i || w.units[t].act is .Dead { continue }
-                let v = w.units[t]
-                if !v.kind.fixed() && (ghost || v.z > 0.4 || u.z > 0.4) { continue }
-                let away = u.pos.sub(v.pos)
-                let gap = away.length()
-                let overlap = u.radius + v.radius - gap
-                if overlap > 0.0 {
-                    let dir = if gap < 0.01 { from_angle((i * 7 % 13).to_f32()) } else { away.mul(1.0 / gap) }
-                    // The lighter body gives way; walls and towers never do.
-                    let give: f32 = if v.kind.fixed() { 1.0 } else { v.radius / (u.radius + v.radius) * 0.35 }
-                    // Slide round a tower instead of pressing into it, on the side where the walk leads already. By number
-                    // alone, half of them would be held back as fast as they walk. Only those headed for its middle split up.
-                    let round = v2(0.0 - dir.y, dir.x)
-                    let lean = u.vel.dot(round)
-                    let left = if fabs(lean) < 0.05 { i % 2 == 0 } else { lean > 0.0 }
-                    let side = if v.kind.fixed() { round.mul(u.speed * DT * (if left { 0.7 } else { 0.0 - 0.7 })) } else { v2(0.0, 0.0) }
-                    move_by = move_by.add(dir.mul(fmin(overlap * give, 0.25))).add(side)
-                }
-            }
-        }
+        if !(u.act is .Dead) { move_by = w.separate(i, u, move_by) }
         let r = fmin(u.radius, 0.45)
         let p = u.pos
-        if w.map.fits(v2(p.x + move_by.x, p.y), r) { p.x += move_by.x } else { w.units[i].push.x = 0.0 }
-        if w.map.fits(v2(p.x, p.y + move_by.y), r) { p.y += move_by.y } else { w.units[i].push.y = 0.0 }
+        let fits_x = w.map.fits(v2(p.x + move_by.x, p.y), r)
+        if fits_x { p.x += move_by.x } else { w.units[i].push.x = 0.0 }
+        let fits_y = w.map.fits(v2(p.x, p.y + move_by.y), r)
+        if fits_y { p.y += move_by.y } else { w.units[i].push.y = 0.0 }
         // Someone pushed into a wall walks back out.
-        if !w.map.fits(p, r) { p = p.add(nearest_open(w.map, p).sub(p).mul(0.2)) }
+        if !fits_x && !fits_y && !w.map.fits(p, r) { p = p.add(nearest_open(w.map, p).sub(p).mul(0.2)) }
         w.units[i].pos = p
         w.units[i].stride += p.sub(u.pos).length()
         if u.act is .Idle | .Run && !(u.kind is .Hero) { w.units[i].act = if u.vel.len2() > 0.2 { .Run } else { .Idle } }
     }
+}
+
+/// Resolve overlaps in World.near order without a hit list. Earlier units have already
+/// moved. Use their current positions and the mover's height before gravity.
+priv fn World.separate(w: World, i: u64, u: Unit, delta: V2) -> V2 {
+    let move_by = delta
+    let ghost = u.act is .Dash || (u.act is .Skill && u.hero != NO_HERO)
+    let (west, east, first, last) = bucket_bounds(u.pos, u.radius)
+    for by in first..last + 1 {
+        for k in w.start[by * BUCKETS + west].to_u64()..w.start[by * BUCKETS + east + 1].to_u64() {
+            let t = w.order[k].to_u64()
+            let rr = u.radius + w.units[t].radius
+            if !(w.units[t].pos.sub(u.pos).len2() <= rr * rr) { continue }
+            if t == i || w.units[t].act is .Dead { continue }
+            let v = w.units[t]
+            if !v.kind.fixed() && (ghost || v.z > 0.4 || u.z > 0.4) { continue }
+            let away = u.pos.sub(v.pos)
+            let gap = away.length()
+            let overlap = u.radius + v.radius - gap
+            if overlap > 0.0 {
+                let dir = if gap < 0.01 { from_angle((i * 7 % 13).to_f32()) } else { away.mul(1.0 / gap) }
+                // The lighter body gives way; walls and towers never do.
+                let give: f32 = if v.kind.fixed() { 1.0 } else { v.radius / (u.radius + v.radius) * 0.35 }
+                // Slide round a tower instead of pressing into it, on the side where the walk leads already. By number
+                // alone, half of them would be held back as fast as they walk. Only those headed for its middle split up.
+                let round = v2(0.0 - dir.y, dir.x)
+                let lean = u.vel.dot(round)
+                let left = if fabs(lean) < 0.05 { i % 2 == 0 } else { lean > 0.0 }
+                let side = if v.kind.fixed() { round.mul(u.speed * DT * (if left { 0.7 } else { 0.0 - 0.7 })) } else { v2(0.0, 0.0) }
+                move_by = move_by.add(dir.mul(fmin(overlap * give, 0.25))).add(side)
+            }
+        }
+    }
+    move_by
 }
 
 /// Shrines, hidden passages, and the moment a secret is found.
@@ -456,6 +468,16 @@ priv fn World.step_spawns(mut w: World) {
         }
         w.emit(Event { what: .Wave, pos: MID, value: w.wave.to_f32() })
     }
+    // On each census tick, find all occupied camps in one pass over the units.
+    let occupied: Vec<bool> = []
+    if w.tick % 30 == 0 {
+        occupied = Vec.filled<bool>(w.camps.len(), false)
+        for u in w.units {
+            if u.alive && u.kind.beast() && !(u.act is .Dead) && u.lane.to_u64() < w.camps.len() {
+                occupied[u.lane.to_u64()] = true
+            }
+        }
+    }
     for c in 0..w.camps.len() {
         let camp = w.camps[c]
         if camp.wait > 0.0 {
@@ -464,10 +486,8 @@ priv fn World.step_spawns(mut w: World) {
             if w.camps[c].wait <= 0.0 {
                 w.settle(c, minute)
             }
-        } else if w.tick % 30 == 0 {
-            let any = false
-            for u in w.units { if u.alive && u.kind.beast() && u.lane.to_u64() == c && !(u.act is .Dead) { any = true } }
-            if !any { w.camps[c].wait = camp.every }
+        } else if w.tick % 30 == 0 && !occupied[c] {
+            w.camps[c].wait = camp.every
         }
     }
 }

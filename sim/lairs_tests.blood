@@ -462,3 +462,20 @@ test "a tower hit calls back a hunter unless the camp is almost reached" {
         assert (w.heroes[0].prey == 0) == close
     }
 }
+
+test "the same camp check distinguishes living beasts, corpses and a fresh spawn" {
+    let w = arena(0)
+    w.tick = 29
+    w.settle(0, 0.0)
+    w.settle(1, 0.0)
+    w.camps[0].wait = 0.0
+    w.camps[1].wait = 0.0
+    w.camps[2].wait = DT * 0.5
+    for u in mut w.units {
+        if u.alive && u.kind.beast() && u.lane == 1 { u.act = .Dead }
+    }
+    w.step()
+    assert w.camps[0].wait <= 0.0
+    assert w.camps[1].wait == w.camps[1].every
+    assert w.camps[2].wait <= 0.0 && w.camps[2].level == camp_level(2, 0.0)
+}
