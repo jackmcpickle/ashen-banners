@@ -249,7 +249,9 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
     move w
 }
 
-pub fn hero_spawn(team: Team, k: u64) -> V2 {
+/// Where champion `lane` of a side starts. Lanes 0 and 2 swap when the map turns over, as for towers.
+pub fn hero_spawn(team: Team, lane: u64) -> V2 {
+    let k = if team is .Jade { lane } else { 2 - lane }
     // Behind the bell, round the fountain, with a clear way out on either side.
     let p = if k == 0 { v2(8.8, 13.6) } else if k == 1 { v2(11.9, 10.7) } else { v2(13.6, 8.8) }
     if team is .Jade { p } else { mirror(p) }

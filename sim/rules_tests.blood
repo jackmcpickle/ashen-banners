@@ -352,3 +352,44 @@ test "falling costs more time late in a match, but never more than half a minute
     }
     assert wait[0] == wait[1] && wait[2] == wait[1] + 15.0 && wait[3] == wait[1] + 30.0
 }
+
+test "a bot always heads for a point it can walk straight to" {
+    let turns: u64 = 0
+    for seat in [0u64, 5u64] {
+        let w = World.new(7, [0, 1, 2, 3, 4, 5], HEROES)
+        let c: u64 = if seat == 0 { 0 } else { 6 }
+        for k in 0..14u64 { w.camps[k].wait = if k == c { 0.0 } else { 50.0 } }
+        w.heroes[seat].level = 5
+        w.refresh_hero(seat)
+        let i = w.heroes[seat].unit.ix.to_u64()
+        w.units[i].hp = w.units[i].max_hp
+        let found: Vec<u64> = []
+        // About the corner where a side lane meets the way to its first camp. One used to tick this corner off a
+        // stride too soon and run at the rock behind it.
+        for y in 0..24u64 { for x in 0..24u64 {
+            let p = v2(22.0 + x.to_f32() * 0.17, 58.2 + y.to_f32() * 0.17)
+            let from = if seat == 0 { p } else { mirror(p) }
+            if !w.map.fits(from, 0.45) { continue }
+            w.units[i].pos = from
+            w.heroes[seat].think = 0.0
+            w.heroes[seat].path_t = 0.0
+            w.index()
+            w.think_bot(seat, mut found)
+            let n = w.heroes[seat].path.len()
+            assert w.heroes[seat].plan is .Hunt && n > 0
+            let next = w.heroes[seat].path[n - 1]
+            if n > 1 { turns += 1 }
+            // The next cell or two can be slid to along a wall; anything further must be in plain sight.
+            assert clear_line(w.map, from, next) || from.dist(next) < 2.0
+        } }
+    }
+    assert turns > 100
+}
+
+test "side-lane champions start on their own lane's side of the fountain" {
+    for lane in [0u64, 2u64] {
+        // Folding the map swaps the sides and keeps the lanes.
+        let a = hero_spawn(.Jade, lane)
+        assert hero_spawn(.Cinder, lane).dist(v2(SIZEF - a.y, SIZEF - a.x)) < 0.01
+    }
+}

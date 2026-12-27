@@ -141,8 +141,12 @@ priv fn World.route(mut w: World, h: u64, i: u64, goal: V2) -> V2 {
         w.heroes[h].path_goal = goal
         w.heroes[h].path_t = 3.0
     }
-    while w.heroes[h].path.len() > 0 && w.heroes[h].path[w.heroes[h].path.len() - 1].dist(pos) < 0.9 {
+    // A turning point is done with once the next stretch is open from here. Being near isn't enough: whoever cuts
+    // the corner too soon runs into it, and a new route leads to the same corner.
+    while w.heroes[h].path.len() > 0 {
         let n = w.heroes[h].path.len()
+        let d = w.heroes[h].path[n - 1].dist(pos)
+        if d >= 0.9 || (d > 0.25 && n > 1 && !clear_line(w.map, pos, w.heroes[h].path[n - 2])) { break }
         w.heroes[h].path.truncate(n - 1)
     }
     let n = w.heroes[h].path.len()
