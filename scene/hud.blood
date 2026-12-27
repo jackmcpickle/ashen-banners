@@ -73,6 +73,21 @@ pub fn draw_bar(mut fr: Frame, p: sim.V2, w: f32, h: f32, part: f32, shield: f32
     if shield > 0.0 { fr.panel(x, p.y, w * sim.clampf(shield, 0.0, 1.0), h * 0.45, v3(0.75, 0.85, 1.0), 0.9, 1.0, 0.0, 0.0) }
 }
 
+/// How near a champion has to be to be told of a tower's guard.
+pub const GUARD_SHOWN: f32 = 32.0
+
+/// Over an enemy tower's bar: how much of every blow its guard still stops, and how long until it's gone.
+pub fn draw_guard(mut fr: Frame, f: Fonts, p: sim.V2, part: f32, left: f32, k: f32) {
+    let w = 134.0 * k
+    let x = p.x - w * 0.5
+    let y = p.y - 27.0 * k
+    let pale = v3(0.62, 0.78, 1.0)
+    fr.panel(x, y, w, 21.0 * k, NIGHT, 0.88, 5.0 * k, 0.0, 0.0)
+    fr.panel(x, y, w * sim.clampf(part, 0.0, 1.0), 21.0 * k, pale, 0.34, 5.0 * k, 0.0, 0.0)
+    fr.panel(x, y, w, 21.0 * k, pale, 0.9, 5.0 * k, 1.3 * k, 0.0)
+    fr.text_mid(f, BODY, "Guard ${(part * 100.0 + 0.5).to_u64()}%  ${clock(sim.fmax(left, 0.0) + 0.99)}", p.x, y + 2.0 * k, 15.0 * k, paint(BONE, 1.0))
+}
+
 /// The colour of a level seen by a champion of level `mine`, and the mark beside it, which says the same without colour.
 pub fn level_look(theirs: u32, mine: u32) -> (V3, str) {
     match sim.odds(mine, theirs) {

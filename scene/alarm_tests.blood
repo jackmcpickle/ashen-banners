@@ -104,3 +104,27 @@ test "camps are told apart by size: each is another kind than the one before, or
     }
     assert tall[1] > tall[0] * 1.5
 }
+
+/// How much is written over bodies when `seat` faces that tower from `gap` metres at `time`.
+priv fn labelled(seat: u64, gap: f32, time: f32) -> u64 {
+    let (w, tower) = dared(seat)
+    w.time = time
+    let i = w.heroes[seat].unit.ix.to_u64()
+    let at = w.units[tower].pos
+    let out = sim.v2(sim.SIZEF * 0.5, sim.SIZEF * 0.5).sub(at).norm()
+    w.units[i].pos = at.add(out.mul(gap))
+    w.units[i].prev = w.units[i].pos
+    let s = stage_for(w)
+    s.follow(w, seat, out.mul(0.0 - 1.0).angle(), 0.12, 10.5, 1.0, true)
+    s.frame.clear()
+    s.labels(w, seat, 1.0, SW, SH, 1.0)
+    s.frame.quads.len()
+}
+
+test "a whole tower's guard is shown to an enemy who comes near, and goes when the guard does" {
+    for seat in [0u64, 3u64] {
+        let near = labelled(seat, 24.0, 60.0)
+        assert near > labelled(seat, 24.0, sim.GUARD_T)
+        assert near > labelled(seat, GUARD_SHOWN + 2.0, 60.0)
+    }
+}
