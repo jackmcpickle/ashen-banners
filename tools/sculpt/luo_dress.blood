@@ -40,9 +40,10 @@ fn luo_throat() -> Raw {
         let q = half(p)
         let d = blend(luo_trunk(p), seg(q, v(0.056, 1.530, 0.024), v(0.024, 1.548, 0.100), 0.0065, 0.006), 0.022)
         d = carve(d, ball(q.sub(v(0.086, 1.534, 0.0)), 0.010), 0.016)
-        hi(hi(d, luo_throat_edge(p) - 0.02), hi(p.y - 1.60, 0.0 - p.x))
+        // Its top goes in under the neck.
+        hi(hi(d + 0.016 * step(1.560, 1.595, p.y), luo_throat_edge(p) - 0.02), hi(p.y - 1.60, 0.0 - p.x))
     })
-    m.paint({ s => Paint { col: LUO_SKIN.mul(1.0 - 0.4 * s.dent), mat: scene.SKIN } })
+    m.paint({ s => Paint { col: shaded(LUO_SKIN, 0.22 * step(1.515, 1.550, s.p.y)).mul(1.0 - 0.15 * s.dent), mat: scene.SKIN } })
     m.weigh({ s => luo_trunk_skin(s.p) })
     move m
 }

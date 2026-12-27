@@ -140,7 +140,7 @@ pub fn face(k: Face) -> Raw {
     let m = solid(Room { lo: v(-0.13, -0.24, -0.10), hi: v(0.135, 0.145, 0.10), cell: 0.0017 }, { p => hi(skull(p, k), -0.232 - p.y) })
     m.paint({ s =>
         let q = drawn_in(half(s.p), k)
-        let c = Flesh { skin: k.skin, age: k.age, shaved: k.shaved, rouge: k.rouge }.on_face(q, s, Marks {})
+        let c = Flesh { skin: k.skin, age: k.age, shaved: k.shaved, rouge: k.rouge, throat: 0.08 }.on_face(q, s, Marks {})
         // Lips: the upper one in shade, the lower one full and lit in its middle.
         let red = lo(step(0.0070, 0.0040, ab(q.y - MOUTH + 0.0006)), step(0.0285, 0.0235, q.z)) * step(0.080, 0.086, q.x)
         let full = if q.y > MOUTH { 0.74 } else { 0.98 + 0.30 * step(0.0040, 0.0010, ab(q.y - MOUTH + 0.0050)) * step(0.016, 0.004, q.z) }
@@ -217,9 +217,10 @@ pub fn brows(k: Face) -> Raw {
 }
 
 /// A pair of eyes that move: the +Z one's middle in the head's frame, how big it is, how big its iris, and how
-/// far up the lid's edge rests, in radians. `tilt` is how much higher it rests at the outer corner than at the inner one. The scene's `Eyes` says where the same middle is in the world.
+/// far up the lid's edge rests, in radians. `tilt` is how much higher it rests at the outer corner than at the inner one.
+/// `lift` moves the shade under the lid up, for an eye that is wide open. The scene's `Eyes` says where the same middle is in the world.
 @derive(Copy)
-pub struct Socket { eye: scene.V3, r: f32, iris: f32, rest: f32, tilt: f32 }
+pub struct Socket { eye: scene.V3, r: f32, iris: f32, rest: f32, tilt: f32, lift: f32 = 0.0 }
 const SOCKET: Socket = Socket { eye: scene.V3 { x: 0.0615, y: 0.0030, z: 0.0305 }, r: 0.0180, iris: 0.0080, rest: 0.38, tilt: 0.20 }
 
 /// Whites of eyes. Bind them to the head.
@@ -228,7 +229,7 @@ pub fn whites(k: Socket) -> Raw {
     m.paint({ s =>
         let q = half(s.p).sub(k.eye)
         // The upper lid shades them; the corners are red.
-        let c = v(0.36, 0.33, 0.31).mul(mix(0.20, 1.0, step(0.0060, -0.0020, q.y)))
+        let c = v(0.36, 0.33, 0.31).mul(mix(0.20, 1.0, step(0.0060, -0.0020, q.y - k.lift)))
         c = c.mix(v(0.27, 0.10, 0.075), 0.75 * step(0.0085, 0.0145, ab(q.z + 0.0012)))
         Paint { col: c, mat: scene.SKIN, gloss: 0.95 }
     })
@@ -255,7 +256,7 @@ pub fn irises(k: Socket, col: scene.V3) -> Raw {
         // Fibres, light at the bottom where the light goes through, dark at the rim and under the lid.
         let c = col.mul((0.75 + 0.5 * noise(v(a * 7.0, r * 3.0, 1.0))) * mix(0.35, 2.6, step(0.45, -0.75, y / k.iris)))
         c = c.mix(v(0.003, 0.003, 0.003), hi(step(0.50, 0.41, r), 0.92 * step(0.78, 0.96, r)))
-        c = c.mul(mix(0.30, 1.0, step(0.0056, 0.0010, y)))
+        c = c.mul(mix(0.30, 1.0, step(0.0056, 0.0010, y - k.lift)))
         // The same light in both, high and to one side, and a faint one across from it.
         let w = s.p.z - (if s.p.z > 0.0 { mid.z } else { -mid.z })
         let spark = std.f32.sqrt((w - 0.0034) * (w - 0.0034) + (y - 0.0024) * (y - 0.0024))

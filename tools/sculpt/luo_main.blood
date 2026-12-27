@@ -43,7 +43,7 @@ fn luo_raw(k: u64) -> Raw {
         }
         1 => luo_on_head(whites(LUO_SOCKET))
         30 | 31 => {
-            let m = luo_on_head(if k == 30 { irises(LUO_SOCKET, v(0.062, 0.028, 0.014)) } else { lid_caps(LUO_SOCKET, LUO_SKIN, LUO_INK) })
+            let m = luo_on_head(if k == 30 { irises(LUO_SOCKET, v(0.085, 0.037, 0.017)) } else { lid_caps(LUO_SOCKET, LUO_SKIN, LUO_INK) })
             m.bind(if k == 30 { scene.B_IRIS } else { scene.B_LIDS })
             move m
         }

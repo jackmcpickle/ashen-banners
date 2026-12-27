@@ -529,7 +529,8 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
         float3 edge = side == 1 ? V3(0.25f, 1.0f, 0.70f) : (side == 2 ? V3(1.0f, 0.30f, 0.12f) : V3(1.0f, 0.80f, 0.42f));
         // Broad and soft, on the side away from the sun. Close up the model speaks for itself, so it fades.
         float away = 0.25f + 0.75f * smoothstep(0.55f, -0.45f, ndl);
-        float seen_from = 0.08f + 0.62f * smoothstep(3.5f, 12.0f, far);
+        // On skin it would draw a pale line along the jaw, so there it only starts further off.
+        float seen_from = kind == 4 ? 0.70f * smoothstep(6.5f, 12.0f, far) : 0.08f + 0.62f * smoothstep(3.5f, 12.0f, far);
         float take = kind == 14 ? 0.3f : 1.0f;
         c = c + albedo * V3(0.12f, 0.12f, 0.14f) + edge * (pow(1.0f - nv, 1.9f) * away * seen_from * take * finish.x);
     }

@@ -13,6 +13,8 @@ pub struct Marks {
     ear: scene.V3 = scene.V3 { x: -0.010, y: -0.002, z: 0.079 }
     cheek: scene.V3 = scene.V3 { x: 0.0660, y: -0.0260, z: 0.0480 }
     chin: f32 = -0.1050
+    /// How steeply the jaw climbs from the chin to the ear.
+    jaw: f32 = 0.10
 }
 
 /// What sort of skin.
@@ -24,6 +26,11 @@ pub struct Flesh {
     shaved: f32 = 0.0
     /// Colour in the cheeks.
     rouge: f32 = 0.3
+    /// How much of the face's form is painted in: 1 for a weathered man, near 0 for clear young skin, which
+    /// painted shade makes old and unshaven.
+    carved: f32 = 1.0
+    /// Painted shade under the jaw. A beard casts its own.
+    throat: f32 = 0.42
 }
 
 /// Skin with `blood` of it showing, 0 to 1.
@@ -36,7 +43,8 @@ priv fn crease_at(q: scene.V3, a: scene.V3, b: scene.V3, wide: f32) -> f32 { ste
 /// The colour of a face at `q`, which is on the +Z side, before eyes, lips and lashes.
 pub fn Flesh.on_face(f: Flesh, q: scene.V3, s: Spot, m: Marks) -> scene.V3 {
     let n = s.n
-    let c = f.skin.mul(0.96 + 0.08 * noise(q.mul(55.0)) + 0.05 * noise(q.mul(170.0)))
+    let k = f.carved
+    let c = f.skin.mul(1.0 + (0.3 + 0.7 * k) * (0.08 * noise(q.mul(55.0)) + 0.05 * noise(q.mul(170.0)) - 0.04))
     // Blood: ears, the end of the nose, the cheeks, and round the eyes.
     let ear = step(0.034, 0.014, q.sub(m.ear).length())
     let nose = step(0.019, 0.004, q.sub(m.tip).length())
@@ -47,20 +55,20 @@ pub fn Flesh.on_face(f: Flesh, q: scene.V3, s: Spot, m: Marks) -> scene.V3 {
     let ahead = step(0.030, 0.060, q.x)
     let under = step(0.0, 0.70, 0.0 - n.y)
     let aside = step(0.55, 0.95, ab(n.z))
-    c = shaded(c, 0.40 * under + 0.20 * aside * ahead)
+    c = shaded(c, k * (0.40 * under + 0.20 * aside * ahead))
     let bridge = step(0.0062, 0.0020, q.z) * step(m.tip.y - 0.004, m.tip.y + 0.004, q.y) * step(0.030, 0.018, q.y) * ahead
     let flank = bump(0.0125, 0.0060, q.z) * step(m.tip.y - 0.006, m.tip.y + 0.006, q.y) * step(0.020, 0.008, q.y) * ahead
     let bone = step(0.020, 0.004, v(0.0, (q.y - m.cheek.y - 0.012) * 1.6, q.z - m.cheek.z + 0.002).length()) * ahead
-    c = shaded(c, 0.34 * flank)
+    c = shaded(c, 0.34 * k * flank)
     c = c.mul(1.0 + 0.16 * bridge + 0.10 * bone)
     // Shade in the sockets, most at the inner corner under the brow, and under the lower lip and the nose.
     let inner = step(0.0150, 0.0030, v(0.0, q.y - m.eye.y - 0.0070, (q.z - m.eye.z + 0.0145) * 0.8).length()) * ahead
-    c = shaded(c, 0.30 * socket + 0.42 * inner)
+    c = shaded(c, k * (0.30 * socket + 0.42 * inner))
     let lip = step(0.0075, 0.0020, v(0.0, q.y - m.mouth + 0.0165, q.z * 0.45).length()) * ahead
     let philtrum = step(0.0030, 0.0008, q.z) * step(m.mouth + 0.004, m.mouth + 0.008, q.y) * step(m.tip.y - 0.009, m.tip.y - 0.013, q.y) * ahead
-    c = shaded(c, 0.42 * lip + 0.08 * philtrum)
+    c = shaded(c, k * (0.42 * lip + 0.08 * philtrum))
     // Under the jaw, all falls into the shade of the head.
-    c = shaded(c, 0.62 * step(m.chin + 0.006, m.chin - 0.030, q.y - 0.10 * hi(0.050 - q.x, 0.0)) * step(-0.215, -0.130, q.y))
+    c = shaded(c, f.throat * step(m.chin + 0.006, m.chin - 0.030, q.y - m.jaw * hi(0.050 - q.x, 0.0)) * step(-0.145, -0.112, q.y))
     // Folds: wing of the nose, nose to mouth, crow's feet, under the eye, brow.
     let w = m.wing
     let wing = crease_at(q, v(w.x - 0.002, w.y + 0.0070, w.z + 0.0010), v(w.x - 0.005, w.y - 0.0040, w.z + 0.0022), 0.0024)
@@ -76,7 +84,7 @@ pub fn Flesh.on_face(f: Flesh, q: scene.V3, s: Spot, m: Marks) -> scene.V3 {
         let y = m.eye.y + 0.040 + 0.0095 * k.to_f32() - 6.0 * q.z * q.z
         brow = hi(brow, step(0.0017, 0.0004, ab(q.y - y)) * step(0.036, 0.024, q.z) * step(0.060, 0.070, q.x))
     }
-    c = shaded(c, sat(0.50 * wing + (0.14 + 0.46 * f.age) * fold + (0.10 + 0.45 * f.age) * bag + 0.50 * f.age * feet + 0.45 * f.age * brow))
+    c = shaded(c, sat(0.50 * k * wing + (0.14 * k + 0.46 * f.age) * fold + (0.10 * k + 0.45 * f.age) * bag + 0.50 * f.age * feet + 0.45 * f.age * brow))
     // A shaved beard: cool and grained.
     if f.shaved > 0.0 {
         let line = mix(-0.036, m.mouth + 0.004, step(0.0, 0.072, q.x))
@@ -85,7 +93,7 @@ pub fn Flesh.on_face(f: Flesh, q: scene.V3, s: Spot, m: Marks) -> scene.V3 {
         let much = f.shaved * hi(zone, moustache) * (0.75 + 0.5 * noise(q.mul(700.0)))
         c = c.mix(v(c.x * 0.52, c.y * 0.60, c.z * 0.72), sat(much))
     }
-    c.mul(1.0 - 0.42 * s.dent + 0.05 * s.edge)
+    c.mul(1.0 - (0.14 + 0.28 * k) * s.dent + 0.05 * k * s.edge)
 }
 
 /// Lets a hairline sink into the skin: `line` is the distance to where hair grows, `hair` its colour.
