@@ -319,3 +319,24 @@ test "clearing the first enemy wave in one lane pays the same on both sides" {
         assert w.heroes[seat].level == 2 && w.heroes[seat].xp == 94.0
     }
 }
+
+test "after 35 minutes towers and citadels weaken faster but champions do not" {
+    let w = arena(0)
+    let tower = building(w, .Tower, .Cinder, 0)
+    let keep = building(w, .Citadel, .Cinder, 0)
+    let blow = Blow { damage: 80.0, ..KILL }
+    w.towers[1] = 0x3f
+
+    for target in [tower, keep] {
+        w.time = 2040.0
+        let before = w.strike(target, blow)
+        w.time = 2100.0
+        let at = w.strike(target, blow)
+        w.time = 2160.0
+        let after = w.strike(target, blow)
+
+        assert at == 280.0
+        assert after - at > at - before
+    }
+    assert w.strike(w.heroes[3].unit.ix.to_u64(), blow) == 80.0
+}
