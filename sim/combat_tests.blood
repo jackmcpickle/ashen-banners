@@ -220,3 +220,22 @@ test "no move pierces further than a shot can remember" {
         for n in 1..4u8 { assert skill_move(id, n).pierce.to_u64() <= most }
     }
 }
+
+test "overkill gives neither extra healing nor extra fury" {
+    let w = arena(0)
+    let i = w.heroes[0].unit.ix.to_u64()
+    let t = w.heroes[3].unit.ix.to_u64()
+    w.heroes[0].level = MAX_LEVEL
+    w.units[i].hp = 100.0
+    w.units[t].hp = 20.0
+    w.units[t].max_hp = 200.0
+
+    let hurt = w.strike(t, Blow {
+        from: w.ref_of(i), team: .Jade, hero: 0, origin: w.units[i].pos,
+        damage: 100.0, school: .True, leech: 0.25
+    })
+
+    assert hurt == 20.0
+    assert w.units[i].hp == 105.0
+    assert w.heroes[3].fury == 5.5
+}

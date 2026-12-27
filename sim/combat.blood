@@ -59,7 +59,7 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     let blocked = t.act is .Guard && fabs(wrap_angle(dir.mul(0.0 - 1.0).angle() - t.facing)) < 1.45 && b.stun < 0.45
     if blocked { dmg *= 0.2 }
     let soak = if t.shield_t > 0.0 { fmin(t.shield, dmg) } else { 0.0 }
-    let hurt = dmg - soak
+    let hurt = fmin(t.hp, dmg - soak)
     w.units[i].shield -= soak
     w.units[i].hp -= hurt
     w.units[i].since_hit = 0.0
