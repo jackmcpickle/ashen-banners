@@ -11,11 +11,11 @@ pub const HERO_UNTIL: [f32; 4] = [0.30, 0.10, 0.0, 0.0]
 // What a new champion adds: a line in each of these, and in `model_file` above.
 
 /// How many bones a champion's model uses.
-priv fn hero_bones(id: u64) -> u64 { match id { 0 | 1 | 2 | 5 => 60, 3 => SHEN_BONES, 4 => HAN_BONES, _ => 50 } }
+priv fn hero_bones(id: u64) -> u64 { match id { 0 | 1 | 2 | 3 | 5 => 60, 4 => HAN_BONES, _ => 50 } }
 /// Their proportions.
 pub fn hero_build(id: u64) -> Build { match id { 1 => luo_build(), 2 => BAO, 3 => SHEN, 4 => han_build(), _ => Build {} } }
 /// Where their eyes are, if they can move.
-priv fn hero_eyes(id: u64) -> Option<Eyes> { match id { 0 => .Some(WEI_EYES), 1 => .Some(LUO_EYES), 2 => .Some(BAO_EYES), 5 => .Some(GU_EYES), _ => .None } }
+priv fn hero_eyes(id: u64) -> Option<Eyes> { match id { 0 => .Some(WEI_EYES), 1 => .Some(LUO_EYES), 2 => .Some(BAO_EYES), 3 => .Some(SHEN_EYES), 5 => .Some(GU_EYES), _ => .None } }
 /// What hangs from them.
 priv fn hero_strands(id: u64) -> Vec<Strand> { match id { 0 => wei_strands(), 1 => luo_strands(), 2 => bao_strands(), 3 => shen_strands(), 4 => han_strands(), 5 => gu_strands(), _ => [] } }
 /// How they stand at this moment of what they are doing. `from` is how they stood when it began.

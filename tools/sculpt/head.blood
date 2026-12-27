@@ -22,6 +22,8 @@ pub struct Face {
     rouge: f32 = 0.3
     /// How much form is painted in: see `Flesh`.
     carved: f32 = 1.0
+    /// How dark the lashes are beside the hair: white hair needs dark ones.
+    lash: f32 = 1.0
     /// How deep the folds run from the nose past the mouth.
     folds: f32 = 1.0
     /// How thick the brows are, and how far below the usual place they sit, in metres.
@@ -154,9 +156,9 @@ pub fn face(k: Face) -> Raw {
         let above = q.y > EYE.y - 0.0022 + 0.0046 * sat((q.z - 0.0140) / 0.0350)
         // A dark crease over the lid, lashes thick along its edge and longest at the outer end, a pink rim below.
         c = shaded(c, 0.55 * at_eye * (if above { bump(0.0076, 0.0024, slit) } else { 0.5 * bump(0.0050, 0.0030, slit) }))
-        if above { c = c.mix(k.hair, 0.96 * at_eye * step(0.0034 + 0.0016 * step(0.030, 0.048, q.z), 0.0010, slit)) } else {
+        if above { c = c.mix(k.hair.mul(k.lash), 0.96 * at_eye * step(0.0034 + 0.0016 * step(0.030, 0.048, q.z), 0.0010, slit)) } else {
             c = flushed(c, 0.4 * at_eye * step(0.0030, 0.0005, slit))
-            c = c.mix(k.hair, 0.50 * at_eye * step(0.0015, 0.0003, slit) * step(0.018, 0.032, q.z))
+            c = c.mix(k.hair.mul(k.lash), 0.50 * at_eye * step(0.0015, 0.0003, slit) * step(0.018, 0.032, q.z))
         }
         if mouth(q) < 0.0012 && q.x < 0.088 { c = v(0.020, 0.004, 0.004) }
         // Nostrils.

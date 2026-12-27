@@ -295,9 +295,10 @@ fn shen_cord_part() -> Raw {
 /// A long ribbon at his side, in his side's colour on both faces.
 fn shen_ribbon_part() -> Raw {
     let m = cloth(steps(8, []), steps(30, []), 0.0040, { u, w =>
-        let mid = scene.shen_ribbon(w, 1.0)
         let a: f32 = 0.62 + 0.10 * w
         let (sn, cs) = std.f32.sin_cos(a)
+        // It stands off the skirt halfway down, where that swells.
+        let mid = scene.shen_ribbon(w, 1.0).add(v(cs, 0.0, sn).mul(0.034 * std.f32.sin(w * sim.PI)))
         let wide = 0.026 + 0.020 * w
         let fold = 0.012 * std.f32.sin(u * 5.0 + w * 9.0) * step(0.0, 0.3, w)
         mid.add(v(0.0 - sn, 0.0, cs).mul((u - 0.5) * 2.0 * wide)).add(v(cs, 0.0, sn).mul(fold))
@@ -308,12 +309,12 @@ fn shen_ribbon_part() -> Raw {
     })
     let b = scene.SHEN_RIBBON.to_u8()
     m.weigh({ s =>
-        let low = step(0.34, 0.66, s.v)
-        let top = step(0.10, 0.0, s.v)
-        Skin { bone: [scene.B_HIPS.to_u8(), b, b + 1, 0], pull: [top, (1.0 - top) * (1.0 - low), low, 0.0] }
+        // One bone each, from just under the belt, or the skirt would come through.
+        let top = step(0.14, 0.0, s.v)
+        Skin { bone: [scene.B_HIPS.to_u8(), b, 0, 0], pull: [top, 1.0 - top, 0.0, 0.0] }
     })
     m.pair()
-    m.swap = 2
+    m.swap = 1
     m.care = 1.8
     move m
 }

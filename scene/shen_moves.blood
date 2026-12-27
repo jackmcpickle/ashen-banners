@@ -10,10 +10,11 @@ pub const SHEN_SLEEVE: u64 = 35
 pub const SHEN_SKIRT: u64 = 43
 pub const SHEN_CORD: u64 = 51
 pub const SHEN_RIBBON: u64 = 53
-pub const SHEN_BELL: u64 = 57
-pub const SHEN_TASSEL: u64 = 58
-pub const SHEN_GRIP: u64 = 59
-pub const SHEN_BONES: u64 = 60
+pub const SHEN_BELL: u64 = 55
+pub const SHEN_TASSEL: u64 = 56
+pub const SHEN_GRIP: u64 = 57
+/// His eyes, for `gaze.blood`.
+pub const SHEN_EYES: Eyes = Eyes { x: 0.0955, y: 1.8214, size: 1.13 }
 
 /// Tall and spare: narrow in the shoulder and long in the leg.
 pub const SHEN: Build = Build {
@@ -87,7 +88,7 @@ pub fn shen_strands() -> Vec<Strand> {
     for k in 0..2u64 {
         let side: f32 = if k == 0 { 1.0 } else { -1.0 }
         out.push(Strand { bone: SHEN_CORD + k, from: B_HIPS, n: 1, pace: 1.6, hang: 0.95, air: 0.20, clear: 0.060, joint: [shen_cord(0.0, side), shen_cord(1.0, side), none, none] })
-        out.push(Strand { bone: SHEN_RIBBON + k * 2, from: B_HIPS, n: 2, pace: 1.5, hang: 0.80, air: 0.80, clear: 0.075, wide: 0.03, joint: [shen_ribbon(0.0, side), shen_ribbon(0.5, side), shen_ribbon(1.0, side), none] })
+        out.push(Strand { bone: SHEN_RIBBON + k, from: B_HIPS, n: 1, pace: 1.5, hang: 0.80, air: 0.80, clear: 0.088, wide: 0.03, joint: [shen_ribbon(0.0, side), shen_ribbon(1.0, side), none, none] })
     }
     let staff = SHEN.place(B_WEAPON)
     out.push(Strand { bone: SHEN_BELL, from: B_WEAPON, n: 1, pace: 1.4, hang: 0.45, air: 0.0, joint: [staff.point(v3(1.130, 0.0, 0.0)), staff.point(v3(0.930, 0.0, 0.0)), none, none] })
