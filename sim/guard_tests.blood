@@ -1,0 +1,22 @@
+/// Outer towers resist the opening push on both sides.
+namespace sim
+
+test "the outer guard fades evenly over ten minutes and never protects inner towers" {
+    let w = arena(0)
+    for team in [Team.Jade, Team.Cinder] {
+        let blow = Blow { team: if team is .Jade { .Cinder } else { .Jade }, damage: 200.0, ..KILL }
+        let outer = building(w, .Tower, team, 2)
+        w.time = 0.0
+        assert fabs(w.strike(outer, blow) - 70.0) < 0.001
+        w.time = 300.0
+        assert fabs(w.strike(outer, blow) - 135.0) < 0.001
+        w.time = 600.0
+        assert w.strike(outer, blow) == 200.0
+        w.time = 900.0
+        assert w.strike(outer, blow) == 200.0
+        w.time = 0.0
+        let _ = w.strike(building(w, .Tower, team, 0), Blow { damage: 1.0e7, ..blow })
+        let inner = building(w, .Tower, team, 3)
+        assert w.strike(inner, blow) == 200.0
+    }
+}
