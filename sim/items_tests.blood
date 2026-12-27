@@ -241,6 +241,20 @@ test "Burn lights skills and not attacks" {
     assert w.units[t].burn_t > 0.0 && w.units[t].burn == w.effect(0, .Burn) * w.spirit_of(0)
 }
 
+test "a level from Thorns cannot undo a lethal blow" {
+    let w = holding(item_with(.Thorns))
+    let i = w.heroes[0].unit.ix.to_u64()
+    let foe = w.heroes[3].unit.ix.to_u64()
+    w.units[i].hp = 1.0
+    w.units[foe].hp = 1.0
+
+    let _ = w.strike(i, Blow { from: w.ref_of(foe), hero: 3, ..BLOW })
+
+    assert w.heroes[0].level == 2
+    assert w.units[foe].act is .Dead
+    assert w.units[i].act is .Dead
+}
+
 test "Thorns answer a blow once, even against thorns" {
     let w = holding(item_with(.Thorns))
     let i = w.heroes[0].unit.ix.to_u64()
