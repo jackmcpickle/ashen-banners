@@ -85,4 +85,4 @@ pub fn odds(mine: u32, theirs: u32) -> Odds {
 }
 
 /// The level a boss would have at the start of the match.
-pub fn boss_level(k: Kind) -> f32 { if k is .Sleeper { 20.0 } else { 14.0 } }
+pub fn boss_level(k: Kind) -> f32 { if k is .Sleeper { 18.0 } else { 9.0 } }

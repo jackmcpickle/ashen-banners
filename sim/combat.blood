@@ -98,7 +98,7 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
         }
         w.units[i].poise += b.impact * w.footing(b, t)
         // The fury art and a boss's bulk can't be interrupted.
-        let steady = (t.act is .Skill && t.act_ix == 3) || t.kind.boss()
+        let steady = (t.act is .Skill && t.act_ix == 3) || t.kind.boss() || w.braced(b, t)
         if w.units[i].poise >= t.max_poise && !steady {
             w.units[i].poise = 0.0
             let give: f32 = if t.kind is .Hero { 0.55 } else if t.kind is .Clay { 0.4 } else { 1.0 }
@@ -289,6 +289,22 @@ pub fn World.footing(w: World, b: Blow, t: Unit) -> f32 {
     mix(1.0, THROW, clampf(part, 0.0, 1.0))
 }
 
+/// A light swing, the last of a chain too, has its full force on the nearest `CLEAVE` bodies. The rest feel less of
+/// it and keep their feet, until the champion has grown.
+pub const CLEAVE: u64 = 4
+priv fn World.cleave(w: World, h: u64, n: u64) -> f32 {
+    if n < CLEAVE { 1.0 } else { mix(0.35, 1.0, clampf((w.heroes[h].level.to_f32() - 1.0) / 9.0, 0.0, 1.0)) }
+}
+
+/// A soldier who has just got up keeps his feet for this long against a new champion, so that nobody holds a whole
+/// wave on the ground from the first level. By level `BRACE_NONE` nothing of it is left.
+pub const BRACE: f32 = 2.0
+pub const BRACE_NONE: u32 = 10
+priv fn World.braced(w: World, b: Blow, t: Unit) -> bool {
+    if b.hero == NO_HERO || !t.kind.troop() { return false }
+    t.up_t < BRACE * (1.0 - (w.heroes[b.hero.to_u64()].level.to_f32() - 1.0) / (BRACE_NONE - 1).to_f32())
+}
+
 /// Lands one hit of `m` from unit `i` on everyone its shape covers.
 pub fn World.land(mut w: World, i: u64, m: Move) {
     let u = w.units[i]
@@ -305,7 +321,9 @@ pub fn World.land(mut w: World, i: u64, m: Move) {
     match m.shape {
         .Arc | .Ring | .Rush => {
             let found: Vec<u64> = []
-            w.near(u.pos, m.range, mut found)
+            w.near_first(u.pos, m.range, mut found)
+            let bitten: u64 = 0
+            let swings = u.act is .Light && u.hero != NO_HERO
             for t in found {
                 if t == i { continue }
                 if m.shape is .Arc {
@@ -313,7 +331,9 @@ pub fn World.land(mut w: World, i: u64, m: Move) {
                     let slack = w.units[t].radius / fmax(to.length(), 0.5)
                     if fabs(wrap_angle(to.angle() - u.facing)) > m.arc + slack { continue }
                 }
-                let _ = w.strike(t, blow)
+                let part = if swings { w.cleave(h, bitten) } else { 1.0 }
+                if w.hostile(u.team, t) { bitten += 1 }
+                let _ = w.strike(t, Blow { damage: blow.damage * part, light: blow.light || part < 1.0, ..blow })
             }
             w.emit(Event { what: .Land, pos: u.pos, dir: u.facing, hero: u.hero, ix: u.act_ix, value: m.range, team: u.team, size: m.impact / 10.0 })
         }

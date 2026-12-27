@@ -159,9 +159,9 @@ pub fn troop(kind: Kind, team: Team, lane: u8, pos: V2, minute: f32, warpath: bo
     let k: f32 = if warpath { 1.45 } else { 1.0 }
     let base = Unit { kind, team, lane, pos, facing: if team is .Jade { 0.8 } else { 0.0 - 2.35 } }
     let u: Unit = match kind {
-        .Archer => Unit { hp: 260.0, power: 22.0, speed: 4.3, reach: 9.0, max_poise: 20.0, ..base }
+        .Archer => Unit { hp: 300.0, power: 25.0, speed: 4.3, reach: 9.0, max_poise: 20.0, ..base }
         .Captain => Unit { hp: 1250.0, power: 62.0, speed: 4.1, reach: 2.3, radius: 0.62, armor: 20.0, hide: .Plate, max_poise: 96.0, ..base }
-        _ => Unit { hp: 420.0, power: 26.0, speed: 4.4, reach: 1.9, armor: 5.0, max_poise: 28.0, ..base }
+        _ => Unit { hp: 500.0, power: 30.0, speed: 4.4, reach: 1.9, armor: 5.0, max_poise: 28.0, ..base }
     }
     let hp = u.hp * grow * k
     Unit { hp, max_hp: hp, power: u.power * grow * k, bless_t: if warpath { 60.0 } else { 0.0 }, ..u }
@@ -176,8 +176,8 @@ pub fn beast(kind: Kind, camp: u8, pos: V2, minute: f32) -> Unit {
         .Wolf => Unit { hp: 230.0, power: 15.0, speed: 6.2, reach: 1.8, max_poise: 7.0, ..base }
         .Bandit => Unit { hp: 280.0, power: 17.0, speed: 5.0, reach: 2.0, hide: .Flesh, max_poise: 9.0, ..base }
         .Clay => Unit { hp: 950.0, power: 40.0, speed: 3.6, reach: 2.6, radius: 0.8, armor: 40.0, hide: .Plate, max_poise: 45.0, ..base }
-        .Sleeper => Unit { hp: 7200.0, power: 120.0, speed: 3.4, reach: 5.0, radius: 1.7, armor: 45.0, ward: 30.0, max_poise: 400.0, ..base }
-        _ => Unit { hp: 4300.0, power: 78.0, speed: 4.6, reach: 4.4, radius: 1.3, armor: 20.0, ward: 45.0, max_poise: 220.0, ..base }
+        .Sleeper => Unit { hp: 16000.0, power: 210.0, speed: 3.4, reach: 5.0, radius: 1.7, armor: 45.0, ward: 30.0, max_poise: 400.0, ..base }
+        _ => Unit { hp: 8200.0, power: 125.0, speed: 4.6, reach: 4.4, radius: 1.3, armor: 20.0, ward: 45.0, max_poise: 220.0, ..base }
     }
     let hp = u.hp * grow
     Unit { hp, max_hp: hp, power: u.power * grow, ..u }

@@ -15,11 +15,14 @@ pub fn rank_level(n: u64, rank: u8) -> u32 {
     if up == 0 { 1 } else if n == 2 { 3 + up * 3 } else { up * 3 - 2 }
 }
 
+/// The part of a skill's written force that its first rank has. The last has about two thirds more than is written.
+pub const RANK_FIRST: f32 = 0.7
+
 /// A move at a rank. Ranks add force and shorten the wait, and leave its shape alone, so what
 /// a player has learned about its reach stays true.
 pub fn ranked(m: Move, n: u64, rank: u8) -> Move {
     let up = (rank - 1).to_f32()
-    let k = 1.0 + up * (if n == 2 { 0.09 } else { 0.085 })
+    let k = RANK_FIRST + up * (if n == 2 { 0.13 } else { 0.12 })
     Move { mult: m.mult * k, heal: m.heal * k, shield: m.shield * k, burn: m.burn * k, cooldown: m.cooldown * (1.0 - up * 0.028), ..m }
 }
 

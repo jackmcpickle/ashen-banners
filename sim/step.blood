@@ -243,6 +243,7 @@ priv fn World.tick_unit(mut w: World, i: u64) {
         }
         return
     }
+    w.units[i].up_t += DT
     w.units[i].act_t += DT
     if u.act is .Dead {
         w.units[i].vel = v2(0.0, 0.0)
@@ -256,9 +257,11 @@ priv fn World.tick_unit(mut w: World, i: u64) {
         w.units[i].hp -= u.burn * DT
         if w.units[i].hp < 1.0 { w.units[i].hp = 1.0 }
     }
-    if u.act is .Stagger && w.units[i].act_t >= u.act_dur { w.act(i, .Idle, 0, 0.0) }
+    if u.act is .Stagger | .Down && w.units[i].act_t >= u.act_dur {
+        w.act(i, .Idle, 0, 0.0)
+        w.units[i].up_t = 0.0
+    }
     if u.act is .Launched && u.z <= 0.0 && w.units[i].act_t > 0.1 { w.act(i, .Down, 0, if u.kind is .Hero { 0.35 } else { 0.8 }) }
-    if u.act is .Down && w.units[i].act_t >= u.act_dur { w.act(i, .Idle, 0, 0.0) }
     if u.act is .Stagger | .Launched | .Down { w.units[i].vel = v2(0.0, 0.0) }
 }
 

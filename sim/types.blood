@@ -78,6 +78,8 @@ pub struct Unit {
     target: Ref = Ref { ix: 0xffffffff, gen: 0 }
     poise: f32 = 0.0
     max_poise: f32 = 10.0
+    /// Seconds since it last got back on its feet.
+    up_t: f32 = 100.0
     slow: f32 = 0.0
     slow_t: f32 = 0.0
     shield: f32 = 0.0
