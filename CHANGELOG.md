@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.7.0](https://github.com/jackmcpickle/ashen-banners/compare/730eed8a93e8bf89c4c8b247502c2e7deca4ee9a..v0.7.0) - 2026-12-28
+#### Features
+- the pause screen shows your own skills and their ranks, is easier to read, and puts the way back first - ([730eed8](https://github.com/jackmcpickle/ashen-banners/commit/730eed8a93e8bf89c4c8b247502c2e7deca4ee9a)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.6.0](https://github.com/jackmcpickle/ashen-banners/compare/52ee798264857a46d87282aab7d15ad061cc4ec9..v0.6.0) - 2026-12-28
 #### Features
 - a camp shows its level once, and only when you can see it - ([433be0d](https://github.com/jackmcpickle/ashen-banners/commit/433be0d3fabf6cea2c04beace2557158a4934130)) - Jack McNicol, Claude Opus 5.6
