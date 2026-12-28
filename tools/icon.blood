@@ -1,0 +1,247 @@
+/// `blood run --release tools.icon.main -- assets/icon.icns [preview.png]`: draws the app's icon, a war banner
+/// burning before an ember sun, at every size macOS asks for. The preview is the largest one.
+namespace tools.icon
+
+/// The drawing's own size. macOS wants the tile 824 wide in it, with room round it for the shadow.
+const FULL: f32 = 1024.0
+const TILE: f32 = 412.0
+/// Where the cloth hangs from, its half width, and how far it falls at the middle.
+const TOP: f32 = 262.0
+const WIDE: f32 = 186.0
+const FALL: f32 = 440.0
+/// The middle of the sign on the cloth, and the pixels in one of its units.
+const SIGN_Y: f32 = 470.0
+const SIGN: f32 = 370.0
+
+/// An entry of the file and the pixels it holds. The two for 16 and 32 points on old screens are left out:
+/// macOS misreads a PNG in those, and shrinks the others instead.
+const KINDS: [(str, u32); 8] = [
+    ("ic11", 32), ("ic12", 64), ("ic07", 128)
+    ("ic13", 256), ("ic08", 256), ("ic14", 512), ("ic09", 512), ("ic10", 1024)
+]
+
+priv fn v(x: f32, y: f32, z: f32) -> scene.V3 { scene.V3 { x, y, z } }
+priv fn step(a: f32, b: f32, x: f32) -> f32 { std.f32.smoothstep(a, b, x) }
+priv fn bell(x: f32) -> f32 { std.f32.exp(0.0 - x * x) }
+
+/// Layers of noise, 0 to 1.
+priv fn rough(x: f32, y: f32) -> f32 {
+    scene.noise(x, y) * 0.55 + scene.noise(x * 2.1 + 17.0, y * 2.1 + 5.0) * 0.28 + scene.noise(x * 4.3 + 41.0, y * 4.3 + 23.0) * 0.17
+}
+
+/// Distance outside the tile, whose corners bend like those of other icons. Negative inside.
+priv fn tile(x: f32, y: f32) -> f32 {
+    let round: f32 = 196.0
+    let a = sim.fmax(sim.fabs(x - 512.0) - TILE + round, 0.0) / round
+    let b = sim.fmax(sim.fabs(y - 512.0) - TILE + round, 0.0) / round
+    let corner = std.f32.pow(std.f32.pow(a, 2.4) + std.f32.pow(b, 2.4), 1.0 / 2.4) * round - round
+    if a > 0.0 || b > 0.0 { corner } else { 0.0 - round }
+}
+
+/// A range of steep hills: how far (x, y) is below its skyline.
+priv fn hill(x: f32, y: f32, base: f32, tall: f32, seed: f32) -> f32 {
+    let n = scene.noise(x * 0.0125 + seed, seed)
+    let peak = step(0.35, 0.72, n) * tall + (rough(x * 0.03 + seed, 3.0) - 0.5) * 34.0
+    y - base + peak
+}
+
+/// Dusk: a sky that burns toward the ground, a sun, two ranges of hills and the mist between them.
+priv fn dusk(x: f32, y: f32) -> scene.V3 {
+    let t = sim.clampf((y - 100.0) / 824.0, 0.0, 1.0)
+    let sky = v(0.006, 0.026, 0.038).mix(v(0.050, 0.026, 0.040), step(0.10, 0.60, t)).mix(v(0.50, 0.110, 0.028), step(0.48, 0.92, t))
+    let d = std.f32.sqrt((x - 512.0) * (x - 512.0) + (y - 455.0) * (y - 455.0))
+    let smoke = rough(x * 0.006 + 3.0, y * 0.018)
+    sky = sky.add(v(0.75, 0.20, 0.045).mul(bell(d / 360.0) * 0.30))
+    let sun = v(1.00, 0.43, 0.115).mix(v(0.95, 0.20, 0.045), step(240.0, 700.0, y + (smoke - 0.5) * 120.0))
+    sky = sky.mix(sun, step(281.0, 277.0, d) * (1.0 - step(0.52, 0.80, smoke) * 0.35))
+    let mist = v(0.70, 0.200, 0.060)
+    let far = hill(x, y, 800.0, 210.0, 4.3)
+    sky = sky.mix(v(0.105, 0.042, 0.050).mix(mist, step(20.0, 230.0, far) * 0.65), step(-1.0, 1.0, far))
+    let near = hill(x, y, 905.0, 170.0, 21.7)
+    sky.mix(v(0.014, 0.012, 0.017).mix(mist, step(40.0, 260.0, near) * 0.30), step(-1.0, 1.0, near))
+}
+
+/// A flame's half width in units, `up` from its foot at 0 to its tip at 1.
+priv fn flame(up: f32) -> f32 {
+    if up < 0.0 || up > 1.0 { return -0.05 }
+    if up < 0.36 { return 0.175 * std.f32.sqrt(1.0 - (0.36 - up) * (0.36 - up) / 0.1296) }
+    0.175 * std.f32.pow(std.f32.cos((up - 0.36) / 0.64 * sim.PI * 0.5), 1.35)
+}
+
+/// The sign of the banners, as in the game: an ember over three waves. How far inside it (x, y) is.
+priv fn sign(x: f32, y: f32) -> f32 {
+    let (u, w) = (x / SIGN, (SIGN_Y - y) / SIGN)
+    // The ember: round below, with a tip that leans, and a smaller flame cut out of it.
+    let up = (w + 0.10) / 0.56
+    let lean = std.f32.sin(sim.clampf(up, 0.0, 1.0) * sim.PI * 1.7 - 0.6) * 0.030
+    let cut = (w + 0.055) / 0.24
+    let best = sim.fmin(flame(up) - sim.fabs(u - lean), sim.fabs(u - lean * 0.6) - flame(cut) * 0.46)
+    for j in 0..3u64 {
+        let n = j.to_f32()
+        let reach = 0.37 - n * 0.075
+        let along = sim.fabs(u) / reach
+        let mid = -0.195 - n * 0.125 + std.f32.sin(u * 13.0 + 0.5) * 0.022
+        best = sim.fmax(best, 0.039 * std.f32.sqrt(sim.fmax(1.0 - along * along, 0.0)) - sim.fabs(w - mid) - (if along > 1.0 { 0.02 } else { 0.0 }))
+    }
+    best * SIGN
+}
+
+/// How much cloth is left below (x, y), in pixels: the hem is burnt away.
+priv fn left(x: f32, y: f32, u: f32) -> f32 {
+    let tails = FALL + sim.fabs(u) * 105.0
+    TOP + tails - y + (rough(x * 0.017 + 7.0, y * 0.017) - 0.5) * 150.0 + (rough(x * 0.06, y * 0.06 + 9.0) - 0.5) * 34.0
+}
+
+/// The cloth, its light and its fire laid over `under`.
+priv fn cloth(under: scene.V3, x: f32, y: f32, soft: f32) -> scene.V3 {
+    let fall = (y - TOP) / FALL
+    let sway = std.f32.sin(fall * 4.2 + 0.4) * 13.0 * sim.clampf(fall, 0.0, 1.0)
+    let u = (x - 512.0 - sway) / WIDE
+    let side = (1.0 - sim.fabs(u)) * WIDE
+    let rest = left(x, y, u)
+    // Heat round what still burns.
+    let heat = bell(rest / 34.0) * step(-40.0, 30.0, side) * step(0.35, 0.75, fall)
+    let c = under.add(v(1.0, 0.24, 0.035).mul(heat * 0.40))
+    let there = step(0.0 - soft, soft, sim.fmin(sim.fmin(side, rest), y - TOP))
+    if there <= 0.0 { return c }
+    // Folds run down from the bar and widen as they go.
+    let wave = std.f32.sin(u * 8.5 + std.f32.sin(fall * 2.6) * 0.9) * 0.55 + std.f32.sin(u * 3.4 - fall * 3.0 + 1.0) * 0.45
+    let light = (0.78 + wave * 0.34) * (1.12 - fall * 0.30) * (0.93 + rough(x * 0.09, y * 0.012) * 0.14)
+    let border = step(21.0, 19.0, side) + step(TOP + 25.0, TOP + 23.0, y)
+    let base = v(0.018, 0.245, 0.185).mix(v(0.006, 0.075, 0.062), sim.fmin(border, 1.0))
+    let line = step(4.0, 2.4, sim.fabs(side - 25.0)) * step(TOP + 22.0, TOP + 26.0, y)
+    let gold = v(0.92, 0.60, 0.215)
+    base = base.mix(gold.mul(0.75), line)
+    let mark = sign(x - 512.0 - sway, y)
+    base = base.mul(1.0 - step(-14.0, 0.0, mark - 2.0) * 0.45).mix(gold.mul(1.12), step(-1.2, 1.2, mark))
+    let worn = base.mul(light)
+    // Toward the hem it browns, blackens, then glows.
+    worn = worn.mix(v(0.050, 0.022, 0.012), step(150.0, 55.0, rest) * 0.85).mix(v(0.007, 0.005, 0.006), step(74.0, 26.0, rest))
+    let ember = step(19.0, 5.0, rest) + step(0.62, 0.80, rough(x * 0.045 + 60.0, y * 0.045)) * step(80.0, 30.0, rest) * 0.55
+    worn = worn.add(v(1.7, 0.50, 0.075).mul(ember))
+    c.mix(worn, there)
+}
+
+/// The pole, its crossbar and the brass on them, laid over `under`. `front` is the bar, which the cloth hangs from.
+priv fn pole(under: scene.V3, x: f32, y: f32, front: bool, soft: f32) -> scene.V3 {
+    let wood = v(0.075, 0.032, 0.018)
+    let brass = v(0.86, 0.50, 0.150)
+    if !front {
+        let u = (x - 512.0) / 13.0
+        let on = step(1.0 + soft / 13.0, 1.0 - soft / 13.0, sim.fabs(u)) * step(205.0, 207.0, y)
+        return under.mix(wood.mul(1.3 - u * 0.9), on)
+    }
+    let c = under
+    // The bar's shade on the cloth.
+    if sim.fabs(x - 512.0) < WIDE { c = c.mul(1.0 - 0.55 * bell((y - TOP - 10.0) / 17.0) * step(TOP, TOP + 2.0, y)) }
+    let r = (y - TOP + 3.0) / 14.0
+    let bar = step(1.0 + soft / 14.0, 1.0 - soft / 14.0, sim.fabs(r)) * step(228.0, 226.0, sim.fabs(x - 512.0))
+    c = c.mix(wood.mix(brass, step(196.0, 198.0, sim.fabs(x - 512.0))).mul(1.25 - r * 0.8), bar)
+    for s in [-1.0f32, 1.0f32] {
+        let (a, b) = ((x - 512.0 - s * 234.0) / 23.0, (y - TOP + 3.0) / 23.0)
+        let d = std.f32.sqrt(a * a + b * b)
+        c = c.mix(brass.mul(0.95 - b * 0.65).add(v(0.8, 0.7, 0.5).mul(bell((a + 0.30) / 0.25) * bell((b + 0.40) / 0.25))), step(1.0 + soft / 23.0, 1.0 - soft / 23.0, d))
+    }
+    // The spearhead: two faces that meet in a ridge.
+    let h = (y - 142.0) / 104.0
+    let half: f32 = if h < 0.0 || h > 1.0 { -4.0 } else if h < 0.62 { 31.0 * h / 0.62 } else { 31.0 - (h - 0.62) / 0.38 * 17.0 }
+    let head = step(0.0 - soft, soft, half - sim.fabs(x - 512.0))
+    c.mix(brass.mul(if x < 512.0 { 1.25 } else { 0.58 }), head)
+}
+
+/// Sparks that drift up from the hem.
+priv fn sparks(x: f32, y: f32) -> scene.V3 {
+    let sum = v(0.0, 0.0, 0.0)
+    for k in 0..34u64 {
+        let n = k.to_f32()
+        let (a, b) = ((n * 0.7549 + 0.31) % 1.0, (n * 0.5698 + 0.17) % 1.0)
+        let (dx, dy) = (x - 190.0 - a * 650.0, y - 300.0 - b * 560.0)
+        // None over the sign, where they would only be specks.
+        let (hx, hy) = (190.0 + a * 650.0, 300.0 + b * 560.0)
+        if sim.fabs(hx - 512.0) < WIDE + 12.0 && hy < 700.0 { continue }
+        let r = 3.5 + scene.noise(n * 2.9, 14.5) * 6.0
+        let d = std.f32.sqrt(dx * dx + dy * dy * 0.6) / r
+        if d < 5.0 { sum = sum.add(v(1.9, 0.62, 0.11).mul(step(1.0, 0.6, d) + bell(d / 1.8) * 0.22)) }
+    }
+    sum
+}
+
+/// The colour at a place in the drawing, in linear light. `soft` is half the width of an edge.
+fn paint(x: f32, y: f32, soft: f32) -> scene.V3 {
+    let c = pole(cloth(pole(dusk(x, y), x, y, false, soft), x, y, soft), x, y, true, soft).add(sparks(x, y))
+    // The corners darken, and light catches the tile's upper rim.
+    let (a, b) = ((x - 512.0) / 560.0, (y - 512.0) / 560.0)
+    let rim = step(-7.0, -2.0, tile(x, y)) * step(700.0, 100.0, y)
+    c.mul(1.0 - 0.42 * step(0.45, 1.2, a * a + b * b)).add(v(0.30, 0.24, 0.18).mul(rim * 0.55))
+}
+
+priv fn encoded(x: f32) -> f32 {
+    // Soft in the brightest parts, so that fire keeps its colour.
+    let t: f32 = if x < 0.6 { x } else { 0.6 + 0.4 * (1.0 - std.f32.exp((0.6 - x) / 0.4)) }
+    if t <= 0.0031308 { t * 12.92 } else { 1.055 * std.f32.pow(t, 1.0 / 2.4) - 0.055 }
+}
+
+/// The icon, `size` pixels square, with a shadow round the tile.
+pub fn draw(size: u32) -> image.Image needs { std.tasks.Tasks } {
+    let n = std.num.max(1024 / size, 3).to_u64()
+    let cell = FULL / (size.to_u64() * n).to_f32()
+    let rows: Vec<u64> = [y for y in 0..size.to_u64()]
+    let lines = std.tasks.par_map_dynamic(rows, 4, { row =>
+        let line: Vec<u8> = Vec.with_capacity<u8>(size.to_u64() * 4)
+        for col in 0..size.to_u64() {
+            let sum = v(0.0, 0.0, 0.0)
+            let solid: f32 = 0.0
+            let shade: f32 = 0.0
+            for j in 0..n * n {
+                let x = ((col * n + j % n).to_f32() + 0.5) * cell
+                let y = ((row * n + j / n).to_f32() + 0.5) * cell
+                if tile(x, y) <= 0.0 {
+                    sum = sum.add(paint(x, y, 1.0))
+                    solid += 1.0
+                } else { shade += 0.30 * step(34.0, -10.0, tile(x, y - 11.0)) }
+            }
+            // The shadow is black, so it adds only to the cover.
+            let c = sum.mul(1.0 / sim.fmax(solid, 1.0))
+            let cover = (solid + shade) / (n * n).to_f32()
+            let part = solid / sim.fmax(solid + shade, 0.001)
+            for q in [c.x, c.y, c.z] { line.push((encoded(q) * part * 255.0 + 0.5).to_u8()) }
+            line.push((cover * 255.0 + 0.5).to_u8())
+        }
+        line
+    })
+    let pixels: Vec<u8> = Vec.with_capacity<u8>(size.to_u64() * size.to_u64() * 4)
+    for line in lines { for b in line { pixels.push(b) } }
+    image.Image { w: size, h: size, pixels: move pixels }
+}
+
+priv fn big_endian(mut out: Vec<u8>, n: u64) { for k in 0..4u32 { out.push((n >> (24 - k * 8) & 255).to_u8()) } }
+
+/// Apple's icon file: a name and a length, then the same for each PNG in it.
+pub fn icns(parts: [(str, Vec<u8>)]) -> Vec<u8> {
+    let total: u64 = 8
+    for p in parts { total += p.1.len() + 8 }
+    let out: Vec<u8> = Vec.with_capacity<u8>(total)
+    for b in std.bytes.of_str("icns") { out.push(b) }
+    big_endian(mut out, total)
+    for p in parts {
+        for b in std.bytes.of_str(p.0) { out.push(b) }
+        big_endian(mut out, p.1.len() + 8)
+        for b in p.1 { out.push(b) }
+    }
+    move out
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, image.Error } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.is_empty() || args.len() > 2 {
+            std.sys.Stdio.eprintln("usage: blood run --release tools.icon.main -- OUT.icns [PREVIEW.png]")
+            return 2
+        }
+        let parts: Vec<(str, Vec<u8>)> = []
+        for k in KINDS { parts.push((k.0, image.png_encode(draw(k.1))?)) }
+        std.sys.Fs.write(args[0], icns(parts))?
+        if args.len() == 2 { std.sys.Fs.write(args[1], parts[parts.len() - 1].1)? }
+    }
+    0
+}

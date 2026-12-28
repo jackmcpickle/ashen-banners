@@ -2,6 +2,13 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.4.0](https://github.com/jackmcpickle/ashen-banners/compare/6c1b73272ac9d6a034f8993583c7aabaff261848..v0.4.0) - 2026-12-28
+#### Features
+- the app has an icon - ([77c0e7a](https://github.com/jackmcpickle/ashen-banners/commit/77c0e7af7541151d8e0529a889b2c0f8c7b89161)) - Jack McNicol, Claude Opus 5.6
+- the pause screen is a clear panel like the shop's, and its settings and buttons can be clicked - ([6c1b732](https://github.com/jackmcpickle/ashen-banners/commit/6c1b73272ac9d6a034f8993583c7aabaff261848)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.3.1](https://github.com/jackmcpickle/ashen-banners/compare/d33b69848c3737a09003b0b32efa6a96ddec0326..v0.3.1) - 2026-12-27
 #### Bug Fixes
 - a tower's health stays on the screen when you stand right under it - ([cdd598d](https://github.com/jackmcpickle/ashen-banners/commit/cdd598ddbe3be166112e67e344da358e13c9ae09)) - Jack McNicol, Claude Opus 5.6

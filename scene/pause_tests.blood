@@ -1,0 +1,53 @@
+/// The pause screen: it fits, its writing never collides, and a click does what it lands on.
+/// `SIZES`, `scale`, `inside` and `apart` live in shop_tests.blood.
+namespace scene
+
+test "the pause screen stays on its panel at every size, and no line runs into another" {
+    let f = plain_fonts()
+    // Real letters are about this wide for their height.
+    for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
+    for size in SIZES {
+        let k = scale(size[0], size[1])
+        let p = pause_frame(size[0], size[1], k)
+        assert inside(p, Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] })
+        for on in [true, false] {
+            let fr = Frame.new()
+            draw_pause(mut fr, f, PauseView { gains: on, muted: !on, music: 10, effects: 10 }, size[0], size[1], k)
+            assert fr.quads.len() > 300
+            // The first quad dims the match behind.
+            let words: Vec<Rect> = []
+            for n in 1..fr.quads.len() {
+                let q = fr.quads[n]
+                let r = Rect { x: q.rect[0], y: q.rect[1], w: q.rect[2], h: q.rect[3] }
+                assert inside(r, p)
+                if q.misc[0] == 1.0 { words.push(r) }
+            }
+            for a in 0..words.len() { for b in 0..a { assert apart(words[a], words[b]) } }
+        }
+        for a in 0..6u64 {
+            assert inside(pause_row(a, size[0], size[1], k), p)
+            for b in 0..a { assert apart(pause_row(a, size[0], size[1], k), pause_row(b, size[0], size[1], k)) }
+        }
+    }
+}
+
+test "a click on the pause screen does what it lands on, and nothing elsewhere" {
+    for size in SIZES {
+        let (sw, sh, k) = (size[0], size[1], scale(size[0], size[1]))
+        let want: [PauseSpot; 4] = [.Sound, .Gains, .Return, .Leave]
+        for n in 0..4u64 {
+            let r = pause_row(n + 2, sw, sh, k)
+            assert pause_spot(r.x + r.w * 0.5, r.y + r.h * 0.5, sw, sh, k) == want[n]
+        }
+        for level in 0..11u32 {
+            for n in 0..2u64 {
+                let b = pause_bar(n, sw, sh, k)
+                let got = pause_spot(b.x + b.w * level.to_f32() * 0.1, b.y + b.h * 0.5, sw, sh, k)
+                assert got == (if n == 0 { PauseSpot.Music { level } } else { PauseSpot.Effects { level } })
+            }
+        }
+        let p = pause_frame(sw, sh, k)
+        assert pause_spot(p.x + 30.0 * k, p.y + 100.0 * k, sw, sh, k) == PauseSpot.None
+        assert pause_spot(p.x - 5.0, p.y - 5.0, sw, sh, k) == PauseSpot.None
+    }
+}

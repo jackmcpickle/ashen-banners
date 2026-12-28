@@ -10,6 +10,7 @@ blood pkg fetch
 blood build --release game.main -o "$app/MacOS/ashen"
 cp assets/*.abm assets/font.txt assets/font.r8 assets/OFL-*.txt "$app/Resources/assets/"
 cp -R assets/ford assets/pass assets/temple assets/tiles "$app/Resources/assets/"
+cp assets/icon.icns "$app/Resources/"
 cat > "$app/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -17,6 +18,7 @@ cat > "$app/Info.plist" <<P
   <key>CFBundleName</key><string>Ashen Banners</string>
   <key>CFBundleIdentifier</key><string>game.ashenbanners.demo</string>
   <key>CFBundleExecutable</key><string>ashen</string>
+  <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>

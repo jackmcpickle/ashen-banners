@@ -305,18 +305,19 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
             .Pause => {
                 stage.follow(w, seat, yaw, pitch, dist, 1.0, false)
                 stage.world(w, seat, 1.0)
-                scene.draw_pause(mut stage.frame, stage.fonts, stage.show_gains, sw, sh, k)
-                volumes.draw(mut stage, sw, sh, k)
-                if input.hit(KEY_G) {
+                let spot: scene.PauseSpot = if input.hit(KEY_LEFT_CLICK) { scene.pause_spot(input.mouse_x, input.mouse_y, sw, sh, k) } else { .None }
+                volumes.click(spot, mut director)
+                scene.draw_pause(mut stage.frame, stage.fonts, volumes.view(stage.show_gains, input.mouse_x, input.mouse_y), sw, sh, k)
+                if input.hit(KEY_G) || spot is .Gains {
                     stage.show_gains = !stage.show_gains
                     director.ui(sound.UI_MOVE)
                 }
-                if input.hit(KEY_ESC) || input.hit(KEY_LEFT_CLICK) {
+                if input.hit(KEY_ESC) || spot is .Return {
                     screen = .Play
                     director.pause(false)
                     Host.grab(1)
                 }
-                if input.hit(KEY_BACK) {
+                if input.hit(KEY_BACK) || spot is .Leave {
                     screen = .Select
                     director.leave()
                 }
@@ -500,8 +501,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         stage.world(w, seat, 1.0)
         if what == "end" { scene.draw_end(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
         else if what == "pause" {
-            scene.draw_pause(mut stage.frame, stage.fonts, stage.show_gains, sw, sh, 1.0)
-            Volumes {}.draw(mut stage, sw, sh, 1.0)
+            scene.draw_pause(mut stage.frame, stage.fonts, Volumes {}.view(stage.show_gains, -1.0, -1.0), sw, sh, 1.0)
         }
         else {
             let learn = env_num("ASHEN_LEARN", 0.0).to_u64().to_u32()
