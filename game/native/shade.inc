@@ -98,7 +98,7 @@ TABLE float4 LOOKS[16] = {
     F4(0.40f, 28.0f, 0.03f, 0.0f), F4(0.22f, 28.0f, 0.03f, 0.0f), F4(0.35f, 28.0f, 0.02f, 0.0f), F4(0.22f, 28.0f, 0.10f, 0.0f),
     F4(0.22f, 40.0f, 0.35f, 0.12f), F4(0.6f, 28.0f, 0.05f, 0.0f), F4(0.30f, 38.0f, 0.0f, 0.0f), F4(0.22f, 28.0f, 0.03f, 0.0f)
 };
-TABLE float2 GLOWS[16] = {
+TABLE float2 SHEENS[16] = {
     F2(0.0f, 0.25f), F2(0.0f, 0.25f), F2(0.0f, 0.25f), F2(0.0f, 0.60f), F2(0.0f, 0.25f), F2(0.0f, 0.25f), F2(0.0f, 0.25f), F2(0.0f, 0.25f),
     F2(0.55f, 0.15f), F2(0.0f, 0.10f), F2(0.45f, 0.60f), F2(0.0f, 0.25f), F2(0.0f, 0.25f), F2(0.3f, 0.25f), F2(0.0f, 0.45f), F2(0.0f, 0.10f)
 };
@@ -109,8 +109,8 @@ FN Look look_of(int kind) {
     k.gloss = LOOKS[i].y;
     k.shine = LOOKS[i].z;
     k.mirror = LOOKS[i].w;
-    k.through = GLOWS[i].x;
-    k.sheen = GLOWS[i].y;
+    k.through = SHEENS[i].x;
+    k.sheen = SHEENS[i].y;
     return k;
 }
 
