@@ -13,6 +13,9 @@ typedef float float4 __attribute__((ext_vector_type(4)));
 OV float4 mk4(float a, float b, float c, float d) { return (float4){a, b, c, d}; }
 OV float4 mk4(float3 a, float d) { return (float4){a.x, a.y, a.z, d}; }
 #define V4(...) mk4(__VA_ARGS__)
+#define TABLE static const
+#define F2(a, b) {(a), (b)}
+#define F4(a, b, c, d) {(a), (b), (c), (d)}
 OV float dot(float2 a, float2 b) { return a.x * b.x + a.y * b.y; }
 OV float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 OV float dot(float4 a, float4 b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }

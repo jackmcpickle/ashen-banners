@@ -1,5 +1,6 @@
 // Shading shared by both hosts: Metal compiles this text at start-up and soft_host.c compiles it
 // as C. So: no preprocessor lines, no C++-only syntax, vectors built with V2/V3/V4 only.
+// A TABLE is a constant array, whose rows are F2 or F4.
 // Each host also defines WORLD (a parameter: the globals), AIR (passing them on) and G (reading them);
 // the texture kinds TEX, DEPTH, SHADOWS and CELLS; tex, depth_at, shadow_tap and cell_at, which
 // sample them; and grain_at, which reads the table of random numbers that ab_grain in common.h fills.
@@ -90,65 +91,26 @@ typedef struct {
 
 FN float brightness(float3 c) { return dot(c, V3(0.2126f, 0.7152f, 0.0722f)); }
 
-// How light plays on each surface.
+// How light plays on each surface: wrap, gloss, shine, mirror, and in the second row through and sheen.
+TABLE float4 LOOKS[16] = {
+    F4(0.22f, 28.0f, 0.10f, 0.0f), F4(0.22f, 28.0f, 0.10f, 0.0f), F4(0.22f, 28.0f, 0.10f, 0.0f), F4(0.35f, 28.0f, 0.02f, 0.0f),
+    F4(0.62f, 11.0f, 0.07f, 0.0f), F4(0.08f, 72.0f, 2.2f, 0.85f), F4(0.22f, 28.0f, 0.05f, 0.0f), F4(0.22f, 22.0f, 0.14f, 0.0f),
+    F4(0.40f, 28.0f, 0.03f, 0.0f), F4(0.22f, 28.0f, 0.03f, 0.0f), F4(0.35f, 28.0f, 0.02f, 0.0f), F4(0.22f, 28.0f, 0.10f, 0.0f),
+    F4(0.22f, 40.0f, 0.35f, 0.12f), F4(0.6f, 28.0f, 0.05f, 0.0f), F4(0.30f, 38.0f, 0.0f, 0.0f), F4(0.22f, 28.0f, 0.03f, 0.0f)
+};
+TABLE float2 GLOWS[16] = {
+    F2(0.0f, 0.25f), F2(0.0f, 0.25f), F2(0.0f, 0.25f), F2(0.0f, 0.60f), F2(0.0f, 0.25f), F2(0.0f, 0.25f), F2(0.0f, 0.25f), F2(0.0f, 0.25f),
+    F2(0.55f, 0.15f), F2(0.0f, 0.10f), F2(0.45f, 0.60f), F2(0.0f, 0.25f), F2(0.0f, 0.25f), F2(0.3f, 0.25f), F2(0.0f, 0.45f), F2(0.0f, 0.10f)
+};
 FN Look look_of(int kind) {
+    int i = kind & 15;
     Look k;
-    k.wrap = 0.22f;
-    k.gloss = 28.0f;
-    k.shine = 0.10f;
-    k.mirror = 0.0f;
-    k.through = 0.0f;
-    k.sheen = 0.25f;
-    if (kind == 3 || kind == 10) {
-        k.wrap = 0.35f;
-        k.shine = 0.02f;
-        k.sheen = 0.60f;
-        k.through = kind == 10 ? 0.45f : 0.0f;
-    }
-    else if (kind == 4) {
-        k.wrap = 0.62f;
-        k.gloss = 11.0f;
-        k.shine = 0.07f;
-    }
-    else if (kind == 5) {
-        k.wrap = 0.08f;
-        k.gloss = 72.0f;
-        k.shine = 2.2f;
-        k.mirror = 0.85f;
-    }
-    else if (kind == 6) {
-        k.shine = 0.05f;
-    }
-    else if (kind == 7) {
-        k.gloss = 22.0f;
-        k.shine = 0.14f;
-    }
-    else if (kind == 8) {
-        k.wrap = 0.40f;
-        k.shine = 0.03f;
-        k.through = 0.55f;
-        k.sheen = 0.15f;
-    }
-    else if (kind == 9 || kind == 15) {
-        k.shine = 0.03f;
-        k.sheen = 0.10f;
-    }
-    else if (kind == 12) {
-        k.gloss = 40.0f;
-        k.shine = 0.35f;
-        k.mirror = 0.12f;
-    }
-    else if (kind == 14) {
-        k.wrap = 0.30f;
-        k.gloss = 38.0f;
-        k.shine = 0.0f;
-        k.sheen = 0.45f;
-    }
-    else if (kind == 13) {
-        k.wrap = 0.6f;
-        k.shine = 0.05f;
-        k.through = 0.3f;
-    }
+    k.wrap = LOOKS[i].x;
+    k.gloss = LOOKS[i].y;
+    k.shine = LOOKS[i].z;
+    k.mirror = LOOKS[i].w;
+    k.through = GLOWS[i].x;
+    k.sheen = GLOWS[i].y;
     return k;
 }
 
