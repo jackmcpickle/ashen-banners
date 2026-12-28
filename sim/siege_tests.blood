@@ -221,3 +221,65 @@ test "a soldier's blow tells less on a tower than a champion's, and an arrow no 
     let by_hero = w.strike(t, blow)
     assert fabs(w.strike(t, Blow { hero: NO_HERO, soldier: true, ..blow }) - by_hero * SOLDIER_SIEGE) < 0.001
 }
+
+/// Runs a quiet match from just before the citadels crumble until it is won. Returns the winner, the seconds past
+/// `KEEP_T`, and how often it was announced.
+priv fn last_minutes(mut w: World) -> (Option<Team>, f32, u64) {
+    for h in mut w.heroes { h.bot = false }
+    w.next_wave = 1.0e6
+    w.time = KEEP_T - 1.0
+    let told: u64 = 0
+    while w.winner is .None && w.time < KEEP_T + KEEP_LASTS + 10.0 {
+        w.step()
+        for e in w.events { if e.what is .Crumble { told += 1 } }
+    }
+    (w.winner, w.time - KEEP_T, told)
+}
+
+test "from the fortieth minute both citadels crumble, and an untouched one is gone within five" {
+    let w = arena(0)
+    w.time = KEEP_T - 10.0
+    let (a, b) = (building(w, .Citadel, .Jade, 0), building(w, .Citadel, .Cinder, 0))
+    let full = w.units[a].hp
+    for _ in 0..300u64 { w.step() }
+    assert w.units[a].hp == full && w.units[b].hp == full
+    let (winner, late, told) = last_minutes(mut w)
+    assert winner is .Some(_) && told == 1
+    assert late > KEEP_LASTS - 2.0 && late < KEEP_LASTS + 2.0
+}
+
+test "the side with fewer towers or a damaged citadel falls first, whichever side it is" {
+    for side in 0..2u64 {
+        let foe: Team = if side == 0 { .Cinder } else { .Jade }
+        let w = arena(0)
+        w.towers[side] = 0xff & ~7u32
+        assert w.keep_rate(side) > w.keep_rate(1 - side) * 1.29
+        let (winner, late, _) = last_minutes(mut w)
+        assert winner == .Some(foe) && fabs(late - KEEP_LASTS / 1.3) < 2.0
+        let w = arena(0)
+        let i = building(w, .Citadel, foe.foe(), 0)
+        w.units[i].hp *= 0.5
+        assert last_minutes(mut w).0 == .Some(foe)
+    }
+}
+
+test "when both citadels would fall at once, kills decide, then learning, then chance, and never the side" {
+    for side in 0..2u64 {
+        let foe: Team = if side == 0 { .Cinder } else { .Jade }
+        let w = arena(0)
+        w.heroes[(1 - side) * 3].kills = 1
+        // Kills count for more than what the other side has learned.
+        w.heroes[side * 3 + 1].level = 9
+        assert last_minutes(mut w).0 == .Some(foe)
+        let w = arena(0)
+        w.heroes[(1 - side) * 3 + 2].xp = 5.0
+        assert last_minutes(mut w).0 == .Some(foe)
+    }
+    let won: [u64; 2] = [0, 0]
+    let w = arena(0)
+    for n in 0..64u64 {
+        w.rng = Rng.new(n * 7919 + 13)
+        won[w.weaker()] += 1
+    }
+    assert won[0] >= 16 && won[1] >= 16
+}

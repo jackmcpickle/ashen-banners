@@ -174,7 +174,7 @@ pub fn Director.listen(mut d: Director, w: sim.World, seat: u64, ears: Ears) {
             .TowerDown => d.ui(if ours { TOWER_LOST } else { TOWER_WON })
             .Secret => { if ours { d.ui(SECRET) } }
             .SealBroken => d.at(SEAL, .World, ears, e.pos, 0.0)
-            .TombOpen => d.at(TOMB, .World, ears, e.pos, 0.0)
+            .TombOpen | .Crumble => d.at(TOMB, .World, ears, e.pos, 0.0)
             .BossDown => d.ui(BOSS_DOWN)
             .Shrine => d.at(SHRINE, who, ears, e.pos, 0.0)
             // Both mouths of the passage speak; the gap lets one through.

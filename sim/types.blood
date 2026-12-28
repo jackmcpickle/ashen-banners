@@ -161,6 +161,8 @@ pub enum What {
     TowerDown, Secret, SealBroken, TombOpen, BossDown, Shrine, Warp, Wave, Bought, Win
     /// `ix` is the item.
     Sold, ItemUsed
+    /// Both citadels begin to crumble.
+    Crumble
     /// What a death really paid `hero`: `value` in gold and `xp`. `ix` is 1 for a champion, a building or a boss.
     Gain
 }

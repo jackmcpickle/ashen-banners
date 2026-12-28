@@ -192,6 +192,50 @@ pub fn World.scalp(w: World, h: u64, team: Team) -> (f32, f32) {
     (240.0 * k, (90.0 + level * 12.0) * k)
 }
 
+/// From this moment both citadels crumble by themselves, so that every match ends. A whole one lasts `KEEP_LASTS` seconds
+/// with all its towers standing, and each tower lost makes it go a tenth of that speed faster.
+pub const KEEP_T: f32 = 2400.0
+pub const KEEP_LASTS: f32 = 300.0
+pub const KEEP_LOSS: f32 = 0.1
+
+/// The part of its whole health that the citadel of side `t` loses in a second once they crumble.
+pub fn World.keep_rate(w: World, t: u64) -> f32 { (1.0 + (8 - w.towers[t].popcount()).to_f32() * KEEP_LOSS) / KEEP_LASTS }
+
+/// Which side falls when both citadels give way in the same step: the one with fewer champions felled, then the one that
+/// has learned less, then either.
+fn World.weaker(mut w: World) -> u64 {
+    let kills: [u32; 2] = [0, 0]
+    let wise: [f32; 2] = [0.0, 0.0]
+    for h in w.heroes {
+        kills[h.team.ix()] += h.kills
+        wise[h.team.ix()] += learned(h.level, h.xp)
+    }
+    if kills[0] != kills[1] { return if kills[0] < kills[1] { 0 } else { 1 } }
+    if wise[0] != wise[1] { return if wise[0] < wise[1] { 0 } else { 1 } }
+    w.rng.next() >> 63
+}
+
+pub fn World.crumble(mut w: World) {
+    if w.time < KEEP_T || !(w.winner is .None) { return }
+    if w.time - DT < KEEP_T { w.emit(Event { what: .Crumble, pos: MID, team: .Wild }) }
+    let keep: [u64; 2] = [MAX_UNITS, MAX_UNITS]
+    for i in 0..MAX_UNITS { if w.units[i].alive && w.units[i].kind is .Citadel && !(w.units[i].act is .Dead) { keep[w.units[i].team.ix()] = i } }
+    // Both lose their share before either falls, or the first looked at would always be the one.
+    let gone: [bool; 2] = [false, false]
+    for t in 0..2u64 {
+        if keep[t] == MAX_UNITS { continue }
+        let i = keep[t]
+        w.units[i].hp -= w.units[i].max_hp * w.keep_rate(t) * DT
+        gone[t] = w.units[i].hp <= 0.0
+    }
+    if !gone[0] && !gone[1] { return }
+    let t = if gone[0] && gone[1] { w.weaker() } else if gone[0] { 0 } else { 1 }
+    let i = keep[t]
+    w.units[i].hp = 0.0
+    let foe = w.units[i].team.foe()
+    w.fell(i, Blow { from: NOBODY, team: foe, origin: w.units[i].pos, damage: 0.0 })
+}
+
 /// Everything that follows from a death: pay, credit, towers, secrets, victory.
 priv fn World.fell(mut w: World, i: u64, b: Blow) {
     let t = w.units[i]

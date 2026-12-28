@@ -320,6 +320,7 @@ test "every event of the match has its sound" {
     assert asks(mut w, sim.Event { what: .Secret, ..e }, SECRET)
     assert asks(mut w, sim.Event { what: .SealBroken, ..e }, SEAL)
     assert asks(mut w, sim.Event { what: .TombOpen, ..e }, TOMB)
+    assert asks(mut w, sim.Event { what: .Crumble, ..e }, TOMB)
     assert asks(mut w, sim.Event { what: .BossDown, ..e }, BOSS_DOWN)
     assert asks(mut w, sim.Event { what: .Shrine, ..e }, SHRINE)
     assert asks(mut w, sim.Event { what: .Warp, ..e }, WARP)

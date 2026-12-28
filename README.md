@@ -56,6 +56,9 @@ easiest near your base and an elite near the river. The number over a beast is i
 above yours, and `!!` means leave it be, or bring a friend. Camps that come back later have grown.
 Soldiers rise with the champions on both sides: every wave is as tough as their average level, and more march in it.
 
+From the 40th minute both citadels crumble by themselves, faster for a side with fewer towers, and none lasts longer
+than five minutes. If both would fall at once, the side with more champions felled wins.
+
 Melee champions dash further than ranged ones and come out of it at a sprint. A tower burns a champion
 harder with every shot in a row, so go in with your troops, and leave its reach when it takes aim at you.
 

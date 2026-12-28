@@ -34,6 +34,7 @@ pub fn listen_news(mut notes: Vec<Note>, w: sim.World, team: sim.Team, seat: u8)
             .TowerDown => "A ${team_name(e.team)} tower has fallen"
             .Secret => if e.team == team && e.hero != sim.NO_HERO { "You have found ${secret_name(e.ix)}" } else if e.team == team { "The cracked wall gives way" } else { "" }
             .SealBroken => if e.value > 0.5 { "A seal is broken. One remains" } else { "" }
+            .Crumble => "Both citadels are crumbling. The one with fewer towers falls faster"
             .TombOpen => "Both seals are broken. The Sleeper stirs in the north-west"
             .BossDown => if e.ix == 0 { "${team_name(e.team)} has felled the Sleeper" } else { "${team_name(e.team)} has slain the Mire Serpent" }
             .HeroDown => {
@@ -296,6 +297,18 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
     let mid = sw * 0.5
     fr.panel(mid - 150.0 * k, 10.0 * k, 300.0 * k, 44.0 * k, NIGHT, 0.62, 7.0 * k, 0.0, 0.0)
     fr.text_mid(f, BODY, clock(w.time), mid, 13.0 * k, 27.0 * k, paint(BONE, 1.0))
+    // What is left of each citadel, once both crumble.
+    if w.time >= sim.KEEP_T {
+        for u in w.units {
+            if !u.alive || !(u.kind is .Citadel) { continue }
+            let jade = u.team is .Jade
+            let x = if jade { mid - 145.0 * k } else { mid + 20.0 * k }
+            let part = 125.0 * k * sim.clampf(u.hp / u.max_hp, 0.0, 1.0)
+            fr.panel(x, 46.0 * k, 125.0 * k, 5.0 * k, NIGHT, 0.95, 2.0 * k, 0.0, 0.0)
+            // Both shrink towards the clock.
+            if part > 0.0 { fr.panel(if jade { x + 125.0 * k - part } else { x }, 46.0 * k, part, 5.0 * k, team_ui(u.team).mul(1.15), 1.0, 2.0 * k, 0.0, 0.4) }
+        }
+    }
     for t in 0..2u64 {
         let team: sim.Team = if t == 0 { .Jade } else { .Cinder }
         let s: f32 = if t == 0 { 0.0 - 1.0 } else { 1.0 }

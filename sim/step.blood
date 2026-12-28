@@ -38,6 +38,7 @@ pub fn World.step(mut w: World) {
     w.step_zones()
     w.move_units()
     w.step_places()
+    w.crumble()
     w.step_spawns()
 }
 
