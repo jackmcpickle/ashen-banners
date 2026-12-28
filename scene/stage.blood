@@ -334,7 +334,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
         if !u.alive || u.act is .Dead { continue }
         let hurt = u.hp < u.max_hp - 1.0
         let hero = u.kind is .Hero
-        let levelled = u.level > 0 && u.pos.dist(here) < 45.0 && !told.contains(u.lane) && (hurt || sim.clear_line(w.map, here, u.pos))
+        let levelled = u.level > 0 && u.pos.dist(here) < 45.0 && !told.contains(u.lane) && sim.clear_line(w.map, here, u.pos)
         // Told as one walks up to it, before a blow is wasted.
         let tower = u.kind is .Tower | .Citadel
         let foe_near = tower && u.team != me.team && w.units[me.unit.ix.to_u64()].pos.dist(u.pos) < GUARD_SHOWN
@@ -355,7 +355,8 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
             if tower { s.frame.panel(q.x - (bw * 0.5 + 3.0) * k, q.y - 3.0 * k, (bw + 6.0) * k, 16.0 * k, v3(0.01, 0.01, 0.015), 0.92, 4.0 * k, 0.0, 0.0) }
             if hero || hurt || foe_near { draw_bar(mut s.frame, q, bw * k, (if tower { 10.0 } else if hero { 7.0 } else { 4.0 }) * k, u.hp / u.max_hp, shield, col) }
             if guard > 0.0 { draw_guard(mut s.frame, s.fonts, sim.v2(q.x, q.y - 3.0 * k), guard, sim.GUARD_T - w.time, k) }
-            if levelled {
+            // One that hangs off the screen tells nobody, and leaves the telling to the next.
+            if levelled && q.x > 0.0 && q.x < sw && q.y > 26.0 * k && q.y < sh {
                 told.push(u.lane)
                 draw_level(mut s.frame, s.fonts, sim.v2(q.x, q.y - 13.0 * k), u.level.to_u32(), me.level, k)
             }
