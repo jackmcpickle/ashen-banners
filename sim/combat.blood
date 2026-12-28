@@ -232,6 +232,8 @@ pub fn World.crumble(mut w: World) {
     let t = if gone[0] && gone[1] { w.weaker() } else if gone[0] { 0 } else { 1 }
     let i = keep[t]
     w.units[i].hp = 0.0
+    // The other stands by a stone, or it would show as fallen too.
+    if gone[1 - t] { w.units[keep[1 - t]].hp = 1.0 }
     let foe = w.units[i].team.foe()
     w.fell(i, Blow { from: NOBODY, team: foe, origin: w.units[i].pos, damage: 0.0 })
 }
