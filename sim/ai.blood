@@ -395,8 +395,8 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     }
     w.heroes[h].plan = if hunting { .Hunt } else { .March }
     if danger { goal = citadel_pos(team) }
-    // Go home to spend a fat purse when nothing is happening.
-    if foe_heroes == 0 && w.errand_ready(h) {
+    // Go home to spend a fat purse when nothing is happening, here or at the tower of this lane.
+    if foe_heroes == 0 && !pressed && w.errand_ready(h) {
         goal = base
         hunting = false
         w.heroes[h].prey = NO_PREY

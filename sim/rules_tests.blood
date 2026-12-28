@@ -496,3 +496,27 @@ test "a late fifth wave waits for the last slot and announces both armies togeth
         }
     }
 }
+
+test "a bot with a full purse goes home to shop, but not while its own tower is struck" {
+    for side in 0..2u64 { for struck in [false, true] {
+        let w = arena(0)
+        let h = side * 3
+        let team = w.heroes[h].team
+        let tower = building(w, .Tower, team, w.heroes[h].lane)
+        // On the road between the tower and home, nearer home, with nobody about.
+        let i = w.heroes[h].unit.ix.to_u64()
+        let home = fountain(team)
+        w.units[i].pos = nearest_open(w.map, w.units[tower].pos.add(home.sub(w.units[tower].pos).mul(0.4)))
+        w.units[i].hp = w.units[i].max_hp
+        w.heroes[h].gold = 1.0e5
+        if struck { w.units[tower].since_hit = 1.0 }
+        w.index()
+        let found: Vec<u64> = []
+        w.think_bot(h, mut found)
+        let walk = w.heroes[h].orders.walk
+        assert walk.len2() > 0.01
+        let there = w.units[tower].pos.sub(w.units[i].pos).norm()
+        assert if struck { walk.dot(there) > 0.5 } else { walk.dot(there) < 0.0 - 0.5 }
+        assert w.errand_ready(h)
+    } }
+}
