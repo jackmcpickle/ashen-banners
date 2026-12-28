@@ -6,7 +6,7 @@ A third-person battlefield brawler on a three-lane map. You are one champion amo
 troops: cut through crowds with light and heavy chains, take the towers, and break the enemy's
 Last Bell to win. Written in [Blood](https://github.com/anomalyco/blood), drawn with Metal.
 
-![Han Lian's Black Rain falls on a bridge](docs/rain.jpg)
+![Han Lian's Black Rain falls where two waves are about to meet](docs/rain.jpg)
 
 | | |
 |---|---|
