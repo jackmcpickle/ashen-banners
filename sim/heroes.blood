@@ -64,9 +64,9 @@ pub fn hero_def(id: u64) -> HeroDef {
     match id {
         0 => HeroDef { hp: 1007.0, regen: 4.5, armor: 34.0, ward: 28.0, power: 45.1, spirit: 44.0, speed: 7.2, poise: 26.0 }
         1 => HeroDef { hp: 1145.0, regen: 5.8, armor: 36.0, ward: 30.0, power: 65.9, spirit: 52.0, speed: 8.2, poise: 16.0 }
-        2 => HeroDef { hp: 1325.0, regen: 5.5, armor: 46.0, ward: 30.0, power: 64.2, spirit: 40.0, speed: 6.5, poise: 42.0 }
+        2 => HeroDef { hp: 1337.0, regen: 5.5, armor: 46.0, ward: 30.0, power: 64.8, spirit: 40.0, speed: 6.5, poise: 42.0 }
         3 => HeroDef { hp: 1047.0, regen: 3.2, armor: 22.0, ward: 34.0, power: 44.0, spirit: 67.9, speed: 7.0, poise: 14.0 }
-        4 => HeroDef { hp: 1345.0, regen: 3.2, armor: 20.0, ward: 24.0, power: 78.4, spirit: 69.3, speed: 7.4, poise: 14.0 }
+        4 => HeroDef { hp: 1337.0, regen: 3.2, armor: 20.0, ward: 24.0, power: 77.9, spirit: 68.9, speed: 7.4, poise: 14.0 }
         _ => HeroDef { hp: 1102.0, regen: 3.8, armor: 26.0, ward: 34.0, power: 49.7, spirit: 56.6, speed: 7.1, poise: 20.0 }
     }
 }
