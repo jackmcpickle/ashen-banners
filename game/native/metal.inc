@@ -169,11 +169,21 @@ static inline float3 lit(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells
 
 fragment float4 solid_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) { return float4(lit(v, a, b, cells, ways, AIR), 1.0f); }
 
-// On its own because a shader that can discard costs the GPU its hidden surface removal.
-fragment float4 fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) {
-    if (v.opacity < screen_door(v.clip.xy)) { discard_fragment(); }
-    return float4(lit(v, a, b, cells, ways, AIR), 1.0f);
+// Fading by the samples of a pixel: a quarter of it at a time, and the screen door only settles what lies between two
+// quarters, so that its pattern is four times fainter.
+struct Thin { float4 color [[color(0)]]; uint mask [[sample_mask]]; };
+static inline uint thinned(Solid v) {
+    int on = int(v.opacity * 4.0f + 1.0f - screen_door(v.clip.xy));
+    if (on <= 0) { discard_fragment(); }
+    return on >= 4 ? 15u : (1u << uint(on)) - 1u;
 }
+
+// On its own because a shader that can discard costs the GPU its hidden surface removal.
+fragment Thin fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) {
+    uint mask = thinned(v);
+    return { float4(lit(v, a, b, cells, ways, AIR), 1.0f), mask };
+}
+
 
 static inline float3 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, TEX paint, TEX bumps, TEX open, WORLD) {
     constexpr sampler s(coord::normalized, filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
@@ -181,16 +191,19 @@ static inline float3 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS c
     float2 tilt = bumps.sample(s, v.uv).xy * 2.0f - 1.0f;
     float3 bent = tilted(n, tilt, dfdx(v.world), dfdy(v.world), dfdx(v.uv), dfdy(v.uv));
     v.finish.x *= open.sample(s, v.uv).x;
-    return shade_surface(v.kind, mossy(v.color * paint.sample(s, v.uv).xyz, v.moss), bent, v.local, v.world, v.misc, v.finish, 0.0f, FOR_PERSON, FOR_PLACE, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, cells, ways, AIR);
+    float4 t = paint.sample(s, v.uv);
+    // Snow lies on the leaves of a far crown and not between them.
+    if (v.kind == 8) { v.finish.x *= 0.45f + 0.55f * t.w; }
+    return shade_surface(v.kind, mossy(v.color * (v.kind == 8 ? crown_color(t) : t.xyz), v.moss), bent, v.local, v.world, v.misc, v.finish, 0.0f, FOR_PERSON, FOR_PLACE, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, cells, ways, AIR);
 }
 
 fragment float4 dressed_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
                           TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) { return float4(dressed(v, a, b, cells, ways, paint, bumps, open, AIR), 1.0f); }
 
-fragment float4 dressed_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
+fragment Thin dressed_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
                                TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) {
-    if (v.opacity < screen_door(v.clip.xy)) { discard_fragment(); }
-    return float4(dressed(v, a, b, cells, ways, paint, bumps, open, AIR), 1.0f);
+    uint mask = thinned(v);
+    return { float4(dressed(v, a, b, cells, ways, paint, bumps, open, AIR), 1.0f), mask };
 }
 
 // Cut-outs. In the shadow maps a hole is a hole; on screen the edge is spread over the samples of a pixel.
@@ -219,10 +232,10 @@ static inline float4 cut(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells
 }
 fragment float4 cut_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
                       TEX paint [[texture(6)]]) { return cut(v, a, b, cells, ways, paint, AIR); }
-fragment float4 cut_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
+fragment Thin cut_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
                            TEX paint [[texture(6)]]) {
-    if (v.opacity < screen_door(v.clip.xy)) { discard_fragment(); }
-    return cut(v, a, b, cells, ways, paint, AIR);
+    uint mask = thinned(v);
+    return { cut(v, a, b, cells, ways, paint, AIR), mask };
 }
 
 // Water and effects go over the finished solids, so they can see how far behind them those lie, and

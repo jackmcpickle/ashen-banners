@@ -368,8 +368,9 @@ static void raster(WORLD, const float *color, const float *misc, const Model *mo
             else if (set) {
                 float4 tilt = painted(&set[AB_NORMAL], uv, step[0], step[1], V4(0.5f, 0.5f, 0, 1));
                 bent = tilted(n, tilt.xy * 2 - 1, b->world - a->world, c->world - a->world, b->uv - a->uv, c->uv - a->uv);
-                col = mossy(col * paint.xyz, a->moss * fa + b->moss * fb + c->moss * fc);
+                col = mossy(col * (a->kind == 8 ? crown_color(paint) : paint.xyz), a->moss * fa + b->moss * fb + c->moss * fc);
                 finish.x *= painted(&set[AB_OPEN], uv, step[0], step[1], V4(1, 1, 1, 1)).x;
+                if (a->kind == 8) finish.x *= 0.45f + 0.55f * paint.w;
             }
             scene.c[k] = V4(shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, !model || ab_is_person((uint32_t)(model - models)), !model || !ab_is_person((uint32_t)(model - models)), meets_sun(a->kind, n, AIR) ? sun_at(&near_map, &far_map, wp, n, is_close(wp, AIR), AIR) : 1, cells, ways, AIR), 1);
         }

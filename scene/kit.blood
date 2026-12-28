@@ -104,7 +104,7 @@ pub fn Frame.put_prop(mut f: Frame, mesh: u64, m: Mat, col: V3, a: f32, glow: f3
 pub fn kit_built(id: u64) -> Vec<Level> {
     let out: Vec<Level> = []
     for level in 0..kit_levels(id).len() {
-        if id >= K_FAR_CROWN && id < K_FAR_CROWN + 5 {
+        if is_far_crown(id) {
             out.push(mass(id))
             continue
         }

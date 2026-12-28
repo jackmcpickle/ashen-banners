@@ -67,6 +67,8 @@ FN float3 mossy(float3 c, float moss) {
 }
 // The colour of a cut-out texel, whose holes are black and darken its edges when blended.
 FN float3 leaf_color(float4 t) { return t.xyz / max(t.w, 0.35f); }
+// The same on a far crown, which has no holes: deeper leaves in the shade show between the front ones.
+FN float3 crown_color(float4 t) { return mix(V3(0.34f, 0.40f, 0.36f), leaf_color(t), clamp(t.w, 0.0f, 1.0f)); }
 FN int surface_of_point(int m) { return m >= 20 ? m - 20 : (m == 0 || m == 2 ? 11 : m); }
 
 // Wind. `q` is the place in the model, in metres from its root, and `p` the place in the world.

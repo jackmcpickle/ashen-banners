@@ -362,10 +362,10 @@ priv fn load_scenery() needs { std.sys.Fs, Host } fails { std.sys.IoError, std.M
                 Host.model(id, level.to_u32(), until[level], verts, idx)
             } else { Host.model(id, level.to_u32(), until[level], made[level].verts, made[level].idx) }
         }
-        if scene.leafy(k) {
+        if scene.leafy(k) || scene.is_far_crown(k) {
             Host.dress(id, (scene.TILE_SET + scene.T_LEAVES).to_u32(), 1.0)
             Host.painted(id)
-            Host.cutout(id)
+            if scene.leafy(k) { Host.cutout(id) }
         }
         if scene.kit_wear(k) is .Some(w) {
             Host.dress(id, (scene.TILE_SET + w.tile).to_u32(), spans)
