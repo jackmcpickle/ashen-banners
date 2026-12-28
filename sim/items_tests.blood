@@ -91,7 +91,13 @@ test "every bot's shopping list can be bought in order" {
             order(mut w, o)
         }
         assert w.heroes[0].build_at.to_u64() == BUILD
-        for s in w.heroes[0].items { assert s == NO_ITEM || !(item_def(s.to_u64()).tier is .Basic) }
+        // Gold never lies idle beside an empty slot.
+        let great: u64 = 0
+        for s in w.heroes[0].items {
+            assert s != NO_ITEM && !(item_def(s.to_u64()).tier is .Basic)
+            if item_def(s.to_u64()).tier is .Great { great += 1 }
+        }
+        assert great == 4 && w.active_item(0) is .Some(_)
         // The last thing on the list was never the one sold to make room.
         assert w.effect(0, item_def(build_of(hero)[BUILD - 1].to_u64()).effect) > 0.0
     }
