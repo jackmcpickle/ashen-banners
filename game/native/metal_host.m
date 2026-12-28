@@ -12,6 +12,7 @@
 #include "common.h"
 
 enum { TEXTURES = 4, FLIGHT = 3, SAMPLES = 4, GLOWS = 8, PIECES = 256 };
+_Static_assert(SAMPLES == 4, "thinned in metal.inc fades by quarters of a pixel");
 
 #define SHADE_SRC(...) #__VA_ARGS__
 static const char *shade_src =

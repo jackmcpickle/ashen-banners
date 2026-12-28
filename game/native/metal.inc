@@ -232,10 +232,13 @@ static inline float4 cut(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells
 }
 fragment float4 cut_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
                       TEX paint [[texture(6)]]) { return cut(v, a, b, cells, ways, paint, AIR); }
-fragment Thin cut_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
+// Its edges are spread over the samples by its alpha already, so its fading goes the same way.
+fragment float4 cut_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
                            TEX paint [[texture(6)]]) {
-    uint mask = thinned(v);
-    return { cut(v, a, b, cells, ways, paint, AIR), mask };
+    float show = v.opacity + (0.5f - screen_door(v.clip.xy)) * 0.25f * saturate(4.0f * (1.0f - v.opacity));
+    if (show <= 0.0f) { discard_fragment(); }
+    float4 c = cut(v, a, b, cells, ways, paint, AIR);
+    return float4(c.xyz, c.w * saturate(show));
 }
 
 // Water and effects go over the finished solids, so they can see how far behind them those lie, and
