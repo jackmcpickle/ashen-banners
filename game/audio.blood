@@ -94,10 +94,27 @@ pub fn Volumes.keys(mut v: Volumes, i: Input, paused: bool, mut d: sound.Directo
     d.ui(sound.UI_MOVE)
 }
 
-/// The line under the pause screen.
-pub fn Volumes.draw(v: Volumes, mut s: scene.Stage, sw: f32, sh: f32, k: f32) {
-    let line = if v.muted { "Sound off        M turns it on" } else { "A D  music ${v.music * 10}%        W S  effects ${v.effects * 10}%        M mutes" }
-    s.frame.text_mid(s.fonts, scene.BODY, line, sw * 0.5, sh * scene.PAUSE_SOUND, 21.0 * k, scene.ink(0.82, 0.76, 0.64))
+/// A click on the pause screen's bars or its sound switch.
+pub fn Volumes.click(mut v: Volumes, spot: scene.PauseSpot, mut d: sound.Director) {
+    match spot {
+        .Music { level } => {
+            v.music = level
+            v.muted = false
+        }
+        .Effects { level } => {
+            v.effects = level
+            v.muted = false
+        }
+        .Sound => { v.muted = !v.muted }
+        _ => { return }
+    }
+    v.tell(mut d)
+    d.ui(sound.UI_MOVE)
+}
+
+/// What the pause screen is to show, with the pointer at (x, y).
+pub fn Volumes.view(v: Volumes, gains: bool, x: f32, y: f32) -> scene.PauseView {
+    scene.PauseView { music: v.music, effects: v.effects, muted: v.muted, gains, x, y }
 }
 
 /// The camera as a pair of ears on the map.

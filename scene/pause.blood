@@ -1,0 +1,146 @@
+/// The pause screen: the controls, the sound and the way out, on a panel like the shop's.
+namespace scene
+
+const PAUSE_W: f32 = 904.0
+const PAUSE_H: f32 = 440.0
+
+/// What can be clicked while paused.
+@derive(Copy, Eq)
+pub enum PauseSpot {
+    None
+    /// A place on the bar, from 0 to 10.
+    Music { level: u32 }
+    Effects { level: u32 }
+    Sound
+    Gains
+    Return
+    Leave
+}
+
+/// What the pause screen shows. The pointer lights up what it is over.
+@derive(Copy)
+pub struct PauseView {
+    music: u32 = 7
+    effects: u32 = 8
+    muted: bool = false
+    gains: bool = true
+    x: f32 = -1.0
+    y: f32 = -1.0
+}
+
+/// Keys, a space between each, and what they do.
+const FIGHT_KEYS: [[str; 2]; 7] = [
+    ["W A S D", "Move"], ["Mouse", "Look around"], ["Wheel", "Zoom"], ["Left_click", "Light attack"]
+    ["Right_click", "Heavy attack"], ["Shift", "Guard"], ["Space", "Dash"]
+]
+const MATCH_KEYS: [[str; 2]; 7] = [
+    ["Q E", "Skills"], ["R", "Fury art"], ["F", "Use your item"], ["1 2 3", "Level up: skill"]
+    ["4 5", "Level up: talent"], ["B", "Shop"], ["Tab", "Scores"]
+]
+
+pub fn pause_frame(sw: f32, sh: f32, k: f32) -> Rect {
+    Rect { x: (sw - PAUSE_W * k) * 0.5, y: (sh - PAUSE_H * k) * 0.5, w: PAUSE_W * k, h: PAUSE_H * k }
+}
+
+/// The settings and buttons, from the top: music, effects, sound, rewards, return, leave.
+pub fn pause_row(n: u64, sw: f32, sh: f32, k: f32) -> Rect {
+    let p = pause_frame(sw, sh, k)
+    let top: [f32; 6] = [92.0, 146.0, 200.0, 242.0, 322.0, 366.0]
+    Rect { x: p.x + 596.0 * k, y: p.y + top[n] * k, w: 280.0 * k, h: (if n < 2 { 50.0 } else { 38.0 }) * k }
+}
+
+/// The bar in a volume's row.
+pub fn pause_bar(n: u64, sw: f32, sh: f32, k: f32) -> Rect {
+    let r = pause_row(n, sw, sh, k)
+    Rect { x: r.x + 10.0 * k, y: r.y + 33.0 * k, w: r.w - 20.0 * k, h: 9.0 * k }
+}
+
+/// What lies under (x, y).
+pub fn pause_spot(x: f32, y: f32, sw: f32, sh: f32, k: f32) -> PauseSpot {
+    for n in 0..6u64 {
+        if !pause_row(n, sw, sh, k).holds(x, y) { continue }
+        let b = pause_bar(n % 2, sw, sh, k)
+        let level = (sim.clampf((x - b.x) / b.w, 0.0, 1.0) * 10.0 + 0.5).to_u32()
+        return match n {
+            0 => .Music { level }, 1 => .Effects { level }, 2 => .Sound, 3 => .Gains, 4 => .Return, _ => .Leave
+        }
+    }
+    .None
+}
+
+/// Draws each of `keys` as a cap. Returns the x after the last one.
+priv fn Frame.caps(mut fr: Frame, f: Fonts, keys: str, x: f32, y: f32, k: f32) -> f32 {
+    let at = x
+    for word in keys.split(" ") {
+        let name = word.replace("_", " ")
+        let wide = f.measure(BODY, name, 16.0 * k)
+        let w = sim.fmax(wide + 12.0 * k, 23.0 * k)
+        fr.panel(at, y, w, 24.0 * k, v3(0.10, 0.088, 0.075), 1.0, 5.0 * k, 0.0, 0.6)
+        fr.panel(at, y, w, 24.0 * k, GOLD, 0.60, 5.0 * k, 1.1 * k, 0.0)
+        fr.text_mid(f, BODY, name, at + w * 0.5, y + 2.5 * k, 16.0 * k, paint(BONE, 1.0))
+        at += w + 4.0 * k
+    }
+    at
+}
+
+priv fn Frame.key_list(mut fr: Frame, f: Fonts, head: str, rows: [[str; 2]; 7], x: f32, y: f32, k: f32) {
+    let _ = fr.text(f, BODY, head, x + 2.0 * k, y, 19.0 * k, paint(GOLD.mul(1.3), 1.0))
+    for n in 0..7u64 {
+        let ry = y + (30.0 + n.to_f32() * 41.0) * k
+        fr.panel(x, ry, 268.0 * k, 37.0 * k, tier_color(.Basic), 0.14, 6.0 * k, 0.0, 0.0)
+        let _ = fr.caps(f, rows[n][0], x + 8.0 * k, ry + 6.5 * k, k)
+        let _ = fr.text(f, BODY, rows[n][1], x + 126.0 * k, ry + 7.0 * k, 19.0 * k, paint(BONE, 1.0))
+    }
+}
+
+pub fn draw_pause(mut fr: Frame, f: Fonts, v: PauseView, sw: f32, sh: f32, k: f32) {
+    let p = pause_frame(sw, sh, k)
+    let over = pause_spot(v.x, v.y, sw, sh, k)
+    fr.panel(0.0, 0.0, sw, sh, NIGHT, 0.50, 0.0, 0.0, 0.0)
+    fr.panel(p.x, p.y, p.w, p.h, NIGHT, 0.95, 9.0 * k, 0.0, 0.0)
+    fr.panel(p.x, p.y, p.w, p.h, GOLD, 0.35, 9.0 * k, 1.2 * k, 0.0)
+    let _ = fr.text(f, TITLE, "Paused", p.x + 20.0 * k, p.y + 8.0 * k, 32.0 * k, paint(BONE, 1.0))
+    fr.key_list(f, "Move and fight", FIGHT_KEYS, p.x + 20.0 * k, p.y + 62.0 * k, k)
+    fr.key_list(f, "Skills and the match", MATCH_KEYS, p.x + 298.0 * k, p.y + 62.0 * k, k)
+    fr.text_mid(f, BODY, "Light, then heavy: each chain length ends in a different finisher", p.x + 293.0 * k, p.y + 393.0 * k, 18.0 * k, paint(GOLD.mul(1.3), 1.0))
+
+    // Settings and the way out, on a darker plate like the shop's chosen thing.
+    let s = pause_row(0, sw, sh, k)
+    fr.panel(s.x - 14.0 * k, p.y + 48.0 * k, 308.0 * k, 370.0 * k, v3(0.035, 0.031, 0.034), 0.95, 7.0 * k, 0.0, 0.0)
+    let _ = fr.text(f, BODY, "Settings", s.x + 2.0 * k, p.y + 62.0 * k, 19.0 * k, paint(GOLD.mul(1.3), 1.0))
+    for n in 0..2u64 {
+        let r = pause_row(n, sw, sh, k)
+        let b = pause_bar(n, sw, sh, k)
+        let level = if n == 0 { v.music } else { v.effects }
+        let lit = match over { .Music { level: _ } => n == 0, .Effects { level: _ } => n == 1, _ => false }
+        fr.panel(r.x, r.y, r.w, r.h, tier_color(.Basic), if lit { 0.34 } else { 0.14 }, 6.0 * k, 0.0, 0.0)
+        let _ = fr.text(f, BODY, if n == 0 { "Music" } else { "Effects" }, r.x + 10.0 * k, r.y + 5.0 * k, 19.0 * k, paint(BONE, 1.0))
+        let _ = fr.caps(f, if n == 0 { "A D" } else { "S W" }, r.x + 76.0 * k, r.y + 4.0 * k, k)
+        fr.text_right(f, BODY, if v.muted { "off" } else { "${level * 10}%" }, r.x + r.w - 10.0 * k, r.y + 5.0 * k, 19.0 * k, paint(if v.muted { DIM.mul(1.6) } else { GOLD.mul(1.4) }, 1.0))
+        let step = b.w / 10.0
+        for c in 0..10u32 {
+            let on = c < level
+            let col = if !on { DIM.mul(0.45) } else if v.muted { DIM } else { GOLD.mul(1.2) }
+            fr.panel(b.x + c.to_f32() * step, b.y, step - 3.0 * k, b.h, col, 1.0, 2.0 * k, 0.0, 0.0)
+        }
+    }
+    let names: [str; 2] = ["Sound", "Kill rewards"]
+    let states: [str; 2] = [if v.muted { "off" } else { "on" }, if v.gains { "shown" } else { "hidden" }]
+    let set: [bool; 2] = [!v.muted, v.gains]
+    let spots: [PauseSpot; 4] = [.Sound, .Gains, .Return, .Leave]
+    for n in 0..2u64 {
+        let r = pause_row(n + 2, sw, sh, k)
+        fr.panel(r.x, r.y, r.w, r.h, tier_color(.Basic), if over == spots[n] { 0.34 } else { 0.14 }, 6.0 * k, 0.0, 0.0)
+        let x = fr.caps(f, if n == 0 { "M" } else { "G" }, r.x + 10.0 * k, r.y + 7.0 * k, k)
+        let _ = fr.text(f, BODY, names[n], x + 6.0 * k, r.y + 7.5 * k, 19.0 * k, paint(BONE, 1.0))
+        fr.text_right(f, BODY, states[n], r.x + r.w - 10.0 * k, r.y + 7.5 * k, 19.0 * k, paint(if set[n] { team_ui(.Jade).mul(1.3) } else { DIM.mul(1.6) }, 1.0))
+    }
+    for n in 0..2u64 {
+        let r = pause_row(n + 4, sw, sh, k)
+        let lit = over == spots[n + 2]
+        let col = if n == 0 { GOLD.mul(0.5) } else { v3(0.17, 0.075, 0.055) }
+        fr.panel(r.x, r.y, r.w, r.h, if lit { col.mul(1.45) } else { col }, 1.0, 6.0 * k, 0.0, 0.5)
+        let x = fr.caps(f, if n == 0 { "Esc" } else { "Backspace" }, r.x + 10.0 * k, r.y + 7.0 * k, k)
+        let _ = fr.text(f, BODY, if n == 0 { "Return to the match" } else { "Leave the match" }, x + 8.0 * k, r.y + 7.5 * k, 19.0 * k, paint(BONE, 1.0))
+    }
+}
