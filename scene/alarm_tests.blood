@@ -171,14 +171,17 @@ test "a whole enemy tower shows its bar nearby, with or without its guard, and o
     }
 }
 
-/// The plates over a camp of two beasts at `a` and `b`, the first of them hurt or not, seen from beside the first camp
-/// with the eyes on it: how many levels are written, and how many bars.
+/// The middle of a court, with open ground all round and walls beyond it.
+const OPEN: sim.V2 = sim.V2 { x: 24.0, y: 24.0 }
+
+/// The plates over a camp of two beasts at `at`, the first of them hurt or not, seen from the court
+/// with the eyes turned to `turn`: how many levels are written, and how many bars.
 priv fn camp_plates(at: [sim.V2; 2], hurt: bool, turn: f32) -> (u64, u64) {
     let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], sim.HEROES)
     for h in 0..sim.HEROES { w.heroes[h].bot = false }
     for c in mut w.camps { c.wait = 1.0e9 }
     let i = w.heroes[0].unit.ix.to_u64()
-    let camp = w.camps[0].pos
+    let camp = OPEN
     w.units[i].pos = camp
     w.units[i].prev = camp
     let count: [u64; 3] = [0, 0, 0]
@@ -202,7 +205,7 @@ priv fn camp_plates(at: [sim.V2; 2], hurt: bool, turn: f32) -> (u64, u64) {
 
 test "a camp's level is told once, by a beast that shows on the screen and stands in plain sight" {
     let map = sim.Map.new()
-    let camp = sim.World.new(5, [0, 1, 2, 3, 4, 5], sim.HEROES).camps[0].pos
+    let camp = OPEN
     // Open ground before the eyes, and a place behind trees or rock not far from it.
     let near: Vec<(sim.V2, f32)> = []
     let hidden: Vec<sim.V2> = []
@@ -210,7 +213,7 @@ test "a camp's level is told once, by a beast that shows on the screen and stand
         let turn = k.to_f32() * sim.TAU / 48.0
         let dir = sim.from_angle(turn)
         if sim.clear_line(map, camp, camp.add(dir.mul(6.0))) { near.push((camp.add(dir.mul(5.0)), turn)) }
-        for far in [10.0f32, 14.0, 18.0] {
+        for far in [14.0f32, 18.0, 22.0, 26.0] {
             let p = camp.add(dir.mul(far))
             if map.fits(p, 0.45) && !sim.clear_line(map, camp, p) { hidden.push(p) }
         }
@@ -218,16 +221,31 @@ test "a camp's level is told once, by a beast that shows on the screen and stand
     assert near.len() > 0 && hidden.len() > 0
     let (seen, turn) = near[0]
     let beside = seen.add(sim.v2(0.5, 0.5))
-    let back = camp.sub(sim.from_angle(turn).mul(4.0))
+    // Behind the eyes, which follow at most 10.5 m back, and just past the left edge of the screen in plain sight.
+    let back = camp.sub(sim.from_angle(turn).mul(16.0))
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], sim.HEROES)
+    let i = w.heroes[0].unit.ix.to_u64()
+    w.units[i].pos = camp
+    w.units[i].prev = camp
+    let s = stage_for(w)
+    s.follow(w, 0, turn, 0.4, 10.5, 1.0, true)
+    assert s.cam.project(lift(back, s.ground.at(back) + 2.0), SW, SH) is .None
+    let edge: Vec<sim.V2> = []
+    for k in 0..240u64 { for far in [5.0f32, 8.0, 11.0, 14.0] {
+        let p = camp.add(sim.from_angle(turn + (k.to_f32() - 120.0) * 0.0131).mul(far))
+        let u = sim.camp_beast(0, 0, 0, p, 0.0)
+        let .Some(q) = s.cam.project(lift(p, s.ground.at(p) + 2.15 * u.size), SW, SH) else { continue }
+        if q.x > -90.0 && q.x < -10.0 && q.y > 60.0 && q.y < SH - 60.0 && sim.clear_line(map, camp, p) { edge.push(p) }
+    } }
+    assert edge.len() > 0
     // Both in sight: one plate.
     assert camp_plates([seen, beside], false, turn).0 == 1
-    // The first behind something, whole or hurt, or behind the eyes, in either order: the other tells.
-    for lost in [hidden[0], back] { for hurt in [false, true] {
+    // One behind something, behind the eyes or off the screen, whole or hurt, tells nothing. In either order the other does.
+    for lost in [hidden[0], back, edge[0]] { for hurt in [false, true] {
+        assert camp_plates([lost, lost], hurt, turn).0 == 0
         assert camp_plates([lost, seen], hurt, turn).0 == 1
         assert camp_plates([seen, lost], hurt, turn).0 == 1
     } }
-    // Neither in sight: none.
-    assert camp_plates([hidden[0], hidden[0]], true, turn).0 == 0
     // A hurt one in sight has its bar besides.
     assert camp_plates([seen, beside], true, turn).1 > camp_plates([seen, beside], false, turn).1
 }
