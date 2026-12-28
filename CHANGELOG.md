@@ -2,6 +2,17 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.6.0](https://github.com/jackmcpickle/ashen-banners/compare/52ee798264857a46d87282aab7d15ad061cc4ec9..v0.6.0) - 2026-12-28
+#### Features
+- a camp shows its level once, and only when you can see it - ([433be0d](https://github.com/jackmcpickle/ashen-banners/commit/433be0d3fabf6cea2c04beace2557158a4934130)) - Jack McNicol, Claude Opus 5.6
+- trees keep their leaves far into the distance, and thin out without a dotted pattern - ([52ee798](https://github.com/jackmcpickle/ashen-banners/commit/52ee798264857a46d87282aab7d15ad061cc4ec9)) - Jack McNicol, Claude Opus 5.6
+#### Bug Fixes
+- a camp's plate never shows through a wall, and one off the screen leaves the telling to the next - ([4b3df87](https://github.com/jackmcpickle/ashen-banners/commit/4b3df8766451a48aa4d495c77e8d16c80b00b476)) - Jack McNicol, Claude Opus 5.6
+#### Performance Improvements
+- look up how each surface takes light instead of working it out - ([0893197](https://github.com/jackmcpickle/ashen-banners/commit/08931977e0302e53593f32f890a38a59ec23b628)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.5.0](https://github.com/jackmcpickle/ashen-banners/compare/b65fefcc261488be026af86485fe1bce6357e82b..v0.5.0) - 2026-12-28
 #### Features
 - a last touch to Bao Tie and Han Lian - ([c48b445](https://github.com/jackmcpickle/ashen-banners/commit/c48b445b95631301a016019bcc6f9f72cd421fc6)) - Jack McNicol, Claude Opus 5.6
