@@ -144,7 +144,7 @@ pub fn draw_gain(mut fr: Frame, f: Fonts, g: Gain, r: Rect, px: f32) {
 }
 
 /// One mark for each rank a skill can reach, bright for those it has.
-priv fn Frame.rank_pips(mut fr: Frame, rank: u8, most: u8, cx: f32, y: f32, k: f32) {
+pub fn Frame.rank_pips(mut fr: Frame, rank: u8, most: u8, cx: f32, y: f32, k: f32) {
     let step = 8.6 * k
     let wide = most.to_f32() * step
     // A plate behind them, or they are lost over snow and sunlit grass.

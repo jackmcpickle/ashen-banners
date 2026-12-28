@@ -6,13 +6,17 @@ test "the pause screen stays on its panel at every size, and no line runs into a
     let f = plain_fonts()
     // Real letters are about this wide for their height.
     for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
+    // Everyone's skills in turn, at a level and an hour of two digits.
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 0)
+    w.time = 1510.0
+    for h in mut w.heroes { h.level = 28 }
     for size in SIZES {
         let k = scale(size[0], size[1])
         let p = pause_frame(size[0], size[1], k)
         assert inside(p, Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] })
-        for on in [true, false] {
+        for hero in 0..6u64 { for on in [true, false] {
             let fr = Frame.new()
-            draw_pause(mut fr, f, PauseView { gains: on, muted: !on, music: 10, effects: 10 }, size[0], size[1], k)
+            draw_pause(mut fr, f, w, hero, PauseView { gains: on, muted: !on, music: 10, effects: 10 }, size[0], size[1], k)
             assert fr.quads.len() > 300
             // The first quad dims the match behind.
             let words: Vec<Rect> = []
@@ -23,7 +27,7 @@ test "the pause screen stays on its panel at every size, and no line runs into a
                 if q.misc[0] == 1.0 { words.push(r) }
             }
             for a in 0..words.len() { for b in 0..a { assert apart(words[a], words[b]) } }
-        }
+        } }
         for a in 0..6u64 {
             assert inside(pause_row(a, size[0], size[1], k), p)
             for b in 0..a { assert apart(pause_row(a, size[0], size[1], k), pause_row(b, size[0], size[1], k)) }
