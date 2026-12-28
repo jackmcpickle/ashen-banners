@@ -170,3 +170,27 @@ test "a whole enemy tower shows its bar nearby, with or without its guard, and o
         assert s.frame.quads.len() < before
     }
 }
+
+test "a camp's level is told once, to whoever can see it" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], sim.HEROES)
+    for h in 0..sim.HEROES { w.heroes[h].bot = false }
+    for c in mut w.camps { c.wait = 1.0e9 }
+    w.settle(0, 0.0)
+    let camp = w.camps[0].pos
+    let i = w.heroes[0].unit.ix.to_u64()
+    let s = stage_for(w)
+    let count: Vec<u64> = []
+    // Beside them, then in the middle of the map, with nothing but the plates changing.
+    for away in [false, true] {
+        w.units[i].pos = if away { sim.MID } else { sim.nearest_open(w.map, camp.add(sim.v2(3.0, 0.0))) }
+        w.units[i].prev = w.units[i].pos
+        s.follow(w, 0, camp.sub(w.units[i].pos).angle(), 0.4, 10.5, 1.0, true)
+        s.frame.clear()
+        s.labels(w, 0, 1.0, SW, SH, 1.0)
+        count.push(s.frame.quads.len())
+    }
+    let one = Frame.new()
+    draw_level(mut one, plain_fonts(), sim.v2(0.0, 0.0), sim.camp_level(0, 0.0), 1, 1.0)
+    let lone = count[0] - count[1]
+    assert lone >= one.quads.len() && lone < one.quads.len() * 2
+}

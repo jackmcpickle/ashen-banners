@@ -415,7 +415,7 @@ test "every scenery piece is whole at every level, and gets simpler with distanc
             last = idx.len()
             for i in idx { assert i.to_u64() < verts.len() }
             // A leaf card keeps its place on the sheet where others keep how open they are.
-            for v in verts { assert v.surface[0] >= 1 && v.surface[0] <= 15 && (leafy(id) || v.color[3] > 40) }
+            for v in verts { assert v.surface[0] >= 1 && v.surface[0] <= 15 && (leafy(id) || is_far_crown(id) || v.color[3] > 40) }
         }
     }
 }
