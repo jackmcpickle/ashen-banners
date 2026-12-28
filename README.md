@@ -6,12 +6,13 @@ A third-person battlefield brawler on a three-lane map. You are one champion amo
 troops: cut through crowds with light and heavy chains, take the towers, and break the enemy's
 Last Bell to win. Written in [Blood](https://github.com/anomalyco/blood), drawn with Metal.
 
-![Han Lian's Black Rain falls where two waves are about to meet](docs/rain.jpg)
+![Shen Yu calls down Toll of Heaven at the bridge](docs/storm.jpg)
 
 | | |
 |---|---|
-| ![Gu Moran burns a crowd of troops with Pyre Walk](docs/pyre.jpg) | ![The champion screen, with Luo Qing chosen](docs/champions.jpg) |
-| ![The shop, open in the middle of a match](docs/shop.jpg) | ![The pause screen, with the controls and settings](docs/pause.jpg) |
+| ![Han Lian's Black Rain falls on the bridge](docs/rain.jpg) | ![Gu Moran's Pyre Walk burns through two armies](docs/pyre.jpg) |
+| ![Bao Tie brings down Falling Mountain](docs/mountain.jpg) | ![The champion screen, with Wei Shan chosen](docs/champions.jpg) |
+| ![The shop, open in the middle of a match](docs/shop.jpg) | ![The pause screen, with the controls, your skills and the settings](docs/pause.jpg) |
 
 ## Play
 
