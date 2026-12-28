@@ -1,0 +1,22 @@
+namespace tools.icon
+
+test "the icon file names each part and counts its bytes" {
+    let parts: Vec<(str, Vec<u8>)> = []
+    parts.push(("ic07", Vec.filled<u8>(300, 7)))
+    parts.push(("ic10", Vec.filled<u8>(5, 9)))
+    let f = icns(parts)
+    assert f.len() == 8 + 8 + 300 + 8 + 5
+    // The length includes the eight bytes of the name and itself: 329, then 308, then 13.
+    assert f[4] == 0 && f[6] == 1 && f[7] == 73
+    assert f[14] == 1 && f[15] == 52 && f[16] == 7
+    assert f[316] == 105 && f[323] == 13 && f[324] == 9
+}
+
+priv fn cover(p: image.Image, x: u64, y: u64) -> u8 { p.pixels[(y * p.w.to_u64() + x) * 4 + 3] }
+
+test "the tile fills the middle and leaves clear corners" {
+    let p = provide { std.tasks.PoolTasks } { draw(32) }
+    assert p.w == 32 && p.pixels.len() == 4096
+    assert cover(p, 16, 16) == 255 && cover(p, 16, 4) == 255 && cover(p, 4, 16) == 255
+    assert cover(p, 0, 0) == 0 && cover(p, 31, 0) == 0
+}
