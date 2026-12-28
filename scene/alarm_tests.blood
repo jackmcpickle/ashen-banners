@@ -174,16 +174,11 @@ test "a whole enemy tower shows its bar nearby, with or without its guard, and o
 /// The middle of a court, with open ground all round and walls beyond it.
 const OPEN: sim.V2 = sim.V2 { x: 24.0, y: 24.0 }
 
-/// The plates over a camp of two beasts at `at`, the first of them hurt or not, seen from the court
-/// with the eyes turned to `turn`: how many levels are written, and how many bars.
-priv fn camp_plates(at: [sim.V2; 2], hurt: bool, turn: f32) -> (u64, u64) {
-    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], sim.HEROES)
-    for h in 0..sim.HEROES { w.heroes[h].bot = false }
-    for c in mut w.camps { c.wait = 1.0e9 }
-    let i = w.heroes[0].unit.ix.to_u64()
-    let camp = OPEN
-    w.units[i].pos = camp
-    w.units[i].prev = camp
+/// The plates over a camp of two beasts at `at`, the first of them hurt or not, seen by seat 0 from where `s` looks:
+/// how many levels are written, and how many bars. The beasts of the call before are gone. The world and the stage are
+/// the caller's, because building them is nearly all the work.
+priv fn camp_plates(mut s: Stage, mut w: sim.World, at: [sim.V2; 2], hurt: bool) -> (u64, u64) {
+    for u in mut w.units { if u.kind.beast() { u.alive = false } }
     let count: [u64; 3] = [0, 0, 0]
     // Nobody, then both, then both without levels: what the levels add, and what the bars do.
     for k in 0..3u64 {
@@ -192,8 +187,6 @@ priv fn camp_plates(at: [sim.V2; 2], hurt: bool, turn: f32) -> (u64, u64) {
             let _ = w.spawn(sim.Unit { hp: if hurt && n == 0 { u.hp * 0.5 } else { u.hp }, ..u })
         } }
         if k == 2 { for u in mut w.units { if u.kind.beast() { u.level = 0 } } }
-        let s = stage_for(w)
-        s.follow(w, 0, turn, 0.4, 10.5, 1.0, true)
         s.frame.clear()
         s.labels(w, 0, 1.0, SW, SH, 1.0)
         count[k] = s.frame.quads.len()
@@ -239,13 +232,13 @@ test "a camp's level is told once, by a beast that shows on the screen and stand
     } }
     assert edge.len() > 0
     // Both in sight: one plate.
-    assert camp_plates([seen, beside], false, turn).0 == 1
+    assert camp_plates(mut s, mut w, [seen, beside], false).0 == 1
     // One behind something, behind the eyes or off the screen, whole or hurt, tells nothing. In either order the other does.
     for lost in [hidden[0], back, edge[0]] { for hurt in [false, true] {
-        assert camp_plates([lost, lost], hurt, turn).0 == 0
-        assert camp_plates([lost, seen], hurt, turn).0 == 1
-        assert camp_plates([seen, lost], hurt, turn).0 == 1
+        assert camp_plates(mut s, mut w, [lost, lost], hurt).0 == 0
+        assert camp_plates(mut s, mut w, [lost, seen], hurt).0 == 1
+        assert camp_plates(mut s, mut w, [seen, lost], hurt).0 == 1
     } }
     // A hurt one in sight has its bar besides.
-    assert camp_plates([seen, beside], true, turn).1 > camp_plates([seen, beside], false, turn).1
+    assert camp_plates(mut s, mut w, [seen, beside], true).1 > camp_plates(mut s, mut w, [seen, beside], false).1
 }
