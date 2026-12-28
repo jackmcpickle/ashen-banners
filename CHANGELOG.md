@@ -2,6 +2,41 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.5.0](https://github.com/jackmcpickle/ashen-banners/compare/b65fefcc261488be026af86485fe1bce6357e82b..v0.5.0) - 2026-12-28
+#### Features
+- a last touch to Bao Tie and Han Lian - ([c48b445](https://github.com/jackmcpickle/ashen-banners/commit/c48b445b95631301a016019bcc6f9f72cd421fc6)) - Jack McNicol, Claude Opus 5.6
+- Gu Moran's Pyre Walk and Bao Tie's Falling Mountain hit less hard - ([84da62b](https://github.com/jackmcpickle/ashen-banners/commit/84da62b993b8de491daaba18d5d17f8ee06b319b)) - Jack McNicol, Claude Opus 5.6
+- champions evened out again, now that everyone fills all six slots - ([60a7c69](https://github.com/jackmcpickle/ashen-banners/commit/60a7c6962ca1fd88fb3140d7302ec0b0bedcb950)) - Jack McNicol, Claude Opus 5.6
+- the other champions go on shopping until all six slots are full - ([1bd9c14](https://github.com/jackmcpickle/ashen-banners/commit/1bd9c14b1544d9c1dd1f943fb53bf5a6ec333034)) - Jack McNicol, Claude Opus 5.6
+- from the 40th minute both citadels crumble, so that every match ends - ([b91eff4](https://github.com/jackmcpickle/ashen-banners/commit/b91eff4f4dc4befb40512d8d76ae3922a74bb6b7)) - Jack McNicol, Claude Opus 5.6
+- the last small steps to even champions on the larger map - ([8937eb8](https://github.com/jackmcpickle/ashen-banners/commit/8937eb838adb263fa5fa1f8952583fd808171799)) - Jack McNicol, Claude Opus 5.6
+- the six champions are more evenly matched on the larger map - ([94540e9](https://github.com/jackmcpickle/ashen-banners/commit/94540e96036f026d4238dce0977f98637f5ce8ce)) - Jack McNicol, Claude Opus 5.6
+- champions rebalanced for longer lives and tougher soldiers - ([6a7e8f9](https://github.com/jackmcpickle/ashen-banners/commit/6a7e8f93623e84d24535215dae9f8e89bada77cb)) - Jack McNicol, Claude Opus 5.6
+- soldiers keep up with the champions, and more of them march as levels rise - ([f891cec](https://github.com/jackmcpickle/ashen-banners/commit/f891cec0c6cc89798a10708c680a878bc8d7306c)) - Jack McNicol, Claude Opus 5.6
+- camps are tougher, now that skills land between blows - ([8cf1a34](https://github.com/jackmcpickle/ashen-banners/commit/8cf1a34330d408b8063a297b53483dafe53db62f)) - Jack McNicol, Claude Opus 5.6
+- an outer tower shows how much its guard still stops, and for how long - ([a2258e6](https://github.com/jackmcpickle/ashen-banners/commit/a2258e696eef86fd08ce661ba8d9ba359cf29075)) - Jack McNicol, Claude Opus 5.6
+- the hard camps pay what they cost, and long matches come to a head sooner - ([742e0ba](https://github.com/jackmcpickle/ashen-banners/commit/742e0ba2ea9f99687f5812df779dd8d839ead2b3)) - Jack McNicol, Claude Opus 5.6
+- camps are worth their level, and both sides meet the same ones - ([27aa885](https://github.com/jackmcpickle/ashen-banners/commit/27aa885961a9c306cd18e89bbd5df4051b7d5853)) - Jack McNicol, Claude Opus 5.6
+- beasts show their level, with a warning when they are too strong for you - ([460a849](https://github.com/jackmcpickle/ashen-banners/commit/460a8497030e37cdb677d8d01682b4beaa27c5fb)) - Jack McNicol, Claude Opus 5.6
+- a wave drives off a new champion, and skills climb further from a gentler start - ([2e4718d](https://github.com/jackmcpickle/ashen-banners/commit/2e4718d1e275517ae234f4c22db931ee2a68e809)) - Jack McNicol, Claude Opus 5.6
+- light blows stagger troops only once a champion has grown, and felling a stronger champion pays more - ([060203e](https://github.com/jackmcpickle/ashen-banners/commit/060203eadbcdc0c04d0b0bf7dcbb97716bea8cfb)) - Jack McNicol, Claude Opus 5.6
+- outer towers start behind a guard that wears off by the tenth minute - ([6c98c23](https://github.com/jackmcpickle/ashen-banners/commit/6c98c23ac241aff346d13c9f5a81ab5cb61e7298)) - Jack McNicol, Claude Opus 5.6
+- champions grow to level 30, from a harder start, and camps come in five tiers - ([4ae34a6](https://github.com/jackmcpickle/ashen-banners/commit/4ae34a6e0aaa0f81f685dc25b06dcd338dc598f5)) - Jack McNicol, Claude Opus 5.6
+- the battlefield is twice as large, with five camps beside each side lane - ([81da9c3](https://github.com/jackmcpickle/ashen-banners/commit/81da9c30f2c0916d1676209cb82a69617336f091)) - Jack McNicol, Claude Opus 5.6
+#### Bug Fixes
+- the other champions defend a tower under attack before they go shopping - ([a8f5640](https://github.com/jackmcpickle/ashen-banners/commit/a8f564081bac0595616eae0abe60241d52e74a3d)) - Jack McNicol, Claude Opus 5.6
+- the winner's citadel doesn't show as fallen after an exact tie - ([48a2791](https://github.com/jackmcpickle/ashen-banners/commit/48a279184a7d746765345040c0e9273a297812a3)) - Jack McNicol, Claude Opus 5.6
+- a dash drops an earlier skill even when a cooling one is pressed with it - ([7262813](https://github.com/jackmcpickle/ashen-banners/commit/7262813fa1aa14d739a594796de9dcd79f138d69)) - Jack McNicol, Claude Opus 5.6
+- a dash drops the skill that was pressed before it - ([5660af2](https://github.com/jackmcpickle/ashen-banners/commit/5660af28f0477f0278c990662727e78d3a1e88ed)) - Jack McNicol, Claude Opus 5.6
+- a tower's health stays on the screen when you stand right under it - ([b6e791a](https://github.com/jackmcpickle/ashen-banners/commit/b6e791a1369a89d64603bf7e1d3f33a973b99538)) - Jack McNicol, Claude Opus 5.6
+- skills and the dash answer while you attack - ([7571610](https://github.com/jackmcpickle/ashen-banners/commit/7571610e22862fe2ce3d06d6faf01da7554a2a27)) - Jack McNicol, Claude Opus 5.6
+- hunters keep clear of every tower near them, not just the last one found - ([4cb04c6](https://github.com/jackmcpickle/ashen-banners/commit/4cb04c6441c8b29fea38e0a8fa483e7d31746714)) - Jack McNicol, Claude Opus 5.6
+- soldiers and champions slip round a tower instead of pressing against it - ([d808357](https://github.com/jackmcpickle/ashen-banners/commit/d808357ca92f8ff3c35dd3451654f03faa491b01)) - Jack McNicol, Claude Opus 5.6
+#### Performance Improvements
+- bound map construction and resolve collisions in bucket order - ([032e379](https://github.com/jackmcpickle/ashen-banners/commit/032e3798541bce9e50d492a3e646ec37a155a045)) - Jack McNicol
+
+- - -
+
 ## [v0.4.0](https://github.com/jackmcpickle/ashen-banners/compare/6c1b73272ac9d6a034f8993583c7aabaff261848..v0.4.0) - 2026-12-28
 #### Features
 - the app has an icon - ([77c0e7a](https://github.com/jackmcpickle/ashen-banners/commit/77c0e7af7541151d8e0529a889b2c0f8c7b89161)) - Jack McNicol, Claude Opus 5.6
