@@ -1,8 +1,17 @@
+<img src="docs/icon.png" width="128" alt="">
+
 # Ashen Banners
 
 A third-person battlefield brawler on a three-lane map. You are one champion among hosts of marching
 troops: cut through crowds with light and heavy chains, take the towers, and break the enemy's
 Last Bell to win. Written in [Blood](https://github.com/anomalyco/blood), drawn with Metal.
+
+![Han Lian's Black Rain falls on a bridge](docs/rain.jpg)
+
+| | |
+|---|---|
+| ![Gu Moran burns a crowd of troops with Pyre Walk](docs/pyre.jpg) | ![The champion screen, with Luo Qing chosen](docs/champions.jpg) |
+| ![The shop, open in the middle of a match](docs/shop.jpg) | ![The pause screen, with the controls and settings](docs/pause.jpg) |
 
 ## Play
 
@@ -40,7 +49,7 @@ needed. `mise run verify` type-checks and lints; `mise run test` runs the tests.
 | F | use the item that has a key |
 | B | the shop: browse anywhere, trade at your fountain or while fallen |
 | Tab / Esc | scores / pause; Backspace there leaves the match |
-| M | sound off and on; the pause screen sets music and effects |
+| M | sound off and on; the pause screen sets music and effects, by key or by click |
 | G | on the pause screen: show or hide what each kill earns you |
 
 In the shop, point at things to read about them; click to choose and click again to trade. Arrows, 1 to 6
@@ -81,8 +90,9 @@ harder with every shot in a row, so go in with your troops, and leave its reach 
 | `scene/` | turns a match into meshes, animation, effects and HUD |
 | `sound/` | makes every effect and all the music as samples, and decides what a match should sound like |
 | `game/` | the program, and the native host in `game/native` (Metal on macOS, a software renderer for captures on Linux) |
-| `tools/` | the sculptor of every model, the picture gate, contact sheets, the font baker, and build and test scripts |
+| `tools/` | the sculptor of every model, the picture gate, contact sheets, the font baker, the icon, and build and test scripts |
 | `assets/` | what the sculptor and the font baker made. The game only loads it |
+| `docs/` | the pictures in this file: screenshots taken with `ASHEN_SHOT`, and the icon |
 
 ### Assets
 
@@ -96,6 +106,7 @@ Everything is made by the project's own code. After changing a sculpture, make i
 | `wolf`, `bandit`, `clay`, `serpent` | `blood run --release tools.sculpt.beast.main -- bake wolf assets/wolf.abm` |
 | `sleeper.abm` | `blood run --release tools.sculpt.sleeper.main -- bake assets/sleeper.abm` |
 | `font.r8`, `font.txt` | `blood run --release tools.font.main -- assets`, after changing a font or the character set |
+| `icon.icns` | `blood run --release tools.icon.main -- assets/icon.icns`. The README's `docs/icon.png` is its 256 pixel picture |
 
 A champion takes some minutes. `tools/sculpt/README.md` tells how to sculpt one.
 
