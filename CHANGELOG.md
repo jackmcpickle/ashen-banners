@@ -2,6 +2,13 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.8.0](https://github.com/jackmcpickle/ashen-banners/compare/5b23b97ac4209a95dce0c9da1dfb75c10f86632b..v0.8.0) - 2026-12-29
+#### Features
+- keep a diary of your last five matches in one file, with every order you gave - ([fc181b2](https://github.com/jackmcpickle/ashen-banners/commit/fc181b23e22d5bcdfd1c6a1fd3a4b3470bab5e13)) - Amp, jack@mcpickle.com.au
+- cross the map by portal and spring, call your allies, buy your way back, temper great works, and walk through the woods - ([a889010](https://github.com/jackmcpickle/ashen-banners/commit/a889010cea18a398f829fccfa2692709d891fe93)) - Amp, jack@mcpickle.com.au
+
+- - -
+
 ## [v0.7.0](https://github.com/jackmcpickle/ashen-banners/compare/730eed8a93e8bf89c4c8b247502c2e7deca4ee9a..v0.7.0) - 2026-12-28
 #### Features
 - the pause screen shows your own skills and their ranks, is easier to read, and puts the way back first - ([730eed8](https://github.com/jackmcpickle/ashen-banners/commit/730eed8a93e8bf89c4c8b247502c2e7deca4ee9a)) - Jack McNicol, Claude Opus 5.6
