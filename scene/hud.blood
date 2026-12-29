@@ -410,47 +410,6 @@ pub fn draw_end(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
     fr.text_mid(f, BODY, "The Last Bell of the ${team_name(t.foe())} broke at ${clock(w.time)}.   Return to choose again", sw * 0.5, sh - 40.0 * k, 21.0 * k, paint(BONE, 1.0))
 }
 
-pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, sw: f32, sh: f32, k: f32) {
-    let x = 58.0 * k
-    let glow = hero_glow(id)
-    let _ = fr.text(f, TITLE, "Ashen Banners", x, 34.0 * k, 58.0 * k, Ink { col: BONE, a: 1.0, edge: 0.9 })
-    let _ = fr.text(f, BODY, "Three roads, two hosts, and what sleeps between them", x + 3.0 * k, 98.0 * k, 21.0 * k, paint(GOLD.mul(1.3), 1.0))
-
-    let y = 196.0 * k
-    fr.panel(x - 18.0 * k, y - 14.0 * k, 400.0 * k, 388.0 * k, NIGHT, 0.66, 9.0 * k, 0.0, 0.0)
-    let _ = fr.text(f, TITLE, sim.hero_name(id), x, y - 4.0 * k, 44.0 * k, paint(glow.mix(BONE, 0.45), 1.0))
-    let _ = fr.text(f, BODY, "${sim.hero_title(id)}  -  ${sim.hero_weapon(id)}", x + 2.0 * k, y + 45.0 * k, 20.0 * k, paint(BONE, 0.85))
-    let d = sim.hero_def(id)
-    let stats: [str; 4] = ["Health", "Might", "Spirit", "Speed"]
-    let part: [f32; 4] = [d.hp / 1500.0, d.power / 76.0, d.spirit / 72.0, (d.speed - 5.0) / 3.4]
-    for n in 0..4u64 {
-        let sy = y + (82.0 + n.to_f32() * 24.0) * k
-        let _ = fr.text(f, BODY, stats[n], x + 2.0 * k, sy, 18.0 * k, paint(DIM.mul(1.8), 1.0))
-        fr.panel(x + 74.0 * k, sy + 8.0 * k, 270.0 * k, 7.0 * k, v3(0.06, 0.055, 0.05), 1.0, 3.0 * k, 0.0, 0.0)
-        fr.panel(x + 74.0 * k, sy + 8.0 * k, 270.0 * k * sim.clampf(part[n], 0.05, 1.0), 7.0 * k, glow.mul(0.8), 1.0, 3.0 * k, 0.0, 0.4)
-    }
-    for at in 0..sim.SKILLS {
-        let n = SKILL_ORDER[at]
-        let sy = y + (192.0 + at.to_f32() * 44.0) * k
-        fr.dial(x + 16.0 * k, sy + 16.0 * k, 15.0 * k, 1.0, if n == 2 { 0.0 } else { 0.86 }, if n == 2 { glow.mul(0.4) } else { GOLD }, 1.0)
-        fr.text_mid(f, BODY, SKILL_KEYS[n], x + 16.0 * k, sy + 4.0 * k, 20.0 * k, paint(BONE, 1.0))
-        let _ = fr.text(f, BODY, sim.skill_name(id, n + 1), x + 42.0 * k, sy - 3.0 * k, 20.0 * k, paint(BONE, 1.0))
-        let _ = fr.text(f, BODY, skill_blurb(id, n + 1), x + 42.0 * k, sy + 17.0 * k, 16.0 * k, paint(DIM.mul(1.7), 1.0))
-    }
-
-    let by = sh - 118.0 * k
-    for n in 0..6u64 {
-        let cx = sw * 0.5 + (n.to_f32() - 2.5) * 176.0 * k
-        let on = n == id
-        fr.panel(cx - 82.0 * k, by, 164.0 * k, 46.0 * k, if on { hero_glow(n).mul(0.22) } else { NIGHT }, if on { 0.92 } else { 0.62 }, 6.0 * k, 0.0, 0.0)
-        if on { fr.panel(cx - 82.0 * k, by, 164.0 * k, 46.0 * k, hero_glow(n), 1.0, 6.0 * k, 1.6 * k, 0.0) }
-        fr.text_mid(f, TITLE, sim.hero_name(n), cx, by + 8.0 * k, 21.0 * k, paint(if on { BONE } else { DIM.mul(1.5) }, 1.0))
-    }
-    fr.text_mid(f, BODY, "A and D to choose     T to change side     Return or click to march", sw * 0.5, sh - 52.0 * k, 21.0 * k, paint(BONE, 0.9))
-    fr.text_right(f, BODY, "Fighting for", sw - 58.0 * k, 44.0 * k, 18.0 * k, paint(DIM.mul(1.8), 1.0))
-    fr.text_right(f, TITLE, team_name(team), sw - 58.0 * k, 62.0 * k, 32.0 * k, paint(team_ui(team).mul(1.2), 1.0))
-}
-
 pub fn skill_blurb(id: u64, n: u64) -> str {
     match id * sim.SKILLS + n {
         1 => "Drags everyone near into your reach", 2 => "Charge through a line, throwing it aside", 3 => "A long, steerable whirl of the glaive"

@@ -1,0 +1,243 @@
+/// The title screen: it fits, the pointer does what it seems to, every skill has a picture of its own, and a skill on
+/// show ends and leaves nothing behind. `SIZES`, `scale`, `inside` and `apart` live in shop_tests.blood; `plain_fonts`,
+/// `stage_for`, `drawable`, `SW` and `SH` in scene_tests.blood.
+namespace scene
+
+priv fn select_spots(sw: f32, sh: f32, k: f32) -> Vec<Rect> {
+    let out: Vec<Rect> = [select_right(sw, k), select_march(sw, k), select_side(sw, k)]
+    for at in 0..sim.SKILLS { out.push(select_skill(at, k)) }
+    for id in 0..sim.HEROES { out.push(select_champion(id, sw, sh, k)) }
+    out
+}
+
+test "the title screen fits at every size, and nothing on it overlaps" {
+    for size in SIZES {
+        let k = scale(size[0], size[1])
+        let all = Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] }
+        let spots = select_spots(size[0], size[1], k)
+        assert inside(select_left(k), all) && apart(select_left(k), select_right(size[0], k)) && apart(select_left(k), select_side(size[0], k))
+        for a in 0..spots.len() {
+            assert inside(spots[a], all)
+            for b in 0..a { assert apart(spots[a], spots[b]) }
+        }
+        for at in 0..sim.SKILLS { assert inside(select_skill(at, k), select_left(k)) }
+        for id in 0..sim.HEROES { assert apart(select_champion(id, size[0], size[1], k), select_left(k)) }
+    }
+}
+
+test "no line on the title screen runs into another or off its panel" {
+    let f = plain_fonts()
+    // Real letters are about this wide for their height.
+    for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
+    for id in 0..sim.HEROES {
+        let fr = Frame.new()
+        draw_select(mut fr, f, id, .Cinder, SelectView { asked: 2 }, 1.0, SW, SH, 1.0)
+        let words: Vec<Rect> = []
+        for q in fr.quads {
+            let r = Rect { x: q.rect[0], y: q.rect[1], w: q.rect[2], h: q.rect[3] }
+            assert inside(r, Rect { x: 0.0, y: 0.0, w: SW, h: SH })
+            // The letter of a key lies on the icon's edge, beside nothing else.
+            if q.misc[0] == 1.0 { words.push(r) }
+        }
+        for a in 0..words.len() { for b in 0..a { assert apart(words[a], words[b]) } }
+    }
+}
+
+priv fn point_at(r: Rect) -> SelectInput { SelectInput { x: r.x + 6.0, y: r.y + 6.0 } }
+priv fn poke(mut v: SelectView, i: SelectInput, dt: f32) -> SelectSpot { v.steer(i, 0, SW, SH, 1.0, dt) }
+
+test "a skill is shown while the pointer rests on it, and not when it only passes" {
+    let v = SelectView {}
+    // A pointer that lay there from the start does nothing.
+    for _ in 0..30u64 { let _ = poke(mut v, point_at(select_skill(1, 1.0)), 0.02) }
+    assert v.skill() == 0
+    let _ = poke(mut v, SelectInput { x: 640.0, y: 300.0 }, 0.02)
+    let _ = poke(mut v, point_at(select_skill(2, 1.0)), 0.02)
+    assert v.skill() == 0
+    for _ in 0..10u64 { let _ = poke(mut v, point_at(select_skill(2, 1.0)), 0.02) }
+    assert v.skill() == sim.QUICK
+    let _ = poke(mut v, SelectInput { x: 640.0, y: 300.0 }, 0.02)
+    assert v.skill() == 0
+}
+
+test "a click marches only on the button, and chooses a champion, a side or a skill where it says so" {
+    let v = SelectView {}
+    for at in 0..sim.SKILLS {
+        let i = SelectInput { click: true, ..point_at(select_skill(at, 1.0)) }
+        assert poke(mut v, i, 0.01) == .Skill { n: SKILL_ORDER[at].to_u8() + 1 } && v.skill().to_u64() == SKILL_ORDER[at] + 1
+    }
+    for id in 0..sim.HEROES { assert poke(mut v, SelectInput { click: true, ..point_at(select_champion(id, SW, SH, 1.0)) }, 0.01) == .Champion { id } }
+    assert poke(mut v, SelectInput { click: true, ..point_at(select_side(SW, 1.0)) }, 0.01) is .Side
+    assert poke(mut v, SelectInput { click: true, x: 660.0, y: 300.0 }, 0.01) is .None
+    assert poke(mut v, point_at(select_march(SW, 1.0)), 0.01) is .None
+    assert poke(mut v, SelectInput { click: true, ..point_at(select_march(SW, 1.0)) }, 0.01) is .March
+}
+
+test "a skill's key shows it once, and the pointer takes over" {
+    let v = SelectView {}
+    let away = SelectInput { x: 640.0, y: 300.0 }
+    let _ = v.steer(SelectInput { skill: 3, ..away }, 4, SW, SH, 1.0, 0.02)
+    for _ in 0..50u64 { let _ = v.steer(away, 4, SW, SH, 1.0, 0.02) }
+    assert v.skill() == 3
+    // It has been seen through.
+    let _ = v.steer(away, 5, SW, SH, 1.0, 0.02)
+    assert v.skill() == 0
+    let _ = v.steer(SelectInput { skill: 3, ..away }, 5, SW, SH, 1.0, 0.02)
+    for _ in 0..10u64 { let _ = v.steer(point_at(select_skill(0, 1.0)), 5, SW, SH, 1.0, 0.02) }
+    assert v.skill() == 1
+}
+
+test "every skill has an icon of its own, which keeps to its round tile" {
+    let seen: Vec<u64> = []
+    for id in 0..sim.HEROES { for n in 1..sim.SKILLS + 1 {
+        let fr = Frame.new()
+        fr.skill_icon(id, n, 200.0, 200.0, 50.0, 1.0)
+        // The two tiles under the picture don't tell skills apart.
+        assert fr.quads.len() > 12 && fr.quads.len() < 420
+        let sum: u64 = fr.quads.len()
+        for k in 2..fr.quads.len() {
+            let q = fr.quads[k]
+            let mid = sim.v2(q.rect[0] + q.rect[2] * 0.5 - 200.0, q.rect[1] + q.rect[3] * 0.5 - 200.0)
+            assert mid.length() + (if q.misc[0] == 2.0 { q.rect[2] * 0.5 } else { 0.0 }) < 50.5
+            sum = (sum * 31 + (q.rect[0] * 8.0 + q.rect[1] * 57.0 + q.rect[2] * 131.0).to_u64()) % 1000000007
+        }
+        assert !seen.contains(sum)
+        seen.push(sum)
+        // Dim ones are the same picture with less light.
+        let dim = Frame.new()
+        dim.skill_icon(id, n, 200.0, 200.0, 50.0, 0.4)
+        assert dim.quads.len() == fr.quads.len() && dim.quads[0].color[0] < fr.quads[0].color[0]
+    } }
+}
+
+test "what is said of a branch is what its talents give" {
+    for id in 0..sim.HEROES { for b in 0..sim.BRANCHES {
+        let says = branch_blurb(id, b).lower()
+        let sum = sim.ItemDef { price: 0.0 }
+        let has: Vec<sim.Effect> = []
+        for d in 0..sim.DEPTH {
+            let t = sim.talent_def(id, b * sim.DEPTH + d)
+            has.push(t.effect)
+            sum.hp += t.hp
+            sum.regen += t.regen
+            sum.armor += t.armor
+            sum.ward += t.ward
+            sum.power += t.power
+            sum.spirit += t.spirit
+            sum.speed += t.speed
+        }
+        assert says.contains("thorns") == has.contains(.Thorns) && says.contains("critical") == has.contains(.Crit)
+        assert says.contains("burns") == has.contains(.Burn) && says.contains("healing for allies") == has.contains(.Mend)
+        assert !says.contains("reach") || has.contains(.Reach)
+        assert !says.contains("life from blows") || has.contains(.Leech)
+        assert !says.contains("quicker skills") || has.contains(.Haste)
+        assert !says.contains("dashes") || has.contains(.Dash)
+        assert (!says.contains("health") || sum.hp > 0.0) && (!says.contains("armour") || sum.armor > 0.0) && (!says.contains("ward") || sum.ward > 0.0)
+        assert (!says.contains("attack") || sum.power > 0.0) && (!says.contains("spirit") || sum.spirit > 0.0) && (!says.contains("speed") || sum.speed > 0.0)
+        assert !says.contains("healing") || sum.regen > 0.0 || has.contains(.Mend)
+    } }
+}
+
+test "a champion on show never jumps while they can be seen, and neither does the camera" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let d = Demo.new()
+    d.reset(4, .Jade)
+    d.settle(s.ground)
+    // An arrow shot on the spot twice, a leap back, and then nothing more.
+    let wants: [u8; 4] = [4, 2, 1, 0]
+    for part in 0..4u64 { for _ in 0..200u64 {
+        d.want(4, .Jade, wants[part])
+        let (was, view) = (d.w.units[d.me()], d.view)
+        d.advance(s.ground, sim.DT)
+        let now = d.w.units[d.me()]
+        // One call may take two steps of the sim.
+        if d.body > 0.2 { assert now.pos.dist(was.pos) < 0.8 && sim.fabs(sim.wrap_angle(now.facing - was.facing)) < 0.2 }
+        for k in 0..7u64 { assert sim.fabs(d.view[k] - view[k]) < 0.8 }
+    } }
+    assert !d.busy()
+}
+
+/// Seconds until it has shown one more skill, or 20 if it never does. `far` is how far the champion got from home.
+priv fn see_through(mut d: Demo, g: Ground, mut far: f32) -> f32 {
+    let before = d.shown
+    let t: f32 = 0.0
+    while d.shown == before && t < 20.0 {
+        d.advance(g, 0.05)
+        far = sim.fmax(far, d.w.units[d.me()].pos.dist(heart_of(d.side is .Jade)))
+        t += 0.05
+    }
+    t
+}
+
+priv fn others(d: Demo) -> u64 {
+    let n: u64 = 0
+    for u in d.w.units { if u.alive && u.hero != 0 { n += 1 } }
+    n
+}
+
+test "every skill is shown to its end, near enough to see, and leaves the champion as they stood" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let d = Demo.new()
+    for id in 0..sim.HEROES { for n in 1..sim.SKILLS.to_u8() + 1 {
+        let side: sim.Team = if (id + n.to_u64()) % 2 == 0 { .Jade } else { .Cinder }
+        let far: f32 = 0.0
+        d.want(id, side, n)
+        let t = see_through(mut d, s.ground, mut far)
+        assert t > 0.8 && t < 6.5 && far < 11.0
+        // It goes on for as long as it's asked for, and then stops.
+        for _ in 0..16u64 { d.advance(s.ground, 0.05) }
+        assert d.part is .Ready | .Play && d.skill == n
+        d.want(id, side, 0)
+        for _ in 0..200u64 { if d.busy() { d.advance(s.ground, 0.05) } }
+        assert !d.busy() && others(d) == 0 && d.w.shots.is_empty() && d.w.zones.is_empty()
+        assert d.w.units[d.me()].pos.dist(heart_of(side is .Jade)) < 0.01 && d.w.units[d.me()].act is .Idle
+    } }
+    for _ in 0..40u64 { d.advance(s.ground, 0.05) }
+    let home = portrait_view(1.95 * hero_size(d.id))
+    for k in 0..7u64 { assert sim.fabs(d.view[k] - home[k]) < 0.05 }
+    assert d.open == 1.0 && d.body == 1.0
+}
+
+test "a skill that nobody watches any more is framed as before, and soon over" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let d = Demo.new()
+    // Toll of Heaven, with its storm on the ground and the bell already rung.
+    d.want(3, .Jade, 3)
+    for _ in 0..44u64 { d.advance(s.ground, 0.05) }
+    assert d.w.zones.len() == 1 && !(d.w.units[d.me()].act is .Skill)
+    let framed = d.wanted_view()
+    d.want(3, .Jade, 0)
+    for _ in 0..4u64 {
+        d.advance(s.ground, 0.05)
+        let now = d.wanted_view()
+        for k in 0..7u64 { assert now[k] == framed[k] }
+    }
+    for _ in 0..30u64 { d.advance(s.ground, 0.05) }
+    assert !d.busy() && d.w.zones.is_empty()
+}
+
+test "another champion or side ends what was on show, and the match hears nothing of it" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let d = Demo.new()
+    let dice = w.rng.clone()
+    let (tick, thrown) = (w.tick, dice.next())
+    d.want(3, .Jade, 3)
+    for _ in 0..40u64 { d.advance(s.ground, 0.05) }
+    assert d.w.zones.len() == 1 && others(d) == 5
+    s.showcase(w, d)
+    s.frame.seal()
+    assert drawable(s.frame) && s.frame.fx.len() > 10
+    d.want(3, .Cinder, 0)
+    assert !d.busy() && others(d) == 0 && d.w.zones.is_empty() && d.fx.sparks.is_empty() && d.w.heroes[0].team is .Cinder
+    d.want(3, .Cinder, 1)
+    d.advance(s.ground, 0.05)
+    d.want(4, .Cinder, 1)
+    assert d.busy() && d.id == 4 && d.w.units[d.me()].pos.dist(heart_of(false)) < 0.01
+    // Nothing of it is in the stage or the match.
+    assert s.fx.sparks.is_empty() && s.fx.popups.is_empty() && s.notes.is_empty()
+    assert w.tick == tick && w.rng.next() == thrown && w.shots.is_empty() && w.zones.is_empty()
+}

@@ -57,6 +57,9 @@ Use `mise run test:dev` for the development build used in CI, or `blood test -k 
 | M | sound off and on; the pause screen sets music and effects, by key or by click |
 | G | on the pause screen: show or hide what each kill earns you |
 
+On the champion screen, point at a skill or press its key to see it cast, click a name to choose a champion, and click
+March or press Return to begin.
+
 In the shop, point at things to read about them; click to choose and click again to trade. Arrows, 1 to 6
 and Return do the same, and W A S D still walks. There are 22 items and six slots. Basics stack,
 everything else is one to a champion, only one item with a key can be carried, and selling returns half.

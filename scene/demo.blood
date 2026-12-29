@@ -1,0 +1,345 @@
+/// A champion's skills, shown on the title screen: a small world of its own, in which they cast one skill at a time at
+/// a few soldiers who stand still for it. Nothing in it reaches the match that follows.
+namespace scene
+
+/// Who is watching what.
+@derive(Copy, Eq)
+enum Part {
+    /// Standing, with nothing going on.
+    Rest
+    /// Turning to face the soldiers, while the camera draws back.
+    Ready
+    Play
+    /// It is over: soldiers fade, and so does a champion who has to go back to where they began.
+    Settle
+}
+
+const READY_T: f32 = 0.55
+const SETTLE_T: f32 = 0.60
+/// Ground spells are shown for this long at most.
+const ZONE_SHOWN: f32 = 3.2
+/// At rest they stand turned a little aside from the camera.
+const ASIDE: f32 = 0.12
+/// How quickly the camera follows: it is there in about 4 divided by this many seconds.
+const SWAY: f32 = 6.0
+
+/// Where the camera is, about the champion's place: the way to it, how far off and how high; where it looks; its angle.
+priv fn portrait_view(tall: f32) -> [f32; 7] {
+    let (eye, aim) = portrait_spots(tall)
+    [std.f32.atan2(eye.z, eye.x), sim.v2(eye.x, eye.z).length(), eye.y, aim.x, aim.y, aim.z, PORTRAIT_FOV]
+}
+
+pub struct Demo {
+    w: sim.World
+    fx: Effects
+    cast: Cast
+    troops: Vec<TroopMark>
+    id: u64 = 0
+    side: sim.Team = sim.Team.Jade
+    /// The skill asked for, by its number, or 0, and the one last begun: that is seen through though nobody asks any more.
+    skill: u8 = 0
+    doing: u8 = 1
+    part: Part = Part.Rest
+    /// How long this part has lasted, and the whole of it.
+    t: f32 = 0.0
+    time: f32 = 0.0
+    debt: f32 = 0.0
+    /// How many skills have been shown to the end.
+    shown: u64 = 0
+    /// How much of the soldiers and of the champion there is to see.
+    crowd: f32 = 0.0
+    body: f32 = 1.0
+    /// How much of the talents to show: they make room for a skill.
+    open: f32 = 1.0
+    /// The camera now, and how fast each part of it moves.
+    view: [f32; 7]
+    drift: [f32; 7] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+}
+
+pub fn Demo.new() -> Demo {
+    let w = sim.World.new(1, [0, 1, 2, 3, 4, 5], 0)
+    for u in mut w.units { if u.hero != 0 { u.alive = false } }
+    for h in 1..sim.HEROES {
+        w.heroes[h].bot = false
+        w.heroes[h].respawn = 1.0e9
+    }
+    for c in mut w.camps { c.wait = 1.0e9 }
+    w.next_wave = 1.0e9
+    let d = Demo { w: move w, fx: Effects.new(), cast: Cast.new(), troops: Vec.filled<TroopMark>(sim.MAX_UNITS, TroopMark {}), view: portrait_view(1.95 * hero_size(0)) }
+    d.stand(0, .Jade)
+    d
+}
+
+fn Demo.me(d: Demo) -> u64 { d.w.heroes[0].unit.ix.to_u64() }
+
+/// Which way champions on show look: out over the court, with the bell behind them.
+priv fn Demo.face(d: Demo) -> f32 { back_of(d.side is .Jade) + sim.PI }
+
+/// Puts this champion in the middle of their court, at rest, with nobody else about.
+priv fn Demo.stand(mut d: Demo, id: u64, side: sim.Team) {
+    let i = d.me()
+    if id != d.id || side != d.side || d.w.units[i].pos.dist(heart_of(side is .Jade)) > 0.4 {
+        d.cast = Cast.new()
+        d.body = 0.0
+        d.w.units[i].facing = back_of(side is .Jade) + sim.PI + ASIDE
+    }
+    d.id = id
+    d.side = side
+    d.w.heroes[0].id = id.to_u8()
+    d.w.heroes[0].team = side
+    d.w.heroes[0].orders = sim.Orders {}
+    d.w.refresh_hero(0)
+    d.w.units[i].team = side
+    d.w.units[i].pos = heart_of(side is .Jade)
+    d.w.units[i].prev = d.w.units[i].pos
+    d.w.units[i].vel = sim.v2(0.0, 0.0)
+    d.w.units[i].push = sim.v2(0.0, 0.0)
+    d.w.units[i].hp = d.w.units[i].max_hp
+    d.w.units[i].shield_t = 0.0
+    d.w.act(i, .Idle, 0, 0.0)
+    for u in mut d.w.units { if u.hero != 0 { u.alive = false } }
+    d.w.shots.clear()
+    d.w.zones.clear()
+    d.w.events.clear()
+    d.w.time = 0.0
+}
+
+/// Starts over with nothing left of what was shown before.
+pub fn Demo.reset(mut d: Demo, id: u64, side: sim.Team) {
+    d.stand(id, side)
+    d.fx = Effects.new()
+    d.skill = 0
+    d.part = .Rest
+    d.t = 0.0
+    d.crowd = 0.0
+}
+
+/// Asks for a skill of this champion to be shown, over and over for as long as it's asked for; 0 for none.
+pub fn Demo.want(mut d: Demo, id: u64, side: sim.Team, skill: u8) {
+    if id != d.id || side != d.side { d.reset(id, side) }
+    if skill == d.skill || (skill == 0 && !(d.part is .Ready)) {
+        // One already under way is seen through.
+        if skill == 0 { d.skill = 0 }
+        return
+    }
+    d.reset(id, side)
+    if skill > 0 { d.begin(skill) }
+}
+
+/// Whether anything but the champion at rest is on show.
+pub fn Demo.busy(d: Demo) -> bool { !(d.part is .Rest) }
+
+/// The skill as cast here.
+priv fn Demo.move_now(d: Demo) -> sim.Move { sim.skill_move(d.id, d.doing) }
+
+/// A long spin carries the champion along, so here it runs in a circle.
+priv fn roams(m: sim.Move) -> bool { m.dur > 1.2 && m.hits > 1 && m.shape is .Ring | .Arc }
+/// What strikes all round is watched from the front. The rest goes across the picture, so that its reach can be seen.
+priv fn frontal(m: sim.Move) -> bool { !roams(m) && (m.shape is .Ring | .Ward || (m.shape is .Zone && m.lead < 1.0)) }
+
+/// How far from where they stand the skill has anything to show.
+priv fn span_of(m: sim.Move) -> f32 {
+    match m.shape {
+        .Rush => sim.fabs(m.lunge) * m.dur * 0.8 + m.range
+        .Shots => sim.fmin(m.range, 11.0)
+        .Zone => m.lead + m.range
+        .Ward => 2.0
+        _ => m.range
+    }
+}
+
+/// Which way the skill is aimed. One that carries them backward is aimed the other way, to come toward the open side.
+priv fn Demo.aim_of(d: Demo, m: sim.Move) -> f32 {
+    if frontal(m) { return d.face() + ASIDE }
+    d.face() + (if m.shape is .Rush && m.lunge < 0.0 { 0.0 - 1.35 } else { 1.35 })
+}
+
+/// Where the soldiers stand, from the champion, for a skill aimed at `aim`.
+priv fn targets(m: sim.Move, aim: f32) -> Vec<sim.V2> {
+    let out: Vec<sim.V2> = []
+    match m.shape {
+        .Ward => {}
+        .Ring => for k in 0..5u64 { out.push(sim.from_angle(aim + 0.62 + k.to_f32() * sim.TAU / 5.0).mul(sim.clampf(m.range * 0.62, 2.6, 5.2))) }
+        .Arc => for k in 0..4u64 { out.push(sim.from_angle(aim + (k.to_f32() - 1.5) * m.arc * 0.42).mul(sim.clampf(m.range * 0.72, 2.6, 6.4) + (k % 2).to_f32() * 0.8)) }
+        .Rush => for k in 0..3u64 {
+            let far: f32 = if m.lunge < 0.0 { 2.0 } else { 3.0 + k.to_f32() * 2.0 }
+            out.push(sim.from_angle(aim).mul(far).add(sim.from_angle(aim + sim.PI * 0.5).mul((k.to_f32() - 1.0) * (if m.lunge < 0.0 { 1.0 } else { 0.7 }))))
+        }
+        .Shots => for k in 0..5u64 {
+            if m.count > 1 { out.push(sim.from_angle(aim + (k.to_f32() - 2.0) * m.arc * 0.5).mul(6.5 + (k % 2).to_f32())) }
+            else if k < 3 { out.push(sim.from_angle(aim).mul(4.5 + k.to_f32() * 2.4)) }
+        }
+        .Zone => for k in 0..5u64 { out.push(sim.from_angle(aim).mul(m.lead).add(sim.from_angle(aim + 0.4 + k.to_f32() * sim.TAU / 5.0).mul(sim.fmin(m.range * 0.55, 4.0)))) }
+    }
+    out
+}
+
+priv fn Demo.begin(mut d: Demo, skill: u8) {
+    d.skill = skill
+    d.doing = skill
+    d.part = .Ready
+    d.t = 0.0
+    let m = sim.skill_move(d.id, skill)
+    let home = heart_of(d.side is .Jade)
+    for p in targets(m, d.aim_of(m)) {
+        let _ = d.w.spawn(sim.Unit {
+            kind: .Spear, team: d.side.foe(), pos: home.add(p), facing: p.angle() + sim.PI, hp: 1.0e6, max_hp: 1.0e6, max_poise: 6.0,
+            // They neither walk nor strike.
+            speed: 0.0, reach: -9.0,
+        })
+    }
+}
+
+/// Goes at once to where things come to rest, for a still picture.
+pub fn Demo.settle(mut d: Demo, g: Ground) {
+    d.body = 1.0
+    d.view = portrait_view(1.95 * hero_size(d.id))
+    d.drift = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    d.tick(g)
+    d.debt = sim.DT
+}
+
+/// Plays on until `since` seconds after the skill was cast.
+pub fn Demo.run_to(mut d: Demo, g: Ground, since: f32) {
+    while !(d.part is .Play) { d.tick(g) }
+    while d.part is .Play && d.t < since { d.tick(g) }
+}
+
+/// Moves everything on by `dt` seconds.
+pub fn Demo.advance(mut d: Demo, g: Ground, dt: f32) {
+    d.debt = sim.fmin(d.debt + dt, 0.1)
+    while d.debt >= sim.DT {
+        d.debt -= sim.DT
+        d.tick(g)
+    }
+}
+
+priv fn Demo.tick(mut d: Demo, g: Ground) {
+    d.t += sim.DT
+    d.time += sim.DT
+    let i = d.me()
+    let m = d.move_now()
+    let aim = d.aim_of(m)
+    d.w.heroes[0].orders = sim.Orders { aim }
+    match d.part {
+        .Rest => { d.w.units[i].facing = sim.turn_toward(d.w.units[i].facing, d.face() + ASIDE, 5.0 * sim.DT) }
+        .Ready => {
+            d.w.units[i].facing = sim.turn_toward(d.w.units[i].facing, aim, 5.0 * sim.DT)
+            if d.t >= READY_T {
+                d.w.heroes[0].cool = [0.0, 0.0, 0.0, 0.0]
+                d.w.heroes[0].fury = 100.0
+                d.w.heroes[0].orders.skill = d.skill
+                d.part = .Play
+                d.t = 0.0
+            }
+        }
+        .Play => {
+            // Once round, to end where it began.
+            if roams(m) && d.w.units[i].act is .Skill { d.w.heroes[0].orders.walk = sim.from_angle(aim - d.t / m.dur * sim.TAU) }
+            if d.t > m.dur + (if d.skill == 0 { 0.0 } else { sim.fmin(m.life, ZONE_SHOWN) }) { for z in mut d.w.zones { z.life = sim.fmin(z.life, 0.4) } }
+            if d.t > m.dur + (if m.shape is .Ward { 1.6 } else { 0.4 }) && !(d.w.units[i].act is .Skill) && d.w.shots.is_empty() && d.w.zones.is_empty() {
+                d.part = .Settle
+                d.t = 0.0
+                d.shown += 1
+            }
+        }
+        .Settle => {
+            if d.skill == 0 && !(d.w.units[i].act is .Skill) { d.w.units[i].facing = sim.turn_toward(d.w.units[i].facing, d.face() + ASIDE, 5.0 * sim.DT) }
+            if d.t >= SETTLE_T {
+            let next = d.skill
+            let (id, side) = (d.id, d.side)
+            d.stand(id, side)
+            d.part = .Rest
+            d.t = 0.0
+            if next > 0 { d.begin(next) }
+            }
+        }
+    }
+    let away = d.w.units[i].pos.dist(heart_of(d.side is .Jade)) > 0.4
+    if d.part is .Settle {
+        d.crowd = sim.fmax(d.crowd - sim.DT * 5.0, 0.0)
+        if away && d.t > SETTLE_T - 0.25 { d.body = sim.fmax(d.body - sim.DT * 5.0, 0.0) }
+        if d.w.units[i].shield_t > 0.0 { d.w.units[i].shield_t = 0.0 }
+    } else {
+        d.crowd = if d.part is .Rest { 0.0 } else { sim.fmin(d.crowd + sim.DT * 4.0, 1.0) }
+        d.body = sim.fmin(d.body + sim.DT * 6.0, 1.0)
+    }
+    if !(d.part is .Rest) {
+        d.w.step()
+        d.fx.listen(d.w, g, 0)
+    }
+    d.fx.step(g, sim.DT)
+    for k in 0..sim.MAX_UNITS { if d.w.units[k].alive && d.w.units[k].kind.troop() { d.troops[k].step(d.w.units[k], sim.DT) } }
+    let u = d.w.units[i]
+    d.cast.step(0, d.id, u, d.w.move_of(u), Mat.at(lift(u.pos, g.at(u.pos) + u.z)).rot_y(u.facing), d.time, sim.DT)
+    let calm = d.part is .Rest || (d.part is .Settle && d.skill == 0)
+    d.open = sim.clampf(d.open + (if calm { 4.0 } else { 0.0 - 6.0 }) * sim.DT, 0.0, 1.0)
+    let want = d.wanted_view()
+    for k in 0..7u64 {
+        d.drift[k] += ((want[k] - d.view[k]) * SWAY * SWAY - d.drift[k] * SWAY * 2.0) * sim.DT
+        d.view[k] += d.drift[k] * sim.DT
+    }
+}
+
+/// Where the camera should be, in the champion's own terms: forward, up and to their left.
+fn Demo.wanted_view(d: Demo) -> [f32; 7] {
+    if d.part is .Rest || (d.part is .Settle && d.skill == 0) { return portrait_view(1.95 * hero_size(d.id)) }
+    let m = d.move_now()
+    let span = span_of(m)
+    let u = d.w.units[d.me()]
+    // Half of any way they go is followed.
+    let gone = u.pos.sub(heart_of(d.side is .Jade)).mul(0.5)
+    // Whoever is carried backward leaves the soldiers behind, and both should be seen.
+    let ahead = if frontal(m) || roams(m) || m.lunge < 0.0 { sim.v2(0.0, 0.0) } else { sim.from_angle(d.aim_of(m)).mul(span * 0.30) }
+    let look = gone.add(ahead)
+    let face = sim.from_angle(d.face())
+    let (f, l) = (look.dot(face), look.x * face.y - look.y * face.x)
+    let far = sim.clampf(6.5 + span * 0.72, 8.0, 14.5)
+    // The panel takes the left of the picture, so the middle of things belongs right of its middle.
+    let aside = far * 0.17
+    [0.0, far + f, far * 0.42 + 1.0, f, 0.9, l + aside, 0.72]
+}
+
+/// The champion on show on the title screen, standing in the court of their side.
+pub fn Stage.showcase(mut s: Stage, w: sim.World, d: Demo) {
+    let jade = d.side is .Jade
+    // In the middle of the court, with the bell behind.
+    let spot = heart_of(jade)
+    let at = lift(spot, s.ground.at(spot))
+    let fwd = lift(sim.from_angle(d.face()), 0.0)
+    let alpha = d.debt / sim.DT
+    s.portrait(at, fwd, 1.95 * hero_size(d.id), d.view)
+    s.dt = 0.0
+    s.last = s.time
+    // Units of the match other than buildings stay out of the picture.
+    s.frame.put(M_TERRAIN, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
+    s.frame.put(M_RANGE, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
+    s.scenery()
+    mist(mut s.frame, s.cam, s.time)
+    // The camera draws back past the towers at the gate, so they aren't there while it does.
+    for u in w.units { if u.alive && (d.open == 1.0 || u.kind is .Citadel || u.pos.dist(spot) > 18.0) && u.kind is .Tower | .Citadel { draw_unit(mut s.frame, w, u, Mat.at(lift(u.pos, s.ground.at(u.pos))).rot_y(u.facing), s.time) } }
+
+    let marks: Vec<u64> = []
+    s.frame.marks_now(mut marks)
+    for i in 0..sim.MAX_UNITS {
+        let u = d.w.units[i]
+        if !u.alive || !u.kind.troop() { continue }
+        let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
+        let h = s.ground.at(p)
+        draw_troop(mut s.frame, d.troops[i], u, i, Mat.at(lift(p, h + u.z)).rot_y(u.facing), d.time, alpha, sim.clampf(u.flash * 5.0, 0.0, 1.0) * 0.30)
+        if d.crowd > 0.5 { shade(mut s.frame, lift(p, h + 0.07), u.radius * 1.9) }
+    }
+    if d.crowd < 1.0 { thin(mut s.frame, marks, d.crowd) }
+
+    let u = d.w.units[d.me()]
+    let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
+    let foot = lift(p, s.ground.at(p))
+    let base = Mat.at(foot.add(v3(0.0, u.z, 0.0))).rot_y(u.facing)
+    s.frame.rim = if jade { 1.0 } else { 2.0 }
+    d.cast.draw(mut s.frame, 0, d.id, base, team_color(d.side), alpha, d.body, 0.0)
+    s.frame.rim = 0.0
+    foot_ring(mut s.frame, foot.add(v3(0.0, 0.06, 0.0)), 1.2, hero_glow(d.id), 0.45 * d.body)
+    if u.shield_t > 0.0 && u.shield > 0.0 { if d.id == 2 { stonehide(mut s.frame, foot, d.time, 1.0) } else { ward(mut s.frame, foot, d.time) } }
+    draw_shots(mut s.frame, d.w, s.ground, s.cam, alpha, d.fx.magic)
+    d.fx.draw(mut s.frame, s.ground, s.cam)
+}

@@ -2,10 +2,12 @@
 ///
 /// Environment, for captures and tests:
 ///   ASHEN_SHOT=file   draw one frame to a file, then exit
-///   ASHEN_SCREEN      select, play (default), shop, talents, board, pause, end, or crowd (a bare road)
+///   ASHEN_SCREEN      select, play (default), shop, talents, board, pause, end, or crowd (a bare road),
+///                     or skills (every skill's icon)
 ///   ASHEN_CROWD=n     adds n stand-ins for champions and soldiers, to weigh what a crowd costs to draw
 ///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then, or how long the title has shown
 ///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..4 casts that skill just before
+///   ASHEN_FURY=1..4 with the select screen shows the champion's demonstration of that skill, ASHEN_SINCE after the cast
 ///   ASHEN_ALL=1       all six champions stand together and cast that skill at the same moment
 ///   ASHEN_SINCE=secs  how long before (0.75), to look at any moment of it
 ///   ASHEN_YAW, ASHEN_PITCH and ASHEN_DIST place the camera; ASHEN_X and ASHEN_Y (metres) move your champion first
@@ -182,6 +184,11 @@ priv fn choose_talent(mut w: sim.World, seat: u64, what: u8, mut diary: Diary) {
     diary.events_since(w, first)
 }
 
+/// And as the title screen does.
+priv fn select_input(i: Input) -> scene.SelectInput {
+    scene.SelectInput { x: i.mouse_x, y: i.mouse_y, click: i.hit(KEY_LEFT_CLICK), skill: skill_key(i) }
+}
+
 /// And as the talent screen reads it: the letters of three rows of the keyboard, one for each branch.
 priv fn talent_input(i: Input) -> scene.TalentInput {
     let keys: [u64; 15] = [KEY_Q, KEY_W, KEY_E, KEY_R, KEY_T, KEY_A, KEY_S, KEY_D, KEY_F, KEY_G, KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B]
@@ -227,6 +234,9 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
     }
     let screen: Screen = .Select
     let stood: u64 = 0
+    let demo = scene.Demo.new()
+    let choice = scene.SelectView {}
+    demo.reset(id, side)
     let director = sound.Director.new(seed)
     let volumes = Volumes { muted: std.sys.Env.var("ASHEN_MUTE") is .Some(_) }
     volumes.tell(mut director)
@@ -267,14 +277,22 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
         volumes.keys(input, screen is .Pause, mut director)
         match screen {
             .Select => {
+                let picked = choice.steer(select_input(input), demo.shown, sw, sh, k, dt)
+                let was = id
                 if input.hit(KEY_D | KEY_RIGHT) { id = (id + 1) % 6 }
                 if input.hit(KEY_A | KEY_LEFT) { id = (id + 5) % 6 }
-                if input.hit(KEY_T) { side = side.foe() }
-                if input.hit(KEY_D | KEY_A | KEY_T) { director.ui(sound.UI_MOVE) }
+                if picked is .Champion { id: n } { id = n }
+                if input.hit(KEY_T) || picked is .Side { side = side.foe() }
+                if id != was { choice.asked = 0 }
+                if id != was || input.hit(KEY_T) || picked is .Side { director.ui(sound.UI_MOVE) }
                 if input.hit(KEY_ESC) { return }
-                stage.showcase(w, id, side)
-                scene.draw_select(mut stage.frame, stage.fonts, id, side, sw, sh, k)
-                if input.hit(KEY_RETURN) || input.hit(KEY_LEFT_CLICK) || input.hit(KEY_SPACE) {
+                demo.want(id, side, choice.skill())
+                demo.advance(stage.ground, dt)
+                stage.showcase(w, demo)
+                scene.draw_select(mut stage.frame, stage.fonts, id, side, choice, demo.open, sw, sh, k)
+                if input.hit(KEY_RETURN | KEY_SPACE) || picked is .March {
+                    demo.reset(id, side)
+                    choice = scene.SelectView {}
                     seed = std.perf.now_ns()
                     let dealt = deal(id, side, seed)
                     seat = dealt.1
@@ -553,10 +571,32 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
     }
     if what == "crowd" {
         stage.parade(env_num("ASHEN_DIST", 9.0).to_f32())
+    } else if what == "skills" {
+        // Every skill's icon, large, as on a screen, and as in the match.
+        let demo = scene.Demo.new()
+        demo.reset(id, side)
+        demo.settle(stage.ground)
+        stage.showcase(w, demo)
+        stage.frame.panel(0.0, 0.0, sw, sh, scene.NIGHT, 0.9, 0.0, 0.0, 0.0)
+        for h in 0..sim.HEROES { for n in 0..sim.SKILLS {
+            let x = (h * 2 + n % 2).to_f32() * 106.0 + 56.0
+            let y = (n / 2).to_f32() * 340.0 + 80.0
+            stage.frame.skill_icon(h, n + 1, x, y, 48.0, 1.0)
+            stage.frame.skill_icon(h, n + 1, x - 20.0, y + 90.0, 24.0, 1.0)
+            stage.frame.skill_icon(h, n + 1, x + 24.0, y + 90.0, 16.0, 1.0)
+            stage.frame.skill_icon(h, n + 1, x, y + 150.0, 24.0, 0.35)
+        } }
     } else if what == "select" {
         stage.time = env_num("ASHEN_AT", 3.0).to_f32()
-        stage.showcase(w, id, side)
-        scene.draw_select(mut stage.frame, stage.fonts, id, side, sw, sh, 1.0)
+        let demo = scene.Demo.new()
+        demo.time = stage.time
+        demo.reset(id, side)
+        demo.settle(stage.ground)
+        // The skill plays from the cast to the wanted moment of it.
+        demo.want(id, side, cast)
+        if cast > 0 { demo.run_to(stage.ground, since) }
+        stage.showcase(w, demo)
+        scene.draw_select(mut stage.frame, stage.fonts, id, side, scene.SelectView { asked: cast }, demo.open, sw, sh, 1.0)
     } else {
         while (w.time < at || what == "end") && w.winner is .None {
             let i = w.heroes[seat].unit.ix.to_u64()

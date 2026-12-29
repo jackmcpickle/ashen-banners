@@ -1,0 +1,198 @@
+/// The title screen: who the six champions are, what they can do and how they can grow. Pointing at a skill, or
+/// pressing its key, has the champion show it: see `Demo`.
+namespace scene
+
+/// What can be clicked.
+@derive(Copy, Eq)
+pub enum SelectSpot {
+    None
+    /// A skill, by its number.
+    Skill { n: u8 }
+    Champion { id: u64 }
+    Side
+    March
+}
+
+/// What the player did this frame, in this screen's own terms.
+@derive(Copy)
+pub struct SelectInput {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    click: bool = false
+    /// The skill whose key was pressed, or 0.
+    skill: u8 = 0
+}
+
+@derive(Copy)
+pub struct SelectView {
+    /// What is under the pointer. It counts only once the pointer has moved, so that one left lying starts nothing.
+    over: SelectSpot = SelectSpot.None
+    x: f32 = -1.0
+    y: f32 = -1.0
+    /// Seconds the pointer has been on it.
+    held: f32 = 0.0
+    /// A skill asked for with its key or a click, and how many had been shown to the end by then.
+    asked: u8 = 0
+    since: u64 = 0
+}
+
+/// A pointer only passing over a skill sets nothing off.
+const DWELL: f32 = 0.12
+
+const LEFT_W: f32 = 400.0
+const RIGHT_W: f32 = 282.0
+const PANELS_TOP: f32 = 138.0
+const SKILLS_TOP: f32 = 296.0
+const SKILL_STEP: f32 = 63.0
+
+pub fn select_left(k: f32) -> Rect { Rect { x: 40.0 * k, y: PANELS_TOP * k, w: LEFT_W * k, h: 446.0 * k } }
+pub fn select_right(sw: f32, k: f32) -> Rect { Rect { x: sw - (40.0 + RIGHT_W) * k, y: PANELS_TOP * k, w: RIGHT_W * k, h: 372.0 * k } }
+
+/// The row of the skill shown in place `at`, from 0: see `SKILL_ORDER`.
+pub fn select_skill(at: u64, k: f32) -> Rect {
+    let p = select_left(k)
+    Rect { x: p.x + 8.0 * k, y: (SKILLS_TOP + at.to_f32() * SKILL_STEP) * k, w: p.w - 16.0 * k, h: (SKILL_STEP - 3.0) * k }
+}
+
+pub fn select_champion(id: u64, sw: f32, sh: f32, k: f32) -> Rect {
+    Rect { x: sw * 0.5 + ((id.to_f32() - 2.5) * 176.0 - 82.0) * k, y: sh - 118.0 * k, w: 164.0 * k, h: 46.0 * k }
+}
+
+pub fn select_march(sw: f32, k: f32) -> Rect {
+    let p = select_right(sw, k)
+    Rect { x: p.x, y: p.y + p.h + 14.0 * k, w: p.w, h: 60.0 * k }
+}
+
+pub fn select_side(sw: f32, k: f32) -> Rect {
+    let p = select_right(sw, k)
+    Rect { x: p.x, y: 34.0 * k, w: p.w, h: 88.0 * k }
+}
+
+pub fn select_spot(x: f32, y: f32, sw: f32, sh: f32, k: f32) -> SelectSpot {
+    for at in 0..sim.SKILLS { if select_skill(at, k).holds(x, y) { return .Skill { n: SKILL_ORDER[at].to_u8() + 1 } } }
+    for id in 0..sim.HEROES { if select_champion(id, sw, sh, k).holds(x, y) { return .Champion { id } } }
+    if select_side(sw, k).holds(x, y) { return .Side }
+    if select_march(sw, k).holds(x, y) { return .March }
+    .None
+}
+
+/// Follows the pointer and the skills' keys, and returns what was clicked. `shown` is how many skills the
+/// demonstration has seen through.
+pub fn SelectView.steer(mut v: SelectView, i: SelectInput, shown: u64, sw: f32, sh: f32, k: f32, dt: f32) -> SelectSpot {
+    let spot = select_spot(i.x, i.y, sw, sh, k)
+    let moved = i.x != v.x || i.y != v.y
+    v.held += dt
+    if i.click || (moved && v.x >= 0.0) {
+        if spot != v.over { v.held = 0.0 }
+        v.over = spot
+        // The pointer takes over from the keyboard.
+        if spot is .Skill { n: _ } { v.asked = 0 }
+    }
+    v.x = i.x
+    v.y = i.y
+    if shown != v.since { v.asked = 0 }
+    if i.skill > 0 {
+        v.asked = i.skill
+        v.since = shown
+    }
+    if !i.click { return .None }
+    if spot is .Skill { n: _ } { v.held = DWELL }
+    spot
+}
+
+/// The skill to show now, or 0.
+pub fn SelectView.skill(v: SelectView) -> u8 {
+    if v.asked > 0 { return v.asked }
+    if v.over is .Skill { n } && v.held >= DWELL { n } else { 0 }
+}
+
+/// How a champion fights, for someone who has never played them.
+pub fn hero_blurb(id: u64) -> str {
+    match id {
+        0 => "Holds the ground that others fight over: pulls a crowd in, then throws it back with a long glaive."
+        1 => "The fastest on the field. Darts in, cuts many times, and is gone before the answer comes."
+        2 => "Slow and very hard to move. Breaks the ground under whole crowds and stands behind a shield of stone."
+        3 => "Fights from afar with lightning that passes through many at once. In trouble when caught up close."
+        4 => "Shoots further than anyone and keeps stepping back. Little armour, so distance is the best defence."
+        _ => "Lives on the life of others: drinks it from a crowd, shares it with friends, and burns what is left."
+    }
+}
+
+/// What the talents of a branch are good for.
+pub fn branch_blurb(id: u64, branch: u64) -> str {
+    match id * sim.BRANCHES + branch {
+        0 => "Reach, attack and critical blows", 1 => "Health, armour and thorns", 2 => "Quicker skills and dashes, and healing"
+        3 => "Attack and critical blows", 4 => "Speed, reach and quicker skills", 5 => "Life from blows, health and armour"
+        6 => "Attack and reach", 7 => "Armour, thorns and health", 8 => "Speed, healing and quicker skills"
+        9 => "Spirit, burns and critical blows", 10 => "Quicker skills, reach and speed", 11 => "Healing for allies, ward and health"
+        12 => "Attack and critical blows", 13 => "Reach and quicker skills", 14 => "Quicker dashes, armour and healing"
+        15 => "Life from blows, reach, quicker skills", 16 => "Healing for allies, burns and spirit", _ => "Health, armour and thorns"
+    }
+}
+
+/// `open` is how much of the talents to show: they make room for a skill on show.
+pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, v: SelectView, open: f32, sw: f32, sh: f32, k: f32) {
+    let glow = hero_glow(id)
+    let p = select_left(k)
+    let x = p.x + 18.0 * k
+    let _ = fr.text(f, TITLE, "Ashen Banners", x, 34.0 * k, 58.0 * k, Ink { col: BONE, a: 1.0, edge: 0.9 })
+    let _ = fr.text(f, BODY, "Three roads, two hosts, and what sleeps between them", x + 3.0 * k, 98.0 * k, 21.0 * k, paint(GOLD.mul(1.3), 1.0))
+
+    fr.panel(p.x, p.y, p.w, p.h, NIGHT, 0.70, 9.0 * k, 0.0, 0.0)
+    let _ = fr.text(f, TITLE, sim.hero_name(id), x, p.y + 8.0 * k, 44.0 * k, paint(glow.mix(BONE, 0.45), 1.0))
+    let _ = fr.text(f, BODY, "${sim.hero_title(id)}  -  ${sim.hero_weapon(id)}", x + 2.0 * k, p.y + 58.0 * k, 20.0 * k, paint(GOLD.mul(1.3), 1.0))
+    let _ = fr.text_wrap(f, hero_blurb(id), x + 2.0 * k, p.y + 86.0 * k, 18.0 * k, p.w - 36.0 * k, paint(BONE, 0.92))
+    let showing = v.skill()
+    for at in 0..sim.SKILLS {
+        let n = SKILL_ORDER[at]
+        let r = select_skill(at, k)
+        let lit = showing.to_u64() == n + 1
+        if lit {
+            fr.panel(r.x, r.y, r.w, r.h, glow.mul(0.16), 0.95, 7.0 * k, 0.0, 0.0)
+            fr.panel(r.x, r.y, r.w, r.h, glow, 0.9, 7.0 * k, 1.4 * k, 0.0)
+        }
+        let (cx, cy) = (r.x + 34.0 * k, r.y + r.h * 0.5)
+        fr.dial(cx, cy, 26.0 * k, 1.0, 0.0, if n == 2 { glow } else { GOLD }, 0.9)
+        fr.skill_icon(id, n + 1, cx, cy, 24.0 * k, 1.0)
+        fr.key_badge(f, SKILL_KEYS[n], cx + 19.0 * k, cy + 17.0 * k, k)
+        let _ = fr.text(f, BODY, sim.skill_name(id, n + 1), r.x + 74.0 * k, r.y + 9.0 * k, 21.0 * k, paint(BONE, 1.0))
+        fr.text_fit(f, BODY, skill_blurb(id, n + 1), r.x + 74.0 * k, r.y + 32.0 * k, 17.0 * k, r.w - 82.0 * k, paint(DIM.mul(2.2), 1.0))
+    }
+    let _ = fr.text(f, BODY, "Point at a skill, or press its key, to see it", x + 2.0 * k, p.y + p.h - 32.0 * k, 17.0 * k, paint(DIM.mul(1.9), 1.0))
+
+    let q = select_right(sw, k)
+    let first = fr.quads.len()
+    fr.panel(q.x, q.y, q.w, q.h, NIGHT, 0.70, 9.0 * k, 0.0, 0.0)
+    let _ = fr.text(f, BODY, "Three ways to grow", q.x + 16.0 * k, q.y + 12.0 * k, 21.0 * k, paint(GOLD.mul(1.3), 1.0))
+    for b in 0..sim.BRANCHES {
+        let y = q.y + (48.0 + b.to_f32() * 106.0) * k
+        fr.panel(q.x + 8.0 * k, y, q.w - 16.0 * k, 99.0 * k, v3(0.046, 0.041, 0.040), 0.75, 6.0 * k, 0.0, 0.0)
+        let _ = fr.text(f, TITLE, sim.branch_name(id, b), q.x + 18.0 * k, y + 5.0 * k, 22.0 * k, paint(glow.mix(BONE, 0.55), 1.0))
+        fr.text_fit(f, BODY, branch_blurb(id, b), q.x + 18.0 * k, y + 32.0 * k, 17.0 * k, q.w - 36.0 * k, paint(BONE, 0.92))
+        let n = sim.mastered(id, b).to_u64()
+        fr.skill_icon(id, n, q.x + 32.0 * k, y + 74.0 * k, 15.0 * k, 1.0)
+        fr.text_fit(f, BODY, "Masters ${sim.skill_name(id, n)}", q.x + 54.0 * k, y + 64.0 * k, 17.0 * k, q.w - 72.0 * k, paint(DIM.mul(2.2), 1.0))
+    }
+    for n in first..fr.quads.len() { fr.quads[n].color[3] *= open }
+
+    let m = select_march(sw, k)
+    let over = v.over is .March
+    fr.panel(m.x, m.y, m.w, m.h, GOLD.mul(if over { 0.85 } else { 0.60 }), 0.97, 8.0 * k, 0.0, 0.5)
+    fr.panel(m.x, m.y, m.w, m.h, if over { BONE } else { GOLD.mul(1.4) }, 1.0, 8.0 * k, 1.6 * k, 0.0)
+    fr.text_mid(f, TITLE, "March", m.x + m.w * 0.5, m.y + 9.0 * k, 34.0 * k, paint(BONE, 1.0))
+
+    for n in 0..sim.HEROES {
+        let r = select_champion(n, sw, sh, k)
+        let on = n == id
+        let near = v.over == .Champion { id: n }
+        fr.panel(r.x, r.y, r.w, r.h, if on { hero_glow(n).mul(0.22) } else if near { hero_glow(n).mul(0.08) } else { NIGHT }, if on || near { 0.92 } else { 0.62 }, 6.0 * k, 0.0, 0.0)
+        if on || near { fr.panel(r.x, r.y, r.w, r.h, hero_glow(n), if on { 1.0 } else { 0.5 }, 6.0 * k, 1.6 * k, 0.0) }
+        fr.text_mid(f, TITLE, sim.hero_name(n), r.x + r.w * 0.5, r.y + 8.0 * k, 21.0 * k, paint(if on || near { BONE } else { DIM.mul(1.5) }, 1.0))
+    }
+    fr.text_mid(f, BODY, "A and D choose a champion     T changes side     Return marches", sw * 0.5, sh - 52.0 * k, 21.0 * k, paint(BONE, 0.9))
+
+    let s = select_side(sw, k)
+    if v.over is .Side { fr.panel(s.x, s.y, s.w, s.h, NIGHT, 0.55, 8.0 * k, 0.0, 0.0) }
+    fr.text_right(f, BODY, "Fighting for", s.x + s.w - 18.0 * k, s.y + 10.0 * k, 18.0 * k, paint(DIM.mul(1.8), 1.0))
+    fr.text_right(f, TITLE, team_name(team), s.x + s.w - 18.0 * k, s.y + 30.0 * k, 32.0 * k, paint(team_ui(team).mul(1.2), 1.0))
+}

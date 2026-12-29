@@ -219,8 +219,15 @@ pub fn Stage.scenery(mut s: Stage) {
     }
 }
 
+/// Notes how much has been drawn so far, for `thin`.
+fn Frame.marks_now(f: Frame, mut marks: Vec<u64>) {
+    marks.clear()
+    for k in 0..MESHES { marks.push(f.solid[k].len()) }
+    for k in 0..MODELS { marks.push(f.waiting[k].len()) }
+}
+
 /// Makes everything drawn since `marks` was taken show only `a` of itself.
-priv fn thin(mut f: Frame, marks: Vec<u64>, a: f32) {
+fn thin(mut f: Frame, marks: Vec<u64>, a: f32) {
     for k in 0..MESHES { for i in marks[k]..f.solid[k].len() { f.solid[k][i].color[3] = a } }
     for k in 0..MODELS { for i in marks[MESHES + k]..f.waiting[k].len() { f.waiting[k][i].color[3] = a } }
 }
@@ -263,9 +270,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
             fallen = true
         }
         if show < 1.0 {
-            marks.clear()
-            for k in 0..MESHES { marks.push(s.frame.solid[k].len()) }
-            for k in 0..MODELS { marks.push(s.frame.waiting[k].len()) }
+            s.frame.marks_now(mut marks)
         }
         let sink: f32 = if u.act is .Dead && !u.kind.fixed() && !(u.kind is .Hero) { sim.fmax(u.dead_t - 1.1, 0.0) * 0.8 } else { 0.0 }
         s.frame.rim = if !(u.kind is .Hero) { 0.0 } else if mine { 3.0 } else if u.team is .Jade { 1.0 } else { 2.0 }
@@ -434,32 +439,4 @@ pub fn Stage.lay_gains(s: Stage, sw: f32, sh: f32, k: f32) -> Vec<Laid> {
         gains[n].xp += last.xp
         gains[n].since = sim.fmin(gains[n].since, last.since)
     }
-}
-
-/// The champion on show on the title screen, standing in the court of their side.
-pub fn Stage.showcase(mut s: Stage, w: sim.World, id: u64, team: sim.Team) {
-    let jade = team is .Jade
-    // In the middle of the court, with the bell behind.
-    let spot = heart_of(jade)
-    let h = s.ground.at(spot)
-    let face = back_of(jade) + sim.PI
-    let at = lift(spot, h)
-    // The champion stands right of centre, clear of the panel.
-    let fwd = lift(sim.from_angle(face), 0.0)
-    s.portrait(at, fwd, 1.95 * hero_size(id))
-    s.dt = 0.0
-    s.last = s.time
-    // Units other than buildings stay out of the picture.
-    s.frame.put(M_TERRAIN, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
-    s.frame.put(M_RANGE, Mat.id(), v3(1.0, 1.0, 1.0), 0.0, 0.0)
-    s.scenery()
-    mist(mut s.frame, s.cam, s.time)
-    for u in w.units { if u.alive && u.kind is .Tower | .Citadel { draw_unit(mut s.frame, w, u, Mat.at(lift(u.pos, s.ground.at(u.pos))).rot_y(u.facing), s.time) } }
-    let base = Mat.at(at).rot_y(face + 0.12)
-    let u = sim.Unit {}
-    s.cast.step(0, id, u, sim.Move {}, base, s.time, sim.DT)
-    s.frame.rim = if jade { 1.0 } else { 2.0 }
-    s.cast.draw(mut s.frame, 0, id, base, team_color(team), 1.0, 1.0, 0.0)
-    s.frame.rim = 0.0
-    foot_ring(mut s.frame, at.add(v3(0.0, 0.06, 0.0)), 1.2, hero_glow(id), 0.45)
 }
