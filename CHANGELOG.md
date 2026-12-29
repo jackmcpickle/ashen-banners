@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.9.0](https://github.com/jackmcpickle/ashen-banners/compare/5a871c5f03d0e49b72eee91e838b086683d57e6a..v0.9.0) - 2026-12-29
+#### Features
+- a fourth, quick skill for every champion on R, and three branches of talents on a screen of their own - ([0ecbe7b](https://github.com/jackmcpickle/ashen-banners/commit/0ecbe7bab38eef427851f95e29c2559bc4f1743b)) - Amp, jack@mcpickle.com.au
+
+- - -
+
 ## [v0.8.0](https://github.com/jackmcpickle/ashen-banners/compare/5b23b97ac4209a95dce0c9da1dfb75c10f86632b..v0.8.0) - 2026-12-29
 #### Features
 - keep a diary of your last five matches in one file, with every order you gave - ([fc181b2](https://github.com/jackmcpickle/ashen-banners/commit/fc181b23e22d5bcdfd1c6a1fd3a4b3470bab5e13)) - Amp, jack@mcpickle.com.au
