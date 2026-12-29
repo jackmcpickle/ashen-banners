@@ -256,8 +256,16 @@ pub fn World.talent_at(w: World, h: u64, t: u64) -> Option<ItemDef> {
 pub fn World.study(mut w: World, h: u64) -> u8 {
     if w.talent_points(h) > 0 {
         for b in 0..BRANCHES { let n = w.heroes[h].talents[b].to_u64(); if n > 0 && n < DEPTH { return learn_branch(b) } }
-        let first = w.rng.next() % BRANCHES
-        for k in 0..BRANCHES { if w.heroes[h].talents[(first + k) % BRANCHES] == 0 { return learn_branch((first + k) % BRANCHES) } }
+        // Each branch not begun yet is as likely as the next.
+        let fresh: u64 = 0
+        for b in 0..BRANCHES { if w.heroes[h].talents[b] == 0 { fresh += 1 } }
+        if fresh > 0 {
+            let skip = w.rng.next() % fresh
+            for b in 0..BRANCHES { if w.heroes[h].talents[b] == 0 {
+                if skip == 0 { return learn_branch(b) }
+                skip -= 1
+            } }
+        }
     }
     if w.heroes[h].points == 0 { return 0 }
     if w.can_rank(h, 2) { return 3 }

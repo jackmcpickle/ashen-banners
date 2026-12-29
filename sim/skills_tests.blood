@@ -37,6 +37,17 @@ test "a bot can spend every level at once, and finishes one branch before the ne
     }
 }
 
+test "a bot begins each branch it hasn't begun as often as the others" {
+    let w = pupil(0, 18)
+    for done in 0..BRANCHES + 1 {
+        let picked: [u64; 3] = [0, 0, 0]
+        for b in 0..BRANCHES { w.heroes[0].talents[b] = if b == done { DEPTH.to_u8() } else { 0 } }
+        for _ in 0..3000u64 { picked[(w.study(0) - learn_branch(0)).to_u64()] += 1 }
+        let fair: u64 = if done < BRANCHES { 1500 } else { 1000 }
+        for b in 0..BRANCHES { assert if b == done { picked[b] == 0 } else { picked[b] > fair - 150 && picked[b] < fair + 150 } }
+    }
+}
+
 test "nothing is learned without a point, too early, or by a nonsense order" {
     let w = pupil(0, 1)
     for what in 0..255u8 { w.learn(0, what) }
