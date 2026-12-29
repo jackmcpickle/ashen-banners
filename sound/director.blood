@@ -63,6 +63,9 @@ pub fn Director.leave(mut d: Director) {
     d.ui(UI_BACK)
 }
 
+/// Cuts short what a skill on show was still sounding.
+pub fn Director.hush(mut d: Director) { d.out.push(.Clear) }
+
 /// A sound with no place: menus, and news for the player alone.
 pub fn Director.ui(mut d: Director, cue: u64) { d.put(cue, .Screen, 0.0, 1.0, 0.0, 0.0) }
 
@@ -82,7 +85,8 @@ priv fn Director.put(mut d: Director, cue: u64, class: Class, over: f32, gain: f
     let wander = if spec.vary > 0.0 { db(d.dice.span(0.0 - 1.4, 0.8)) } else { 1.0 }
     d.out.push(.Cue { play: Play {
         cue: cue.to_u32(), take: d.take[cue], gain: gain * wander * db(over), pan, dull, class, rank,
-        rate: 1.0 + d.dice.noise() * spec.vary,
+        // On the title screen skills are only on show, and the music keeps its level.
+        ducks: !(d.mood is .Title), rate: 1.0 + d.dice.noise() * spec.vary,
     } })
 }
 

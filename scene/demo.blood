@@ -115,15 +115,19 @@ pub fn Demo.reset(mut d: Demo, id: u64, side: sim.Team) {
 }
 
 /// Asks for a skill of this champion to be shown, over and over for as long as it's asked for; 0 for none.
-pub fn Demo.want(mut d: Demo, id: u64, side: sim.Team, skill: u8) {
-    if id != d.id || side != d.side { d.reset(id, side) }
+/// Returns whether that cut another short.
+pub fn Demo.want(mut d: Demo, id: u64, side: sim.Team, skill: u8) -> bool {
+    let playing = d.busy()
+    let cut = id != d.id || side != d.side
+    if cut { d.reset(id, side) }
     if skill == d.skill || (skill == 0 && !(d.part is .Ready)) {
         // One already under way is seen through.
         if skill == 0 { d.skill = 0 }
-        return
+        return cut && playing
     }
     d.reset(id, side)
     if skill > 0 { d.begin(skill) }
+    playing
 }
 
 /// Whether anything but the champion at rest is on show.
@@ -205,13 +209,16 @@ pub fn Demo.run_to(mut d: Demo, g: Ground, since: f32) {
     while d.part is .Play && d.t < since { d.tick(g) }
 }
 
-/// Moves everything on by `dt` seconds.
-pub fn Demo.advance(mut d: Demo, g: Ground, dt: f32) {
-    d.debt = sim.fmin(d.debt + dt, 0.1)
-    while d.debt >= sim.DT {
-        d.debt -= sim.DT
-        d.tick(g)
-    }
+/// Lets another `dt` seconds pass. `next` then plays them.
+pub fn Demo.pass(mut d: Demo, dt: f32) { d.debt = sim.fmin(d.debt + dt, 0.1) }
+
+/// Plays one step of the time that has passed, or returns false when all of it has been played. While `busy`, what
+/// happened in that step can be heard in `w`.
+pub fn Demo.next(mut d: Demo, g: Ground) -> bool {
+    if d.debt < sim.DT { return false }
+    d.debt -= sim.DT
+    d.tick(g)
+    true
 }
 
 priv fn Demo.tick(mut d: Demo, g: Ground) {

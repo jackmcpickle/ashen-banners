@@ -273,6 +273,31 @@ test "big moments push the music down and let it back" {
 
 priv fn arena() -> sim.World { sim.World.new(3, [0, 1, 2, 3, 4, 5], 0) }
 
+test "a skill on show on the title screen is heard, and the music keeps its level" {
+    let w = arena()
+    w.events.clear()
+    w.events.push(sim.Event { what: .Cast, pos: w.units[w.heroes[0].unit.ix.to_u64()].pos, hero: 0, ix: 3, team: .Jade })
+    let ears = Ears { pos: w.units[w.heroes[0].unit.ix.to_u64()].pos, right: sim.v2(1.0, 0.0) }
+    for mood in [Mood.Title, Mood.Calm] {
+        let d = Director.new(1)
+        d.music(mood)
+        let desk = stand_in(0.5)
+        desk.hear(.Levels { music: 1.0, effects: 1.0 })
+        for s in d.out { desk.hear(s) }
+        let _ = hear_for(mut desk, 5.0)
+        d.out.clear()
+        d.listen(w, 0, ears)
+        let played: u64 = 0
+        for s in d.out {
+            assert !(s is .Music { .. })
+            if s is .Cue { .. } { played += 1 }
+            desk.hear(s)
+        }
+        let _ = hear_for(mut desk, 0.5)
+        assert played > 0 && (desk.bus[0] > 0.95) == (mood is .Title)
+    }
+}
+
 /// What the director asks for when `e` is all that happens. The ears stand on the champion.
 priv fn answer(mut w: sim.World, e: sim.Event) -> Vec<Play> {
     let d = Director.new(1)

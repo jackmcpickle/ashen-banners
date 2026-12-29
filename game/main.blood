@@ -286,8 +286,9 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
                 if id != was { choice.asked = 0 }
                 if id != was || input.hit(KEY_T) || picked is .Side { director.ui(sound.UI_MOVE) }
                 if input.hit(KEY_ESC) { return }
-                demo.want(id, side, choice.skill())
-                demo.advance(stage.ground, dt)
+                if demo.want(id, side, choice.skill()) { director.hush() }
+                demo.pass(dt)
+                while demo.next(stage.ground) { if demo.busy() { director.listen(demo.w, 0, ears(stage.cam)) } }
                 stage.showcase(w, demo)
                 scene.draw_select(mut stage.frame, stage.fonts, id, side, choice, demo.open, sw, sh, k)
                 if input.hit(KEY_RETURN | KEY_SPACE) || picked is .March {
@@ -593,7 +594,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         demo.reset(id, side)
         demo.settle(stage.ground)
         // The skill plays from the cast to the wanted moment of it.
-        demo.want(id, side, cast)
+        let _ = demo.want(id, side, cast)
         if cast > 0 { demo.run_to(stage.ground, since) }
         stage.showcase(w, demo)
         scene.draw_select(mut stage.frame, stage.fonts, id, side, scene.SelectView { asked: cast }, demo.open, sw, sh, 1.0)

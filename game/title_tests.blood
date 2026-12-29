@@ -1,0 +1,42 @@
+/// What a skill on show on the title screen sounds like.
+namespace game
+
+test "every skill on show has its own sound, and brings no news and no music of a match" {
+    let (ground, _) = scene.build_ground(sim.Map.new())
+    let ears = sound.Ears { pos: sim.v2(0.0, 0.0), right: sim.v2(1.0, 0.0) }
+    let demo = scene.Demo.new()
+    let d = sound.Director.new(1)
+    d.music(.Title)
+    for id in 0..sim.HEROES { for n in 1..sim.SKILLS.to_u8() + 1 {
+        let _ = demo.want(id, .Jade, n)
+        d.out.clear()
+        let own = if n == sim.QUICK { sound.QUICK + id } else { sound.SKILL + id * 3 + (n - 1).to_u64() }
+        let (mine, others) = (0u64, 0u64)
+        for _ in 0..90u64 {
+            demo.pass(0.05)
+            while demo.next(ground) { if demo.busy() {
+                ears.pos = demo.w.units[demo.w.heroes[0].unit.ix.to_u64()].pos
+                d.listen(demo.w, 0, ears)
+            } }
+        }
+        for s in d.out {
+            assert !(s is .Music { .. })
+            if s is .Cue { play } {
+                assert !play.ducks
+                if play.class is .Screen { others += 1 }
+                if play.cue.to_u64() == own { mine += 1 }
+            }
+        }
+        assert mine >= 1 && others == 0
+    } }
+}
+
+test "asking for another skill cuts short the one on show, and only that" {
+    let (ground, _) = scene.build_ground(sim.Map.new())
+    let demo = scene.Demo.new()
+    assert !demo.want(3, .Jade, 0) && !demo.want(3, .Jade, 3)
+    demo.pass(0.05)
+    while demo.next(ground) {}
+    assert !demo.want(3, .Jade, 3) && demo.want(3, .Jade, 1) && demo.want(4, .Jade, 1) && demo.want(4, .Cinder, 0)
+    assert !demo.want(4, .Cinder, 0) && !demo.want(5, .Cinder, 0)
+}

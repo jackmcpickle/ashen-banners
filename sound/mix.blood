@@ -22,6 +22,8 @@ pub struct Play {
     dull: f32 = 0.0
     class: Class = Class.Near
     rank: u8 = 3
+    /// Whether a big moment may push the music down.
+    ducks: bool = true
 }
 
 /// Everything the game can tell the desk.
@@ -255,7 +257,7 @@ priv fn Desk.play(mut d: Desk, p: Play) {
         wet: gain * (spec.wet + p.dull * 0.25), open: 1.0 - sim.clampf(p.dull, 0.0, 1.0) * 0.86, class: p.class, rank: p.rank, gain, born: d.clock,
     }
     d.stats.played += 1
-    if spec.duck > 0.0 && p.gain > 0.3 {
+    if spec.duck > 0.0 && p.gain > 0.3 && p.ducks {
         d.duck = sim.fmin(d.duck, db(0.0 - spec.duck))
         d.duck_left = std.num.max(d.duck_left, (spec.hold * RATE).to_u64())
     }

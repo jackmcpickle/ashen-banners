@@ -43,6 +43,12 @@ test "no line on the title screen runs into another or off its panel" {
     }
 }
 
+/// Lets `dt` seconds pass and plays them.
+priv fn play_on(mut d: Demo, g: Ground, dt: f32) {
+    d.pass(dt)
+    while d.next(g) {}
+}
+
 priv fn point_at(r: Rect) -> SelectInput { SelectInput { x: r.x + 6.0, y: r.y + 6.0 } }
 priv fn poke(mut v: SelectView, i: SelectInput, dt: f32) -> SelectSpot { v.steer(i, 0, SW, SH, 1.0, dt) }
 
@@ -147,9 +153,9 @@ test "a champion on show never jumps while they can be seen, and neither does th
     // An arrow shot on the spot twice, a leap back, and then nothing more.
     let wants: [u8; 4] = [4, 2, 1, 0]
     for part in 0..4u64 { for _ in 0..200u64 {
-        d.want(4, .Jade, wants[part])
+        let _ = d.want(4, .Jade, wants[part])
         let (was, view) = (d.w.units[d.me()], d.view)
-        d.advance(s.ground, sim.DT)
+        play_on(mut d, s.ground, sim.DT)
         let now = d.w.units[d.me()]
         // One call may take two steps of the sim.
         if d.body > 0.2 { assert now.pos.dist(was.pos) < 0.8 && sim.fabs(sim.wrap_angle(now.facing - was.facing)) < 0.2 }
@@ -163,7 +169,7 @@ priv fn see_through(mut d: Demo, g: Ground, mut far: f32) -> f32 {
     let before = d.shown
     let t: f32 = 0.0
     while d.shown == before && t < 20.0 {
-        d.advance(g, 0.05)
+        play_on(mut d, g, 0.05)
         far = sim.fmax(far, d.w.units[d.me()].pos.dist(heart_of(d.side is .Jade)))
         t += 0.05
     }
@@ -183,18 +189,18 @@ test "every skill is shown to its end, near enough to see, and leaves the champi
     for id in 0..sim.HEROES { for n in 1..sim.SKILLS.to_u8() + 1 {
         let side: sim.Team = if (id + n.to_u64()) % 2 == 0 { .Jade } else { .Cinder }
         let far: f32 = 0.0
-        d.want(id, side, n)
+        let _ = d.want(id, side, n)
         let t = see_through(mut d, s.ground, mut far)
         assert t > 0.8 && t < 6.5 && far < 11.0
         // It goes on for as long as it's asked for, and then stops.
-        for _ in 0..16u64 { d.advance(s.ground, 0.05) }
+        for _ in 0..16u64 { play_on(mut d, s.ground, 0.05) }
         assert d.part is .Ready | .Play && d.skill == n
-        d.want(id, side, 0)
-        for _ in 0..200u64 { if d.busy() { d.advance(s.ground, 0.05) } }
+        let _ = d.want(id, side, 0)
+        for _ in 0..200u64 { if d.busy() { play_on(mut d, s.ground, 0.05) } }
         assert !d.busy() && others(d) == 0 && d.w.shots.is_empty() && d.w.zones.is_empty()
         assert d.w.units[d.me()].pos.dist(heart_of(side is .Jade)) < 0.01 && d.w.units[d.me()].act is .Idle
     } }
-    for _ in 0..40u64 { d.advance(s.ground, 0.05) }
+    for _ in 0..40u64 { play_on(mut d, s.ground, 0.05) }
     let home = portrait_view(1.95 * hero_size(d.id))
     for k in 0..7u64 { assert sim.fabs(d.view[k] - home[k]) < 0.05 }
     assert d.open == 1.0 && d.body == 1.0
@@ -205,17 +211,17 @@ test "a skill that nobody watches any more is framed as before, and soon over" {
     let s = stage_for(w)
     let d = Demo.new()
     // Toll of Heaven, with its storm on the ground and the bell already rung.
-    d.want(3, .Jade, 3)
-    for _ in 0..44u64 { d.advance(s.ground, 0.05) }
+    let _ = d.want(3, .Jade, 3)
+    for _ in 0..44u64 { play_on(mut d, s.ground, 0.05) }
     assert d.w.zones.len() == 1 && !(d.w.units[d.me()].act is .Skill)
     let framed = d.wanted_view()
-    d.want(3, .Jade, 0)
+    let _ = d.want(3, .Jade, 0)
     for _ in 0..4u64 {
-        d.advance(s.ground, 0.05)
+        play_on(mut d, s.ground, 0.05)
         let now = d.wanted_view()
         for k in 0..7u64 { assert now[k] == framed[k] }
     }
-    for _ in 0..30u64 { d.advance(s.ground, 0.05) }
+    for _ in 0..30u64 { play_on(mut d, s.ground, 0.05) }
     assert !d.busy() && d.w.zones.is_empty()
 }
 
@@ -225,17 +231,17 @@ test "another champion or side ends what was on show, and the match hears nothin
     let d = Demo.new()
     let dice = w.rng.clone()
     let (tick, thrown) = (w.tick, dice.next())
-    d.want(3, .Jade, 3)
-    for _ in 0..40u64 { d.advance(s.ground, 0.05) }
+    let _ = d.want(3, .Jade, 3)
+    for _ in 0..40u64 { play_on(mut d, s.ground, 0.05) }
     assert d.w.zones.len() == 1 && others(d) == 5
     s.showcase(w, d)
     s.frame.seal()
     assert drawable(s.frame) && s.frame.fx.len() > 10
-    d.want(3, .Cinder, 0)
+    let _ = d.want(3, .Cinder, 0)
     assert !d.busy() && others(d) == 0 && d.w.zones.is_empty() && d.fx.sparks.is_empty() && d.w.heroes[0].team is .Cinder
-    d.want(3, .Cinder, 1)
-    d.advance(s.ground, 0.05)
-    d.want(4, .Cinder, 1)
+    let _ = d.want(3, .Cinder, 1)
+    play_on(mut d, s.ground, 0.05)
+    let _ = d.want(4, .Cinder, 1)
     assert d.busy() && d.id == 4 && d.w.units[d.me()].pos.dist(heart_of(false)) < 0.01
     // Nothing of it is in the stage or the match.
     assert s.fx.sparks.is_empty() && s.fx.popups.is_empty() && s.notes.is_empty()
