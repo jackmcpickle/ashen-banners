@@ -408,8 +408,8 @@ pub fn World.land(mut w: World, i: u64, m: Move) {
                 let speed: f32 = if m.shot is .Bolt { 30.0 } else { 36.0 }
                 w.shots.push(Shot {
                     pos: u.pos.add(dir.mul(0.8)), dir, speed, life: m.range / speed, team: u.team, from, hero: u.hero,
-                    damage: base * m.mult, school: m.school, impact: m.impact, pierce: m.pierce, kind: m.shot, slow: m.slow,
-                    radius: if m.shot is .Lance | .Ember { 1.0 } else { 0.6 }, light: w.lightly(u), via: if special { .Skill } else { .Attack },
+                    damage: base * m.mult, school: m.school, impact: m.impact, pierce: m.pierce, kind: m.shot, slow: m.slow, leech: m.leech,
+                    radius: if m.shot is .Crest { 1.5 } else if m.shot is .Lance | .Ember | .Ghost { 1.0 } else { 0.6 }, light: w.lightly(u), via: if special { .Skill } else { .Attack },
                 })
             }
             w.emit(Event { what: .Shot, pos: u.pos, dir: u.facing, hero: u.hero, team: u.team })
@@ -465,7 +465,7 @@ pub fn World.step_shots(mut w: World) {
             for t in found {
                 let body = w.ref_of(t)
                 if gone || s.passed(body) || !w.hostile(s.team, t) { continue }
-                let _ = w.strike(t, Blow { from: s.from, team: s.team, hero: s.hero, origin: s.pos.sub(s.dir), damage: s.damage, school: s.school, impact: s.impact, shove: 3.0, slow: s.slow, via: s.via, light: s.light })
+                let _ = w.strike(t, Blow { from: s.from, team: s.team, hero: s.hero, origin: s.pos.sub(s.dir), damage: s.damage, school: s.school, impact: s.impact, shove: 3.0, slow: s.slow, leech: s.leech, via: s.via, light: s.light })
                 if w.shots[k].pierce == 0 || w.units[t].kind.fixed() { gone = true } else {
                     let left = w.shots[k].pierce - 1
                     w.shots[k].pierce = left

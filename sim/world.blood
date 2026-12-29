@@ -27,7 +27,8 @@ pub struct Hero {
     xp: f32 = 0.0
     gold: f32 = 350.0
     fury: f32 = 0.0
-    cool: [f32; 3]
+    /// Seconds until each skill is ready. The fury art's stays at 0: it waits for fury instead.
+    cool: [f32; 4]
     dash_cool: f32 = 0.0
     /// Seconds of sprint left after a dash.
     sprint_t: f32 = 0.0
@@ -52,11 +53,11 @@ pub struct Hero {
     items: [u8; 6]
     /// How often the thing in each slot has been tempered.
     temper: [u8; 6] = [0, 0, 0, 0, 0, 0]
-    /// What the two skills and the fury art have been raised to, and points not yet spent on them.
-    ranks: [u8; 3]
+    /// What each skill has been raised to, and points not yet spent on them.
+    ranks: [u8; 4]
     points: u8 = 0
-    /// For each tier 1 or 2, the talent taken; 0 while none is.
-    talents: [u8; 6]
+    /// How many talents have been taken along each branch.
+    talents: [u8; 3]
     /// Seconds until the item with a key, a last stand and a surge can happen again.
     item_cool: f32 = 0.0
     stand_cool: f32 = 0.0
@@ -262,8 +263,8 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         let pos = hero_spawn(team, seat % 3)
         w.heroes.push(Hero {
             id, unit: NOBODY, team, lane, bot: seat != player,
-            cool: [0.0, 0.0, 0.0], items: [NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM], plan: .March,
-            ranks: [1, 1, 1], talents: [0, 0, 0, 0, 0, 0],
+            cool: [0.0, 0.0, 0.0, 0.0], items: [NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM], plan: .March,
+            ranks: [1, 1, 1, 1], talents: [0, 0, 0],
             path: [], path_goal: pos, orders: Orders {},
         })
         if w.spawn(Unit { kind: .Hero, team, hide: .Hero, hero: seat.to_u8(), lane, pos, radius: 0.5 }) is .Some(i) {

@@ -148,7 +148,7 @@ pub fn Director.listen(mut d: Director, w: sim.World, seat: u64, ears: Ears) {
                 let heavy = e.ix >= 10
                 d.at((if heavy { SWING_HEAVY } else { SWING }) + id % 6, who, ears, e.pos, back)
             }
-            .Cast => d.at(SKILL + (id % 6) * 3 + (std.num.clamp(e.ix, 1, 3) - 1).to_u64(), who, ears, e.pos, if own { 0.0 } else { 0.0 - 3.0 })
+            .Cast => d.at(if e.ix == sim.QUICK { QUICK + id % 6 } else { SKILL + (id % 6) * 3 + (std.num.clamp(e.ix, 1, 3) - 1).to_u64() }, who, ears, e.pos, if own { 0.0 } else { 0.0 - 3.0 })
             .Shot => {
                 if e.ix == 1 { d.at(SHOT_TOWER, .World, ears, e.pos, 0.0) }
                 else { d.at(if id == 4 { SHOT_ARROW } else { SHOT_BOLT }, who, ears, e.pos, back) }

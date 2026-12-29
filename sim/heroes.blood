@@ -37,15 +37,18 @@ pub fn hero_weapon(id: u64) -> str {
     match id { 0 => "Tide glaive", 1 => "Paired sabres", 2 => "Siege maul", 3 => "Bell staff", 4 => "Great bow", _ => "Lantern scythe" }
 }
 
-/// `n` is 1 or 2 for the skills and 3 for the fury art.
+/// A champion's skills: 1 and 2 are the great ones, 3 is the fury art, and 4 is the quick one, seldom long away.
+pub const SKILLS: u64 = 4
+pub const QUICK: u8 = 4
+
 pub fn skill_name(id: u64, n: u64) -> str {
-    match id * 3 + n {
-        1 => "Undertow", 2 => "Floodgate", 3 => "Nine Bends"
-        4 => "Swallow Dive", 5 => "Razor Eddy", 6 => "Thousand Feathers"
-        7 => "Faultline", 8 => "Stonehide", 9 => "Falling Mountain"
-        10 => "Forked Bolt", 11 => "Static Field", 12 => "Toll of Heaven"
-        13 => "Fan of Quills", 14 => "Backwing", 15 => "Black Rain"
-        16 => "Reap", 17 => "Grave Lantern", _ => "Pyre Walk"
+    match id * SKILLS + n {
+        1 => "Undertow", 2 => "Floodgate", 3 => "Nine Bends", 4 => "Breaking Crest"
+        5 => "Swallow Dive", 6 => "Razor Eddy", 7 => "Thousand Feathers", 8 => "Parting Cut"
+        9 => "Faultline", 10 => "Stonehide", 11 => "Falling Mountain", 12 => "Landslip"
+        13 => "Forked Bolt", 14 => "Static Field", 15 => "Toll of Heaven", 16 => "Thunderclap"
+        17 => "Fan of Quills", 18 => "Backwing", 19 => "Black Rain", 20 => "Heartseeker"
+        21 => "Reap", 22 => "Grave Lantern", 23 => "Pyre Walk", _ => "Hungry Ghosts"
     }
 }
 
@@ -66,7 +69,7 @@ pub fn hero_def(id: u64) -> HeroDef {
         1 => HeroDef { hp: 1145.0, regen: 5.8, armor: 36.0, ward: 30.0, power: 65.9, spirit: 52.0, speed: 8.2, poise: 16.0 }
         2 => HeroDef { hp: 1337.0, regen: 5.5, armor: 46.0, ward: 30.0, power: 64.8, spirit: 40.0, speed: 6.5, poise: 42.0 }
         3 => HeroDef { hp: 1047.0, regen: 3.2, armor: 22.0, ward: 34.0, power: 44.0, spirit: 67.9, speed: 7.0, poise: 14.0 }
-        4 => HeroDef { hp: 1337.0, regen: 3.2, armor: 20.0, ward: 24.0, power: 77.9, spirit: 68.9, speed: 7.4, poise: 14.0 }
+        4 => HeroDef { hp: 1270.0, regen: 3.2, armor: 20.0, ward: 24.0, power: 77.9, spirit: 68.9, speed: 7.4, poise: 14.0 }
         _ => HeroDef { hp: 1102.0, regen: 3.8, armor: 26.0, ward: 34.0, power: 49.7, spirit: 56.6, speed: 7.1, poise: 20.0 }
     }
 }
@@ -163,32 +166,44 @@ pub fn heavy_move(id: u64, step: u8) -> Move {
     base
 }
 
-/// `n` is 1 or 2 for the skills and 3 for the fury art. Skill damage scales with spirit.
+/// Skills are numbered as in `skill_name`, and their damage scales with spirit.
 pub fn skill_move(id: u64, n: u8) -> Move {
-    match id * 3 + n.to_u64() {
+    match id * SKILLS + n.to_u64() {
         // Wei Shan: drags a crowd in, bursts through it, then spins like a whirlpool.
         1 => Move { shape: .Ring, dur: 0.6, at: 0.22, range: 8.0, mult: 1.6, school: .Spirit, shove: 0.0 - 13.0, impact: 20.0, slow: 0.4, lunge: 0.0, cooldown: 8.0 }
         2 => Move { shape: .Rush, dur: 0.55, at: 0.05, hits: 1, range: 2.4, mult: 2.2, impact: 30.0, lift: 8.0, shove: 9.0, lunge: 20.0, cooldown: 10.0 }
         3 => Move { shape: .Ring, dur: 2.7, at: 0.25, hits: 11, range: 5.6, mult: 1.25, impact: 16.0, lift: 4.0, shove: 0.0 - 3.0, lunge: 6.5 }
+        // The quick one reaches what a glaive can't, and keeps it from getting away.
+        4 => Move { shape: .Shots, dur: 0.46, at: 0.18, range: 13.0, pierce: 5, mult: 1.15, school: .Spirit, impact: 14.0, slow: 0.35, lunge: 0.0, shot: .Crest, cooldown: 3.5 }
         // Luo Qing: never where you swung.
-        4 => Move { shape: .Rush, dur: 0.32, at: 0.02, range: 2.1, mult: 1.7, impact: 14.0, shove: 1.0, lunge: 31.0, cooldown: 5.0 }
-        5 => Move { shape: .Ring, dur: 0.55, at: 0.10, hits: 3, range: 4.2, mult: 0.95, impact: 8.0, burn: 16.0, shove: 1.0, lunge: 0.0, cooldown: 8.0 }
-        6 => Move { shape: .Arc, dur: 2.2, at: 0.15, hits: 15, range: 5.4, arc: 1.6, mult: 1.13, impact: 9.0, lift: 2.0, shove: 1.5, lunge: 5.0, leech: 0.05 }
+        5 => Move { shape: .Rush, dur: 0.32, at: 0.02, range: 2.1, mult: 1.7, impact: 14.0, shove: 1.0, lunge: 31.0, cooldown: 5.0 }
+        6 => Move { shape: .Ring, dur: 0.55, at: 0.10, hits: 3, range: 4.2, mult: 0.95, impact: 8.0, burn: 16.0, shove: 1.0, lunge: 0.0, cooldown: 8.0 }
+        7 => Move { shape: .Arc, dur: 2.2, at: 0.15, hits: 15, range: 5.4, arc: 1.6, mult: 1.13, impact: 9.0, lift: 2.0, shove: 1.5, lunge: 5.0, leech: 0.05 }
+        // The quick one is her way back out.
+        8 => Move { shape: .Rush, dur: 0.38, at: 0.05, range: 2.8, mult: 2.6, impact: 14.0, shove: 1.0, lunge: 0.0 - 18.0, leech: 0.08, cooldown: 4.0 }
         // Bao Tie: the ground does the talking.
-        7 => Move { shape: .Ring, dur: 0.75, at: 0.34, range: 6.0, mult: 2.3, impact: 50.0, stun: 1.3, lift: 5.0, shove: 4.0, lunge: 0.0, cooldown: 10.0 }
-        8 => Move { shape: .Ward, dur: 0.35, at: 0.12, shield: 5.2, lunge: 0.0, cooldown: 14.0 }
-        9 => Move { shape: .Ring, dur: 1.7, at: 0.75, hits: 3, range: 10.0, mult: 3.2, impact: 80.0, lift: 13.0, shove: 7.0, stun: 1.2, lunge: 3.0 }
+        9 => Move { shape: .Ring, dur: 0.75, at: 0.34, range: 6.0, mult: 2.3, impact: 50.0, stun: 1.3, lift: 5.0, shove: 4.0, lunge: 0.0, cooldown: 10.0 }
+        10 => Move { shape: .Ward, dur: 0.35, at: 0.12, shield: 5.2, lunge: 0.0, cooldown: 14.0 }
+        11 => Move { shape: .Ring, dur: 1.7, at: 0.75, hits: 3, range: 10.0, mult: 3.2, impact: 80.0, lift: 13.0, shove: 7.0, stun: 1.2, lunge: 3.0 }
+        // The quick one brings to him whoever is too fast for him.
+        12 => Move { shape: .Arc, dur: 0.62, at: 0.26, range: 9.0, arc: 0.42, mult: 1.2, impact: 12.0, slow: 0.3, shove: 0.0 - 26.0, lunge: 0.0, cooldown: 5.0 }
         // Shen Yu: writes in lightning.
-        10 => Move { shape: .Shots, dur: 0.5, at: 0.2, range: 20.0, arc: 0.55, count: 5, pierce: 3, mult: 1.2, school: .Spirit, impact: 14.0, lunge: 0.0, shot: .Bolt, cooldown: 6.0 }
-        11 => Move { shape: .Zone, dur: 0.5, at: 0.2, range: 5.5, lead: 6.0, life: 5.0, mult: 0.45, school: .Spirit, slow: 0.4, lunge: 0.0, cooldown: 11.0 }
-        12 => Move { shape: .Zone, dur: 1.1, at: 0.4, range: 10.0, lead: 7.0, life: 5.0, mult: 1.5, school: .Spirit, stun: 0.3, slow: 0.3, lunge: 0.0 }
+        13 => Move { shape: .Shots, dur: 0.5, at: 0.2, range: 20.0, arc: 0.55, count: 5, pierce: 3, mult: 1.2, school: .Spirit, impact: 14.0, lunge: 0.0, shot: .Bolt, cooldown: 6.0 }
+        14 => Move { shape: .Zone, dur: 0.5, at: 0.2, range: 5.5, lead: 6.0, life: 5.0, mult: 0.45, school: .Spirit, slow: 0.4, lunge: 0.0, cooldown: 11.0 }
+        15 => Move { shape: .Zone, dur: 1.1, at: 0.4, range: 10.0, lead: 7.0, life: 5.0, mult: 1.5, school: .Spirit, stun: 0.3, slow: 0.3, lunge: 0.0 }
+        // The quick one clears the ground round him.
+        16 => Move { shape: .Ring, dur: 0.44, at: 0.14, range: 5.0, mult: 1.1, school: .Spirit, impact: 34.0, slow: 0.3, shove: 14.0, lunge: 0.0, cooldown: 5.0 }
         // Han Lian: distance is armour.
-        13 => Move { shape: .Shots, dur: 0.5, at: 0.2, range: 18.0, arc: 0.7, count: 9, pierce: 5, mult: 1.15, impact: 9.0, slow: 0.35, lunge: 0.0, shot: .Arrow, cooldown: 6.0 }
-        14 => Move { shape: .Rush, dur: 0.4, at: 0.05, range: 2.6, mult: 1.3, impact: 26.0, slow: 0.5, shove: 9.0, lunge: 0.0 - 22.0, cooldown: 8.0 }
-        15 => Move { shape: .Zone, dur: 0.9, at: 0.35, range: 9.0, lead: 9.0, life: 5.5, mult: 1.35, school: .Steel, slow: 0.35, lunge: 0.0 }
+        17 => Move { shape: .Shots, dur: 0.5, at: 0.2, range: 18.0, arc: 0.7, count: 9, pierce: 5, mult: 1.15, impact: 9.0, slow: 0.35, lunge: 0.0, shot: .Arrow, cooldown: 6.0 }
+        18 => Move { shape: .Rush, dur: 0.4, at: 0.05, range: 2.6, mult: 1.3, impact: 26.0, slow: 0.5, shove: 9.0, lunge: 0.0 - 22.0, cooldown: 8.0 }
+        19 => Move { shape: .Zone, dur: 0.9, at: 0.35, range: 9.0, lead: 9.0, life: 5.5, mult: 1.35, school: .Steel, slow: 0.35, lunge: 0.0 }
+        // The quick one is a single arrow, further and harder than any other.
+        20 => Move { shape: .Shots, dur: 0.50, at: 0.26, range: 26.0, pierce: 5, mult: 1.9, impact: 22.0, lunge: 0.0, shot: .Lance, cooldown: 4.0 }
         // Gu Moran: spends other people's lives.
-        16 => Move { shape: .Arc, dur: 0.6, at: 0.24, range: 6.0, arc: 1.5, mult: 1.9, school: .Spirit, impact: 18.0, shove: 0.0 - 9.0, leech: 0.09, lunge: 2.0, cooldown: 7.0 }
-        17 => Move { shape: .Zone, dur: 0.45, at: 0.2, range: 6.0, lead: 0.0, life: 6.0, mult: 0.35, school: .Spirit, heal: 0.55, lunge: 0.0, cooldown: 14.0 }
-        _ => Move { shape: .Ring, dur: 3.0, at: 0.2, hits: 13, range: 5.8, mult: 0.62, school: .Spirit, impact: 9.0, burn: 26.0, leech: 0.03, shove: 0.0, lunge: 7.5 }
+        21 => Move { shape: .Arc, dur: 0.6, at: 0.24, range: 6.0, arc: 1.5, mult: 1.9, school: .Spirit, impact: 18.0, shove: 0.0 - 9.0, leech: 0.09, lunge: 2.0, cooldown: 7.0 }
+        22 => Move { shape: .Zone, dur: 0.45, at: 0.2, range: 6.0, lead: 0.0, life: 6.0, mult: 0.35, school: .Spirit, heal: 0.55, lunge: 0.0, cooldown: 14.0 }
+        23 => Move { shape: .Ring, dur: 3.0, at: 0.2, hits: 13, range: 5.8, mult: 0.62, school: .Spirit, impact: 9.0, burn: 26.0, leech: 0.03, shove: 0.0, lunge: 7.5 }
+        // The quick one feeds him from out of reach.
+        _ => Move { shape: .Shots, dur: 0.48, at: 0.18, range: 12.0, arc: 0.30, count: 3, pierce: 2, mult: 0.75, school: .Spirit, impact: 8.0, slow: 0.2, leech: 0.10, lunge: 0.0, shot: .Ghost, cooldown: 4.0 }
     }
 }

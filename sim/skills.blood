@@ -1,18 +1,15 @@
-/// What a champion learns with each level: ranks for the two skills and the fury art, and talents.
-/// Every fifth level brings a talent, one of two; every other level brings a point for a skill. At the
-/// last level there has been exactly enough of both to learn everything.
+/// What a champion learns with each level: ranks for the skills, and talents. Every third level brings a talent; every
+/// other level brings a point for a skill. At the last level there has been exactly enough to raise every skill to its
+/// highest rank, and to take two of the three branches of talents.
 namespace sim
 
-pub const TALENT_EVERY: u32 = 5
-pub const TALENTS: u64 = 6
-
-/// Skill `n` is 0 or 1, and 2 is the fury art.
-pub fn max_rank(n: u64) -> u8 { if n == 2 { 8 } else { 9 } }
+/// Skill `n` counts from 0 here, so 2 is the fury art.
+pub fn max_rank(n: u64) -> u8 { if n == 2 { 5 } else { 6 } }
 
 /// The level at which rank `rank` of skill `n` can be learned.
 pub fn rank_level(n: u64, rank: u8) -> u32 {
     let up = (rank - 1).to_u32()
-    if up == 0 { 1 } else if n == 2 { 3 + up * 3 } else { up * 3 - 2 }
+    if up == 0 { 1 } else if n == 2 { 2 + up * 6 } else { std.num.max((up - 1) * 6, 1) }
 }
 
 /// The part of a skill's written force that its first rank has. The last has about two thirds more than is written.
@@ -22,124 +19,173 @@ pub const RANK_FIRST: f32 = 0.7
 /// a player has learned about its reach stays true.
 pub fn ranked(m: Move, n: u64, rank: u8) -> Move {
     let up = (rank - 1).to_f32()
-    let k = RANK_FIRST + up * (if n == 2 { 0.13 } else { 0.12 })
-    Move { mult: m.mult * k, heal: m.heal * k, shield: m.shield * k, burn: m.burn * k, cooldown: m.cooldown * (1.0 - up * 0.028), ..m }
+    m.stronger(RANK_FIRST + up * (if n == 2 { 0.2275 } else { 0.192 }), 1.0 - up * 0.045)
 }
 
-/// The champion's own skill 1 or 2, or fury art 3, as they have learned it.
+/// A move with this many times its force, back after this part of its wait.
+priv fn Move.stronger(m: Move, k: f32, wait: f32) -> Move {
+    Move { mult: m.mult * k, heal: m.heal * k, shield: m.shield * k, burn: m.burn * k, cooldown: m.cooldown * wait, ..m }
+}
+
+/// The champion's own skill `n`, as they have learned it.
 pub fn World.skill_of(w: World, h: u64, n: u8) -> Move {
     let k = (n - 1).to_u64()
-    ranked(skill_move(w.heroes[h].id.to_u64(), n), k, w.heroes[h].ranks[k])
+    let id = w.heroes[h].id.to_u64()
+    let m = ranked(skill_move(id, n), k, w.heroes[h].ranks[k])
+    for b in 0..BRANCHES { if mastered(id, b) == n && w.heroes[h].talents[b].to_u64() == DEPTH { m = m.stronger(1.0 + MASTERY, 1.0 - MASTERY_WAIT) } }
+    m
 }
 
-/// Talent `side` (0 or 1) of the pair offered at `tier`, 0 to 5. It is worn like an item with no price.
-pub fn talent_def(id: u64, tier: u64, side: u64) -> ItemDef {
-    match id * 12 + tier * 2 + side {
-        0 => ItemDef { price: 0.0, effect: .Reach, amount: 0.12 }
-        1 => ItemDef { price: 0.0, hp: 140.0 }
-        2 => ItemDef { price: 0.0, effect: .Leech, amount: 0.04 }
-        3 => ItemDef { price: 0.0, effect: .Haste, amount: 0.12 }
-        4 => ItemDef { price: 0.0, power: 12.0, spirit: 22.0 }
-        5 => ItemDef { price: 0.0, armor: 20.0, ward: 20.0 }
-        6 => ItemDef { price: 0.0, effect: .Thorns, amount: 0.15 }
-        7 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
-        8 => ItemDef { price: 0.0, effect: .Crit, amount: 0.1 }
-        9 => ItemDef { price: 0.0, regen: 16.0 }
-        10 => ItemDef { price: 0.0, power: 34.0 }
-        11 => ItemDef { price: 0.0, hp: 620.0 }
+/// Talents grow along three branches, each to be taken from its first to its last.
+pub const TALENT_EVERY: u32 = 3
+pub const BRANCHES: u64 = 3
+pub const DEPTH: u64 = 5
+pub const TALENTS: u64 = BRANCHES * DEPTH
 
-        12 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
-        13 => ItemDef { price: 0.0, effect: .Crit, amount: 0.07 }
-        14 => ItemDef { price: 0.0, effect: .Leech, amount: 0.07 }
-        15 => ItemDef { price: 0.0, speed: 0.8 }
-        16 => ItemDef { price: 0.0, effect: .Execute, amount: 0.3 }
-        17 => ItemDef { price: 0.0, hp: 420.0, armor: 16.0 }
-        18 => ItemDef { price: 0.0, power: 36.0 }
-        19 => ItemDef { price: 0.0, effect: .Haste, amount: 0.18 }
-        20 => ItemDef { price: 0.0, effect: .Reach, amount: 0.2 }
-        21 => ItemDef { price: 0.0, armor: 34.0, ward: 34.0 }
-        22 => ItemDef { price: 0.0, effect: .Crit, amount: 0.14 }
-        23 => ItemDef { price: 0.0, hp: 420.0, speed: 0.4 }
+/// The last talent of a branch masters a skill: that much more force, and that much less of a wait.
+pub const MASTERY: f32 = 0.3
+pub const MASTERY_WAIT: f32 = 0.2
 
-        24 => ItemDef { price: 0.0, armor: 12.0 }
-        25 => ItemDef { price: 0.0, power: 9.0 }
-        26 => ItemDef { price: 0.0, effect: .Thorns, amount: 0.15 }
-        27 => ItemDef { price: 0.0, regen: 8.0 }
-        28 => ItemDef { price: 0.0, power: 24.0 }
-        29 => ItemDef { price: 0.0, hp: 420.0 }
-        30 => ItemDef { price: 0.0, effect: .Reach, amount: 0.15 }
-        31 => ItemDef { price: 0.0, speed: 0.5 }
-        32 => ItemDef { price: 0.0, effect: .Haste, amount: 0.14 }
-        33 => ItemDef { price: 0.0, armor: 26.0, ward: 26.0 }
-        34 => ItemDef { price: 0.0, effect: .Execute, amount: 0.3 }
-        35 => ItemDef { price: 0.0, hp: 700.0 }
+/// The skill that the last talent of a branch masters.
+pub fn mastered(id: u64, branch: u64) -> u8 {
+    let of: [u8; 3] = match id {
+        0 => [2, 1, QUICK], 1 => [2, 1, QUICK], 2 => [1, 2, QUICK]
+        3 => [1, 2, QUICK], 4 => [QUICK, 1, 2], _ => [1, 2, QUICK]
+    }
+    of[branch]
+}
 
-        36 => ItemDef { price: 0.0, effect: .Haste, amount: 0.08 }
-        37 => ItemDef { price: 0.0, armor: 9.0, ward: 9.0 }
-        38 => ItemDef { price: 0.0, effect: .Burn, amount: 0.12 }
-        39 => ItemDef { price: 0.0, effect: .Reach, amount: 0.15 }
-        40 => ItemDef { price: 0.0, spirit: 28.0 }
-        41 => ItemDef { price: 0.0, hp: 220.0, speed: 0.5 }
-        42 => ItemDef { price: 0.0, effect: .Leech, amount: 0.05 }
-        43 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
-        44 => ItemDef { price: 0.0, effect: .Crit, amount: 0.1 }
-        45 => ItemDef { price: 0.0, effect: .Mend, amount: 0.008 }
-        46 => ItemDef { price: 0.0, spirit: 46.0 }
-        47 => ItemDef { price: 0.0, hp: 460.0, ward: 20.0 }
-
-        48 => ItemDef { price: 0.0, effect: .Crit, amount: 0.07 }
-        49 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
-        50 => ItemDef { price: 0.0, effect: .Reach, amount: 0.15 }
-        51 => ItemDef { price: 0.0, effect: .Leech, amount: 0.06 }
-        52 => ItemDef { price: 0.0, effect: .Execute, amount: 0.3 }
-        53 => ItemDef { price: 0.0, hp: 420.0, speed: 0.4 }
-        54 => ItemDef { price: 0.0, effect: .Haste, amount: 0.18 }
-        55 => ItemDef { price: 0.0, armor: 26.0, ward: 26.0 }
-        56 => ItemDef { price: 0.0, power: 42.0 }
-        57 => ItemDef { price: 0.0, regen: 22.0 }
-        58 => ItemDef { price: 0.0, effect: .Crit, amount: 0.14 }
-        59 => ItemDef { price: 0.0, hp: 460.0, speed: 0.4 }
-
-        60 => ItemDef { price: 0.0, effect: .Thorns, amount: 0.1 }
-        61 => ItemDef { price: 0.0, regen: 5.0 }
-        62 => ItemDef { price: 0.0, effect: .Burn, amount: 0.12 }
-        63 => ItemDef { price: 0.0, effect: .Mend, amount: 0.008 }
-        64 => ItemDef { price: 0.0, effect: .Leech, amount: 0.07 }
-        65 => ItemDef { price: 0.0, spirit: 28.0 }
-        66 => ItemDef { price: 0.0, effect: .Haste, amount: 0.12 }
-        67 => ItemDef { price: 0.0, hp: 320.0 }
-        68 => ItemDef { price: 0.0, effect: .Reach, amount: 0.15 }
-        69 => ItemDef { price: 0.0, armor: 24.0, ward: 24.0 }
-        70 => ItemDef { price: 0.0, effect: .Execute, amount: 0.3 }
-        _ => ItemDef { price: 0.0, hp: 380.0, spirit: 26.0 }
+pub fn branch_name(id: u64, branch: u64) -> str {
+    match id * BRANCHES + branch {
+        0 => "The Glaive", 1 => "The Bank", 2 => "The Tide"
+        3 => "The Edge", 4 => "The Wing", 5 => "The Nest"
+        6 => "The Maul", 7 => "The Hide", 8 => "The Road"
+        9 => "The Thunder", 10 => "The Cloud", 11 => "The Calm"
+        12 => "The Eye", 13 => "The Quiver", 14 => "The Reeds"
+        15 => "The Scythe", 16 => "The Lantern", _ => "The Grave"
     }
 }
 
-pub fn talent_name(id: u64, tier: u64, side: u64) -> str {
-    match id * 12 + tier * 2 + side {
-        0 => "Long Current", 1 => "Riverbed", 2 => "The River's Due", 3 => "Quick Tide"
-        4 => "Flood Season", 5 => "Unbroken Bank", 6 => "Broken Ice", 7 => "White Water"
-        8 => "Undercut", 9 => "Deep Spring", 10 => "Weight of the River", 11 => "Old Man of the Ford"
-        12 => "Light Feet", 13 => "Keen Edges", 14 => "Red Wings", 15 => "Tailwind"
-        16 => "Killing Season", 17 => "Second Skin", 18 => "Whetted Twins", 19 => "No Second Breath"
-        20 => "Longer Shadow", 21 => "Silk Under Steel", 22 => "A Thousand Cuts", 23 => "Never Landing"
-        24 => "Thick Hide", 25 => "Heavy Hands", 26 => "Horned Plates", 27 => "Deep Breath"
-        28 => "Mountain's Weight", 29 => "Ox Heart", 30 => "Wide Yoke", 31 => "Downhill"
-        32 => "Aftershock", 33 => "Gate of Iron", 34 => "Breaker of Doors", 35 => "The Hill Itself"
-        36 => "Gathering Cloud", 37 => "Oiled Paper", 38 => "Lightning's Brand", 39 => "Far Thunder"
-        40 => "Eye of the Storm", 41 => "Cloud Walker", 42 => "Rain Drinker", 43 => "Between Two Drops"
-        44 => "Forked Tongue", 45 => "Clear Sky", 46 => "The Whole Sky", 47 => "Grounded"
-        48 => "Steady Breath", 49 => "Feather Step", 50 => "Long Draw", 51 => "Hunter's Share"
-        52 => "Last Arrow", 53 => "Crane's Bones", 54 => "Open Quiver", 55 => "Reed Armour"
-        56 => "Heavier String", 57 => "Marsh Water", 58 => "Between the Eyes", 59 => "Winter Crane"
-        60 => "Ash Skin", 61 => "Warm Embers", 62 => "Slow Fire", 63 => "Shared Light"
-        64 => "Grave Hunger", 65 => "Lantern Oil", 66 => "Short Rites", 67 => "Borrowed Years"
-        68 => "Long Handle", 69 => "Burial Mail", 70 => "The Last Harvest", _ => "Keeper of the Dead"
+/// Talent `t` of a champion: `DEPTH` for each branch, one after another. It is worn like an item with no price. The last of
+/// each branch gives nothing to wear: see `mastered`.
+pub fn talent_def(id: u64, t: u64) -> ItemDef {
+    match id * TALENTS + t {
+        0 => ItemDef { price: 0.0, effect: .Reach, amount: 0.12 }
+        1 => ItemDef { price: 0.0, effect: .Leech, amount: 0.04 }
+        2 => ItemDef { price: 0.0, effect: .Crit, amount: 0.08 }
+        3 => ItemDef { price: 0.0, power: 28.0 }
+        5 => ItemDef { price: 0.0, hp: 140.0 }
+        6 => ItemDef { price: 0.0, effect: .Thorns, amount: 0.12 }
+        7 => ItemDef { price: 0.0, armor: 18.0, ward: 18.0 }
+        8 => ItemDef { price: 0.0, hp: 450.0 }
+        10 => ItemDef { price: 0.0, effect: .Haste, amount: 0.08 }
+        11 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
+        12 => ItemDef { price: 0.0, regen: 12.0 }
+        13 => ItemDef { price: 0.0, power: 10.0, spirit: 26.0 }
+
+        15 => ItemDef { price: 0.0, effect: .Crit, amount: 0.07 }
+        16 => ItemDef { price: 0.0, effect: .Execute, amount: 0.2 }
+        17 => ItemDef { price: 0.0, power: 20.0 }
+        18 => ItemDef { price: 0.0, effect: .Crit, amount: 0.12 }
+        20 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
+        21 => ItemDef { price: 0.0, speed: 0.5 }
+        22 => ItemDef { price: 0.0, effect: .Reach, amount: 0.18 }
+        23 => ItemDef { price: 0.0, effect: .Haste, amount: 0.16 }
+        25 => ItemDef { price: 0.0, effect: .Leech, amount: 0.05 }
+        26 => ItemDef { price: 0.0, hp: 160.0, armor: 10.0 }
+        27 => ItemDef { price: 0.0, hp: 240.0, speed: 0.3 }
+        28 => ItemDef { price: 0.0, armor: 28.0, ward: 28.0 }
+
+        30 => ItemDef { price: 0.0, power: 8.0 }
+        31 => ItemDef { price: 0.0, effect: .Reach, amount: 0.15 }
+        32 => ItemDef { price: 0.0, power: 20.0 }
+        33 => ItemDef { price: 0.0, effect: .Execute, amount: 0.25 }
+        35 => ItemDef { price: 0.0, armor: 12.0 }
+        36 => ItemDef { price: 0.0, effect: .Thorns, amount: 0.15 }
+        37 => ItemDef { price: 0.0, armor: 20.0, ward: 20.0 }
+        38 => ItemDef { price: 0.0, hp: 520.0 }
+        40 => ItemDef { price: 0.0, regen: 6.0 }
+        41 => ItemDef { price: 0.0, speed: 0.4 }
+        42 => ItemDef { price: 0.0, effect: .Haste, amount: 0.14 }
+        43 => ItemDef { price: 0.0, hp: 400.0 }
+
+        45 => ItemDef { price: 0.0, effect: .Burn, amount: 0.1 }
+        46 => ItemDef { price: 0.0, effect: .Crit, amount: 0.08 }
+        47 => ItemDef { price: 0.0, spirit: 22.0 }
+        48 => ItemDef { price: 0.0, spirit: 36.0 }
+        50 => ItemDef { price: 0.0, effect: .Haste, amount: 0.08 }
+        51 => ItemDef { price: 0.0, effect: .Reach, amount: 0.15 }
+        52 => ItemDef { price: 0.0, hp: 160.0, speed: 0.4 }
+        53 => ItemDef { price: 0.0, effect: .Leech, amount: 0.06 }
+        55 => ItemDef { price: 0.0, armor: 9.0, ward: 9.0 }
+        56 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
+        57 => ItemDef { price: 0.0, effect: .Mend, amount: 0.008 }
+        58 => ItemDef { price: 0.0, hp: 380.0, ward: 18.0 }
+
+        60 => ItemDef { price: 0.0, effect: .Crit, amount: 0.07 }
+        61 => ItemDef { price: 0.0, effect: .Execute, amount: 0.2 }
+        62 => ItemDef { price: 0.0, power: 22.0 }
+        63 => ItemDef { price: 0.0, effect: .Crit, amount: 0.13 }
+        65 => ItemDef { price: 0.0, effect: .Reach, amount: 0.12 }
+        66 => ItemDef { price: 0.0, effect: .Leech, amount: 0.04 }
+        67 => ItemDef { price: 0.0, effect: .Haste, amount: 0.14 }
+        68 => ItemDef { price: 0.0, power: 16.0, spirit: 24.0 }
+        70 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
+        71 => ItemDef { price: 0.0, armor: 12.0, ward: 12.0 }
+        72 => ItemDef { price: 0.0, regen: 12.0 }
+        73 => ItemDef { price: 0.0, hp: 400.0, speed: 0.3 }
+
+        75 => ItemDef { price: 0.0, effect: .Leech, amount: 0.05 }
+        76 => ItemDef { price: 0.0, effect: .Reach, amount: 0.15 }
+        77 => ItemDef { price: 0.0, effect: .Haste, amount: 0.12 }
+        78 => ItemDef { price: 0.0, effect: .Execute, amount: 0.25 }
+        80 => ItemDef { price: 0.0, effect: .Mend, amount: 0.006 }
+        81 => ItemDef { price: 0.0, effect: .Burn, amount: 0.12 }
+        82 => ItemDef { price: 0.0, spirit: 22.0 }
+        83 => ItemDef { price: 0.0, hp: 260.0, spirit: 26.0 }
+        85 => ItemDef { price: 0.0, regen: 5.0 }
+        86 => ItemDef { price: 0.0, effect: .Thorns, amount: 0.12 }
+        87 => ItemDef { price: 0.0, armor: 20.0, ward: 20.0 }
+        88 => ItemDef { price: 0.0, hp: 420.0 }
+        _ => ItemDef { price: 0.0 }
+    }
+}
+
+pub fn talent_name(id: u64, t: u64) -> str {
+    match id * TALENTS + t {
+        0 => "Long Current", 1 => "The River's Due", 2 => "Undercut", 3 => "Weight of the River", 4 => "Burst Dam"
+        5 => "Riverbed", 6 => "Broken Ice", 7 => "Unbroken Bank", 8 => "Old Man of the Ford", 9 => "No Way Out"
+        10 => "Quick Tide", 11 => "White Water", 12 => "Deep Spring", 13 => "Flood Season", 14 => "Seventh Wave"
+
+        15 => "Keen Edges", 16 => "Killing Season", 17 => "Whetted Twins", 18 => "A Thousand Cuts", 19 => "The Red Eddy"
+        20 => "Light Feet", 21 => "Tailwind", 22 => "Longer Shadow", 23 => "No Second Breath", 24 => "Under the Eaves"
+        25 => "Red Wings", 26 => "Second Skin", 27 => "Never Landing", 28 => "Silk Under Steel", 29 => "Already Gone"
+
+        30 => "Heavy Hands", 31 => "Wide Yoke", 32 => "Mountain's Weight", 33 => "Breaker of Doors", 34 => "Split Earth"
+        35 => "Thick Hide", 36 => "Horned Plates", 37 => "Gate of Iron", 38 => "The Hill Itself", 39 => "Stone on Stone"
+        40 => "Deep Breath", 41 => "Downhill", 42 => "Aftershock", 43 => "Ox Heart", 44 => "The Long Haul"
+
+        45 => "Lightning's Brand", 46 => "Forked Tongue", 47 => "Eye of the Storm", 48 => "The Whole Sky", 49 => "Five Fingers"
+        50 => "Gathering Cloud", 51 => "Far Thunder", 52 => "Cloud Walker", 53 => "Rain Drinker", 54 => "Standing Storm"
+        55 => "Oiled Paper", 56 => "Between Two Drops", 57 => "Clear Sky", 58 => "Grounded", 59 => "Arm's Length"
+
+        60 => "Steady Breath", 61 => "Last Arrow", 62 => "Heavier String", 63 => "Between the Eyes", 64 => "One Breath, One Arrow"
+        65 => "Long Draw", 66 => "Hunter's Share", 67 => "Open Quiver", 68 => "Winter Crane", 69 => "Ninety Feathers"
+        70 => "Feather Step", 71 => "Reed Armour", 72 => "Marsh Water", 73 => "Crane's Bones", 74 => "Over the Reeds"
+
+        75 => "Grave Hunger", 76 => "Long Handle", 77 => "Short Rites", 78 => "The Last Harvest", 79 => "Second Reaping"
+        80 => "Shared Light", 81 => "Slow Fire", 82 => "Lantern Oil", 83 => "Keeper of the Dead", 84 => "A Light Left On"
+        85 => "Warm Embers", 86 => "Ash Skin", 87 => "Burial Mail", 88 => "Borrowed Years", _ => "Old Friends"
     }
 }
 
 /// What a talent does, in one line.
-pub fn talent_text(d: ItemDef) -> str {
+pub fn talent_text(id: u64, t: u64) -> str {
+    if t % DEPTH + 1 == DEPTH {
+        let n = mastered(id, t / DEPTH).to_u64()
+        return "${skill_name(id, n)} is ${percent(MASTERY)} stronger, and ready ${percent(MASTERY_WAIT)} sooner."
+    }
+    let d = talent_def(id, t)
     let out = effect_text(d)
     for s in stat_lines(d) {
         if out.len() > 0 { out.push(", ") }
@@ -148,12 +194,28 @@ pub fn talent_text(d: ItemDef) -> str {
     move out
 }
 
-/// The first talent this champion may choose and hasn't.
-pub fn World.talent_due(w: World, h: u64) -> Option<u64> {
-    for t in 0..TALENTS {
-        if w.heroes[h].talents[t] == 0 && w.heroes[h].level >= (t.to_u32() + 1) * TALENT_EVERY { return .Some(t) }
-    }
-    .None
+/// Talents this champion may still choose.
+pub fn World.talent_points(w: World, h: u64) -> u32 {
+    let taken: u32 = 0
+    for n in w.heroes[h].talents { taken += n.to_u32() }
+    w.heroes[h].level / TALENT_EVERY - taken
+}
+
+/// How a talent stands with a champion.
+@derive(Copy, Eq)
+pub enum Standing {
+    Taken
+    /// It can be taken now.
+    Open
+    /// Next on its branch, with no talent to choose yet.
+    Early
+    /// The one before it comes first.
+    Behind
+}
+
+pub fn World.standing_of(w: World, h: u64, t: u64) -> Standing {
+    let taken = w.heroes[h].talents[t / DEPTH].to_u64()
+    if t % DEPTH < taken { .Taken } else if t % DEPTH > taken { .Behind } else if w.talent_points(h) > 0 { .Open } else { .Early }
 }
 
 pub fn World.can_rank(w: World, h: u64, n: u64) -> bool {
@@ -161,36 +223,45 @@ pub fn World.can_rank(w: World, h: u64, n: u64) -> bool {
     w.heroes[h].points > 0 && rank < max_rank(n) && w.heroes[h].level >= rank_level(n, rank + 1)
 }
 
-/// Spends what a level brought: 1 to 3 raise a skill, 4 and 5 take the left or the right talent.
+/// The order that takes the next talent of a branch.
+pub fn learn_branch(branch: u64) -> u8 { (SKILLS + 1 + branch).to_u8() }
+
+/// Spends what a level brought. `what` is as in `Orders.learn`, and the event tells the talent by its number.
 pub fn World.learn(mut w: World, h: u64, what: u8) {
-    if what == 0 || what > 5 { return }
-    let pos = w.units[w.heroes[h].unit.ix.to_u64()].pos
-    if what < 4 {
-        let n = (what - 1).to_u64()
+    if what == 0 || what > learn_branch(BRANCHES - 1) { return }
+    let n = (what - 1).to_u64()
+    let value: f32 = 0.0
+    if n < SKILLS {
         if !w.can_rank(h, n) { return }
         w.heroes[h].points -= 1
         w.heroes[h].ranks[n] += 1
-        w.emit(Event { what: .Learned, pos, hero: h.to_u8(), ix: what, team: w.heroes[h].team, value: w.heroes[h].ranks[n].to_f32() })
-        return
+        value = w.heroes[h].ranks[n].to_f32()
+    } else {
+        let b = n - SKILLS
+        if w.heroes[h].talents[b].to_u64() == DEPTH || w.talent_points(h) == 0 { return }
+        value = (b * DEPTH + w.heroes[h].talents[b].to_u64()).to_f32()
+        w.heroes[h].talents[b] += 1
+        w.refresh_hero(h)
     }
-    let .Some(t) = w.talent_due(h) else { return }
-    w.heroes[h].talents[t] = what - 3
-    w.refresh_hero(h)
-    w.emit(Event { what: .Learned, pos, hero: h.to_u8(), ix: what, team: w.heroes[h].team, value: t.to_f32() })
+    w.emit(Event { what: .Learned, pos: w.units[w.heroes[h].unit.ix.to_u64()].pos, hero: h.to_u8(), ix: what, team: w.heroes[h].team, value })
 }
 
-/// The talents a champion has, as things worn.
-pub fn World.talent_at(w: World, h: u64, tier: u64) -> Option<ItemDef> {
-    let side = w.heroes[h].talents[tier]
-    if side == 0 { .None } else { .Some(talent_def(w.heroes[h].id.to_u64(), tier, (side - 1).to_u64())) }
+/// Talent `t` as a thing worn, if this champion has it.
+pub fn World.talent_at(w: World, h: u64, t: u64) -> Option<ItemDef> {
+    if t % DEPTH < w.heroes[h].talents[t / DEPTH].to_u64() { .Some(talent_def(w.heroes[h].id.to_u64(), t)) } else { .None }
 }
 
-/// What a bot learns next: the fury art when it can, then whichever skill is behind.
+/// What a bot learns next: talents to the end of one branch and then another, the fury art when it can, then whichever
+/// skill is furthest behind.
 pub fn World.study(mut w: World, h: u64) -> u8 {
-    if w.talent_due(h) is .Some(_) { return if w.rng.next() >> 63 == 1 { 5 } else { 4 } }
+    if w.talent_points(h) > 0 {
+        for b in 0..BRANCHES { let n = w.heroes[h].talents[b].to_u64(); if n > 0 && n < DEPTH { return learn_branch(b) } }
+        let first = w.rng.next() % BRANCHES
+        for k in 0..BRANCHES { if w.heroes[h].talents[(first + k) % BRANCHES] == 0 { return learn_branch((first + k) % BRANCHES) } }
+    }
     if w.heroes[h].points == 0 { return 0 }
     if w.can_rank(h, 2) { return 3 }
-    let first: u64 = if w.heroes[h].ranks[0] <= w.heroes[h].ranks[1] { 0 } else { 1 }
-    if w.can_rank(h, first) { return first.to_u8() + 1 }
-    if w.can_rank(h, 1 - first) { (1 - first).to_u8() + 1 } else { 0 }
+    let best: u64 = SKILLS
+    for n in 0..SKILLS { if w.can_rank(h, n) && (best == SKILLS || w.heroes[h].ranks[n] < w.heroes[h].ranks[best]) { best = n } }
+    if best == SKILLS { 0 } else { best.to_u8() + 1 }
 }

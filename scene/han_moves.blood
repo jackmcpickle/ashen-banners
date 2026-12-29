@@ -179,6 +179,8 @@ priv fn han_skill(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
             let land = Stance { hips: v3(-0.04, 0.68, 0.0), palm_r: v3(0.02, 1.40, 0.34), ..han_fan() }
             play([Beat { t: 0.0, s: from.unwound(drawn) }, Beat { t: m.at, s: drawn }, Beat { t: m.dur * 0.35, s: fly }, Beat { t: m.dur * 0.70, s: fly }, Beat { t: m.dur, s: land }], t)
         }
+        // Drawn further and held longer than any other, over a planted foot.
+        4 => han_shot(Stance { hips: v3(-0.10, 0.820, 0.0), chest: v3(-0.62, -0.05, 0.0), foot_r: v3(-0.46, 0.10, 0.17), foot_l: v3(0.42, 0.10, -0.10), ..han_shoot() }, m, from, t)
         _ => han_shot(han_rain(), m, from, t)
     }
 }

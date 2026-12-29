@@ -1,4 +1,4 @@
-/// What the keys of the portal, the call and the buyback order.
+/// The keys a player presses do what the screens say they do.
 namespace game
 
 test "T asks where to, a number or a second T answers, and the answer raises no skill" {
@@ -36,4 +36,39 @@ test "Escape closes the question and nothing else, and it can't be asked while n
 test "C calls and V buys back" {
     assert orders_from(Input { pressed: KEY_C }, 0.0, false, 0).call && !orders_from(Input { down: KEY_C }, 0.0, false, 0).call
     assert orders_from(Input { pressed: KEY_V }, 0.0, true, 0).buyback
+}
+
+priv fn key_named(c: str) -> u64 {
+    match c {
+        "Q" => KEY_Q, "W" => KEY_W, "E" => KEY_E, "R" => KEY_R, "T" => KEY_T
+        "A" => KEY_A, "S" => KEY_S, "D" => KEY_D, "F" => KEY_F, "G" => KEY_G
+        "Z" => KEY_Z, "X" => KEY_X, "C" => KEY_C, "V" => KEY_V, "B" => KEY_B, _ => 0
+    }
+}
+
+test "every talent answers to the key drawn on it" {
+    for t in 0..sim.TALENTS {
+        let i = Input {}
+        i.pressed = key_named(scene.TALENT_KEYS[t])
+        assert talent_input(i).key == t
+    }
+    assert talent_input(Input {}).key == sim.TALENTS
+}
+
+test "each skill is cast by the key drawn on it, and 1 to 4 raise them in the order they are shown" {
+    assert scene.SKILL_KEYS[2] == "F" && scene.SKILL_KEYS[(sim.QUICK - 1).to_u64()] == "R"
+    for at in 0..sim.SKILLS {
+        let n = scene.SKILL_ORDER[at]
+        assert scene.SKILL_KEYS[n] == ["Q", "E", "R", "F"][at]
+        assert orders_from(Input { pressed: key_named(scene.SKILL_KEYS[n]) }, 0.0, false, 0).skill.to_u64() == n + 1
+        assert orders_from(Input { pressed: KEY_1 << at.to_u32() }, 0.0, false, 0).learn.to_u64() == n + 1
+    }
+}
+
+test "X uses the item, and F and C no longer do anything besides" {
+    let o = orders_from(Input { pressed: KEY_X }, 0.0, false, 0)
+    assert o.use_item && o.skill == 0 && !o.call
+    let fury = orders_from(Input { pressed: KEY_F }, 0.0, false, 0)
+    assert fury.skill == 3 && !fury.use_item
+    assert orders_from(Input { pressed: KEY_C }, 0.0, false, 0).skill == 0
 }

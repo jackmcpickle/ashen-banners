@@ -86,7 +86,7 @@ pub fn Magic.carry(mut s: Magic, id: u64, seat: u8, skill: u8, at: V3, dir: f32)
         if !stays(q.id, q.skill) || (q.id == 2 && q.t < sim.skill_move(q.id, q.skill).at) { q.at = at }
         if q.id != 5 || q.skill == 3 { q.dir = dir }
     }
-    if (id == 1 && skill == 1) || (id == 5 && skill == 3) || (id == 4 && skill == 2) {
+    if (id == 1 && skill == 1) || (id == 1 && skill == sim.QUICK) || (id == 5 && skill == 3) || (id == 4 && skill == 2) {
         let far: f32 = 0.0
         for k in s.steps { if k.seat == seat { far = sim.fmax(far, k.far + at.sub(k.at).length()) } }
         s.steps.push(Step { id, seat, at, dir, far })
@@ -149,6 +149,21 @@ pub fn Magic.shed(s: Magic, mut e: Effects, g: Ground, tick: u64) {
                     e.add(Spark { shape: PUFF, pos: q.at.add(round(a, e.rng.span(0.3, 2.0), 0.3)), vel: round(a, e.rng.span(0.3, 1.6), e.rng.span(3.0, 7.5)), fall: 5.0, life: e.rng.span(0.7, 1.2), size: 0.60, grow: 1.3, col: v3(0.50, 0.40, 0.28), a: 0.55, p1: seed })
                 } }
             }
+            // Landslip: the ground runs back to him along the whole reach of the blow.
+            (2, 4) => {
+                if q.t >= blow && q.t < blow + 0.16 { for _ in 0..5u64 {
+                    let m = sim.skill_move(2, sim.QUICK)
+                    let a = q.dir + e.rng.span(0.0 - m.arc, m.arc)
+                    let far = e.rng.span(2.5, q.reach - 0.3)
+                    let p = q.at.add(round(a, far, 0.0))
+                    let from = v3(p.x, g.at(sim.v2(p.x, -p.z)) + 0.10, p.z)
+                    let home = round(a + sim.PI, far * 2.1, e.rng.span(1.0, 2.6))
+                    let (turn, spin, size) = (e.rng.span(0.0, sim.TAU), e.rng.span(4.0, 9.0), e.rng.span(0.10, 0.28))
+                    e.toss(Chip { mesh: M_ROCK, pos: from, vel: home, fall: 7.0, turn, spin, life: 0.42, size, col: v3(0.235, 0.195, 0.150), rest: from.y - 0.05 })
+                    let seed = e.rng.unit()
+                    e.add(Spark { shape: PUFF, pos: from, vel: home.mul(0.55), life: 0.55, size: 0.34, grow: 1.1, col: v3(0.50, 0.40, 0.28), a: 0.5, p1: seed })
+                } }
+            }
             // Backwing: white feathers beaten off her wings, circling where she was.
             (4, 2) => {
                 if q.t < 0.25 { for _ in 0..2u64 {
@@ -178,6 +193,8 @@ pub fn Magic.draw(s: Magic, mut f: Frame, g: Ground, c: Camera) {
         match (q.id, q.skill) {
             (1, 2) => razor_eddy(mut f, q, show)
             (1, 3) => crossed_cuts(mut f, q, show)
+            // The one cut she leaves with.
+            (1, 4) => { if q.t < 0.18 { crossed_cuts(mut f, q, show) } }
             (2, 1) | (2, 3) => {
                 let since = q.t - m.at
                 if since > 0.0 {
@@ -187,7 +204,8 @@ pub fn Magic.draw(s: Magic, mut f: Frame, g: Ground, c: Camera) {
             }
             (3, 1) => forked(mut f, q, show)
             (3, 2) | (3, 3) => called_down(mut f, q, show)
-            (4, 1) => drawn_quills(mut f, q, show)
+            (3, 4) => clapped(mut f, q, show)
+            (4, 1) | (4, 4) => drawn_quills(mut f, q, show)
             (4, 2) => wingbeat(mut f, q, show)
             (4, 3) => black_arrow(mut f, q)
             (5, 1) => reap(mut f, q, c)
@@ -338,14 +356,33 @@ priv fn called_down(mut f: Frame, q: Spell, show: f32) {
     f.light(q.mouth.mix(q.butt, 0.4), 1.6, v3(0.60, 0.35, 1.3).mul(show))
 }
 
-/// Fan of Quills: nine lines of spectral light spread from the string as she draws.
+/// How high corner `n` of the ring stands.
+priv fn jagged(n: u64) -> f32 { 0.55 + 0.45 * std.f32.fract(n.to_f32() * 0.618) }
+
+/// Thunderclap: a ring of lightning that leaps out from him to the edge of the blow.
+priv fn clapped(mut f: Frame, q: Spell, show: f32) {
+    let since = q.t - sim.skill_move(3, sim.QUICK).at
+    if since < 0.0 { return bolt(mut f, q.mouth.add(v3(0.0, 2.6, 0.0)), q.mouth, 0.30, VIOLET, show, 5.0) }
+    let out = q.reach * eased(since / 0.14) - 0.35
+    let fade = show * std.f32.smoothstep(0.28, 0.12, since)
+    if out < 0.5 || fade <= 0.0 { return }
+    for k in 0..12u64 {
+        let a = k.to_f32() / 12.0 * sim.TAU
+        bolt(mut f, q.at.add(round(a, out, jagged(k))), q.at.add(round(a + sim.TAU / 12.0, out, jagged((k + 1) % 12))), 0.34, VIOLET, fade, k.to_f32() * 4.0)
+        if k % 3 == 0 { bolt(mut f, q.at.add(v3(0.0, 0.4, 0.0)), q.at.add(round(a, out, 0.8)), 0.26, VIOLET, fade * 0.8, k.to_f32() * 6.0) }
+    }
+    f.light(q.at.add(v3(0.0, 1.0, 0.0)), 1.9, v3(0.60, 0.35, 1.3).mul(fade))
+}
+
+/// Fan of Quills and Heartseeker: a line of spectral light for every arrow spreads from the string as she draws.
 priv fn drawn_quills(mut f: Frame, q: Spell, show: f32) {
-    let m = sim.skill_move(4, 1)
+    let m = sim.skill_move(4, q.skill)
     let grown = std.f32.smoothstep(0.0, m.at, q.t) * std.f32.smoothstep(m.at + 0.14, m.at, q.t)
     if grown <= 0.0 { return }
     let from = q.at.add(v3(0.0, 1.35, 0.0))
     for k in 0..m.count.to_u64() {
-        let d = lift(sim.from_angle(q.dir + (k.to_f32() / (m.count - 1).to_f32() - 0.5) * m.arc * 2.0), 0.0)
+        let side: f32 = if m.count > 1 { (k.to_f32() / (m.count - 1).to_f32() - 0.5) * m.arc * 2.0 } else { 0.0 }
+        let d = lift(sim.from_angle(q.dir + side), 0.0)
         let up = v3(0.0, 0.06, 0.0).add(v3(-d.z, 0.0, d.x).mul(0.06))
         ribbon(mut f, SPEED, from.add(d.mul(0.5)), from.add(d.mul(0.6 + 2.6 * grown)), up, up, (0.0, 1.5), (0.0, grown * show))
         let last = f.fx.len() - 1

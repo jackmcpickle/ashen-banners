@@ -275,7 +275,7 @@ pub fn draw_shop(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, shop: Shop, s
         for n in 0..lines.len() { let _ = fr.text(f, BODY, lines[n], x + (n % 2).to_f32() * 138.0 * k, y + (64.0 + (n / 2).to_f32() * 21.0) * k, 19.0 * k, paint(BONE, 1.0)) }
         let ly = y + (66.0 + ((lines.len() + 1) / 2).to_f32() * 21.0) * k
         if !(d.effect is .Plain) {
-            if d.effect.active() { ly = fr.text_wrap(f, "Press F to use", x, ly, 17.0 * k, b.w, paint(GOLD.mul(1.4), 1.0)) }
+            if d.effect.active() { ly = fr.text_wrap(f, "Press X to use", x, ly, 17.0 * k, b.w, paint(GOLD.mul(1.4), 1.0)) }
             ly = fr.text_wrap(f, sim.effect_text(d), x, ly, 17.0 * k, b.w, paint(tier_color(.Crafted).mix(BONE, 0.45), 1.0)) + 2.0 * k
         }
         // Its recipes sit on the button: what it's made of for a great work, what it makes for the rest.

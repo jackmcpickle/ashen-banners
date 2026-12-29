@@ -217,7 +217,7 @@ test "no move pierces further than a shot can remember" {
             assert light_move(id, step).pierce.to_u64() <= most
             assert heavy_move(id, step).pierce.to_u64() <= most
         }
-        for n in 1..4u8 { assert skill_move(id, n).pierce.to_u64() <= most }
+        for n in 1..5u8 { assert skill_move(id, n).pierce.to_u64() <= most }
     }
 }
 
@@ -263,7 +263,7 @@ priv fn settle(mut w: World) {
         w.step()
         if t > 32 && w.units[w.heroes[0].unit.ix.to_u64()].act is .Idle { break }
     }
-    w.heroes[0].cool = [0.0, 0.0, 0.0]
+    w.heroes[0].cool = [0.0, 0.0, 0.0, 0.0]
     w.heroes[0].dash_cool = 0.0
     w.heroes[0].fury = 100.0
 }
@@ -272,7 +272,7 @@ test "skills and the dash answer at every moment of a chain, however fast the cl
     for id in 0..HEROES {
         let w = arena(id.to_u8())
         let _ = put_hero(mut w, v2(112.0, 112.0))
-        for n in 1..4u8 {
+        for n in 1..5u8 {
             for at in 0..12u64 {
                 settle(mut w)
                 // Half a second is the longest wait there may be: the slowest finisher's wind-up.

@@ -44,11 +44,11 @@ Use `mise run test:dev` for the development build used in CI, or `blood test -k 
 | Left click | light attack; keep clicking to chain |
 | Right click | heavy attack; each chain length ends in a different finisher |
 | Shift / Space | guard / dash |
-| Q, E | skills; pressed during an attack, they cut in as soon as its blow lands |
-| R | fury art, once the fury bar is full |
-| 1, 2, 3 | after a new level: raise Q, E or R by a rank |
-| 4, 5 | at every fifth level, up to 30: take the left or the right talent |
-| F | use the item that has a key |
+| Q, E, R | skills, R the quick one that is seldom long away; pressed during an attack, they cut in as soon as its blow lands |
+| F | fury art, once the fury bar is full |
+| 1, 2, 3, 4 | after a new level: raise Q, E, R or F by a rank |
+| N | your champion and their talents; the match waits |
+| X | use the item that has a key |
 | T | the portal: then 1, 2 or 3 for the foremost tower of a road, or 4 or T again for home |
 | C | call your side's champions to you, for 40 seconds; again sends them back |
 | B | the shop: browse anywhere, trade at your fountain or while fallen |
@@ -68,6 +68,10 @@ A portal takes three seconds to open, shows at both ends, and breaks if you move
 cast once a minute. Beside each side lane lies a bright spring on either side of the river: step in, and you come out of
 the one across the map. Buying your way back costs more with your level and with every minute, and can be done
 once in three minutes. The woods can be walked through, a little slower than the roads and trails.
+
+Every third level brings a talent. Each champion has three branches of five, taken from left to right, and the last of
+a branch masters a skill. Level 30 brings enough for two whole branches. On the talent screen every talent has its own
+key, Q to T, A to G and Z to B: press once to read about it, and again to take it.
 
 Champions grow to level 30, and the start is hard: a whole wave will drive off a new champion, and the outer
 towers stand behind a guard that wears off by the tenth minute. Beside each side lane lie five camps, the

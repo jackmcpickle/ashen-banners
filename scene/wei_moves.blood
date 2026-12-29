@@ -254,6 +254,14 @@ priv fn wei_skill(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
             higher.lift += 0.08
             play([Beat { t: 0.0, s: from.unwound(fly) }, Beat { t: 0.07, s: fly }, Beat { t: m.dur * 0.45, s: higher }, Beat { t: m.dur * 0.68, s: fly }, Beat { t: m.dur * 0.86, s: land }, Beat { t: m.dur, s: end }], t)
         }
+        4 => {
+            // From low behind him the blade scoops the water up, and lets it go ahead.
+            let wind = cut_at(v3(0.04, 0.92, 0.36), v3(-1.75, -0.50, 2.7), -0.95, 0.64, 0.42)
+            let hit = Stance { jaw: 0.25, ..cut_at(v3(0.50, 1.16, 0.05), v3(0.0, 0.10, UPWARD), 0.10, 0.74, 0.26) }
+            let past = cut_at(v3(0.30, 1.52, -0.02), v3(0.45, 1.05, UPWARD), 0.60, 0.88, -0.10)
+            let rest = cut_at(v3(0.26, 1.34, 0.08), v3(0.20, 0.85, 2.6), 0.30, 0.85, 0.02)
+            play([Beat { t: 0.0, s: from.unwound(wind) }, Beat { t: m.at * 0.58, s: wind }, Beat { t: m.at, s: hit }, Beat { t: m.at + 0.10, s: past }, Beat { t: m.dur, s: rest }], t).stepping(from, m, t, true)
+        }
         _ => {
             // Nine turns, rising and dipping like bends in a river.
             let s = wei_whirl()

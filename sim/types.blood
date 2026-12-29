@@ -108,7 +108,7 @@ pub struct Unit {
 pub enum Via { Attack, Skill, Item }
 
 @derive(Copy, Eq)
-pub enum ShotKind { Arrow, Bolt, Lance, Ember }
+pub enum ShotKind { Arrow, Bolt, Lance, Ember, Crest, Ghost }
 
 @derive(Copy)
 pub struct Shot {
@@ -131,6 +131,7 @@ pub struct Shot {
     struck: [Ref; 5] = [NOBODY, NOBODY, NOBODY, NOBODY, NOBODY]
     kind: ShotKind = ShotKind.Arrow
     slow: f32 = 0.0
+    leech: f32 = 0.0
     via: Via = Via.Attack
     light: bool = false
     soldier: bool = false
@@ -197,13 +198,13 @@ pub struct Orders {
     heavy: bool = false
     guard: bool = false
     dash: bool = false
-    /// 0 none, 1-2 skills, 3 the fury art.
+    /// 0 none, else a skill by its number: see `skill_name`.
     skill: u8 = 0
     /// The item to buy, plus one; 0 for none.
     buy: u8 = 0
     /// The slot to sell, plus one; 0 for none.
     sell: u8 = 0
-    /// What to learn: 1-3 a rank of a skill, 4-5 a talent; 0 for nothing.
+    /// What to learn: 1-4 a rank of that skill, 5-7 the next talent of a branch; 0 for nothing.
     learn: u8 = 0
     /// Use the item that has a key.
     use_item: bool = false

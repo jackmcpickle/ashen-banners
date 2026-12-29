@@ -2,10 +2,10 @@
 ///
 /// Environment, for captures and tests:
 ///   ASHEN_SHOT=file   draw one frame to a file, then exit
-///   ASHEN_SCREEN      select, play (default), shop, board, pause, end, or crowd (a bare road)
+///   ASHEN_SCREEN      select, play (default), shop, talents, board, pause, end, or crowd (a bare road)
 ///   ASHEN_CROWD=n     adds n stand-ins for champions and soldiers, to weigh what a crowd costs to draw
 ///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then, or how long the title has shown
-///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..3 casts that skill just before
+///   ASHEN_HERO=0..5   ASHEN_SIDE=jade|cinder   ASHEN_SEED=n   ASHEN_FURY=1..4 casts that skill just before
 ///   ASHEN_ALL=1       all six champions stand together and cast that skill at the same moment
 ///   ASHEN_SINCE=secs  how long before (0.75), to look at any moment of it
 ///   ASHEN_YAW, ASHEN_PITCH and ASHEN_DIST place the camera; ASHEN_X and ASHEN_Y (metres) move your champion first
@@ -20,8 +20,9 @@
 ///   ASHEN_ITEM=n      what the shop screen has chosen: 0..21 an item, 22..27 a slot
 ///   ASHEN_ASK=1       capture with the portal's choice of roads open; 2 with a portal opening and allies called;
 ///                     3 having fallen
-///   ASHEN_LEARN=1     capture with skill points and a talent waiting to be spent; 2..30 capture at that level, with the
-///                     talents before its own already taken
+///   ASHEN_LEARN=1     capture with skill points and talents waiting to be spent; 2..30 capture at that level, with
+///                     what the levels before it brought already spent
+///   ASHEN_TALENT=n    which talent the talent screen has chosen: 0..14, a branch after another
 ///   ASHEN_PACK=0,1,6  what you carry in a capture, by item number; 14+3 is one tempered three times
 ///   ASHEN_DIARY=file  where the diary of your last five matches goes, instead of ashen-banners-matches.txt in the
 ///                     temporary folder
@@ -30,7 +31,7 @@
 namespace game
 
 @derive(Copy, Eq)
-enum Screen { Select, Play, Pause, End }
+enum Screen { Select, Play, Talents, Pause, End }
 
 @derive(Copy)
 pub struct NoWindow { code: i32 }
@@ -109,10 +110,21 @@ priv fn pull(keys: u64, plus: u64, minus: u64) -> f32 {
     (if keys & plus != 0 { 1.0 } else { 0.0 }) - (if keys & minus != 0 { 1.0 } else { 0.0 })
 }
 
-/// The number key pressed, 1 to 5: the first three raise a skill, the others take a talent.
-priv fn learn_key(i: Input) -> u8 {
-    for n in 0..5u64 { if i.hit(KEY_1 << n.to_u32()) { return n.to_u8() + 1 } }
+/// The number key pressed, 1 to 4, or 0.
+priv fn number_key(i: Input) -> u8 {
+    for n in 0..4u64 { if i.hit(KEY_1 << n.to_u32()) { return n.to_u8() + 1 } }
     0
+}
+
+/// Which skill to raise. The number keys follow the order the skills are shown in.
+priv fn learn_key(i: Input) -> u8 {
+    let n = number_key(i).to_u64()
+    if n == 0 { 0 } else { scene.SKILL_ORDER[n - 1].to_u8() + 1 }
+}
+
+/// Which skill to cast.
+priv fn skill_key(i: Input) -> u8 {
+    if i.hit(KEY_F) { 3 } else if i.hit(KEY_R) { sim.QUICK } else if i.hit(KEY_E) { 2 } else if i.hit(KEY_Q) { 1 } else { 0 }
 }
 
 /// Turns keys and mouse into the same orders the bots give.
@@ -129,8 +141,7 @@ priv fn orders_from(i: Input, yaw: f32, shopping: bool, portal: u8) -> sim.Order
     sim.Orders {
         walk, aim: if walk.len2() > 0.01 { walk.angle() } else { yaw },
         light: !shopping && i.hit(KEY_LEFT_CLICK), heavy: !shopping && i.hit(KEY_RIGHT_CLICK), guard: i.on(KEY_SHIFT), dash: i.hit(KEY_SPACE),
-        skill: if i.hit(KEY_R) { 3 } else if i.hit(KEY_E) { 2 } else if i.hit(KEY_Q) { 1 } else { 0 },
-        use_item: i.hit(KEY_F), learn: if shopping { 0 } else { learn_key(i) }, portal, call: i.hit(KEY_C), buyback: i.hit(KEY_V),
+        skill: skill_key(i), use_item: i.hit(KEY_X), learn: if shopping { 0 } else { learn_key(i) }, portal, call: i.hit(KEY_C), buyback: i.hit(KEY_V),
     }
 }
 
@@ -147,7 +158,7 @@ priv fn ask_portal(mut i: Input, mut asking: bool, able: bool) -> u8 {
         asking = able && i.hit(KEY_T)
         return 0
     }
-    let n = learn_key(i)
+    let n = number_key(i)
     let to = if !able { 0 } else if i.hit(KEY_T) { sim.PORTAL_HOME } else if n <= sim.PORTAL_HOME { n } else { 0 }
     asking = able && to == 0 && !i.hit(KEY_ESC)
     i.pressed &= ~(KEY_T | KEY_ESC | KEY_1 * 31)
@@ -160,6 +171,17 @@ priv fn shop_input(i: Input) -> scene.ShopInput {
     for n in 0..6u64 { if i.hit(KEY_1 << n.to_u32()) { slot = n + 1 } }
     scene.ShopInput {
         x: i.mouse_x, y: i.mouse_y, click: i.hit(KEY_LEFT_CLICK), accept: i.hit(KEY_RETURN), slot,
+        dx: pull(i.pressed, KEY_RIGHT, KEY_LEFT), dy: pull(i.pressed, KEY_DOWN, KEY_UP),
+    }
+}
+
+/// And as the talent screen reads it: the letters of three rows of the keyboard, one for each branch.
+priv fn talent_input(i: Input) -> scene.TalentInput {
+    let keys: [u64; 15] = [KEY_Q, KEY_W, KEY_E, KEY_R, KEY_T, KEY_A, KEY_S, KEY_D, KEY_F, KEY_G, KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B]
+    let key = sim.TALENTS
+    for n in 0..sim.TALENTS { if i.hit(keys[n]) { key = n } }
+    scene.TalentInput {
+        x: i.mouse_x, y: i.mouse_y, click: i.hit(KEY_LEFT_CLICK), accept: i.hit(KEY_RETURN), key,
         dx: pull(i.pressed, KEY_RIGHT, KEY_LEFT), dy: pull(i.pressed, KEY_DOWN, KEY_UP),
     }
 }
@@ -212,6 +234,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
     let asking = false
     let diary = Diary.new(std.sys.Env.var("ASHEN_DIARY") ?? std.path.join(std.sys.Env.var("TMPDIR") ?? "/tmp", "ashen-banners-matches.txt"))
     defer diary.save()
+    let talents = scene.TalentView {}
     let end_t: f32 = 0.0
     let input = Input {}
     let smoke = env_num("ASHEN_SMOKE", 0.0).to_f32()
@@ -320,7 +343,14 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
                     if asking { scene.draw_gates(mut stage.frame, stage.fonts, w, seat, sw, sh, k) }
                     if shop.open { scene.draw_shop(mut stage.frame, stage.fonts, w, seat, shop, sw, sh, k) }
                     if input.down & KEY_TAB != 0 { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, k) }
-                    if input.hit(KEY_ESC) {
+                    if input.hit(KEY_N) && w.winner is .None {
+                        screen = .Talents
+                        shop.open = false
+                        asking = false
+                        talents = scene.TalentView {}
+                        director.pause(true)
+                        Host.grab(0)
+                    } else if input.hit(KEY_ESC) {
                         screen = .Pause
                         diary.save()
                         director.pause(true)
@@ -339,6 +369,22 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
                         screen = .Select
                         director.leave()
                     }
+                }
+            }
+            // The match holds still, so that every key is free for a talent.
+            .Talents => {
+                let what = talents.steer(talent_input(input), w, seat, sw, sh, k)
+                if what > 0 {
+                    w.learn(seat, what)
+                    director.ui(sound.UI_OK)
+                }
+                stage.follow(w, seat, yaw, pitch, dist, 1.0, false)
+                stage.world(w, seat, 1.0)
+                scene.draw_talents(mut stage.frame, stage.fonts, w, seat, talents, sw, sh, k)
+                if input.hit(KEY_ESC | KEY_N) {
+                    screen = .Play
+                    director.pause(false)
+                    Host.grab(1)
                 }
             }
             .Pause => {
@@ -436,13 +482,13 @@ priv fn stand(mut w: sim.World, i: u64) needs { std.sys.Env } {
     w.units[i].prev = spot
 }
 
-/// Makes the player's champion of this level, with every point spent and the last talent still to choose.
+/// Makes the player's champion of this level, with every point spent and the last level's gift still to spend.
 priv fn teach(mut w: sim.World, seat: u64, level: u32) {
     w.heroes[seat].level = 1
     w.heroes[seat].xp = 0.0
     w.heroes[seat].points = 0
-    w.heroes[seat].ranks = [1, 1, 1]
-    w.heroes[seat].talents = [0, 0, 0, 0, 0, 0]
+    w.heroes[seat].ranks = [1, 1, 1, 1]
+    w.heroes[seat].talents = [0, 0, 0]
     while w.heroes[seat].level < level {
         for _ in 0..4u64 {
             let what = w.study(seat)
@@ -467,7 +513,7 @@ priv fn together(mut w: sim.World, seat: u64, n: u8) {
         w.units[i].prev = w.units[i].pos
         w.heroes[h].bot = false
         w.heroes[h].fury = 100.0
-        w.heroes[h].cool = [0.0, 0.0, 0.0]
+        w.heroes[h].cool = [0.0, 0.0, 0.0, 0.0]
         w.act(i, .Idle, 0, 0.0)
         w.heroes[h].orders = sim.Orders { aim: a + sim.PI, skill: n }
     }
@@ -510,7 +556,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
             if cast > 0 && w.time > at - since && w.heroes[seat].bot {
                 w.heroes[seat].bot = false
                 w.heroes[seat].fury = 100.0
-                w.heroes[seat].cool = [0.0, 0.0, 0.0]
+                w.heroes[seat].cool = [0.0, 0.0, 0.0, 0.0]
                 w.act(i, .Idle, 0, 0.0)
                 stand(mut w, i)
                 if env_num("ASHEN_ALL", 0.0) > 0.0 { together(mut w, seat, cast) }
@@ -548,8 +594,8 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
             if learn == 1 {
                 w.heroes[seat].level = 6
                 w.heroes[seat].points = 2
-                w.heroes[seat].ranks = [3, 2, 1]
-                w.heroes[seat].talents = [0, 0, 0, 0, 0, 0]
+                w.heroes[seat].ranks = [3, 2, 1, 2]
+                w.heroes[seat].talents = [0, 0, 0]
             } else if learn > 1 { teach(mut w, seat, learn) }
             if std.sys.Env.var("ASHEN_PACK") is .Some(pack) {
                 let k: u64 = 0
@@ -573,13 +619,15 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
                 w.units[w.heroes[seat].unit.ix.to_u64()].act = .Dead
                 w.heroes[seat].respawn = 24.0
             }
-            stage.labels(w, seat, 1.0, sw, sh, 1.0)
-            scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0)
-            scene.draw_minimap(mut stage.frame, w, seat, sw, sh, 1.0, yaw)
-            scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, 1.0)
-            if ask == 1 { scene.draw_gates(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
-            if what == "board" { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
-            if what == "shop" { scene.draw_shop(mut stage.frame, stage.fonts, w, seat, scene.Shop { open: true, at: env_num("ASHEN_ITEM", 0.0).to_u64() % scene.SPOTS }, sw, sh, 1.0) }
+            if what == "talents" { scene.draw_talents(mut stage.frame, stage.fonts, w, seat, scene.TalentView { at: env_num("ASHEN_TALENT", sim.TALENTS.to_f64()).to_u64() }, sw, sh, 1.0) } else {
+                stage.labels(w, seat, 1.0, sw, sh, 1.0)
+                scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0)
+                scene.draw_minimap(mut stage.frame, w, seat, sw, sh, 1.0, yaw)
+                scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, 1.0)
+                if ask == 1 { scene.draw_gates(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
+                if what == "board" { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
+                if what == "shop" { scene.draw_shop(mut stage.frame, stage.fonts, w, seat, scene.Shop { open: true, at: env_num("ASHEN_ITEM", 0.0).to_u64() % scene.SPOTS }, sw, sh, 1.0) }
+            }
         }
     }
     stage.stand_ins(crowd)

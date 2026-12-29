@@ -1,0 +1,149 @@
+/// The talent screen: your champion as they stand now, and the three branches they can grow along. Every talent has a
+/// key of its own, laid out as on the keyboard: one press reads about it, and another takes it.
+namespace scene
+
+const TALENT_W: f32 = 1088.0
+const TALENT_H: f32 = 480.0
+pub const TALENT_KEYS: [str; 15] = ["Q", "W", "E", "R", "T", "A", "S", "D", "F", "G", "Z", "X", "C", "V", "B"]
+
+/// What the player did this frame, in this screen's own terms.
+@derive(Copy)
+pub struct TalentInput {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    click: bool = false
+    /// The talent whose key was pressed, or `TALENTS`.
+    key: u64 = 15
+    /// One step on the keyboard: right and down are positive.
+    dx: f32 = 0.0
+    dy: f32 = 0.0
+    /// Take what's chosen.
+    accept: bool = false
+}
+
+@derive(Copy)
+pub struct TalentView {
+    /// Which talent is chosen, and which is under the pointer; `TALENTS` for none.
+    at: u64 = 15
+    over: u64 = 15
+    /// Where the pointer last was. It shows things only once it moves, so it can't fight the keyboard.
+    x: f32 = -1.0
+    y: f32 = -1.0
+}
+
+pub fn talent_frame(sw: f32, sh: f32, k: f32) -> Rect {
+    Rect { x: (sw - TALENT_W * k) * 0.5, y: (sh - TALENT_H * k) * 0.5, w: TALENT_W * k, h: TALENT_H * k }
+}
+
+/// Talent `t`: a row for each branch, from its first on the left to its last.
+pub fn talent_spot(t: u64, sw: f32, sh: f32, k: f32) -> Rect {
+    let p = talent_frame(sw, sh, k)
+    let (b, d) = ((t / sim.DEPTH).to_f32(), (t % sim.DEPTH).to_f32())
+    Rect { x: p.x + (20.0 + d * 150.0) * k, y: p.y + (112.0 + b * 115.0) * k, w: 138.0 * k, h: 84.0 * k }
+}
+
+/// The button that takes what's chosen.
+pub fn talent_button(sw: f32, sh: f32, k: f32) -> Rect {
+    let p = talent_frame(sw, sh, k)
+    Rect { x: p.x + 796.0 * k, y: p.y + 396.0 * k, w: 272.0 * k, h: 36.0 * k }
+}
+
+/// Moves the choice and returns what to learn, as in `Orders.learn`.
+pub fn TalentView.steer(mut v: TalentView, i: TalentInput, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32) -> u8 {
+    let over = sim.TALENTS
+    for t in 0..sim.TALENTS { if talent_spot(t, sw, sh, k).holds(i.x, i.y) { over = t } }
+    if i.click || i.x != v.x || i.y != v.y { v.over = over }
+    v.x = i.x
+    v.y = i.y
+    let was = v.at
+    let picked = if i.click && over < sim.TALENTS { over } else { i.key }
+    if picked < sim.TALENTS { v.at = picked } else if i.dx != 0.0 || i.dy != 0.0 {
+        if was == sim.TALENTS { v.at = 0 } else {
+            let (b, d) = (was / sim.DEPTH, was % sim.DEPTH)
+            if i.dx > 0.0 && d + 1 < sim.DEPTH { d += 1 }
+            if i.dx < 0.0 && d > 0 { d -= 1 }
+            if i.dy > 0.0 && b + 1 < sim.BRANCHES { b += 1 }
+            if i.dy < 0.0 && b > 0 { b -= 1 }
+            v.at = b * sim.DEPTH + d
+        }
+    }
+    if !i.click && (v.at != was || i.key < sim.TALENTS || i.accept) { v.over = sim.TALENTS }
+    // The first press shows it and the second takes it, for a talent can't be given back.
+    let again = i.accept || picked == was || (i.click && talent_button(sw, sh, k).holds(i.x, i.y))
+    if again && was == v.at && was < sim.TALENTS && w.standing_of(seat, was) is .Open { sim.learn_branch(was / sim.DEPTH) } else { 0 }
+}
+
+/// The level that brings this champion's next talent.
+priv fn next_talent(h: sim.Hero) -> u32 { (h.level / sim.TALENT_EVERY + 1) * sim.TALENT_EVERY }
+
+priv fn many_talents(n: u32) -> str { if n == 1 { "1 talent to choose" } else { "$n talents to choose" } }
+
+pub fn draw_talents(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: TalentView, sw: f32, sh: f32, k: f32) {
+    let p = talent_frame(sw, sh, k)
+    let h = w.heroes[seat]
+    let id = h.id.to_u64()
+    let u = w.units[h.unit.ix.to_u64()]
+    let glow = hero_glow(id)
+    let free = w.talent_points(seat)
+    let shown = if v.over < sim.TALENTS { v.over } else { v.at }
+    fr.panel(0.0, 0.0, sw, sh, NIGHT, 0.55, 0.0, 0.0, 0.0)
+    fr.panel(p.x, p.y, p.w, p.h, NIGHT, 0.98, 9.0 * k, 0.0, 0.0)
+    fr.panel(p.x, p.y, p.w, p.h, GOLD, 0.55, 9.0 * k, 1.4 * k, 0.0)
+    let tx = fr.text(f, TITLE, sim.hero_name(id), p.x + 20.0 * k, p.y + 8.0 * k, 34.0 * k, paint(glow.mix(BONE, 0.45), 1.0))
+    let _ = fr.text(f, BODY, "${sim.hero_title(id)}     Level ${h.level}", tx + 14.0 * k, p.y + 22.0 * k, 18.0 * k, paint(DIM.mul(2.0), 1.0))
+    let news = if free > 0 { many_talents(free) } else if h.level < sim.MAX_LEVEL { "Next talent at level ${next_talent(h)}" } else { "Every talent chosen" }
+    fr.text_right(f, BODY, news, p.x + p.w - 20.0 * k, p.y + 16.0 * k, 22.0 * k, paint(if free > 0 { GOLD.mul(1.6) } else { DIM.mul(2.0) }, 1.0))
+
+    let stats: [(str, f32); 6] = [("Health", u.max_hp), ("Attack", u.power), ("Spirit", w.spirit_of(seat)), ("Armour", u.armor), ("Ward", u.ward), ("Speed", u.speed * 100.0 / 7.0)]
+    for n in 0..6u64 {
+        let x = p.x + (22.0 + n.to_f32() * 124.0) * k
+        let at = fr.text(f, BODY, stats[n].0, x, p.y + 56.0 * k, 17.0 * k, paint(DIM.mul(1.9), 1.0))
+        let _ = fr.text(f, BODY, "${(stats[n].1 + 0.5).to_u64()}", at + 6.0 * k, p.y + 55.0 * k, 18.0 * k, paint(BONE, 1.0))
+    }
+
+    for b in 0..sim.BRANCHES {
+        let r = talent_spot(b * sim.DEPTH, sw, sh, k)
+        let e = fr.text(f, TITLE, sim.branch_name(id, b), r.x + 2.0 * k, r.y - 25.0 * k, 20.0 * k, paint(glow.mix(BONE, 0.55), 1.0))
+        let _ = fr.text(f, BODY, "${h.talents[b]} of ${sim.DEPTH}", e + 12.0 * k, r.y - 22.0 * k, 16.0 * k, paint(DIM.mul(1.9), 1.0))
+    }
+    for t in 0..sim.TALENTS {
+        let r = talent_spot(t, sw, sh, k)
+        let how = w.standing_of(seat, t)
+        let last = t % sim.DEPTH + 1 == sim.DEPTH
+        // The way to the next one, lit as far as it has been walked.
+        if !last { fr.panel(r.x + r.w, r.y + r.h * 0.5 - 2.0 * k, 12.0 * k, 4.0 * k, if how is .Taken { GOLD.mul(1.2) } else { DIM.mul(0.45) }, 1.0, 0.0, 0.0, 0.0) }
+        let back = match how { .Taken => glow.mul(0.24), .Open => GOLD.mul(0.26), _ => v3(0.040, 0.036, 0.036) }
+        fr.panel(r.x, r.y, r.w, r.h, back, 1.0, 7.0 * k, 0.0, 0.0)
+        let edge = if t == v.at { BONE } else if how is .Open { GOLD.mul(1.4) } else if how is .Taken { glow.mul(0.9) } else if last { DIM } else { DIM.mul(0.6) }
+        fr.panel(r.x, r.y, r.w, r.h, edge, if t == shown || how is .Open | .Taken { 1.0 } else { 0.6 }, 7.0 * k, (if t == v.at { 2.4 } else if last { 2.0 } else { 1.2 }) * k, 0.0)
+        let _ = fr.caps(f, TALENT_KEYS[t], r.x + 8.0 * k, r.y + 7.0 * k, k)
+        let tag: str = match how { .Taken => "yours", .Open => "open", _ => "" }
+        fr.text_right(f, BODY, tag, r.x + r.w - 9.0 * k, r.y + 9.0 * k, 16.0 * k, paint(if how is .Open { GOLD.mul(1.5) } else { glow.mix(BONE, 0.4) }, 1.0))
+        let _ = fr.text_wrap(f, sim.talent_name(id, t), r.x + 9.0 * k, r.y + 37.0 * k, 17.0 * k, r.w - 16.0 * k, paint(if how is .Taken | .Open { BONE } else { DIM.mul(1.7) }, 1.0))
+    }
+
+    // The chosen one, at length.
+    let b = talent_button(sw, sh, k)
+    fr.panel(b.x - 14.0 * k, p.y + 80.0 * k, 296.0 * k, 364.0 * k, v3(0.026, 0.023, 0.025), 1.0, 7.0 * k, 0.0, 0.0)
+    let y = p.y + 92.0 * k
+    if shown == sim.TALENTS {
+        let _ = fr.text_wrap(f, "Press a talent's key to read about it, and again to take it. Each branch is taken from left to right, and its last talent masters a skill.", b.x, y, 18.0 * k, b.w, paint(BONE, 0.92))
+    } else {
+        let how = w.standing_of(seat, shown)
+        fr.text_fit(f, TITLE, sim.talent_name(id, shown), b.x, y, 25.0 * k, b.w, paint(BONE, 1.0))
+        let _ = fr.text(f, BODY, "${sim.branch_name(id, shown / sim.DEPTH)}, ${shown % sim.DEPTH + 1} of ${sim.DEPTH}", b.x, y + 32.0 * k, 17.0 * k, paint(DIM.mul(2.0), 1.0))
+        let low = fr.text_wrap(f, sim.talent_text(id, shown), b.x, y + 64.0 * k, 19.0 * k, b.w, paint(glow.mix(BONE, 0.6), 1.0))
+        if shown % sim.DEPTH + 1 == sim.DEPTH {
+            let n = sim.mastered(id, shown / sim.DEPTH).to_u64()
+            let _ = fr.text_wrap(f, "${sim.skill_name(id, n)}: ${skill_blurb(id, n)}", b.x, low + 12.0 * k, 17.0 * k, b.w, paint(DIM.mul(2.0), 1.0))
+        }
+        let label: str = match how {
+            .Taken => "Yours", .Open => "Take it", .Early => "At level ${next_talent(h)}"
+            .Behind => "After ${sim.talent_name(id, shown - 1)}"
+        }
+        let open = how is .Open
+        fr.panel(b.x, b.y, b.w, b.h, if open { GOLD.mul(0.55) } else { v3(0.07, 0.06, 0.055) }, 1.0, 6.0 * k, 0.0, 0.5)
+        fr.text_mid(f, BODY, label, b.x + b.w * 0.5, b.y + 7.0 * k, 19.0 * k, paint(if open { BONE } else { DIM.mul(1.9) }, 1.0))
+    }
+    fr.text_mid(f, BODY, "Press a key to read, again to take     Or click, or arrows and Return     N or Esc goes back to the match", p.x + p.w * 0.5, p.y + p.h - 28.0 * k, 17.0 * k, paint(DIM.mul(1.9), 1.0))
+}

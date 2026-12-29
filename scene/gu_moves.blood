@@ -241,6 +241,13 @@ priv fn gu_skill(ix: u64, m: sim.Move, u: sim.Unit, from: Stance, t: f32) -> Sta
             let set = Stance { palm: v3(0.46, 1.18, -0.36), look: v3(0.0, 0.18, 0.0), chest: v3(0.10, 0.10, 0.0), hips: v3(-0.02, 0.90, 0.0), ..plant }
             play([Beat { t: 0.0, s: from.unwound(raise) }, Beat { t: m.at * 0.60, s: raise }, Beat { t: m.at, s: set }, Beat { t: m.dur, s: plant }], t)
         }
+        4 => {
+            // The scythe stays at his side. He gathers them in his open hand, and sends them off it.
+            let stand = Stance { foot_r: v3(-0.30, 0.10, 0.24), foot_l: v3(0.28, 0.10, -0.18), step_r: sim.v2(-0.55, 0.0), step_l: sim.v2(0.10, 0.0), ..gu_grave() }
+            let gather = Stance { hips: v3(-0.10, 0.86, 0.0), turn: v3(0.35, 0.02, 0.0), chest: v3(0.45, 0.0, 0.0), look: v3(-0.30, 0.10, 0.0), palm: v3(0.10, 1.20, -0.46), roll_l: 0.6, ..stand }
+            let send = Stance { hips: v3(0.06, 0.84, 0.0), turn: v3(-0.30, 0.10, 0.0), chest: v3(-0.35, 0.14, 0.0), look: v3(0.25, 0.10, 0.0), palm: v3(0.64, 1.42, -0.12), roll_l: 1.2, jaw: 0.25, ..stand }
+            play([Beat { t: 0.0, s: from.unwound(gather) }, Beat { t: m.at * 0.60, s: gather }, Beat { t: m.at, s: send }, Beat { t: m.dur * 0.75, s: send }, Beat { t: m.dur, s: send.mix(gu_idle(0.0), 0.5) }], t)
+        }
         _ => {
             // He walks, and it burns where he has been.
             let s = gu_stalk(u.stride).armed(gu_yoke())

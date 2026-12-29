@@ -119,7 +119,7 @@ pub fn Diary.note(mut d: Diary, w: sim.World, o: sim.Orders) {
             .Sold => "sold ${sim.item_name(e.ix.to_u64())}"
             .Learned => {
                 let id = w.heroes[e.hero.to_u64()].id.to_u64()
-                if e.ix < 4 { "raised ${sim.skill_name(id, e.ix.to_u64())} to ${e.value.to_u64()}" } else { "took ${sim.talent_name(id, e.value.to_u64(), (e.ix - 4).to_u64())}" }
+                if e.ix.to_u64() <= sim.SKILLS { "raised ${sim.skill_name(id, e.ix.to_u64())} to ${e.value.to_u64()}" } else { "took ${sim.talent_name(id, e.value.to_u64())}" }
             }
             .Portal => "opens a portal ${if e.ix == sim.PORTAL_HOME { "home" } else { "to the ${scene.lane_name(e.ix.to_u64() - 1).lower()}" }}"
             .Call => if e.value > 0.0 { "calls allies" } else { "sends allies away" }
@@ -166,8 +166,8 @@ priv fn Diary.orders(mut d: Diary, w: sim.World, o: sim.Orders) {
     if o.light { d.line(w, "you", "light attack") }
     if o.heavy { d.line(w, "you", "heavy attack") }
     if o.dash { d.line(w, "you", "dash") }
-    if o.skill > 0 { d.line(w, "you", "press ${["Q", "E", "R"][(o.skill - 1).to_u64()]}, ${sim.skill_name(h.id.to_u64(), o.skill.to_u64())}") }
-    if o.use_item { d.line(w, "you", "press F") }
+    if o.skill > 0 { d.line(w, "you", "press ${scene.SKILL_KEYS[(o.skill - 1).to_u64()]}, ${sim.skill_name(h.id.to_u64(), o.skill.to_u64())}") }
+    if o.use_item { d.line(w, "you", "press X") }
     if o.portal > 0 { d.line(w, "you", "press T ${o.portal}") }
     if o.call { d.line(w, "you", "press C") }
     if o.buyback { d.line(w, "you", "press V") }

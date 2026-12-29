@@ -243,6 +243,12 @@ priv fn bao_skill(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
             over.foot_l = stepped(from.foot_l, s.foot_l, k)
             over
         }
+        4 => {
+            // The maul bites into the ground at arm's length, and he hauls on it, ground and all.
+            let bite = bao_planted(Stance { jaw: 0.35, ..bao_swing(v3(0.60, 0.72, 0.02), v3(0.0, -0.50, 0.0), 0.05, 0.67, 0.94) })
+            let haul = bao_planted(Stance { hips: v3(-0.30, 0.70, 0.0), jaw: 0.45, ..bao_swing(v3(0.16, 0.92, 0.20), v3(-0.30, -0.24, 0.0), -0.45, 0.70, -0.06) })
+            play([Beat { t: 0.0, s: from.unwound(bao_hoisted()) }, Beat { t: m.at * 0.62, s: bao_planted(bao_hoisted()) }, Beat { t: m.at, s: bite }, Beat { t: m.at + 0.05, s: bite }, Beat { t: m.at + 0.20, s: haul }, Beat { t: m.dur, s: Stance { jaw: 0.0, ..haul } }], t)
+        }
         _ => {
             // One great leap and the slam; then twice more, lower, as the sim's three blows fall. It carries him
             // forward all the while, so between blows he is in the air.
@@ -339,7 +345,7 @@ test "Bao Tie's blows land ahead of him with both hands on the haft, and his sla
             assert palm.sub(tool.point(v3(if side == 0 { s.hold.x } else { s.hold.y }, 0.0, 0.0))).length() < 0.012
         }
     }
-    for n in [1u8, 3] {
+    for n in [1u8, 3, 4] {
         let m = sim.skill_move(2, n)
         let s = bao_stance(sim.Unit { act: .Skill, act_ix: n, act_t: m.at, act_dur: m.dur }, m, idle, 0.0)
         let bones = s.solve_as(BAO)

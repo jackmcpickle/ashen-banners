@@ -31,9 +31,17 @@ test "every order the player gives is written down once, with the moment it was 
     let north = sim.v2(0.0, 1.0)
     let all = sim.Orders { walk: north, light: true, heavy: true, dash: true, guard: true, skill: 2, use_item: true, portal: 3, call: true, buyback: true }
     d.note(w, all)
-    for want in ["walk north from", "guard", "light attack", "heavy attack", "dash", "press E, ", "press F", "press T 3", "press C", "press V"] {
+    for want in ["walk north from", "guard", "light attack", "heavy attack", "dash", "press E, ", "press X", "press T 3", "press C", "press V"] {
         assert d.text.split("1:23.4  you: $want").len() == 2
     }
+    // Every skill by its own key.
+    for n in 1..5u8 {
+        d.text = ""
+        d.note(w, sim.Orders { skill: n })
+        assert d.text.contains("press ${["Q", "E", "F", "R"][(n - 1).to_u64()]}, ${sim.skill_name(4, n.to_u64())}")
+    }
+    // The last orders were for nothing but a skill.
+    d.note(w, sim.Orders { walk: north, guard: true })
     // Keys that stay down are not told again.
     d.text = ""
     d.note(w, sim.Orders { walk: north, guard: true })

@@ -47,7 +47,7 @@ const WISH_T: f32 = 0.5
 const LEAP_T: f32 = 0.3
 
 priv fn World.tick_hero(mut w: World, h: u64) {
-    for k in 0..3u64 { w.heroes[h].cool[k] = fmax(w.heroes[h].cool[k] - DT, 0.0) }
+    for k in 0..SKILLS { w.heroes[h].cool[k] = fmax(w.heroes[h].cool[k] - DT, 0.0) }
     w.heroes[h].dash_cool = fmax(w.heroes[h].dash_cool - DT, 0.0)
     w.heroes[h].sprint_t = fmax(w.heroes[h].sprint_t - DT, 0.0)
     w.heroes[h].item_cool = fmax(w.heroes[h].item_cool - DT, 0.0)
@@ -101,7 +101,7 @@ priv fn World.tick_hero(mut w: World, h: u64) {
     }
 }
 
-/// Seconds until skill `n`, 1 to 3, can be cast. A fury art that lacks fury has no telling when.
+/// Seconds until skill `n` can be cast. A fury art that lacks fury has no telling when.
 priv fn World.ready_in(w: World, h: u64, n: u8) -> f32 {
     if n == 3 { if w.heroes[h].fury >= 100.0 { 0.0 } else { 1000.0 } } else { w.heroes[h].cool[(n - 1).to_u64()] }
 }
@@ -127,7 +127,7 @@ priv fn World.obey(mut w: World, h: u64) {
     }
     if o.dash { w.heroes[h].leap_t = LEAP_T }
     // One that won't be ready in time doesn't take the place of one that will.
-    let accepted = o.skill > 0 && o.skill < 4 && w.ready_in(h, o.skill) < WISH_T
+    let accepted = o.skill > 0 && o.skill.to_u64() <= SKILLS && w.ready_in(h, o.skill) < WISH_T
     if accepted {
         w.heroes[h].wish = o.skill
         w.heroes[h].wish_t = WISH_T

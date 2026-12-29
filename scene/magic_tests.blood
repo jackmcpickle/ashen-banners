@@ -24,8 +24,8 @@ test "the magic of the others reaches as far as their blows, and no further" {
     let s = stage_for(w)
     let at = v3(60.0, s.ground.at(sim.v2(60.0, 60.0)), -60.0)
     let c = Camera.look(at.add(v3(-8.0, 6.0, 0.0)), at, 0.98)
-    // Razor Eddy, Faultline, Falling Mountain and Reap.
-    for (id, skill) in [(1u64, 2u8), (2, 1), (2, 3), (5, 1)] {
+    // Razor Eddy, Faultline, Falling Mountain, Thunderclap and Reap.
+    for (id, skill) in [(1u64, 2u8), (2, 1), (2, 3), (3, 4), (5, 1)] {
         let reach = sim.skill_move(id, skill).range
         let q = Magic.new()
         q.cast(id, skill, 0, at, 0.4, reach)

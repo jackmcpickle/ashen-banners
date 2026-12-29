@@ -299,6 +299,7 @@ test "every event of the match has its sound" {
     // Seat 2 is Bao Tie, whose swings sound like a maul's.
     assert asks(mut w, sim.Event { hero: 2, ..e }, SWING + 2)
     for ix in 1..4u64 { for h in 0..6u64 { assert asks(mut w, sim.Event { what: .Cast, hero: h.to_u8(), ix: ix.to_u8(), ..e }, SKILL + h * 3 + ix - 1) } }
+    for h in 0..6u64 { assert asks(mut w, sim.Event { what: .Cast, hero: h.to_u8(), ix: sim.QUICK, ..e }, QUICK + h) }
     assert asks(mut w, sim.Event { what: .Shot, hero: 3, ..e }, SHOT_BOLT)
     assert asks(mut w, sim.Event { what: .Shot, hero: 4, ..e }, SHOT_ARROW)
     assert asks(mut w, sim.Event { what: .Shot, hero: 255, ix: 1, ..e }, SHOT_TOWER)

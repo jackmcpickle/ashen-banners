@@ -113,7 +113,7 @@ const EARTH: V3 = V3 { x: 0.24, y: 0.20, z: 0.15 }
 const EMBER: V3 = V3 { x: 1.0, y: 0.55, z: 0.20 }
 
 pub fn Effects.add(mut e: Effects, s: Spark) { if e.sparks.len() < 1400 { e.sparks.push(s) } }
-priv fn Effects.toss(mut e: Effects, c: Chip) { if e.chips.len() < 260 { e.chips.push(c) } }
+pub fn Effects.toss(mut e: Effects, c: Chip) { if e.chips.len() < 260 { e.chips.push(c) } }
 
 /// Drops item `i`, which must be in the list, and moves the last item into its place.
 priv fn swap_out<T: std.Copy>(mut v: Vec<T>, i: u64) {
@@ -366,6 +366,8 @@ priv fn Effects.cast(mut e: Effects, g: Ground, id: u64, ev: sim.Event, foot: V3
     let chest = foot.add(v3(0.0, 1.1, 0.0))
     if id != 0 { e.magic.cast(id, ev.ix, ev.hero, foot, ev.dir, ev.value) }
     match (id, ev.ix) {
+        // The quick one's water is the shot itself: see `draw_shots`.
+        (0, sim.QUICK) => {}
         (0, _) => e.waters.cast(ev.hero, ev.ix, foot, ev.dir)
         (1, 1) => e.plumes(chest, ev.dir + sim.PI, 1.0, 5, 4.0, v3(0.62, 0.05, 0.08), foot.y)
         // Stonehide: slabs rise round him.
@@ -646,6 +648,19 @@ pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32, 
                 f.fx.push(inst(glow_board(c, at, 0.75), col, 0.9, [SOFT, 0.0, 0.0, 0.0]))
                 f.fx.push(inst(Mat { x: d.mul(1.2), y: side.mul(0.20), z: c.fwd, t: at.sub(d.mul(0.9)) }, col, 0.9, [STREAK, 0.0, 0.0, 0.0]))
             }
+            .Crest => crest(mut f, at, d, s.radius, sim.fmin(s.life * 7.0, 1.0))
+            .Ghost => {
+                // It leans into its flight, and wavers.
+                let seed = std.f32.fract(s.dir.x * 3.7 + s.dir.y * 5.3)
+                let bob = std.f32.sin(s.life * 14.0 + seed * sim.TAU) * 0.14
+                let body = at.add(v3(0.0, bob, 0.0))
+                let show = sim.fmin(s.life * 7.0, 1.0)
+                for k in 0..3u64 {
+                    let i = k.to_f32()
+                    f.fx.push(inst(board(c, body.sub(d.mul(i * 0.55)), 0.62 - i * 0.12, 0.92 - i * 0.18), v3(1.35, 0.30, 0.05), show * (1.0 - i * 0.28), [SPIRIT, 0.25 + i * 0.12, seed, 0.0]))
+                }
+                f.fx.push(inst(glow_board(c, body, 0.6), v3(1.0, 0.34, 0.08), 0.6 * show, [SOFT, 0.0, 0.0, 0.0]))
+            }
         }
     }
     for z in w.zones {
@@ -671,6 +686,27 @@ pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32, 
             f.put(M_BELL, Mat.at(at.add(v3(0.0, 6.4, 0.0))).rot_z(swing).scale(0.95 * k, 0.95 * k, 0.95 * k), plain, 0.15, 0.0)
         }
     }
+}
+
+/// Breaking Crest: a standing wave as wide as what it strikes, bowed forward in the middle.
+priv fn crest(mut f: Frame, at: V3, ahead: V3, wide: f32, show: f32) {
+    let out = v3(-ahead.z, 0.0, ahead.x)
+    let n: u64 = 12
+    // One behind the other, each lower and fainter.
+    for row in 0..3u64 {
+        let r = row.to_f32()
+        let last = (at, v3(0.0, 0.0, 0.0), 0.0f32)
+        for i in 0..n + 1 {
+            let y = i.to_f32() / n.to_f32() * 2.0 - 1.0
+            let bow = 1.0 - y * y
+            let tall = (0.10 + 0.78 * bow) * (1.0 - r * 0.24)
+            let p = at.add(out.mul(y * wide)).add(ahead.mul(0.75 * bow - 0.55 - r * 0.50)).add(v3(0.0, tall - 1.05, 0.0))
+            let now = (p, v3(0.0, tall, 0.0).add(ahead.mul(tall * 0.35)), show * (1.0 - r * 0.28) * std.f32.smoothstep(0.0, 0.35, bow))
+            if i > 0 { ribbon(mut f, BAND, last.0, now.0, last.1, now.1, ((i - 1).to_f32() * 0.4 + r, i.to_f32() * 0.4 + r), (last.2, now.2)) }
+            last = now
+        }
+    }
+    f.light(at, 1.4, v3(0.18, 0.60, 0.85).mul(show))
 }
 
 /// Paints a mark of radius `r` on the ground round `p`. The square that carries it is larger, so that it

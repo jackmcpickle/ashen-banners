@@ -1,0 +1,73 @@
+/// The talent screen: it fits, its writing never collides, and a talent is taken only when asked for twice.
+/// `SIZES`, `scale`, `inside` and `apart` live in shop_tests.blood; `plain_fonts`, `SW` and `SH` in scene_tests.blood.
+namespace scene
+
+test "the talent screen stays on its panel at every size, and no line runs into another" {
+    let f = plain_fonts()
+    // Real letters are about this wide for their height.
+    for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 0)
+    for h in mut w.heroes {
+        h.level = 28
+        h.talents = [5, 2, 0]
+    }
+    for size in SIZES {
+        let k = scale(size[0], size[1])
+        let p = talent_frame(size[0], size[1], k)
+        assert inside(p, Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] })
+        for a in 0..sim.TALENTS {
+            let r = talent_spot(a, size[0], size[1], k)
+            assert inside(r, p) && apart(r, talent_button(size[0], size[1], k))
+            for b in 0..a { assert apart(r, talent_spot(b, size[0], size[1], k)) }
+        }
+    }
+    for hero in 0..6u64 { for at in 0..sim.TALENTS + 1 {
+        let fr = Frame.new()
+        draw_talents(mut fr, f, w, hero, TalentView { at }, SW, SH, 1.0)
+        let words: Vec<Rect> = []
+        // The first quad dims the match behind.
+        for n in 1..fr.quads.len() {
+            let q = fr.quads[n]
+            let r = Rect { x: q.rect[0], y: q.rect[1], w: q.rect[2], h: q.rect[3] }
+            assert inside(r, talent_frame(SW, SH, 1.0))
+            if q.misc[0] == 1.0 { words.push(r) }
+        }
+        for a in 0..words.len() { for b in 0..a { assert apart(words[a], words[b]) } }
+    } }
+}
+
+test "one press shows a talent and the second takes it, by key and by click" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 0)
+    w.heroes[0].level = 3
+    let v = TalentView {}
+    for t in [0u64, 5, 10] {
+        assert v.steer(TalentInput { key: t }, w, 0, SW, SH, 1.0) == 0
+        assert v.at == t
+        assert v.steer(TalentInput {}, w, 0, SW, SH, 1.0) == 0
+        assert v.steer(TalentInput { key: t }, w, 0, SW, SH, 1.0) == sim.learn_branch(t / 5)
+        let r = talent_spot(t, SW, SH, 1.0)
+        let click = TalentInput { x: r.x + 5.0, y: r.y + 5.0, click: true }
+        let c = TalentView {}
+        assert c.steer(click, w, 0, SW, SH, 1.0) == 0 && c.at == t
+        assert c.steer(click, w, 0, SW, SH, 1.0) == sim.learn_branch(t / 5)
+    }
+    // One whose turn hasn't come can be read and not taken.
+    for _ in 0..3u64 { assert v.steer(TalentInput { key: 11 }, w, 0, SW, SH, 1.0) == 0 }
+    assert v.at == 11
+    w.learn(0, sim.learn_branch(2))
+    for _ in 0..3u64 { assert v.steer(TalentInput { key: 11 }, w, 0, SW, SH, 1.0) == 0 }
+}
+
+test "arrows walk the branches and Return takes, from wherever they start" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 0)
+    w.heroes[0].level = 3
+    let v = TalentView {}
+    assert v.steer(TalentInput { accept: true }, w, 0, SW, SH, 1.0) == 0
+    let _ = v.steer(TalentInput { dy: 1.0 }, w, 0, SW, SH, 1.0)
+    assert v.at == 0
+    for _ in 0..4u64 { let _ = v.steer(TalentInput { dy: 1.0 }, w, 0, SW, SH, 1.0) }
+    assert v.at == 10
+    assert v.steer(TalentInput { accept: true }, w, 0, SW, SH, 1.0) == sim.learn_branch(2)
+    for _ in 0..9u64 { let _ = v.steer(TalentInput { dx: 1.0 }, w, 0, SW, SH, 1.0) }
+    assert v.at == 14
+}

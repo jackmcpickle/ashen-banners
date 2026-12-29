@@ -482,6 +482,9 @@ static uint64_t key_bit(unsigned short code) {
         case 5: return 1ull << 41;   // G
         case 8: return 1ull << 42;   // C
         case 9: return 1ull << 43;   // V
+        case 45: return 1ull << 44;  // N
+        case 6: return 1ull << 45;   // Z
+        case 7: return 1ull << 46;   // X
         default: return 0;
     }
 }

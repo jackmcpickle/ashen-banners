@@ -42,12 +42,12 @@ pub fn listen_news(mut notes: Vec<Note>, w: sim.World, team: sim.Team, seat: u8)
                 if e.ix != sim.NO_HERO { "${sim.hero_name(w.heroes[e.ix.to_u64()].id.to_u64())} has defeated $who" } else { "$who has fallen" }
             }
             .Shrine => if e.hero == seat { "The Moonwell blesses you" } else { "" }
-            .LevelUp => if e.hero == seat { "Level ${e.value.to_u64()}" } else { "" }
+            .LevelUp => if e.hero != seat { "" } else if e.value.to_u64().to_u32() % sim.TALENT_EVERY == 0 { "Level ${e.value.to_u64()}. Press N to choose a talent" } else { "Level ${e.value.to_u64()}" }
             .Learned => if e.hero != seat { "" } else {
                 let who = w.heroes[seat].id.to_u64()
-                if e.ix < 4 { "${sim.skill_name(who, e.ix.to_u64())} rises to rank ${e.value.to_u64()}" } else { "${sim.talent_name(who, e.value.to_u64(), (e.ix - 4).to_u64())} is yours" }
+                if e.ix.to_u64() <= sim.SKILLS { "${sim.skill_name(who, e.ix.to_u64())} rises to rank ${e.value.to_u64()}" } else { "${sim.talent_name(who, e.value.to_u64())} is yours" }
             }
-            .Fury => if e.hero == seat { "Fury is full. Press R" } else { "" }
+            .Fury => if e.hero == seat { "Fury is full. Press F" } else { "" }
             // `value` counts how often it has been tempered; a new thing hasn't been.
             .Bought => if e.hero != seat { "" } else if e.value > 0.0 { "${sim.item_name(e.ix.to_u64())} tempered, ${e.value.to_u64()} of ${sim.TEMPERS}" } else { "${sim.item_name(e.ix.to_u64())} is yours" }
             .Call => if e.team != team { "" } else if e.value > 0.0 { "${sim.hero_name(w.heroes[e.hero.to_u64()].id.to_u64())} calls everyone together" } else { "Everyone goes back to their own road" }
@@ -157,24 +157,6 @@ pub fn Frame.rank_pips(mut fr: Frame, rank: u8, most: u8, cx: f32, y: f32, k: f3
     }
 }
 
-/// Where talent card `side` lies: above the skills, below the middle of the fight.
-pub fn talent_card(side: u64, sw: f32, sh: f32, k: f32) -> Rect {
-    Rect { x: sw * 0.5 + (if side == 0 { 0.0 - 266.0 } else { 6.0 }) * k, y: sh - 196.0 * k, w: 260.0 * k, h: 66.0 * k }
-}
-
-/// The two talents on offer. They wait there until one is taken.
-priv fn Frame.talent_cards(mut fr: Frame, f: Fonts, id: u64, tier: u64, sw: f32, sh: f32, k: f32) {
-    for side in 0..2u64 {
-        let r = talent_card(side, sw, sh, k)
-        fr.panel(r.x, r.y, r.w, r.h, NIGHT, 0.86, 7.0 * k, 0.0, 0.0)
-        fr.panel(r.x, r.y, r.w, r.h, hero_glow(id), 0.9, 7.0 * k, 1.4 * k, 0.0)
-        fr.dial(r.x + 21.0 * k, r.y + 22.0 * k, 13.0 * k, 1.0, 0.0, GOLD.mul(0.5), 1.0)
-        fr.text_mid(f, BODY, "${side + 4}", r.x + 21.0 * k, r.y + 11.0 * k, 20.0 * k, paint(BONE, 1.0))
-        fr.text_fit(f, TITLE, sim.talent_name(id, tier, side), r.x + 42.0 * k, r.y + 7.0 * k, 20.0 * k, r.w - 52.0 * k, paint(BONE, 1.0))
-        let _ = fr.text_wrap(f, sim.talent_text(sim.talent_def(id, tier, side)), r.x + 42.0 * k, r.y + 29.0 * k, 14.5 * k, r.w - 50.0 * k, paint(BONE, 0.85))
-    }
-}
-
 /// The tower or citadel that is aiming at this champion, the most heated one if there are several.
 pub fn aimed_by(w: sim.World, seat: u64) -> Option<u64> {
     let who = w.heroes[seat].unit
@@ -210,6 +192,10 @@ pub fn Frame.alarm(mut fr: Frame, f: Fonts, w: sim.World, tower: u64, sw: f32, s
         fr.dial(x, r.y + r.h * 0.5, 4.2 * k, 1.0, 0.0, if p < heat.to_u64() { ALARM.mul(1.4) } else { v3(0.02, 0.01, 0.01) }, 1.0)
     }
 }
+
+/// The key of each skill, and the order they are shown in: the fury art comes last.
+pub const SKILL_KEYS: [str; 4] = ["Q", "E", "F", "R"]
+pub const SKILL_ORDER: [u64; 4] = [0, 1, 3, 2]
 
 pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32) {
     let h = w.heroes[seat]
@@ -250,13 +236,14 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
     draw_ways(mut fr, f, w, seat, sw, sh, k)
 
     // Skills, bottom centre.
-    let keys: [str; 4] = ["Q", "E", "R", "Space"]
-    for n in 0..4u64 {
-        let cx = sw * 0.5 + (n.to_f32() - 1.5) * 98.0 * k
+    for at in 0..5u64 {
+        let skill = at < sim.SKILLS
+        let n = if skill { SKILL_ORDER[at] } else { at }
+        let cx = sw * 0.5 + (at.to_f32() - 2.0) * 91.0 * k
         let cy = sh - 58.0 * k
         let r = 24.0 * k
-        let left: f32 = if n < 2 { h.cool[n] } else if n == 2 { 0.0 } else { h.dash_cool }
-        let whole: f32 = if n < 2 { w.skill_of(seat, (n + 1).to_u8()).cooldown } else { sim.DASH_WAIT }
+        let left: f32 = if skill { h.cool[n] } else { h.dash_cool }
+        let whole: f32 = if skill { w.skill_of(seat, (n + 1).to_u8()).cooldown } else { sim.DASH_WAIT }
         let ready = if n == 2 { h.fury >= 100.0 } else { left <= 0.0 }
         fr.dial(cx, cy, r + 3.0 * k, 1.0, 0.0, NIGHT, 0.78)
         fr.dial(cx, cy, r, 1.0, 0.0, glow.mul(if ready { 0.20 } else { 0.05 }), 1.0)
@@ -264,20 +251,27 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
         else if left > 0.0 { fr.dial(cx, cy, r, left / whole, 0.0, v3(0.0, 0.0, 0.0), 0.6) }
         else { fr.dial(cx, cy, r + 1.0 * k, 1.0, 0.90, GOLD, 0.9) }
         let c = if ready { BONE } else { DIM }
-        if left > 0.4 && n < 2 { fr.text_mid(f, BODY, "${(left + 0.99).to_u64()}", cx, cy - 16.0 * k, 28.0 * k, paint(BONE, 1.0)) }
-        else { fr.text_mid(f, BODY, keys[n], cx, cy - (if n == 3 { 10.0 } else { 16.0 }) * k, (if n == 3 { 17.0 } else { 27.0 }) * k, paint(c, 1.0)) }
-        fr.text_mid(f, BODY, if n < 3 { sim.skill_name(id, n + 1) } else { "Dash" }, cx, cy + 28.0 * k, 15.5 * k, paint(c, 1.0))
-        if n < 3 { fr.rank_pips(h.ranks[n], sim.max_rank(n), cx, cy - 35.0 * k, k) }
-        if n < 3 && w.can_rank(seat, n) {
+        if left > 0.4 && skill { fr.text_mid(f, BODY, "${(left + 0.99).to_u64()}", cx, cy - 16.0 * k, 28.0 * k, paint(BONE, 1.0)) }
+        else { fr.text_mid(f, BODY, if skill { SKILL_KEYS[n] } else { "Space" }, cx, cy - (if skill { 16.0 } else { 10.0 }) * k, (if skill { 27.0 } else { 17.0 }) * k, paint(c, 1.0)) }
+        let name = if skill { sim.skill_name(id, n + 1) } else { "Dash" }
+        // The longest names give a little, or they would run into the next.
+        fr.text_mid(f, BODY, name, cx, cy + 28.0 * k, 15.5 * k * sim.fmin(82.0 * k / sim.fmax(f.measure(BODY, name, 15.5 * k), 1.0), 1.0), paint(c, 1.0))
+        if skill { fr.rank_pips(h.ranks[n], sim.max_rank(n), cx, cy - 35.0 * k, k) }
+        if skill && w.can_rank(seat, n) {
             // A point to spend, and the key that spends it here.
             let beat: f32 = 1.2 + std.f32.sin(w.time * 5.0) * 0.25
             fr.panel(cx - 21.0 * k, cy - 63.0 * k, 42.0 * k, 21.0 * k, GOLD.mul(0.45), 0.95, 5.0 * k, 0.0, 0.4)
             fr.panel(cx - 21.0 * k, cy - 63.0 * k, 42.0 * k, 21.0 * k, GOLD.mul(beat), 1.0, 5.0 * k, 1.4 * k, 0.0)
-            fr.text_mid(f, BODY, "${n + 1}  +", cx, cy - 62.0 * k, 18.0 * k, paint(BONE, 1.0))
+            fr.text_mid(f, BODY, "${at + 1}  +", cx, cy - 62.0 * k, 18.0 * k, paint(BONE, 1.0))
         }
     }
 
-    if w.talent_due(seat) is .Some(tier) { fr.talent_cards(f, id, tier, sw, sh, k) }
+    // The way to the talents, over the portal and the call.
+    let due = w.talent_points(seat)
+    let tab = Rect { x: x - 8.0 * k, y: y - 75.0 * k, w: (if due > 0 { 176.0 } else { 92.0 }) * k, h: 25.0 * k }
+    fr.panel(tab.x, tab.y, tab.w, tab.h, if due > 0 { GOLD.mul(0.45) } else { NIGHT }, if due > 0 { 0.95 } else { 0.62 }, 6.0 * k, 0.0, 0.0)
+    if due > 0 { fr.panel(tab.x, tab.y, tab.w, tab.h, GOLD.mul(1.2 + std.f32.sin(w.time * 5.0) * 0.25), 1.0, 6.0 * k, 1.4 * k, 0.0) }
+    let _ = fr.text(f, BODY, if due > 0 { "N   ${many_talents(due)}" } else { "N   Talents" }, tab.x + 10.0 * k, tab.y + 3.0 * k, 17.0 * k, paint(if due > 0 { BONE } else { DIM.mul(1.9) }, 1.0))
 
     // Items, between the skills and the map.
     for n in 0..sim.SLOTS {
@@ -290,7 +284,7 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
             let ready = h.item_cool <= 0.0
             if ready { fr.panel(sx - 1.0 * k, top - 1.0 * k, s + 2.0 * k, s + 2.0 * k, GOLD.mul(1.5), 1.0, 6.0 * k, 2.0 * k, 0.0) }
             fr.dial(sx + s - 5.0 * k, top + s - 5.0 * k, 9.0 * k, 1.0, 0.0, NIGHT, 0.95)
-            fr.text_mid(f, BODY, "F", sx + s - 5.0 * k, top + s - 14.0 * k, 16.0 * k, paint(if ready { BONE } else { DIM }, 1.0))
+            fr.text_mid(f, BODY, "X", sx + s - 5.0 * k, top + s - 14.0 * k, 16.0 * k, paint(if ready { BONE } else { DIM }, 1.0))
         }
     }
 
@@ -415,7 +409,7 @@ pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, sw: f32, sh
     let _ = fr.text(f, BODY, "Three roads, two hosts, and what sleeps between them", x + 3.0 * k, 98.0 * k, 21.0 * k, paint(GOLD.mul(1.3), 1.0))
 
     let y = 196.0 * k
-    fr.panel(x - 18.0 * k, y - 14.0 * k, 400.0 * k, 344.0 * k, NIGHT, 0.66, 9.0 * k, 0.0, 0.0)
+    fr.panel(x - 18.0 * k, y - 14.0 * k, 400.0 * k, 388.0 * k, NIGHT, 0.66, 9.0 * k, 0.0, 0.0)
     let _ = fr.text(f, TITLE, sim.hero_name(id), x, y - 4.0 * k, 44.0 * k, paint(glow.mix(BONE, 0.45), 1.0))
     let _ = fr.text(f, BODY, "${sim.hero_title(id)}  -  ${sim.hero_weapon(id)}", x + 2.0 * k, y + 45.0 * k, 20.0 * k, paint(BONE, 0.85))
     let d = sim.hero_def(id)
@@ -427,11 +421,11 @@ pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, sw: f32, sh
         fr.panel(x + 74.0 * k, sy + 8.0 * k, 270.0 * k, 7.0 * k, v3(0.06, 0.055, 0.05), 1.0, 3.0 * k, 0.0, 0.0)
         fr.panel(x + 74.0 * k, sy + 8.0 * k, 270.0 * k * sim.clampf(part[n], 0.05, 1.0), 7.0 * k, glow.mul(0.8), 1.0, 3.0 * k, 0.0, 0.4)
     }
-    let keys: [str; 3] = ["Q", "E", "R"]
-    for n in 0..3u64 {
-        let sy = y + (192.0 + n.to_f32() * 44.0) * k
+    for at in 0..sim.SKILLS {
+        let n = SKILL_ORDER[at]
+        let sy = y + (192.0 + at.to_f32() * 44.0) * k
         fr.dial(x + 16.0 * k, sy + 16.0 * k, 15.0 * k, 1.0, if n == 2 { 0.0 } else { 0.86 }, if n == 2 { glow.mul(0.4) } else { GOLD }, 1.0)
-        fr.text_mid(f, BODY, keys[n], x + 16.0 * k, sy + 4.0 * k, 20.0 * k, paint(BONE, 1.0))
+        fr.text_mid(f, BODY, SKILL_KEYS[n], x + 16.0 * k, sy + 4.0 * k, 20.0 * k, paint(BONE, 1.0))
         let _ = fr.text(f, BODY, sim.skill_name(id, n + 1), x + 42.0 * k, sy - 3.0 * k, 20.0 * k, paint(BONE, 1.0))
         let _ = fr.text(f, BODY, skill_blurb(id, n + 1), x + 42.0 * k, sy + 17.0 * k, 16.0 * k, paint(DIM.mul(1.7), 1.0))
     }
@@ -450,12 +444,18 @@ pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, sw: f32, sh
 }
 
 pub fn skill_blurb(id: u64, n: u64) -> str {
-    match id * 3 + n {
+    match id * sim.SKILLS + n {
         1 => "Drags everyone near into your reach", 2 => "Charge through a line, throwing it aside", 3 => "A long, steerable whirl of the glaive"
-        4 => "Flash through a line of enemies", 5 => "Three spinning cuts that leave wounds", 6 => "Fifteen cuts, each giving back a little life"
-        7 => "Split the ground and stun a crowd", 8 => "Raise a shield of stone for six seconds", 9 => "Three quakes that throw armies in the air"
-        10 => "Five bolts that pass through bodies", 11 => "Charged ground that slows and burns", 12 => "A storm that falls where you point"
-        13 => "Nine arrows in a wide fan", 14 => "Leap back and slow whoever followed", 15 => "Arrows blot out a stretch of the field"
-        16 => "Hook a crowd in and drink its strength", 17 => "A lantern that heals friends and harms foes", _ => "Walk in fire, feeding on what burns"
+        4 => "A wave that runs ahead, striking and slowing"
+        5 => "Flash through a line of enemies", 6 => "Three spinning cuts that leave wounds", 7 => "Fifteen cuts, each giving back a little life"
+        8 => "Cut hard and spring back out of reach"
+        9 => "Split the ground and stun a crowd", 10 => "Raise a shield of stone for six seconds", 11 => "Three quakes that throw armies in the air"
+        12 => "Haul in whoever keeps their distance"
+        13 => "Five bolts that pass through bodies", 14 => "Charged ground that slows and burns", 15 => "A storm that falls where you point"
+        16 => "Throw back and slow all who come close"
+        17 => "Nine arrows in a wide fan", 18 => "Leap back and slow whoever followed", 19 => "Arrows blot out a stretch of the field"
+        20 => "One far, heavy arrow through a whole line"
+        21 => "Hook a crowd in and drink its strength", 22 => "A lantern that heals friends and harms foes", 23 => "Walk in fire, feeding on what burns"
+        _ => "Three spirits that bring back life from afar"
     }
 }
