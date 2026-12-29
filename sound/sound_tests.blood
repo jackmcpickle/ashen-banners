@@ -325,6 +325,11 @@ test "every event of the match has its sound" {
     assert asks(mut w, sim.Event { what: .Shrine, ..e }, SHRINE)
     assert asks(mut w, sim.Event { what: .Warp, ..e }, WARP)
     assert asks(mut w, sim.Event { what: .Wave, ..e }, HORN)
+    assert asks(mut w, sim.Event { what: .Portal, ..e }, PORTAL)
+    assert asks(mut w, sim.Event { what: .Buyback, ..e }, BUY)
+    assert asks(mut w, sim.Event { what: .Call, hero: 1, value: 1.0, ..e }, CALL)
+    assert asks(mut w, sim.Event { what: .Call, ..e }, UI_BACK)
+    assert answer(mut w, sim.Event { what: .Call, value: 1.0, hero: 3, team: .Cinder, ..e }).len() == 0
 }
 
 test "a hit sounds like what was struck and what struck it" {

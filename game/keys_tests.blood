@@ -1,0 +1,39 @@
+/// What the keys of the portal, the call and the buyback order.
+namespace game
+
+test "T asks where to, a number or a second T answers, and the answer raises no skill" {
+    for (key, to) in [(KEY_1, 1u8), (KEY_1 << 1, 2), (KEY_1 << 2, 3), (KEY_1 << 3, 4), (KEY_T, sim.PORTAL_HOME)] {
+        let asking = false
+        let i = Input { pressed: KEY_T }
+        assert ask_portal(mut i, mut asking, true) == 0 && asking
+        // Nothing pressed: it goes on asking.
+        i.pressed = 0
+        assert ask_portal(mut i, mut asking, true) == 0 && asking
+        i.pressed = key | KEY_Q
+        let portal = ask_portal(mut i, mut asking, true)
+        assert portal == to && !asking
+        let o = orders_from(i, 0.0, false, portal)
+        assert o.portal == to && o.learn == 0 && o.skill == 1
+    }
+}
+
+test "Escape closes the question and nothing else, and it can't be asked while no portal can begin" {
+    let asking = true
+    let i = Input { pressed: KEY_ESC }
+    assert ask_portal(mut i, mut asking, true) == 0 && !asking && !i.hit(KEY_ESC)
+    i.pressed = KEY_T
+    assert ask_portal(mut i, mut asking, false) == 0 && !asking
+    // Falling while it is asked closes it too.
+    asking = true
+    i.pressed = KEY_1
+    assert ask_portal(mut i, mut asking, false) == 0 && !asking
+    // Left alone, the numbers raise skills as ever.
+    i.pressed = KEY_1
+    assert ask_portal(mut i, mut asking, true) == 0
+    assert orders_from(i, 0.0, false, 0).learn == 1
+}
+
+test "C calls and V buys back" {
+    assert orders_from(Input { pressed: KEY_C }, 0.0, false, 0).call && !orders_from(Input { down: KEY_C }, 0.0, false, 0).call
+    assert orders_from(Input { pressed: KEY_V }, 0.0, true, 0).buyback
+}

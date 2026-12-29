@@ -50,6 +50,8 @@ pub struct Hero {
     respawn: f32 = 0.0
     /// Item ids, or `NO_ITEM`.
     items: [u8; 6]
+    /// How often the thing in each slot has been tempered.
+    temper: [u8; 6] = [0, 0, 0, 0, 0, 0]
     /// What the two skills and the fury art have been raised to, and points not yet spent on them.
     ranks: [u8; 3]
     points: u8 = 0
@@ -61,6 +63,12 @@ pub struct Hero {
     surge_cool: f32 = 0.0
     /// Seconds left to land the attack that a skill has charged.
     surge_t: f32 = 0.0
+    /// Seconds until the portal can be cast again, and until it carries them while they hold it; where it leads.
+    portal_cool: f32 = 0.0
+    portal_t: f32 = 0.0
+    portal_to: u8 = 0
+    spring_cool: f32 = 0.0
+    buyback_cool: f32 = 0.0
     /// How far a bot has come through its shopping list.
     build_at: u8 = 0
     think: f32 = 0.0
@@ -94,6 +102,10 @@ pub struct Camp {
     every: f32
 }
 
+/// Who has called their side together, and for how many seconds more.
+@derive(Copy)
+pub struct Call { by: u8 = 255, t: f32 = 0.0 }
+
 pub struct World {
     map: Map
     units: Vec<Unit>
@@ -121,6 +133,7 @@ pub struct World {
     towers: [u32; 2]
     /// Seconds left of a boss blessing on a team's troops.
     warpath: [f32; 2]
+    calls: [Call; 2]
     /// The bucket grid: every living unit in the order of its bucket, and where each bucket starts. `spot` is each
     /// unit's bucket.
     start: Vec<u32>
@@ -235,7 +248,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         time: 0.0, tick: 0, wave: 0, next_wave: 6.0,
         found: [0, 0], shrine: [0.0, 0.0], warp_cool: 0.0,
         seals_left: 2, tomb_open: false, winner: .None,
-        towers: [0xff, 0xff], warpath: [0.0, 0.0],
+        towers: [0xff, 0xff], warpath: [0.0, 0.0], calls: [Call {}, Call {}],
         start: Vec.filled<u32>(BUCKETS * BUCKETS + 1, 0),
         order: Vec.filled<u32>(MAX_UNITS, 0),
         spot: Vec.filled<u32>(MAX_UNITS, NO_BUCKET),
@@ -322,7 +335,7 @@ pub fn World.refresh_hero(mut w: World, h: u64) {
 /// The stats of everything a champion carries and of their talents, added up.
 pub fn World.kit(w: World, h: u64) -> ItemDef {
     let sum = ItemDef { price: 0.0 }
-    for s in w.heroes[h].items { if s != NO_ITEM { sum.wear(item_def(s.to_u64())) } }
+    for k in 0..SLOTS { if w.heroes[h].items[k] != NO_ITEM { sum.wear(w.worn(h, k)) } }
     for t in 0..TALENTS { if w.talent_at(h, t) is .Some(d) { sum.wear(d) } }
     sum
 }

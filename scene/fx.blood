@@ -267,7 +267,8 @@ pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
                 e.add(Spark { shape: WAVE, pos: floor_at, life: 0.5, size: 1.0, grow: 9.0, col: glow, flat: true })
                 e.burst(at, 20, 7.0, glow, 0.3, 0.6)
             }
-            .Shrine | .Warp | .Secret => {
+            .Call => if ev.value > 0.0 { for k in 0..2u64 { e.add(Spark { shape: WAVE, pos: floor_at, life: 0.9 + k.to_f32() * 0.4, size: 1.0, grow: 14.0 - k.to_f32() * 5.0, col: v3(1.0, 0.82, 0.35), flat: true, a: 0.9 }) } }
+            .Shrine | .Warp | .Secret | .Buyback => {
                 for k in 0..3u64 { e.add(Spark { shape: WAVE, pos: floor_at, life: 0.7 + k.to_f32() * 0.25, size: 0.5, grow: 7.0 - k.to_f32() * 1.8, col: v3(0.45, 0.72, 1.0), flat: true, a: 0.8 }) }
                 for k in 0..22u64 { e.add(Spark { shape: STREAK, pos: floor_at.add(round(k.to_f32() * 0.286, 1.1, 0.0)), vel: round(k.to_f32() * 0.286 + 1.4, 1.4, e.rng.span(3.0, 8.0)), life: 0.9, size: 0.36, col: v3(0.45, 0.72, 1.0) }) }
             }
@@ -280,9 +281,35 @@ pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
     for h in w.heroes {
         let u = w.units[h.unit.ix.to_u64()]
         if u.alive && !(u.act is .Dead) { e.follow_hero(w, g, u, h.id.to_u64()) }
+        // Both ends of a portal show while it opens, so that whoever is near either can answer it.
+        if h.portal_t > 0.0 {
+            let part = 1.0 - h.portal_t / sim.PORTAL_T
+            e.gather(w, g, u.pos, part)
+            e.gather(w, g, w.portal_spot(h.team, h.portal_to), part)
+        }
+    }
+    let here = w.units[w.heroes[mine.to_u64() % 6].unit.ix.to_u64()].pos
+    if w.tick % 5 == 0 {
+        for p in sim.springs() {
+            if p.dist(here) > 45.0 { continue }
+            let a = e.rng.span(0.0, sim.TAU)
+            e.add(Spark { shape: STREAK, pos: lift(p, g.at(p) + 0.5).add(round(a, e.rng.span(0.1, 1.1), 0.0)), vel: v3(0.0, e.rng.span(1.2, 2.8), 0.0), life: 1.1, size: 0.16, col: WAY })
+        }
     }
     for z in w.zones { e.tend_zone(w, g, z) }
     e.weather(w, g, w.units[w.heroes[mine.to_u64() % 6].unit.ix.to_u64()].pos)
+}
+
+/// Light that gathers at one end of a portal, `part` of the way to opening.
+priv fn Effects.gather(mut e: Effects, w: sim.World, g: Ground, p: sim.V2, part: f32) {
+    let foot = lift(p, g.at(p) + 0.08)
+    let r = 1.0 + part * 0.9
+    // One mark that stays: it lasts until the next step brings another.
+    e.add(Spark { shape: ZONE, pos: foot, life: sim.DT * 1.5, size: r, col: WAY, a: 0.5 + part * 0.5 })
+    if w.tick % 3 == 0 {
+        let a = w.time * 4.0 + (w.tick % 2).to_f32() * sim.PI
+        e.add(Spark { shape: STREAK, pos: foot.add(round(a, r, 0.0)), vel: round(a + 1.6, 1.2, 1.5 + part * 5.0), life: 0.7, size: 0.30, col: WAY })
+    }
 }
 
 /// The arc a blade leaves in the air. Bows and the staff leave none.

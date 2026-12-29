@@ -82,9 +82,9 @@ priv fn ramparts(map: sim.Map, mut g: Ground, mut taken: Vec<bool>, jade: bool) 
             for (out, off, what) in [(23.0f32, 0.9f32, KIT_MESH + K_FIRE_BOWL), (26.0, 1.9, M_GUARDIAN), (29.4, 1.0, KIT_MESH + pennant_of(jade)), (32.0, 1.9, KIT_MESH + K_BARRIER), (35.8, 1.0, KIT_MESH + pennant_of(jade))] {
                 let c = heart.add(n.mul(out))
                 let edge: f32 = 0.0
-                while edge < 9.0 && map.open_at(c.add(across.mul(k * edge))) { edge += 0.2 }
+                while edge < 9.0 && !map.tile_at(c.add(across.mul(k * edge))).wild() { edge += 0.2 }
                 let q = c.add(across.mul(k * (edge + off)))
-                if edge >= 9.0 || !map.tile_at(q).solid() || taken[sim.cell_of(q)] { continue }
+                if edge >= 9.0 || !map.tile_at(q).wild() || taken[sim.cell_of(q)] { continue }
                 claim(mut taken, q, 1.4)
                 if what == KIT_MESH + K_FIRE_BOWL {
                     g.fire(q, n.angle())

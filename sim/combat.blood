@@ -99,8 +99,10 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     }
 
     if !t.kind.fixed() && !blocked {
-        if b.slow > 0.0 {
-            w.units[i].slow = fmax(t.slow, b.slow)
+        let slow = if armed { fmax(b.slow, w.effect(h, .Chill)) } else { b.slow }
+        if slow > 0.0 {
+            // What has worn off no longer counts.
+            w.units[i].slow = if t.slow_t > 0.0 { fmax(t.slow, slow) } else { slow }
             w.units[i].slow_t = 1.6
         }
         if burn > 0.0 {
@@ -126,6 +128,10 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
         } else if b.shove < 0.0 && !t.kind.boss() {
             w.units[i].push = dir.mul(b.shove * 0.6)
         }
+    }
+    if armed && b.via is .Attack && t.hero != NO_HERO && !blocked {
+        let foe = t.hero.to_u64()
+        w.heroes[foe].dash_cool = fmax(w.heroes[foe].dash_cool, w.effect(h, .Leash))
     }
     let what: What = if blocked { .Block } else if crit { .Crit } else { .Hit }
     w.emit(Event { what, pos: t.pos, z: t.z + 1.1 * t.radius / 0.45, value: dmg, dir: dir.angle(), hero: b.hero, team: b.team, size: b.impact / 10.0 })
@@ -277,6 +283,7 @@ priv fn World.fell(mut w: World, i: u64, b: Blow) {
             let h = t.hero.to_u64()
             w.heroes[h].deaths += 1
             w.heroes[h].streak = 0
+            w.heroes[h].portal_t = 0.0
             // Late falls cost more, up to half a minute, so that whoever wins a fight has time to use it.
             w.heroes[h].respawn = 6.0 + w.heroes[h].level.to_f32() * 1.1 + clampf((w.time - LONG_WAIT_T) / 20.0, 0.0, 30.0)
             for a in share { if a.to_u8() != killer { w.heroes[a].assists += 1 } }

@@ -131,11 +131,16 @@ pub fn World.think_tower(mut w: World, i: u64, mut found: Vec<u64>) {
 }
 
 /// Walks a bot along its own A* route, planning again when the goal moves or time passes.
-priv fn World.route(mut w: World, h: u64, i: u64, goal: V2) -> V2 {
+priv fn World.route(mut w: World, h: u64, i: u64, far: V2) -> V2 {
     let pos = w.units[i].pos
+    let goal = w.by_spring(h, pos, far)
     w.heroes[h].path_t -= DT * 6.0
     if w.heroes[h].path_goal.dist(goal) > 3.0 || w.heroes[h].path_t <= 0.0 {
-        let p = find_path(w.map, pos, goal)
+        // With the woods open, the straight way often leads past a tower.
+        let shun: Vec<V2> = []
+        let foe = w.heroes[h].team.foe()
+        for slot in 0..8u64 { if w.towers[foe.ix()] & (1u32 << slot.to_u32()) != 0 { shun.push(tower_pos(foe, slot)) } }
+        let p = find_path_round(w.map, pos, goal, shun)
         p.reverse()
         w.heroes[h].path = move p
         w.heroes[h].path_goal = goal
@@ -168,7 +173,7 @@ priv fn World.front(w: World, team: Team, lane: u8) -> V2 {
             let c = w.fields[f].cost[cell_of(u.pos)]
             if c < best {
                 best = c
-                at = if holds { nearest_open(w.map, u.pos.add(citadel_pos(team).sub(u.pos).norm().mul(3.0))) } else { u.pos }
+                at = if holds { w.behind(team, u.pos) } else { u.pos }
             }
         }
     }
@@ -224,7 +229,7 @@ pub fn World.dares(w: World, h: u64, k: u64, life: f32) -> bool {
 pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let .Some(i) = w.live(w.heroes[h].unit) else {
         // Spend the wait at the shop.
-        w.heroes[h].orders = Orders { learn: w.study(h), ..w.errand(h) }
+        w.heroes[h].orders = Orders { learn: w.study(h), buyback: w.wants_back(h), ..w.errand(h) }
         return
     }
     w.heroes[h].think -= DT
@@ -241,6 +246,10 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let o = Orders { aim: w.heroes[h].orders.aim, learn: w.study(h), ..w.errand(h) }
     let ranged = !melee(id)
     let base = fountain(team)
+
+    // Called to a friend's side: only a champion is worth stopping for on the way there.
+    let caller = w.caller(h)
+    let coming = match caller { .Some(c) => w.units[c].pos.dist(u.pos) > 20.0, .None => false }
 
     // A little further than a tower shoots, so that nobody lingers at the very edge of its reach.
     w.near(u.pos, 14.0, mut found)
@@ -269,19 +278,27 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
             if v.target == w.heroes[h].unit { aimed = true }
         }
         if !w.hostile(team, t) { continue }
+        if coming && !(v.kind is .Hero) { continue }
         if v.team is .Wild && !(w.heroes[h].plan is .Hunt) && v.target.ix != i.to_u32() { continue }
         let d = w.gap(i, t)
+        // A cracked wall is worth a blow only from its own side. Behind it, further off, the woods are shut.
+        if v.kind is .Wall && d > 5.0 { continue }
         if d < 5.0 && !v.kind.fixed() { crowd += 1 }
         if v.kind.fixed() { d += if troops >= 5 { 1.0 } else { 6.0 } } else { foes += 1 }
         if v.kind is .Hero {
             foe_heroes += 1
             foe_near = fmin(foe_near, d)
-            d -= if v.hp / v.max_hp < 0.4 { 5.0 } else { 1.5 }
+            d -= (if v.hp / v.max_hp < 0.4 { 5.0 } else { 1.5 }) + (if caller is .Some(_) { 3.0 } else { 0.0 })
         }
         if d < md {
             md = d
             mark = .Some(t)
         }
+    }
+    // A portal needs a still caster, so nothing else is done until it opens or someone comes.
+    if w.heroes[h].portal_t > 0.0 && foe_heroes == 0 {
+        w.heroes[h].orders = Orders { aim: o.aim, learn: o.learn }
+        return
     }
     // Under an enemy tower without troops to soak it is no place to be.
     let danger = tower is .Some(_) && troops < 3 && !(w.warpath[team.ix()] > 0.0 && friends > 1)
@@ -294,6 +311,11 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     } else if w.heroes[h].plan is .Retreat { w.heroes[h].plan = .March }
 
     if w.heroes[h].plan is .Retreat {
+        let hop = if foes == 0 { w.hop(h, i, base) } else { 0 }
+        if hop > 0 {
+            w.heroes[h].orders = Orders { portal: hop, ..o }
+            return
+        }
         o.walk = w.route(h, i, base)
         o.aim = o.walk.angle()
         if foes > 0 && w.heroes[h].dash_cool <= 0.0 { o.dash = true }
@@ -372,7 +394,8 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
         let c = w.camps[w.heroes[h].prey.to_u64()]
         if c.wait > 0.0 || danger || (pressed && c.pos.dist(u.pos) > 12.0) || foe_heroes > 0 || life < 0.45 || c.pos.dist(u.pos) > 70.0 { w.heroes[h].prey = NO_PREY }
     }
-    if w.heroes[h].prey == NO_PREY && !danger && !pressed && foe_heroes == 0 && w.heroes[h].level >= 2 && u.lane != 1 && front.dist(u.pos) > 16.0 {
+    if caller is .Some(_) { w.heroes[h].prey = NO_PREY }
+    if caller is .None && w.heroes[h].prey == NO_PREY && !danger && !pressed && foe_heroes == 0 && w.heroes[h].level >= 2 && u.lane != 1 && front.dist(u.pos) > 16.0 {
         // The nearest one it is a match for, whoever's half it lies in. The richer ones are worth a longer walk.
         // A hard one takes long, and is for when the lane has been pushed past the middle.
         let ahead = front.dist(citadel_pos(team.foe())) < front.dist(citadel_pos(team))
@@ -396,13 +419,21 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     w.heroes[h].plan = if hunting { .Hunt } else { .March }
     if danger { goal = citadel_pos(team) }
     // Go home to spend a fat purse when nothing is happening, here or at the tower of this lane.
-    if foe_heroes == 0 && !pressed && w.errand_ready(h) {
+    if caller is .Some(c) { if !danger { goal = w.units[c].pos } }
+    else if foe_heroes == 0 && !pressed && w.errand_ready(h) {
         goal = base
         hunting = false
         w.heroes[h].prey = NO_PREY
         w.heroes[h].plan = .March
     }
-    let hold: f32 = if hunting || goal.dist(base) < 1.0 { 1.0 } else { 2.5 }
+    if !hunting && !danger && foes == 0 {
+        let hop = w.hop(h, i, goal)
+        if hop > 0 {
+            w.heroes[h].orders = Orders { portal: hop, ..o }
+            return
+        }
+    }
+    let hold: f32 = if caller is .Some(_) { 4.0 } else if hunting || goal.dist(base) < 1.0 { 1.0 } else { 2.5 }
     let waits = !danger && !hunting && w.heroes[h].wary_t > 0.0 && goal.dist(base) > 1.0
     if u.pos.dist(goal) > hold && !waits {
         o.walk = w.route(h, i, goal)

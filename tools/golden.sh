@@ -6,6 +6,6 @@ shot select ASHEN_SCREEN=select ASHEN_HERO=0
 shot cinder ASHEN_SCREEN=select ASHEN_HERO=5 ASHEN_SIDE=cinder
 shot start ASHEN_HERO=3 ASHEN_AT=6
 shot fury ASHEN_AT=75 ASHEN_FURY=3
-shot battle ASHEN_AT=640
-shot board ASHEN_AT=640 ASHEN_SCREEN=board
+shot battle ASHEN_AT=420
+shot board ASHEN_AT=420 ASHEN_SCREEN=board
 exit $r

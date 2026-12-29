@@ -68,7 +68,7 @@ test "every item has sound data, a name of its own and words that say what it do
             assert d.effect is .Plain || item_def(other).effect != d.effect
         }
     }
-    assert tiers[0] == 6 && tiers[1] == 8 && tiers[2] == 6 && keyed == 3
+    assert tiers[0] == 6 && tiers[1] == 9 && tiers[2] == 7 && keyed == 3
 }
 
 test "no item is simply better than another that costs as much or more" {
@@ -134,7 +134,7 @@ test "the quartermaster refuses the poor, the distant, the laden and nonsense" {
     let odd = shopper(90000.0)
     assert !(odd.deal(0, ITEMS) is .Fine)
     assert !(odd.deal(0, NO_ITEM.to_u64()) is .Fine)
-    order(mut odd, Orders { buy: 21, sell: 7 })
+    order(mut odd, Orders { buy: ITEMS.to_u8() + 1, sell: 7 })
     order(mut odd, Orders { buy: 255, sell: 255 })
     order(mut odd, Orders { sell: 1 })
     assert odd.heroes[0].gold >= 90000.0
@@ -195,7 +195,7 @@ test "plain goods stack; footwear, effects and a second key don't" {
     order(mut w, Orders { buy: 7 })
     assert w.deal(0, 6) is .Twin
     order(mut w, Orders { buy: 18 })
-    assert w.deal(0, 17) is .Twin
+    assert w.temper_slot(0, 17) is .Some(_) && w.deal(0, 17) is .Fine
     assert w.deal(0, 18) is .SecondActive && w.deal(0, 19) is .SecondActive
 }
 

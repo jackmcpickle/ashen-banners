@@ -1,0 +1,98 @@
+/// What the screen shows of the ways across the map and the ways to stand together: the portal, the call, buying
+/// your way back, and the springs. The rules are in sim/travel.blood.
+namespace scene
+
+/// The colour of water and portals that lead somewhere else.
+const WAY: V3 = V3 { x: 0.30, y: 0.80, z: 1.0 }
+
+pub fn lane_name(lane: u64) -> str { match lane { 0 => "Top road", 1 => "Middle road", _ => "Bottom road" } }
+
+/// Where portal `to` leads, and what stands there.
+priv fn gate_words(w: sim.World, team: sim.Team, to: u8) -> (str, str) {
+    if to == sim.PORTAL_HOME { return ("Home", "The fountain") }
+    let lane = to.to_u64() - 1
+    let up = w.towers[team.ix()]
+    (lane_name(lane), if up & (1u32 << lane.to_u32()) != 0 { "Outer tower" } else if up & (8u32 << lane.to_u32()) != 0 { "Inner tower" } else { "No tower: home" })
+}
+
+/// The two plates over your name: 0 the portal, 1 the call.
+pub fn way_plate(n: u64, sh: f32, k: f32) -> Rect { Rect { x: (18.0 + n.to_f32() * 174.0) * k, y: sh - 149.0 * k, w: 170.0 * k, h: 30.0 * k } }
+
+/// Whether this champion could begin a portal now, so that it's worth asking where to.
+pub fn can_portal(w: sim.World, seat: u64) -> bool {
+    let h = w.heroes[seat]
+    w.live(h.unit) is .Some(_) && h.portal_cool <= 0.0 && h.portal_t <= 0.0 && w.winner is .None
+}
+
+/// The portal and the call: their keys, and how long each still takes or holds.
+pub fn draw_ways(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32) {
+    let h = w.heroes[seat]
+    let call = w.calls[h.team.ix()]
+    let called = call.t > 0.0 && call.by.to_u64() == seat
+    let words: [str; 2] = [
+        if h.portal_t > 0.0 { "Opening" } else if h.portal_cool > 0.0 { "Portal in ${(h.portal_cool + 0.99).to_u64()}" } else { "Portal" }
+        if called { "Allies come: ${(call.t + 0.99).to_u64()}" } else { "Call allies" }
+    ]
+    let lit: [bool; 2] = [h.portal_t > 0.0, called]
+    for n in 0..2u64 {
+        let r = way_plate(n, sh, k)
+        fr.panel(r.x, r.y, r.w, r.h, NIGHT, 0.62, 7.0 * k, 0.0, 0.0)
+        if lit[n] { fr.panel(r.x, r.y, r.w, r.h, if n == 0 { WAY } else { GOLD.mul(1.5) }, 1.0, 7.0 * k, 1.6 * k, 0.0) }
+        let x = fr.caps(f, if n == 0 { "T" } else { "C" }, r.x + 6.0 * k, r.y + 3.0 * k, k)
+        let waits = n == 0 && h.portal_cool > 0.0
+        fr.text_fit(f, BODY, words[n], x + 5.0 * k, r.y + 4.5 * k, 18.0 * k, r.x + r.w - x - 11.0 * k, paint(if waits { DIM.mul(1.6) } else { BONE }, 1.0))
+    }
+    if h.portal_t > 0.0 {
+        let (to, _) = gate_words(w, h.team, h.portal_to)
+        let (x, y) = (sw * 0.5 - 150.0 * k, sh - 184.0 * k)
+        fr.panel(x, y, 300.0 * k, 48.0 * k, NIGHT, 0.86, 7.0 * k, 0.0, 0.0)
+        fr.text_mid(f, BODY, "Portal: $to. Moving or a blow breaks it", sw * 0.5, y + 5.0 * k, 17.0 * k, paint(BONE, 1.0))
+        fr.panel(x + 12.0 * k, y + 32.0 * k, 276.0 * k, 8.0 * k, v3(0.03, 0.03, 0.035), 1.0, 3.0 * k, 0.0, 0.0)
+        fr.panel(x + 12.0 * k, y + 32.0 * k, 276.0 * k * sim.clampf(1.0 - h.portal_t / sim.PORTAL_T, 0.02, 1.0), 8.0 * k, WAY, 1.0, 3.0 * k, 0.0, 0.4)
+    }
+}
+
+/// Card `n` of the four places a portal can lead to. They lie where the talents do, which use the same keys.
+pub fn gate_card(n: u64, sw: f32, sh: f32, k: f32) -> Rect {
+    Rect { x: sw * 0.5 + (n.to_f32() * 134.0 - 266.0) * k, y: sh - 196.0 * k, w: 130.0 * k, h: 66.0 * k }
+}
+
+/// Asks where the portal should lead.
+pub fn draw_gates(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32) {
+    let all = gate_card(0, sw, sh, k)
+    fr.panel(all.x - 8.0 * k, all.y - 32.0 * k, 548.0 * k, 106.0 * k, NIGHT, 1.0, 8.0 * k, 0.0, 0.0)
+    fr.text_mid(f, BODY, "Open a portal to?     T again goes home     Esc closes", sw * 0.5, all.y - 27.0 * k, 18.0 * k, paint(BONE, 1.0))
+    for n in 0..4u64 {
+        let r = gate_card(n, sw, sh, k)
+        let (name, place) = gate_words(w, w.heroes[seat].team, n.to_u8() + 1)
+        fr.panel(r.x, r.y, r.w, r.h, WAY.mul(0.10), 1.0, 7.0 * k, 0.0, 0.0)
+        fr.panel(r.x, r.y, r.w, r.h, WAY, 0.8, 7.0 * k, 1.4 * k, 0.0)
+        let x = fr.caps(f, "${n + 1}", r.x + 8.0 * k, r.y + 8.0 * k, k)
+        fr.text_fit(f, BODY, name, x + 3.0 * k, r.y + 9.0 * k, 19.0 * k, r.x + r.w - x - 9.0 * k, paint(BONE, 1.0))
+        fr.text_fit(f, BODY, place, r.x + 10.0 * k, r.y + 38.0 * k, 16.0 * k, r.w - 20.0 * k, paint(DIM.mul(2.0), 1.0))
+    }
+}
+
+/// What a fallen champion is told of buying their way back, and whether they can now.
+pub fn buyback_words(w: sim.World, seat: u64) -> (str, bool) {
+    let h = w.heroes[seat]
+    let price = w.buyback_price(seat)
+    if h.buyback_cool > 0.0 { return ("You can buy your way back again in ${clock(h.buyback_cool + 0.99)}", false) }
+    if w.can_buy_back(seat) { return ("V   Come back now for ${price.to_u64()} gold", true) }
+    ("Coming back now costs ${price.to_u64()} gold. You are ${short_by(price, h.gold)} short", false)
+}
+
+/// The springs on the map, and a ring round whoever has called your side.
+fn Frame.map_ways(mut fr: Frame, w: sim.World, team: sim.Team, x: f32, y: f32, s: f32, k: f32) {
+    let all = sim.springs()
+    for n in 0..5u64 {
+        let call = w.calls[team.ix()]
+        if n == 4 && call.t <= 0.0 { continue }
+        let p = if n < 4 { all[n] } else { w.units[w.heroes[call.by.to_u64()].unit.ix.to_u64()].pos }
+        let (px, py) = (x + p.x / sim.SIZEF * s, y + (1.0 - p.y / sim.SIZEF) * s)
+        if n < 4 {
+            fr.dial(px, py, 5.4 * k, 1.0, 0.0, NIGHT, 0.9)
+            fr.dial(px, py, 4.2 * k, 1.0, 0.35, WAY.mul(1.3), 1.0)
+        } else { fr.dial(px, py, (9.0 + std.f32.sin(w.time * 6.0) * 2.0) * k, 1.0, 0.80, GOLD.mul(1.7), 1.0) }
+    }
+}

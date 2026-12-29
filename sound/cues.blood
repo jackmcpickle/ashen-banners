@@ -56,7 +56,9 @@ pub const RETURN: u64 = 73
 pub const UI_MOVE: u64 = 74
 pub const UI_OK: u64 = 75
 pub const UI_BACK: u64 = 76
-pub const CUES: u64 = 77
+pub const PORTAL: u64 = 77
+pub const CALL: u64 = 78
+pub const CUES: u64 = 79
 
 /// Whose sound it is. Each class has its own limit on how many may sound at once.
 @derive(Copy, Eq)
@@ -144,6 +146,8 @@ pub fn cue_spec(cue: u64) -> Spec {
         RETURN => Spec { name: "return", db: -22.0, class: .Screen, rank: 6, vary: 0.0, wet: 0.3, ..base }
         UI_MOVE => Spec { name: "ui_move", takes: 2, db: -28.0, class: .Screen, rank: 7, gap: 0.03, vary: 0.02, wet: 0.06, ..base }
         UI_OK => Spec { name: "ui_confirm", db: -20.0, class: .Screen, rank: 8, vary: 0.0, wet: 0.2, ..base }
+        PORTAL => Spec { name: "portal", db: -21.0, rank: 6, vary: 0.0, gap: 0.3, wet: 0.35, ..base }
+        CALL => Spec { name: "call", db: -18.0, class: .Screen, rank: 8, vary: 0.0, duck: 5.0, hold: 0.9, wet: 0.3, ..base }
         _ => Spec { name: "ui_back", db: -26.0, class: .Screen, rank: 7, vary: 0.0, wet: 0.1, ..base }
     }
 }
@@ -223,8 +227,8 @@ pub fn make_cue(cue: u64, take: u64) -> Clip {
     let t = Take.new(match cue {
         c if c < 12 => 0.55, STEP | STEP_WET => 0.22, c if c >= SKILL && c < SLAM => if (cue - SKILL) % 3 == 2 { 3.2 } else { 1.5 }
         GUARD_UP | DASH | SHOT_ARROW | VOLLEY | CLASH | UI_MOVE => 0.5, FALL => 0.6, SHOT_BOLT | SHOT_TOWER => 0.9
-        COLLAPSE | TOMB | BOSS_DOWN | SLAIN => 3.6, HORN => 3.4, TOWER_WON | TOWER_LOST | SECRET | SHRINE => 3.0
-        KILL | LEVEL | FURY | SEAL | WARP | RETURN | FALL_HERO | LIGHTNING | BOSS_SLAM | UI_OK => 2.0, _ => 1.0
+        COLLAPSE | TOMB | BOSS_DOWN | SLAIN | PORTAL => 3.6, HORN => 3.4, TOWER_WON | TOWER_LOST | SECRET | SHRINE => 3.0
+        KILL | LEVEL | FURY | SEAL | WARP | RETURN | FALL_HERO | LIGHTNING | BOSS_SLAM | UI_OK | CALL => 2.0, _ => 1.0
     }, seed)
     match cue {
         // Swings. Long blades sing low, short ones whip, the maul moves air, the bow creaks.
@@ -504,6 +508,19 @@ pub fn make_cue(cue: u64, take: u64) -> Clip {
             thump(mut t, 0.0, 70.0, 0.9, 0.12)
             t.strike(0.0, hz(62.0), BRONZE, 0.35, 0.6, 0.65)
             t.pluck(0.02, hz(74.0), 0.5, 0.35, 0.7, 0.2)
+        }
+        PORTAL => {
+            // Water drawn up through a narrow place for as long as it takes to open, with bells that climb.
+            t.whoosh(0.0, 3.1, 0.85, 180.0, 1900.0, 2.4, 0.9)
+            t.tone(0.0, 82.0, 330.0, 1.2, 0.22, 0.9, 0.5)
+            for n in 0..6u64 { t.strike(0.3 + n.to_f32() * 0.45, hz([62.0f32, 65.0, 69.0, 72.0, 74.0, 81.0][n]), [1.0, 2.0, 2.76], 0.06 + n.to_f32() * 0.02, 0.5, 0.45) }
+        }
+        CALL => {
+            // Two short notes on the horn over the drum: to me.
+            thump(mut t, 0.0, 62.0, 1.0, 0.18)
+            blow(mut t, 0.02, 0.28, hz(57.0), 0.7, 0.9)
+            thump(mut t, 0.30, 62.0, 1.0, 0.18)
+            blow(mut t, 0.32, 1.1, hz(64.0), 0.8, 0.95)
         }
         _ => {
             t.strike(0.0, 587.0, WOOD, 0.6, 0.03, 0.5)

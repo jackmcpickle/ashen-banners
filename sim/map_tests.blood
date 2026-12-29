@@ -59,7 +59,9 @@ test "away from the bent middle and the hidden places, both sides of a side lane
         let p = cell_center(c)
         if lopsided(p, road, river) { continue }
         seen += 1
-        if m.tile_at(p) != m.tile_at(fold(p)) {
+        // A backwater lies on one side only, and closes the woods there.
+        let (here, there) = (m.tile_at(p), m.tile_at(fold(p)))
+        if here != there && !(here is .Forest | .Dense && there is .Forest | .Dense) {
             bad += 1
             list.push("${p.x.to_u64()},${p.y.to_u64()} ")
         }

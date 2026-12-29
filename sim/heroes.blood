@@ -183,7 +183,7 @@ pub fn skill_move(id: u64, n: u8) -> Move {
         11 => Move { shape: .Zone, dur: 0.5, at: 0.2, range: 5.5, lead: 6.0, life: 5.0, mult: 0.45, school: .Spirit, slow: 0.4, lunge: 0.0, cooldown: 11.0 }
         12 => Move { shape: .Zone, dur: 1.1, at: 0.4, range: 10.0, lead: 7.0, life: 5.0, mult: 1.5, school: .Spirit, stun: 0.3, slow: 0.3, lunge: 0.0 }
         // Han Lian: distance is armour.
-        13 => Move { shape: .Shots, dur: 0.5, at: 0.2, range: 18.0, arc: 0.7, count: 9, pierce: 5, mult: 1.15, impact: 9.0, lunge: 0.0, shot: .Arrow, cooldown: 6.0 }
+        13 => Move { shape: .Shots, dur: 0.5, at: 0.2, range: 18.0, arc: 0.7, count: 9, pierce: 5, mult: 1.15, impact: 9.0, slow: 0.35, lunge: 0.0, shot: .Arrow, cooldown: 6.0 }
         14 => Move { shape: .Rush, dur: 0.4, at: 0.05, range: 2.6, mult: 1.3, impact: 26.0, slow: 0.5, shove: 9.0, lunge: 0.0 - 22.0, cooldown: 8.0 }
         15 => Move { shape: .Zone, dur: 0.9, at: 0.35, range: 9.0, lead: 9.0, life: 5.5, mult: 1.35, school: .Steel, slow: 0.35, lunge: 0.0 }
         // Gu Moran: spends other people's lives.

@@ -1,0 +1,175 @@
+/// Ways across the map and ways to stand together: the springs, the portal every champion can cast, the call that
+/// brings a side's bots to one champion, and the price of coming back from the dead at once.
+namespace sim
+
+/// A spring beside lane 0 on Jade's half. Each half has another beside lane 2, and the two carry you to each other.
+pub const SPRING: V2 = V2 { x: 28.0, y: 97.0 }
+/// How near the middle of a spring you step in.
+pub const SPRING_R: f32 = 1.3
+/// Seconds before a spring takes the same champion again.
+pub const SPRING_WAIT: f32 = 6.0
+
+/// All four, each beside the one it leads to: 0 and 1, then 2 and 3.
+pub fn springs() -> [V2; 4] { [SPRING, across(SPRING), mirror(across(SPRING)), mirror(SPRING)] }
+
+/// Where whoever comes out of spring `k` stands: a stride from it, towards its lane.
+pub fn spring_out(k: u64) -> V2 {
+    let p = springs()[k]
+    let out = v2(0.0 - 2.4, 0.0)
+    if k == 1 || k == 2 { out = across(out) }
+    if k >= 2 { out = v2(0.0 - out.x, 0.0 - out.y) }
+    p.add(out)
+}
+
+/// Puts champion `h` somewhere else at once, with a flash at both ends.
+fn World.carry(mut w: World, h: u64, i: u64, to: V2) {
+    let team = w.heroes[h].team
+    w.emit(Event { what: .Warp, pos: w.units[i].pos, hero: h.to_u8(), team })
+    w.units[i].pos = to
+    w.units[i].prev = to
+    w.units[i].push = v2(0.0, 0.0)
+    w.heroes[h].path_t = 0.0
+    w.emit(Event { what: .Warp, pos: to, hero: h.to_u8(), team })
+}
+
+/// Takes champion `h` across if they stand in a spring.
+fn World.bathe(mut w: World, h: u64, i: u64) {
+    if w.heroes[h].spring_cool > 0.0 { return }
+    let all = springs()
+    for k in 0..4u64 {
+        if w.units[i].pos.dist(all[k]) >= SPRING_R { continue }
+        w.heroes[h].spring_cool = SPRING_WAIT
+        w.carry(h, i, spring_out(k ^ 1))
+        return
+    }
+}
+
+/// How long the portal takes to open, and how long until it can be cast again once it has.
+pub const PORTAL_T: f32 = 3.0
+pub const PORTAL_WAIT: f32 = 60.0
+/// Where `Orders.portal` leads: 1 to 3 to the foremost tower that stands in that lane, this to the fountain.
+pub const PORTAL_HOME: u8 = 4
+
+/// Where a portal comes out. With every tower of the lane gone, that is the fountain.
+pub fn World.portal_spot(w: World, team: Team, to: u8) -> V2 {
+    if to >= 1 && to <= 3 {
+        for slot in [to.to_u64() - 1, to.to_u64() + 2] {
+            if w.towers[team.ix()] & (1u32 << slot.to_u32()) != 0 { return w.behind(team, tower_pos(team, slot)) }
+        }
+    }
+    hero_spawn(team, 1)
+}
+
+/// The place where a champion stands by a tower of their own: on the side towards home.
+fn World.behind(w: World, team: Team, tower: V2) -> V2 {
+    nearest_open(w.map, tower.add(citadel_pos(team).sub(tower).norm().mul(3.0)))
+}
+
+/// Begins the portal. It costs its wait only once it carries you.
+fn World.open_portal(mut w: World, h: u64, i: u64, to: u8) {
+    let u = w.units[i]
+    if to > PORTAL_HOME || w.heroes[h].portal_cool > 0.0 || w.heroes[h].portal_t > 0.0 || !(u.act is .Idle | .Run | .Guard) { return }
+    w.heroes[h].portal_t = PORTAL_T
+    w.heroes[h].portal_to = to
+    w.act(i, .Idle, 0, 0.0)
+    w.units[i].vel = v2(0.0, 0.0)
+    w.emit(Event { what: .Portal, pos: u.pos, hero: h.to_u8(), team: u.team, ix: to })
+}
+
+/// Holds a portal open for one step. False once it isn't, because it carried its caster, was broken by a champion's
+/// blow or a stagger, or was given up for something else.
+fn World.channel(mut w: World, h: u64, i: u64) -> bool {
+    if w.heroes[h].portal_t <= 0.0 { return false }
+    let o = w.heroes[h].orders
+    let u = w.units[i]
+    // Whoever was running when they cast it has a moment to stop.
+    let leaves = o.walk.len2() > 0.01 && w.heroes[h].portal_t < PORTAL_T - 0.35
+    if leaves || o.light || o.heavy || o.dash || o.guard || o.skill > 0 || o.use_item || !(u.act is .Idle) || u.last_t < DT * 1.5 {
+        w.heroes[h].portal_t = 0.0
+        return false
+    }
+    w.units[i].vel = v2(0.0, 0.0)
+    w.heroes[h].portal_t -= DT
+    if w.heroes[h].portal_t <= 0.0 {
+        w.heroes[h].portal_t = 0.0
+        w.heroes[h].portal_cool = PORTAL_WAIT
+        w.carry(h, i, w.portal_spot(u.team, w.heroes[h].portal_to))
+    }
+    true
+}
+
+/// How much shorter a portal must make the walk for a bot to cast it, in metres.
+const HOP: f32 = 60.0
+
+/// The portal that brings a bot nearest to `goal`, or 0 when none saves enough of the walk.
+fn World.hop(w: World, h: u64, i: u64, goal: V2) -> u8 {
+    if w.heroes[h].portal_cool > 0.0 || w.units[i].since_hit < 3.0 { return 0 }
+    let left = w.units[i].pos.dist(goal) - HOP
+    let best: u8 = 0
+    for to in 1..PORTAL_HOME + 1 {
+        let d = w.portal_spot(w.heroes[h].team, to).dist(goal)
+        if d < left {
+            left = d
+            best = to
+        }
+    }
+    best
+}
+
+/// Where to walk to get to `goal`: into a spring if the way through it is much shorter.
+fn World.by_spring(w: World, h: u64, from: V2, goal: V2) -> V2 {
+    if w.heroes[h].spring_cool > 0.0 { return goal }
+    let all = springs()
+    let best = goal
+    let left = from.dist(goal) - 20.0
+    for k in 0..4u64 {
+        let d = from.dist(all[k]) + all[k ^ 1].dist(goal)
+        if d < left {
+            left = d
+            best = all[k]
+        }
+    }
+    best
+}
+
+/// How long a call for help holds.
+pub const CALL_T: f32 = 40.0
+
+/// Calls a side's bots to champion `h`, or sends them back to their lanes if they were already called.
+fn World.call(mut w: World, h: u64) {
+    let t = w.heroes[h].team.ix()
+    let on = w.calls[t].t <= 0.0 || w.calls[t].by.to_u64() != h
+    w.calls[t] = Call { by: h.to_u8(), t: if on { CALL_T } else { 0.0 } }
+    w.emit(Event { what: .Call, pos: w.units[w.heroes[h].unit.ix.to_u64()].pos, hero: h.to_u8(), team: w.heroes[h].team, value: if on { 1.0 } else { 0.0 } })
+}
+
+/// The unit that has called bot `h` to its side, while the call holds and the caller stands.
+pub fn World.caller(w: World, h: u64) -> Option<u64> {
+    let c = w.calls[w.heroes[h].team.ix()]
+    if c.t <= 0.0 || c.by.to_u64() == h { return .None }
+    w.live(w.heroes[c.by.to_u64()].unit)
+}
+
+/// Seconds between one buyback and the next.
+pub const BUYBACK_WAIT: f32 = 180.0
+
+/// What it costs a fallen champion to come back at once. It climbs with their level and with the match.
+pub fn World.buyback_price(w: World, h: u64) -> f32 { 200.0 + (w.heroes[h].level * 60).to_f32() + std.f32.floor(w.time / 60.0) * 20.0 }
+
+pub fn World.can_buy_back(w: World, h: u64) -> bool {
+    w.heroes[h].respawn > 0.0 && w.heroes[h].buyback_cool <= 0.0 && w.heroes[h].gold >= w.buyback_price(h) && w.winner is .None
+}
+
+fn World.buy_back(mut w: World, h: u64) {
+    if !w.can_buy_back(h) { return }
+    w.heroes[h].gold -= w.buyback_price(h)
+    w.heroes[h].buyback_cool = BUYBACK_WAIT
+    // The next step does the rest, as for anyone whose wait is over.
+    w.heroes[h].respawn = DT * 0.5
+    w.emit(Event { what: .Buyback, pos: hero_spawn(w.heroes[h].team, w.heroes[h].lane.to_u64()), hero: h.to_u8(), team: w.heroes[h].team })
+}
+
+/// A bot pays when the wait is long and its base lies open.
+fn World.wants_back(w: World, h: u64) -> bool {
+    w.heroes[h].respawn > 12.0 && w.towers[w.heroes[h].team.ix()] & 0x38 != 0x38 && w.can_buy_back(h)
+}

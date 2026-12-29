@@ -1,8 +1,8 @@
-/// The twenty things the quartermaster sells. Every item is a row of data; `trade.blood` and
+/// The things the quartermaster sells. Every item is a row of data; `trade.blood` and
 /// `combat.blood` run them.
 namespace sim
 
-pub const ITEMS: u64 = 20
+pub const ITEMS: u64 = 22
 pub const SLOTS: u64 = 6
 /// An empty slot.
 pub const NO_ITEM: u8 = 255
@@ -38,6 +38,10 @@ pub enum Effect {
     Surge
     /// A blow that would fell you leaves you standing behind a shield of this part of your health.
     Stand
+    /// Attacks and skills slow whoever they hit by this part.
+    Chill
+    /// A champion you strike with an attack can't dash for this long.
+    Leash
     // The rest are used with a key.
     /// Step this many metres in a blink.
     Blink
@@ -78,6 +82,19 @@ pub struct ItemDef {
 pub fn ItemDef.stacks(d: ItemDef) -> bool { d.effect is .Plain && d.speed == 0.0 }
 pub fn ItemDef.resale(d: ItemDef) -> f32 { d.price * 0.5 }
 
+/// A great work can be tempered this many times, and each time adds this part of its own stats.
+pub const TEMPERS: u8 = 5
+pub const TEMPER: f32 = 0.2
+
+/// What it costs to temper a great work that has been tempered `done` times.
+pub fn temper_price(done: u8) -> f32 { 1000.0 + done.to_f32() * 500.0 }
+
+/// The item after it has been tempered `done` times. Its speed and its effects stay as they were.
+pub fn ItemDef.tempered(d: ItemDef, done: u8) -> ItemDef {
+    let k = 1.0 + done.to_f32() * TEMPER
+    ItemDef { power: d.power * k, spirit: d.spirit * k, hp: d.hp * k, armor: d.armor * k, ward: d.ward * k, regen: d.regen * k, ..d }
+}
+
 pub fn item_def(id: u64) -> ItemDef {
     match id {
         0 => ItemDef { price: 325.0, power: 10.0 }
@@ -101,6 +118,8 @@ pub fn item_def(id: u64) -> ItemDef {
         16 => ItemDef { tier: .Great, price: 3600.0, power: 12.0, hp: 480.0, armor: 18.0, ward: 16.0, effect: .Stand, amount: 0.25, cooldown: 90.0 }
         17 => ItemDef { tier: .Great, price: 3100.0, power: 22.0, spirit: 18.0, speed: 0.8, effect: .Blink, amount: 9.0, cooldown: 14.0 }
         18 => ItemDef { tier: .Great, price: 3500.0, spirit: 20.0, hp: 400.0, armor: 18.0, ward: 13.0, effect: .Toll, amount: 1.0, cooldown: 30.0 }
+        20 => ItemDef { tier: .Crafted, price: 1250.0, power: 11.0, armor: 15.0, ward: 13.0, effect: .Chill, amount: 0.2 }
+        21 => ItemDef { tier: .Great, price: 3400.0, power: 32.0, armor: 18.0, ward: 15.0, speed: 0.9, effect: .Leash, amount: 0.6 }
         _ => ItemDef { tier: .Great, price: 3300.0, spirit: 39.0, hp: 200.0, regen: 6.0, effect: .Bloom, amount: 0.3, cooldown: 28.0 }
     }
 }
@@ -109,7 +128,7 @@ pub fn item_def(id: u64) -> ItemDef {
 pub fn parts_of(id: u64) -> [u8; 2] {
     match id {
         6 => [0, 1], 7 => [0, 0], 8 => [0, 3], 9 => [3, 3], 10 => [3, 1], 11 => [2, 1], 12 => [3, 5], 13 => [0, 4]
-        14 => [7, 6], 15 => [9, 10], 16 => [11, 6], 17 => [8, 13], 18 => [11, 10], 19 => [9, 12]
+        14 => [7, 6], 15 => [9, 10], 16 => [11, 6], 17 => [8, 13], 18 => [11, 10], 19 => [9, 12], 20 => [0, 2], 21 => [20, 13]
         _ => [NO_ITEM, NO_ITEM]
     }
 }
@@ -133,7 +152,7 @@ pub fn item_name(id: u64) -> str {
         6 => "Leech-Silk Wraps", 7 => "Fox-Tooth Knife", 8 => "Kestrel Cord", 9 => "Cicada Husk"
         10 => "Ember Censer", 11 => "Bramble Mail", 12 => "Lotus Bowl", 13 => "Swallow Boots"
         14 => "Widow's Moon", 15 => "Thunderhead Seal", 16 => "Mountain's Oath"
-        17 => "Crane-Step Fan", 18 => "Drowned Gong", _ => "Kindred Lantern"
+        17 => "Crane-Step Fan", 18 => "Drowned Gong", 20 => "Rime Needle", 21 => "Winter's Leash", _ => "Kindred Lantern"
     }
 }
 
@@ -158,6 +177,8 @@ pub fn item_blurb(id: u64) -> str {
         16 => "It was asked to stand here, and it said yes."
         17 => "Open it in one place. Close it in another."
         18 => "They hauled it from the river still ringing."
+        20 => "Left out one winter. It never came back in."
+        21 => "The other end is tied to nobody you would like to meet."
         _ => "Lit from the hearth of a house that is no longer there."
     }
 }
@@ -185,6 +206,8 @@ pub fn effect_text(d: ItemDef) -> str {
         .Execute => "${percent(d.amount)} more damage to enemies below ${percent(FALTER)} health."
         .Surge => "After a skill, your next attack calls lightning on the target and everyone beside it. Every ${tenths(d.cooldown)} s at most."
         .Stand => "A blow that would fell you leaves you standing, shielded for ${percent(d.amount)} of your health. Every ${tenths(d.cooldown)} s at most."
+        .Chill => "Attacks and skills slow whoever they hit by ${percent(d.amount)}."
+        .Leash => "A champion you strike with an attack can't dash for ${tenths(d.amount)} s."
         .Blink => "Vanish, and appear ${tenths(d.amount)} metres the way you are heading. Ready again after ${tenths(d.cooldown)} s."
         .Toll => "Stun everyone within ${tenths(TOLL_R)} metres for ${tenths(d.amount)} s. Ready again after ${tenths(d.cooldown)} s."
         .Bloom => "Heal yourself and champions within ${tenths(BLOOM_R)} metres by ${percent(d.amount)} of their health. Ready again after ${tenths(d.cooldown)} s."
@@ -214,7 +237,7 @@ pub fn build_of(id: u64) -> [u8; 13] {
         1 => [0, 1, 6, 7, 14, 11, 16, 13, 17, 9, 15, 7, 11]
         2 => [1, 2, 11, 6, 16, 10, 18, 7, 14, 13, 9, 15, 8]
         3 => [3, 3, 9, 10, 15, 8, 17, 11, 16, 12, 7, 14, 11]
-        4 => [0, 0, 7, 6, 14, 13, 17, 9, 15, 11, 16, 7, 11]
+        4 => [0, 7, 6, 14, 20, 13, 21, 8, 17, 11, 16, 10, 9]
         _ => [3, 1, 10, 9, 15, 12, 19, 11, 16, 6, 14, 9, 11]
     }
 }

@@ -49,21 +49,32 @@ Use `mise run test:dev` for the development build used in CI, or `blood test -k 
 | 1, 2, 3 | after a new level: raise Q, E or R by a rank |
 | 4, 5 | at every fifth level, up to 30: take the left or the right talent |
 | F | use the item that has a key |
+| T | the portal: then 1, 2 or 3 for the foremost tower of a road, or 4 or T again for home |
+| C | call your side's champions to you, for 40 seconds; again sends them back |
 | B | the shop: browse anywhere, trade at your fountain or while fallen |
+| V | while fallen: pay to come back at once |
 | Tab / Esc | scores / pause; Backspace there leaves the match |
 | M | sound off and on; the pause screen sets music and effects, by key or by click |
 | G | on the pause screen: show or hide what each kill earns you |
 
 In the shop, point at things to read about them; click to choose and click again to trade. Arrows, 1 to 6
-and Return do the same, and W A S D still walks. There are twenty items and six slots. Basics stack,
+and Return do the same, and W A S D still walks. There are 22 items and six slots. Basics stack,
 everything else is one to a champion, only one item with a key can be carried, and selling returns half.
 Two basics make a crafted good, and two crafted goods make a great work: choose anything to see what goes
-with it. Parts you carry count towards the price, and the result keeps all that they did.
+with it. Parts you carry count towards the price, and the result keeps all that they did. A great work can then be
+tempered up to five times, for 1000 gold and 500 more each time: buy it again to add a fifth of its stats.
+
+A portal takes three seconds to open, shows at both ends, and breaks if you move or a champion strikes you. It can be
+cast once a minute. Beside each side lane lies a bright spring on either side of the river: step in, and you come out of
+the one across the map. Buying your way back costs more with your level and with every minute, and can be done
+once in three minutes. The woods can be walked through, a little slower than the roads and trails.
 
 Champions grow to level 30, and the start is hard: a whole wave will drive off a new champion, and the outer
 towers stand behind a guard that wears off by the tenth minute. Beside each side lane lie five camps, the
 easiest near your base and an elite near the river. The number over a beast is its level. One `!` means it is
 above yours, and `!!` means leave it be, or bring a friend. Camps that come back later have grown.
+The first three camps of a lane fill every minute and the last two every other minute, unless a beast stands in the
+clearing. Lure them out in time and the next ones join them, up to three camps' worth.
 Soldiers rise with the champions on both sides: every wave is as tough as their average level, and more march in it.
 
 From the 40th minute both citadels crumble by themselves, faster for a side with fewer towers, and none lasts longer

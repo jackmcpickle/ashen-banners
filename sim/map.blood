@@ -1,7 +1,7 @@
 /// The battlefield: a 224 m square, point-symmetric so both sides get the same ground.
 ///
 /// Everything starts as cliff and forest, then lanes, the river, jungle trails and secret
-/// places are carved out of it. Jade holds the south-west corner, Cinder the north-east.
+/// places are carved out of it. The woods between them can be walked through. Jade holds the south-west corner, Cinder the north-east.
 namespace sim
 
 pub const SIZE: u64 = 224
@@ -9,9 +9,18 @@ pub const SIZEF: f32 = 224.0
 pub const LANES: u64 = 3
 
 @derive(Copy, Eq)
-pub enum Tile { Cliff, Forest, Grass, Road, Water, Court, Thicket, Cave, Cracked, Sealed, Rail }
+pub enum Tile {
+    Cliff
+    /// Open woods: slower going than a trail, but anyone can push through them.
+    Forest
+    /// Woods grown too thick to enter. They look the same, and stand only round hidden places, backwaters and bases.
+    Dense
+    Grass, Road, Water, Court, Thicket, Cave, Cracked, Sealed, Rail
+}
 
-pub fn Tile.solid(t: Tile) -> bool { t is .Cliff | .Forest | .Cracked | .Sealed | .Rail }
+pub fn Tile.solid(t: Tile) -> bool { t is .Cliff | .Dense | .Cracked | .Sealed | .Rail }
+/// Whether a tile is off the cleared ground, where trees and rocks stand.
+pub fn Tile.wild(t: Tile) -> bool { t is .Forest || t.solid() }
 
 /// Secret places. A team finds one by walking into it.
 pub const SECRET_MOONWELL_J: u8 = 1
@@ -112,6 +121,46 @@ pub fn polyline_dist(p: V2, pts: Vec<V2>) -> f32 {
     best
 }
 
+/// Heading of the middle road where it crosses the river.
+pub const FORD_YAW: f32 = 0.5667
+
+/// Where a place lies in the bridge's own frame: metres along it from the middle, and across it.
+pub fn bridge_place(x: f32, y: f32) -> (f32, f32) {
+    let d = v2(x, y).sub(BRIDGE)
+    let n = from_angle(FORD_YAW)
+    (d.dot(n), d.dot(v2(0.0 - n.y, n.x)))
+}
+
+/// The open bank at the bridge's corners, along the road and across it, with room for a body.
+const BANK_LONG: f32 = 14.6
+const BANK_WIDE: f32 = 7.9
+
+/// The middle of the little creek beside the western quay.
+pub const CREEK: V2 = V2 { x: 46.1, y: 190.4 }
+
+/// A still backwater beside the crossing on each side, dug out of solid ground, where a junk lies at
+/// its jetty. Nobody can walk there; the jetty marks the line.
+pub fn in_cove(x: f32, y: f32) -> bool {
+    for t in 0..2u64 {
+        let p = if t == 0 { v2(x, y) } else { mirror(v2(x, y)) }
+        let d = p.sub(MID)
+        let along = d.dot(v2(0.0 - 0.832, 0.555))
+        let out = d.dot(v2(0.555, 0.832))
+        let a = (along - 10.2) / 6.4
+        let b = (out - 9.8) / 4.6
+        // It keeps clear of the bank beside the bridge, which is walked on.
+        let (s, off) = bridge_place(x, y)
+        let bank = fabs(s) < BANK_LONG && fabs(off) < BANK_WIDE
+        if out > 5.6 && a * a + b * b < 1.0 && !bank { return true }
+        // A smaller one where each outer lane passes the river's head. Both are the same turned about.
+        let e = (if t == 0 { v2(x, y) } else { mirror(v2(x, y)) }).sub(CREEK)
+        let c = e.dot(v2(0.7071, -0.7071)) / 3.9
+        let f = e.dot(v2(0.7071, 0.7071)) / 3.6
+        if c * c + f * f < 1.0 { return true }
+    }
+    false
+}
+
 /// Half the width of the gate where a lane enters a base, and how thick the wall is that it passes.
 pub const GATE_HALF: f32 = 4.0
 pub const GATE_DEEP: f32 = 3.0
@@ -187,6 +236,9 @@ pub fn Map.new() -> Map {
     m.four(v2(17.1, 152.0), cs[4], 2.7, .Grass)
     // The two hardest camps of a lane face each other over the water.
     m.four(cs[4], v2(67.0, 157.0), 2.8, .Grass)
+    // The springs, each a few steps off its lane.
+    m.four(v2(15.1, 97.0), SPRING, 2.4, .Grass)
+    m.four(SPRING, SPRING, 3.6, .Grass)
 
     // Hidden places come before the lanes so that lanes always stay open.
     m.both(cs[1], MOONWELL, 1.8, .Cave)
@@ -227,7 +279,7 @@ pub fn Map.new() -> Map {
         let off = fabs(d.x * along.y - d.y * along.x)
         let far = fabs(d.dot(along))
         if far <= RAIL_LONG && off > RAIL_AT && off <= RAIL_AT + 1.2 { m.tiles[c] = .Rail }
-        else if far <= RAIL_LONG + 3.0 && off > RAIL_AT && off <= 7.0 && m.tiles[c].solid() { m.tiles[c] = .Grass }
+        else if far <= RAIL_LONG + 3.0 && off > RAIL_AT && off <= 7.0 && m.tiles[c].wild() { m.tiles[c] = .Grass }
     }
     for side in 0..2u64 {
         let base = if side == 0 { v2(22.0, 22.0) } else { mirror(v2(22.0, 22.0)) }
@@ -256,15 +308,28 @@ pub fn Map.new() -> Map {
             for y in coord(pad.y - 3.4)..coord(pad.y + 3.4) + 1 {
                 for x in coord(pad.x - 3.4)..coord(pad.x + 3.4) + 1 {
                     let c = cell(x, y)
-                    if m.tiles[c].solid() && cell_center(c).dist(pad) < 3.4 { m.tiles[c] = .Grass }
+                    if m.tiles[c].wild() && cell_center(c).dist(pad) < 3.4 { m.tiles[c] = .Grass }
                 }
             }
         }
     }
+    m.thicken()
     let open: Vec<bool> = Vec.with_capacity<bool>(n)
     for t in m.tiles { open.push(!t.solid()) }
     m.room = room_of(open)
     move m
+}
+
+/// Closes the woods where walking through them would spoil something: the way round a cracked wall or a seal, the
+/// backwaters where boats lie, and the foot of either fortress.
+priv fn Map.thicken(mut m: Map) {
+    for c in 0..SIZE * SIZE {
+        if !(m.tiles[c] is .Forest) { continue }
+        let p = cell_center(c)
+        let q = if p.x + p.y < SIZEF { p } else { mirror(p) }
+        let shut = seg_dist(q, CRACK, MOONWELL) < 7.6 || seg_dist(p, BEND.add(v2(-5.0, 5.0)), TOMB) < 11.0 || q.dist(v2(22.0, 22.0)) < 24.5
+        if shut || in_cove(p.x, p.y) || in_cove(p.x - 0.5, p.y - 0.5) || in_cove(p.x + 0.5, p.y - 0.5) || in_cove(p.x - 0.5, p.y + 0.5) || in_cove(p.x + 0.5, p.y + 0.5) { m.tiles[c] = .Dense }
+    }
 }
 
 /// Jade's towers: lane outer 0-2, lane inner 3-5, citadel guard 6-7.

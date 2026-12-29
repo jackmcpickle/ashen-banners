@@ -54,6 +54,9 @@ priv fn World.tick_hero(mut w: World, h: u64) {
     w.heroes[h].stand_cool = fmax(w.heroes[h].stand_cool - DT, 0.0)
     w.heroes[h].surge_cool = fmax(w.heroes[h].surge_cool - DT, 0.0)
     w.heroes[h].surge_t = fmax(w.heroes[h].surge_t - DT, 0.0)
+    w.heroes[h].portal_cool = fmax(w.heroes[h].portal_cool - DT, 0.0)
+    w.heroes[h].spring_cool = fmax(w.heroes[h].spring_cool - DT, 0.0)
+    w.heroes[h].buyback_cool = fmax(w.heroes[h].buyback_cool - DT, 0.0)
     w.heroes[h].queued_t -= DT
     if w.heroes[h].queued_t <= 0.0 { w.heroes[h].queued = 0 }
     w.heroes[h].wish_t -= DT
@@ -110,7 +113,11 @@ priv fn World.obey(mut w: World, h: u64) {
     if o.learn > 0 { w.learn(h, o.learn) }
     if o.sell > 0 { w.sell(h, (o.sell - 1).to_u64()) }
     if o.buy > 0 { w.buy(h, (o.buy - 1).to_u64()) }
+    if o.buyback { w.buy_back(h) }
     let .Some(i) = w.live(w.heroes[h].unit) else { return }
+    if o.call { w.call(h) }
+    if o.portal > 0 { w.open_portal(h, i, o.portal) }
+    if w.channel(h, i) { return }
     if o.use_item { w.use_item(h, i, o.aim) }
     let id = w.heroes[h].id.to_u64()
     let u = w.units[i]
@@ -289,6 +296,9 @@ priv fn World.tick_unit(mut w: World, i: u64) {
     if u.act is .Stagger | .Launched | .Down { w.units[i].vel = v2(0.0, 0.0) }
 }
 
+/// The part of their pace that anyone keeps in the woods, so that the trails stay the quicker way.
+pub const WOODS: f32 = 0.85
+
 /// Integrates everybody, keeps bodies apart and out of the scenery.
 priv fn World.move_units(mut w: World) {
     for i in 0..MAX_UNITS {
@@ -303,7 +313,7 @@ priv fn World.move_units(mut w: World) {
         }
         w.units[i].push = u.push.mul(1.0 - 5.5 * DT)
         let slow: f32 = if u.slow_t > 0.0 && !(u.kind is .Hero) { 1.0 - u.slow } else { 1.0 }
-        let wade: f32 = if w.map.tile_at(u.pos) is .Water && !(u.kind is .Serpent) { 0.82 } else { 1.0 }
+        let wade: f32 = match w.map.tile_at(u.pos) { .Water => if u.kind is .Serpent { 1.0 } else { 0.82 }, .Forest => WOODS, _ => 1.0 }
         let move_by = u.vel.mul(slow * wade).add(u.push).mul(DT)
         if !(u.act is .Dead) { move_by = w.separate(i, u, move_by) }
         let r = fmin(u.radius, 0.45)
@@ -360,9 +370,11 @@ priv fn World.step_places(mut w: World) {
     for k in 0..2u64 {
         w.shrine[k] = fmax(w.shrine[k] - DT, 0.0)
         w.warpath[k] = fmax(w.warpath[k] - DT, 0.0)
+        w.calls[k].t = fmax(w.calls[k].t - DT, 0.0)
     }
     for h in 0..w.heroes.len() {
         if w.live(w.heroes[h].unit) is .Some(i) {
+            w.bathe(h, i)
             let u = w.units[i]
             let s = w.map.secret[cell_of(u.pos)]
             if s == 0 { continue }
@@ -390,11 +402,7 @@ priv fn World.step_places(mut w: World) {
                 if u.pos.dist(mouth) < 1.1 && w.warp_cool <= 0.0 {
                     let out = mirror(mouth).add(if s == SECRET_GATE_J { v2(0.4, 1.9) } else { v2(0.0 - 0.4, 0.0 - 1.9) })
                     w.warp_cool = 1.0
-                    w.units[i].pos = out
-                    w.units[i].prev = out
-                    w.heroes[h].path_t = 0.0
-                    w.emit(Event { what: .Warp, pos: u.pos, hero: h.to_u8(), team: u.team })
-                    w.emit(Event { what: .Warp, pos: out, hero: h.to_u8(), team: u.team })
+                    w.carry(h, i, out)
                 }
             }
         }
@@ -446,6 +454,20 @@ pub fn World.settle(mut w: World, c: u64, minute: f32) {
     }
 }
 
+/// Whether more can come to camp `c` though some of its last still live: none of them may stand on the clearing, and
+/// there may not be `STACK` camps' worth already.
+pub const STACK: u32 = 3
+priv fn World.has_room(w: World, c: u64) -> bool {
+    let camp = w.camps[c]
+    let n: u32 = 0
+    for u in w.units {
+        if !u.alive || !u.kind.beast() || u.act is .Dead { continue }
+        if u.pos.dist(camp.pos) < CLEARING_R[camp.tier.to_u64()] { return false }
+        if u.lane.to_u64() == c { n += 1 }
+    }
+    n + camp.count <= camp.count * STACK
+}
+
 priv fn World.step_spawns(mut w: World) {
     let minute = w.time / 60.0
     w.next_wave -= DT
@@ -494,7 +516,8 @@ priv fn World.step_spawns(mut w: World) {
                 w.settle(c, minute)
             }
         } else if w.tick % 30 == 0 && !occupied[c] {
-            w.camps[c].wait = camp.every
-        }
+            // The lesser camps fill by the clock, all of one tier at once, and not so long after the last one fell.
+            w.camps[c].wait = if camp.tier == NO_TIER { camp.every } else { fmax(camp.every - w.time % camp.every, DT) }
+        } else if camp.tier != NO_TIER && w.time % camp.every < DT && w.has_room(c) { w.settle(c, minute) }
     }
 }

@@ -1,0 +1,40 @@
+/// The portal, the call and the price of coming back, as the screen shows them. `plain_fonts` lives in
+/// scene_tests.blood; `SIZES`, `scale`, `inside` and `apart` in shop_tests.blood.
+namespace scene
+
+test "the portal's choice stays on its plate at every size, and says which tower it leads to" {
+    let f = plain_fonts()
+    for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 0)
+    // The outer tower of the top road is gone, and both of the bottom one.
+    w.towers[0] = w.towers[0] & ~(1u32 | 4 | 32)
+    assert gate_words(w, .Jade, 1) == ("Top road", "Inner tower") && gate_words(w, .Jade, 2) == ("Middle road", "Outer tower")
+    assert gate_words(w, .Jade, 3) == ("Bottom road", "No tower: home") && gate_words(w, .Jade, 4).0 == "Home"
+    assert gate_words(w, .Cinder, 1).1 == "Outer tower"
+    for size in SIZES {
+        let k = scale(size[0], size[1])
+        let fr = Frame.new()
+        draw_gates(mut fr, f, w, 0, size[0], size[1], k)
+        let plate = fr.quads[0].rect
+        let whole = Rect { x: plate[0], y: plate[1], w: plate[2], h: plate[3] }
+        assert inside(whole, Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] })
+        for q in fr.quads { assert inside(Rect { x: q.rect[0], y: q.rect[1], w: q.rect[2], h: q.rect[3] }, whole) }
+        // Clear of the skills below, and of your own two plates beside it.
+        assert whole.y + whole.h <= size[1] - 121.0 * k
+        assert apart(way_plate(0, size[1], k), way_plate(1, size[1], k)) && way_plate(1, size[1], k).y + 30.0 * k <= size[1] - 114.0 * k
+    }
+}
+
+test "the fallen are told what coming back costs, what they lack, or how long until they may again" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 0)
+    w.heroes[0].respawn = 10.0
+    w.heroes[0].level = 5
+    w.time = 600.0
+    // 200, and 60 for each of 5 levels, and 20 for each of 10 minutes.
+    w.heroes[0].gold = 700.0
+    assert buyback_words(w, 0) == ("V   Come back now for 700 gold", true)
+    w.heroes[0].gold = 660.0
+    assert buyback_words(w, 0) == ("Coming back now costs 700 gold. You are 40 short", false)
+    w.heroes[0].buyback_cool = 75.0
+    assert buyback_words(w, 0) == ("You can buy your way back again in 1:15", false)
+}

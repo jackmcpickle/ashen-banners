@@ -48,7 +48,10 @@ pub fn listen_news(mut notes: Vec<Note>, w: sim.World, team: sim.Team, seat: u8)
                 if e.ix < 4 { "${sim.skill_name(who, e.ix.to_u64())} rises to rank ${e.value.to_u64()}" } else { "${sim.talent_name(who, e.value.to_u64(), (e.ix - 4).to_u64())} is yours" }
             }
             .Fury => if e.hero == seat { "Fury is full. Press R" } else { "" }
-            .Bought => if e.hero == seat { "${sim.item_name(e.ix.to_u64())} is yours" } else { "" }
+            // `value` counts how often it has been tempered; a new thing hasn't been.
+            .Bought => if e.hero != seat { "" } else if e.value > 0.0 { "${sim.item_name(e.ix.to_u64())} tempered, ${e.value.to_u64()} of ${sim.TEMPERS}" } else { "${sim.item_name(e.ix.to_u64())} is yours" }
+            .Call => if e.team != team { "" } else if e.value > 0.0 { "${sim.hero_name(w.heroes[e.hero.to_u64()].id.to_u64())} calls everyone together" } else { "Everyone goes back to their own road" }
+            .Buyback => "${sim.hero_name(w.heroes[e.hero.to_u64()].id.to_u64())} pays to fight on"
             .Sold => if e.hero == seat { "${sim.item_name(e.ix.to_u64())} sold" } else { "" }
             _ => ""
         }
@@ -244,6 +247,8 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
         fr.text_right(f, BODY, if can { "B  shop: you can afford something" } else { "B  shop" }, bx + bw, y + 58.0 * k, 16.0 * k, paint(if can { GOLD.mul(1.5 + std.f32.sin(w.time * 5.0) * 0.3) } else { DIM.mul(1.6) }, 1.0))
     }
 
+    draw_ways(mut fr, f, w, seat, sw, sh, k)
+
     // Skills, bottom centre.
     let keys: [str; 4] = ["Q", "E", "R", "Space"]
     for n in 0..4u64 {
@@ -332,6 +337,8 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
         fr.panel(0.0, 0.0, sw, sh, v3(0.02, 0.0, 0.0), 0.45, 0.0, 0.0, 0.0)
         fr.text_mid(f, TITLE, "You have fallen", mid, sh * 0.36, 52.0 * k, paint(BONE, 1.0))
         fr.text_mid(f, BODY, "Back at the fountain in ${(h.respawn + 0.99).to_u64()}.   B to shop while you wait", mid, sh * 0.36 + 62.0 * k, 24.0 * k, paint(DIM.mul(1.8), 1.0))
+        let (back, can) = buyback_words(w, seat)
+        fr.text_mid(f, BODY, back, mid, sh * 0.36 + 96.0 * k, 24.0 * k, paint(if can { GOLD.mul(1.6) } else { DIM.mul(1.8) }, 1.0))
     }
 }
 
@@ -342,6 +349,7 @@ pub fn draw_minimap(mut fr: Frame, w: sim.World, seat: u64, sw: f32, sh: f32, k:
     fr.panel(x - 4.0 * k, y - 4.0 * k, s + 8.0 * k, s + 8.0 * k, NIGHT, 0.85, 5.0 * k, 0.0, 0.0)
     fr.quads.push(Quad { rect: [x, y, s, s], uv: [0.0, 0.0, 1.0, 1.0], color: [1.6, 1.6, 1.6, 0.95], misc: [3.0, 0.0, 0.0, 0.0] })
     let team = w.heroes[seat].team
+    fr.map_ways(w, team, x, y, s, k)
     for u in w.units {
         if !u.alive || u.act is .Dead { continue }
         let secret = w.map.secret[sim.cell_of(u.pos)].to_u32()

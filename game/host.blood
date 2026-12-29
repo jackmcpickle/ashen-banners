@@ -46,6 +46,8 @@ pub const KEY_1: u64 = 33554432
 /// High up, clear of keys added in between.
 pub const KEY_M: u64 = 1099511627776
 pub const KEY_G: u64 = 2199023255552
+pub const KEY_C: u64 = 4398046511104
+pub const KEY_V: u64 = 8796093022208
 
 pub extern service Host {
     fn open(w: u32, h: u32, shot: u32) -> i32 = "ab_open"

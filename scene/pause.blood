@@ -4,8 +4,8 @@ namespace scene
 const PAUSE_W: f32 = 1088.0
 const PAUSE_H: f32 = 440.0
 /// Rows of keys: how high each is, and how far below the last it starts.
-const KEY_ROW: f32 = 43.0
-const KEY_STEP: f32 = 47.0
+const KEY_ROW: f32 = 34.0
+const KEY_STEP: f32 = 37.0
 const KEYS_TOP: f32 = 92.0
 
 /// What can be clicked while paused.
@@ -37,8 +37,9 @@ const FIGHT_KEYS: [[str; 2]; 7] = [
     ["W A S D", "Move"], ["Mouse", "Look around"], ["Wheel", "Zoom"], ["Left_click", "Light attack"]
     ["Right_click", "Heavy attack"], ["Shift", "Guard"], ["Space", "Dash"]
 ]
-const MATCH_KEYS: [[str; 2]; 5] = [
-    ["F", "Use your item"], ["1 2 3", "Raise a skill"], ["4 5", "Take a talent"], ["B", "Shop"], ["Tab", "Scores"]
+const MATCH_KEYS: [[str; 2]; 8] = [
+    ["T", "Open a portal"], ["C", "Call allies"], ["F", "Use your item"], ["1 2 3", "Raise a skill"]
+    ["4 5", "Take a talent"], ["B", "Shop"], ["V", "Pay to revive"], ["Tab", "Scores"]
 ]
 
 pub fn pause_frame(sw: f32, sh: f32, k: f32) -> Rect {
@@ -72,7 +73,7 @@ pub fn pause_spot(x: f32, y: f32, sw: f32, sh: f32, k: f32) -> PauseSpot {
 }
 
 /// Draws each of `keys` as a cap. Returns the x after the last one.
-priv fn Frame.caps(mut fr: Frame, f: Fonts, keys: str, x: f32, y: f32, k: f32) -> f32 {
+fn Frame.caps(mut fr: Frame, f: Fonts, keys: str, x: f32, y: f32, k: f32) -> f32 {
     let at = x
     for word in keys.split(" ") {
         let name = word.replace("_", " ")
@@ -99,8 +100,8 @@ priv fn Frame.key_list(mut fr: Frame, f: Fonts, head: str, rows: [[str; 2]], x: 
     for n in 0..rows.len() {
         let ry = y + (KEYS_TOP + n.to_f32() * KEY_STEP) * k
         fr.row(Rect { x, y: ry, w: 236.0 * k, h: KEY_ROW * k }, false, k)
-        let _ = fr.caps(f, rows[n][0], x + 9.0 * k, ry + 9.5 * k, k)
-        fr.text_fit(f, BODY, rows[n][1], x + 124.0 * k, ry + 9.0 * k, 20.0 * k, 106.0 * k, paint(BONE, 1.0))
+        let _ = fr.caps(f, rows[n][0], x + 9.0 * k, ry + 5.0 * k, k)
+        fr.text_fit(f, BODY, rows[n][1], x + 124.0 * k, ry + 4.5 * k, 20.0 * k, 106.0 * k, paint(BONE, 1.0))
     }
 }
 
@@ -133,10 +134,10 @@ pub fn draw_pause(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: PauseView
     let (a, b, c) = (p.x + 20.0 * k, p.x + 266.0 * k, p.x + 512.0 * k)
     fr.key_list(f, "Move and fight", FIGHT_KEYS, a, p.y, k)
     fr.key_list(f, "The match", MATCH_KEYS, b, p.y, k)
-    // What the last two rows' room is for.
-    let tip = p.y + (KEYS_TOP + 5.0 * KEY_STEP) * k
-    let _ = fr.text(f, BODY, "Finishers", b + 2.0 * k, tip + 5.0 * k, 19.0 * k, paint(GOLD.mul(1.3), 1.0))
-    let _ = fr.text_wrap(f, "Chain light attacks, then a heavy one: each length ends in a different finisher", b + 2.0 * k, tip + 29.0 * k, 17.0 * k, 232.0 * k, paint(BONE, 0.92))
+    // Below the shorter list.
+    let tip = p.y + (KEYS_TOP + 7.0 * KEY_STEP) * k
+    let _ = fr.text(f, BODY, "Finishers", a + 2.0 * k, tip + 1.0 * k, 19.0 * k, paint(GOLD.mul(1.3), 1.0))
+    let _ = fr.text_wrap(f, "Chain light attacks, then a heavy one: each length ends in a different finisher", a + 2.0 * k, tip + 23.0 * k, 16.0 * k, 232.0 * k, paint(BONE, 0.92))
     fr.heading(f, "Your skills", c, p.y + 62.0 * k, k)
     for n in 0..3u64 {
         fr.skill_card(f, h, n, Rect { x: c, y: p.y + (KEYS_TOP + n.to_f32() * 110.0) * k, w: 244.0 * k, h: 105.0 * k }, k)

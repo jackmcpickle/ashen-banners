@@ -213,12 +213,25 @@ pub fn nearest_open(m: Map, p: V2) -> V2 {
     best
 }
 
+/// How far a route keeps from whatever it shuns, and how many steps round are worth one step inside that.
+pub const SHUN_R: f32 = 16.5
+const SHUN: f32 = 6.0
+
+/// Whether a straight walk from `a` to `b` leads into the reach of something in `shun`, deeper than either end lies.
+priv fn trespasses(shun: Vec<V2>, a: V2, b: V2) -> bool {
+    for s in shun { if seg_dist(s, a, b) < fmin(SHUN_R, fmin(s.dist(a), s.dist(b))) - 0.5 { return true } }
+    false
+}
+
 /// A* from `a` to `b`, pulled straight. Returns waypoints in walking order ending at the goal,
 /// or nothing when there's no way through.
-pub fn find_path(m: Map, a: V2, b: V2) -> Vec<V2> {
+pub fn find_path(m: Map, a: V2, b: V2) -> Vec<V2> { find_path_round(m, a, b, []) }
+
+/// The same, going round every place in `shun` unless the way round is much longer.
+pub fn find_path_round(m: Map, a: V2, b: V2, shun: Vec<V2>) -> Vec<V2> {
     let from = nearest_open(m, a)
     let to = nearest_open(m, b)
-    if clear_line(m, from, to) { return [to] }
+    if clear_line(m, from, to) && !trespasses(shun, from, to) { return [to] }
     let n = SIZE * SIZE
     let g: Vec<f32> = Vec.filled<f32>(n, FAR)
     let prev: Vec<u32> = Vec.filled<u32>(n, 0xffffffff)
@@ -236,6 +249,8 @@ pub fn find_path(m: Map, a: V2, b: V2) -> Vec<V2> {
         for d in 0..8u64 {
             if neighbour(m, c, d) is .Some(k) {
                 let step: f32 = if d % 2 == 0 { 1.0 } else { 1.4142 }
+                let p = cell_center(k)
+                for s in shun { if s.dist(p) < SHUN_R { step *= SHUN } }
                 let ng = g[c] + step
                 if ng < g[k] {
                     g[k] = ng
@@ -259,7 +274,7 @@ pub fn find_path(m: Map, a: V2, b: V2) -> Vec<V2> {
     let i: u64 = 0
     while i < cells.len() {
         let j = i
-        while j + 1 < cells.len() && clear_line(m, at, cells[j + 1]) { j += 1 }
+        while j + 1 < cells.len() && clear_line(m, at, cells[j + 1]) && !trespasses(shun, at, cells[j + 1]) { j += 1 }
         at = cells[j]
         out.push(at)
         i = j + 1

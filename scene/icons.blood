@@ -1,4 +1,4 @@
-/// Pictures of the twenty items, painted with tapering brush strokes on a tile. Coordinates run
+/// Pictures of the items, painted with tapering brush strokes on a tile. Coordinates run
 /// from 0 to 100 across the tile, y downward.
 namespace scene
 
@@ -11,6 +11,7 @@ const HUE_VIOLET: V3 = V3 { x: 0.42, y: 0.30, z: 0.90 }
 const HUE_RED: V3 = V3 { x: 0.66, y: 0.07, z: 0.05 }
 const HUE_RIVER: V3 = V3 { x: 0.13, y: 0.42, z: 0.80 }
 const HUE_PETAL: V3 = V3 { x: 0.92, y: 0.42, z: 0.52 }
+const HUE_FROST: V3 = V3 { x: 0.66, y: 0.86, z: 0.98 }
 const HUE_INK: V3 = V3 { x: 0.03, y: 0.025, z: 0.03 }
 
 /// Where an icon sits, and how big it is.
@@ -203,6 +204,30 @@ pub fn Frame.icon(mut fr: Frame, id: u64, x: f32, y: f32, s: f32) {
             fr.dab(t, 50.0, 52.0, 22.0, HUE_BRASS.mul(0.6))
             fr.dab(t, 50.0, 52.0, 11.0, v3(1.0, 0.76, 0.32))
             for dx in [20.0f32, 50.0, 80.0] { fr.brush(t, [dx, 80.0, 1.0], [dx, 92.0, 5.0], HUE_RIVER) }
+        }
+        20 => {
+            // A long needle, with frost standing off it.
+            fr.brush(t, [18.0, 82.0, 11.0], [88.0, 10.0, 1.0], HUE_RIVER.mul(0.5))
+            fr.brush(t, [18.0, 82.0, 7.0], [88.0, 10.0, 1.0], HUE_FROST)
+            for k in 0..3u64 {
+                let c = 34.0 + k.to_f32() * 15.0
+                fr.brush(t, [c, 100.0 - c, 3.5], [c - 18.0, 88.0 - c, 1.0], HUE_FROST)
+                fr.brush(t, [c, 100.0 - c, 3.5], [c + 14.0, 118.0 - c, 1.0], HUE_FROST)
+            }
+            fr.dab(t, 18.0, 82.0, 4.0, HUE_RED)
+        }
+        21 => {
+            // Three links and an open collar.
+            for k in 0..15u64 {
+                let d = sim.from_angle(sim.mix(0.0 - 2.7, 2.0, k.to_f32() / 14.0))
+                fr.dab(t, 58.0 + d.x * 28.0, 36.0 + d.y * 28.0, 8.0, HUE_FROST.mul(if k % 2 == 0 { 1.0 } else { 0.7 }))
+            }
+            for k in 0..3u64 {
+                let c = [40.0 - k.to_f32() * 14.0, 62.0 + k.to_f32() * 14.0]
+                fr.dab(t, c[0], c[1], 10.0, HUE_STEEL.mul(if k % 2 == 0 { 0.6 } else { 0.9 }))
+                fr.dab(t, c[0], c[1], 4.5, HUE_INK)
+            }
+            fr.dab(t, 58.0, 36.0, 7.0, HUE_VIOLET)
         }
         _ => {
             fr.brush(t, [50.0, 2.0, 2.5], [50.0, 16.0, 2.5], HUE_WOOD.mul(2.0))

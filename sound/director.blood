@@ -183,6 +183,10 @@ pub fn Director.listen(mut d: Director, w: sim.World, seat: u64, ears: Ears) {
             // `follow` hears a win from the match itself.
             .Sold => { if own { d.ui(SELL) } }
             .ItemUsed => d.at(USE, who, ears, e.pos, back)
+            .Portal => d.at(PORTAL, who, ears, e.pos, back)
+            .Call => { if ours { d.ui(if e.value > 0.0 { CALL } else { UI_BACK }) } }
+            // Whoever it is, they paid. Your own return has a cue of its own.
+            .Buyback => { if own { d.ui(BUY) } }
             // New kinds of event land here and stay silent until they have a cue.
             _ => {}
         }

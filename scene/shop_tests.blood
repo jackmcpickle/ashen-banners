@@ -58,7 +58,7 @@ test "everything the shop draws stays on its panel, whatever is chosen" {
     }
 }
 
-test "all twenty icons are different and stay on their tile" {
+test "every icon is different and stays on its tile" {
     let seen: Vec<u64> = []
     for id in 0..sim.ITEMS {
         let fr = Frame.new()
@@ -137,12 +137,12 @@ test "choosing something carried shows what to add, and a click on a recipe lead
     let w = market()
     w.heroes[0].items = [0, 1, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM]
     assert tie_of(0, 1) is .Partner && tie_of(0, 0) is .Partner && tie_of(0, 6) is .Result && tie_of(6, 0) is .Part
-    assert tie_of(0, 2) is .None && tie_of(255, 6) is .None
+    assert tie_of(0, 5) is .None && tie_of(255, 6) is .None
 
     let s = Shop { open: true }
     let _ = press(mut s, ShopInput { click: true, ..spot_at(sim.ITEMS) }, w)
     let ways = makes(0)
-    assert ways == [6, 7, 8, 13]
+    assert ways == [6, 7, 8, 13, 20]
     let r = shop_row(0, ways.len(), SW, SH, 1.0)
     let pick = press(mut s, ShopInput { x: r.x + 9.0, y: r.y + 9.0, click: true }, w)
     // It chooses and spends nothing; the button then makes it.
@@ -166,6 +166,23 @@ test "recipe rows stay on the panel, clear of the button and the goods" {
             }
         }
     }
+}
+
+test "a great work you carry is tempered from the shelf until it is finished, and sells for more" {
+    let w = market()
+    w.heroes[0].items[0] = 14
+    let s = Shop { open: true, at: 14 }
+    let (label, ready) = answer(w, 0, 14)
+    assert ready && label == "Temper for 1000 gold: +20% stats"
+    let o = press(mut s, ShopInput { accept: true }, w)
+    assert o.buy == 15
+    w.heroes[0].temper[0] = 2
+    // Half of 3800, and half of the 1000 and 1500 that went into it.
+    let (sale, _) = answer(w, 0, sim.ITEMS)
+    assert sale == "Sell for 3150 gold"
+    w.heroes[0].temper[0] = sim.TEMPERS
+    let (last, more) = answer(w, 0, 14)
+    assert !more && last == "Tempered as far as it goes"
 }
 
 test "being short of gold never reads as nothing" {

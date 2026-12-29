@@ -1,7 +1,7 @@
 /// The shop screen: where everything is, what the mouse and keys do there, and how it looks.
 namespace scene
 
-/// Places to point at: the twenty items, then the six slots.
+/// Places to point at: every item, then the six slots.
 pub const SPOTS: u64 = sim.ITEMS + sim.SLOTS
 
 const SHOP_W: f32 = 1088.0
@@ -34,7 +34,7 @@ pub struct Shop {
     /// Which spot is chosen.
     at: u64 = 0
     /// The spot under the pointer, shown in place of the chosen one; `SPOTS` for none.
-    over: u64 = 26
+    over: u64 = SPOTS
     /// Where the pointer last was. It shows things only once it moves, so it can't fight the keyboard.
     x: f32 = 0.0
     y: f32 = 0.0
@@ -52,10 +52,10 @@ pub fn shop_spot(n: u64, sw: f32, sh: f32, k: f32) -> Rect {
     let p = shop_frame(sw, sh, k)
     if n >= sim.ITEMS {
         let c = (n - sim.ITEMS).to_f32()
-        return Rect { x: p.x + (207.0 + c * 60.0) * k, y: p.y + 330.0 * k, w: 54.0 * k, h: 54.0 * k }
+        return Rect { x: p.x + (207.0 + c * 60.0) * k, y: p.y + 341.0 * k, w: 54.0 * k, h: 54.0 * k }
     }
-    let (c, r): (u64, u64) = if n < 6 { (0, n) } else if n < 14 { (1 + (n - 6) / 4, (n - 6) % 4) } else { (3, n - 14) }
-    Rect { x: p.x + (20.0 + c.to_f32() * 184.0) * k, y: p.y + (84.0 + r.to_f32() * 54.0) * k, w: 176.0 * k, h: 49.0 * k }
+    let (c, r): (u64, u64) = if n < 6 { (0, n) } else if n < 14 { (1 + (n - 6) / 4, (n - 6) % 4) } else if n < 20 { (3, n - 14) } else if n == 20 { (1, 4) } else { (3, 6) }
+    Rect { x: p.x + (20.0 + c.to_f32() * 184.0) * k, y: p.y + (84.0 + r.to_f32() * 46.0) * k, w: 176.0 * k, h: 43.0 * k }
 }
 
 /// The button that buys or sells what's chosen.
@@ -188,6 +188,8 @@ pub fn draw_slot(mut fr: Frame, f: Fonts, w: sim.World, h: u64, slot: u64, x: f3
     }
     let n = id.to_u64()
     fr.icon(n, x, y, s)
+    // A gold stud for each time it was tempered.
+    for t in 0..w.heroes[h].temper[slot] { fr.panel(x + s * (0.12 + t.to_f32() * 0.16), y + s * 0.84, s * 0.12, s * 0.10, GOLD.mul(1.7), 1.0, s * 0.03, 0.0, 0.0) }
     let left = w.item_wait(h, n)
     if waits && left > 0.0 {
         fr.panel(x, y, s, s * sim.clampf(left / sim.item_def(n).cooldown, 0.0, 1.0), HUE_INK, 0.78, s * 0.12, 0.0, 0.0)
@@ -220,16 +222,18 @@ pub fn draw_shop(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, shop: Shop, s
         let rich = h.gold >= bill.price
         let tie = tie_of(id, n)
         let on = n == shop.at
-        let mine = false
-        for s in h.items { if s.to_u64() == n { mine = true } }
+        let mine = carries(w, seat, n)
+        let hot = w.temper_slot(seat, n) is .Some(_)
+        // Nothing left to pay for.
+        let done = mine && !hot && d.tier is .Great
         fr.panel(r.x, r.y, r.w, r.h, tier_color(d.tier), if on { 0.32 } else if n == shown { 0.22 } else { 0.10 }, 6.0 * k, 0.0, 0.0)
         if on { fr.panel(r.x, r.y, r.w, r.h, GOLD.mul(1.4), 1.0, 6.0 * k, 1.6 * k, 0.0) }
         else if !(tie is .None) { fr.panel(r.x, r.y, r.w, r.h, tie_color(tie), 0.95, 6.0 * k, 1.6 * k, 0.0) }
-        fr.icon(n, r.x + 5.0 * k, r.y + 4.5 * k, 40.0 * k)
-        fr.text_fit(f, BODY, sim.item_name(n), r.x + 52.0 * k, r.y + 4.0 * k, 18.0 * k, r.w - 58.0 * k, paint(if rich { BONE } else { DIM.mul(1.4) }, 1.0))
-        let _ = fr.text(f, BODY, "${bill.price.to_u64()}", r.x + 52.0 * k, r.y + 24.0 * k, 18.0 * k, paint(if rich { GOLD.mul(1.4) } else { v3(0.55, 0.16, 0.10) }, 1.0))
-        let tag: str = match tie { .Partner => "+ add", .Result => "= makes", .Part => "part", .None => if mine { "carried" } else { "" } }
-        fr.text_right(f, BODY, tag, r.x + r.w - 8.0 * k, r.y + 26.0 * k, 15.0 * k, paint(if tie is .None { team_ui(.Jade).mul(1.2) } else { tie_color(tie) }, 1.0))
+        fr.icon(n, r.x + 4.0 * k, r.y + 3.5 * k, 36.0 * k)
+        fr.text_fit(f, BODY, sim.item_name(n), r.x + 48.0 * k, r.y + 2.0 * k, 18.0 * k, r.w - 54.0 * k, paint(if rich || done { BONE } else { DIM.mul(1.4) }, 1.0))
+        let _ = fr.text(f, BODY, if done { "Finished" } else { "${bill.price.to_u64()}" }, r.x + 48.0 * k, r.y + 21.0 * k, 18.0 * k, paint(if rich || done { GOLD.mul(1.4) } else { v3(0.55, 0.16, 0.10) }, 1.0))
+        let tag: str = match tie { .Partner => "+ add", .Result => "= makes", .Part => "part", .None => if hot { "temper" } else if mine { "carried" } else { "" } }
+        fr.text_right(f, BODY, tag, r.x + r.w - 8.0 * k, r.y + 23.0 * k, 15.0 * k, paint(if tie is .None { team_ui(.Jade).mul(1.2) } else { tie_color(tie) }, 1.0))
     }
 
     // What you carry.
@@ -256,7 +260,16 @@ pub fn draw_shop(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, shop: Shop, s
         let d = sim.item_def(id)
         fr.icon(id, x, y, 56.0 * k)
         fr.text_fit(f, TITLE, sim.item_name(id), x + 68.0 * k, y - 2.0 * k, 25.0 * k, 204.0 * k, paint(BONE, 1.0))
-        let _ = fr.text(f, BODY, "${d.price.to_u64()} gold", x + 68.0 * k, y + 28.0 * k, 21.0 * k, paint(GOLD.mul(1.3), 1.0))
+        // One you carry shows what it gives now, with its tempering.
+        let price = "${d.price.to_u64()} gold"
+        if d.tier is .Great {
+            for n in 0..sim.SLOTS {
+                if h.items[n].to_u64() != id { continue }
+                d = w.worn(seat, n)
+                price = "Tempered ${h.temper[n]} of ${sim.TEMPERS} times"
+            }
+        }
+        fr.text_fit(f, BODY, price, x + 68.0 * k, y + 28.0 * k, 21.0 * k, 204.0 * k, paint(GOLD.mul(1.3), 1.0))
         // Stats two to a row.
         let lines = sim.stat_lines(d)
         for n in 0..lines.len() { let _ = fr.text(f, BODY, lines[n], x + (n % 2).to_f32() * 138.0 * k, y + (64.0 + (n / 2).to_f32() * 21.0) * k, 19.0 * k, paint(BONE, 1.0)) }
@@ -335,14 +348,14 @@ priv fn answer(w: sim.World, seat: u64, at: u64) -> (str, bool) {
         let id = w.heroes[seat].items[at - sim.ITEMS]
         if id == sim.NO_ITEM { return ("An empty slot", false) }
         if !w.can_trade(seat) { return ("Too far from your fountain", false) }
-        return ("Sell for ${sim.item_def(id.to_u64()).resale().to_u64()} gold", true)
+        return ("Sell for ${w.slot_resale(seat, at - sim.ITEMS).to_u64()} gold", true)
     }
     let bill = w.bill(seat, at)
     let price = bill.price
     match w.deal(seat, at) {
-        .Fine => (if bill.uses != 0 { "Combine for ${price.to_u64()} gold" } else { "Buy for ${price.to_u64()} gold" }, true)
+        .Fine => (if w.temper_slot(seat, at) is .Some(_) { "Temper for ${price.to_u64()} gold: +20% stats" } else if bill.uses != 0 { "Combine for ${price.to_u64()} gold" } else { "Buy for ${price.to_u64()} gold" }, true)
         .Far => ("Too far from your fountain", false)
-        .Twin => ("You already carry one", false)
+        .Twin => (if sim.item_def(at).tier is .Great { "Tempered as far as it goes" } else { "You already carry one" }, false)
         .SecondActive => ("Only one item with a key at a time", false)
         .Invalid => ("Unknown item", false)
         .Full => ("No room. Sell something first", false)

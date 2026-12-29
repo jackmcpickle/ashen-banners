@@ -17,10 +17,12 @@
 ///   ASHEN_FALLBACK=1  draw as on a GPU that isn't Apple's own, such as a virtual Mac's: the river reads a copy of
 ///                     the scene, and nothing stays in tile memory. The picture should be the same. Works in play too
 ///   ASHEN_LOG=1       while playing, print frames that came late and why, and a summary every ten seconds
-///   ASHEN_ITEM=n      what the shop screen has chosen: 0..19 an item, 20..25 a slot
+///   ASHEN_ITEM=n      what the shop screen has chosen: 0..21 an item, 22..27 a slot
+///   ASHEN_ASK=1       capture with the portal's choice of roads open; 2 with a portal opening and allies called;
+///                     3 having fallen
 ///   ASHEN_LEARN=1     capture with skill points and a talent waiting to be spent; 2..30 capture at that level, with the
 ///                     talents before its own already taken
-///   ASHEN_PACK=0,1,6  what you carry in a capture, by item number
+///   ASHEN_PACK=0,1,6  what you carry in a capture, by item number; 14+3 is one tempered three times
 ///   ASHEN_MUTE=1      start with the sound off
 ///   ASHEN_GAINS=0     start with what kills earn you hidden
 namespace game
@@ -112,7 +114,7 @@ priv fn learn_key(i: Input) -> u8 {
 }
 
 /// Turns keys and mouse into the same orders the bots give.
-priv fn orders_from(i: Input, yaw: f32, shopping: bool) -> sim.Orders {
+priv fn orders_from(i: Input, yaw: f32, shopping: bool, portal: u8) -> sim.Orders {
     // In the shop the arrows choose goods and the clicks buy them.
     let up = if shopping { KEY_W } else { KEY_W | KEY_UP }
     let down = if shopping { KEY_S } else { KEY_S | KEY_DOWN }
@@ -126,8 +128,22 @@ priv fn orders_from(i: Input, yaw: f32, shopping: bool) -> sim.Orders {
         walk, aim: if walk.len2() > 0.01 { walk.angle() } else { yaw },
         light: !shopping && i.hit(KEY_LEFT_CLICK), heavy: !shopping && i.hit(KEY_RIGHT_CLICK), guard: i.on(KEY_SHIFT), dash: i.hit(KEY_SPACE),
         skill: if i.hit(KEY_R) { 3 } else if i.hit(KEY_E) { 2 } else if i.hit(KEY_Q) { 1 } else { 0 },
-        use_item: i.hit(KEY_F), learn: if shopping { 0 } else { learn_key(i) },
+        use_item: i.hit(KEY_F), learn: if shopping { 0 } else { learn_key(i) }, portal, call: i.hit(KEY_C), buyback: i.hit(KEY_V),
     }
+}
+
+/// Asks where a portal should lead, and returns the answer in the frame it's given. The keys it reads are taken from
+/// the input, since they mean other things when nothing is asked. `able` is whether a portal could begin.
+priv fn ask_portal(mut i: Input, mut asking: bool, able: bool) -> u8 {
+    if !asking {
+        asking = able && i.hit(KEY_T)
+        return 0
+    }
+    let n = learn_key(i)
+    let to = if !able { 0 } else if i.hit(KEY_T) { sim.PORTAL_HOME } else if n <= sim.PORTAL_HOME { n } else { 0 }
+    asking = able && to == 0 && !i.hit(KEY_ESC)
+    i.pressed &= ~(KEY_T | KEY_ESC | KEY_1 * 31)
+    to
 }
 
 /// The same frame of input as the shop reads it.
@@ -185,6 +201,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
     let held = sim.Orders {}
     let known: u32 = 0
     let shop = scene.Shop {}
+    let asking = false
     let end_t: f32 = 0.0
     let input = Input {}
     let smoke = env_num("ASHEN_SMOKE", 0.0).to_f32()
@@ -227,6 +244,8 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
                     upload_map(w, side)
                     known = 0
                     shop = scene.Shop {}
+                    asking = false
+                    held = sim.Orders {}
                     yaw = if side is .Jade { 0.785 } else { 0.785 - sim.PI }
                     pitch = 0.40
                     debt = 0.0
@@ -242,7 +261,10 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
                 pitch = sim.clampf(pitch + input.mouse_dy * 0.0024, 0.10, 1.15)
                 dist = sim.clampf(dist - input.wheel * 0.5, 6.0, 17.0)
                 // Presses wait for the next step; keys that are down speak for themselves.
-                let now = orders_from(input, yaw, shop.open)
+                let was_asking = asking
+                let portal = ask_portal(mut input, mut asking, screen is .Play && !shop.open && scene.can_portal(w, seat))
+                if asking != was_asking { director.ui(sound.UI_MOVE) }
+                let now = orders_from(input, yaw, shop.open, portal)
                 if screen is .Play && (input.hit(KEY_B) || (shop.open && (input.hit(KEY_ESC) || w.winner is .Some(_)))) {
                     shop.open = !shop.open && w.winner is .None
                     director.ui(sound.UI_MOVE)
@@ -257,7 +279,8 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
                 held = sim.Orders {
                     light: held.light || now.light, heavy: held.heavy || now.heavy, dash: held.dash || now.dash,
                     skill: std.num.max(held.skill, now.skill), use_item: held.use_item || now.use_item,
-                    learn: if now.learn > 0 { now.learn } else { held.learn }, buy: std.num.max(held.buy, now.buy), sell: std.num.max(held.sell, now.sell), ..now
+                    learn: if now.learn > 0 { now.learn } else { held.learn }, buy: std.num.max(held.buy, now.buy), sell: std.num.max(held.sell, now.sell),
+                    portal: std.num.max(held.portal, now.portal), call: held.call || now.call, buyback: held.buyback || now.buyback, ..now
                 }
                 debt = sim.fmin(debt + dt, 0.1)
                 while debt >= sim.DT {
@@ -280,6 +303,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
                     scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, k)
                     scene.draw_minimap(mut stage.frame, w, seat, sw, sh, k, yaw)
                     scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, k)
+                    if asking { scene.draw_gates(mut stage.frame, stage.fonts, w, seat, sw, sh, k) }
                     if shop.open { scene.draw_shop(mut stage.frame, stage.fonts, w, seat, shop, sw, sh, k) }
                     if input.down & KEY_TAB != 0 { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, k) }
                     if input.hit(KEY_ESC) {
@@ -515,15 +539,29 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
                 let k: u64 = 0
                 w.heroes[seat].items = [sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM, sim.NO_ITEM]
                 for part in pack.split(",") {
-                    let n = std.num.parse_u64(part) ?? sim.ITEMS
-                    if k < sim.SLOTS && n < sim.ITEMS { w.heroes[seat].items[k] = n.to_u8() }
+                    let made = part.split("+")
+                    let n = std.num.parse_u64(made[0]) ?? sim.ITEMS
+                    if k < sim.SLOTS && n < sim.ITEMS {
+                        w.heroes[seat].items[k] = n.to_u8()
+                        w.heroes[seat].temper[k] = if made.len() > 1 { (std.num.parse_u64(made[1]) ?? 0).to_u8() } else { 0 }
+                    }
                     k += 1
                 }
+            }
+            let ask = env_num("ASHEN_ASK", 0.0).to_u64()
+            if ask == 2 {
+                w.heroes[seat].portal_t = 1.2
+                w.heroes[seat].portal_to = 1
+                w.calls[side.ix()] = sim.Call { by: seat.to_u8(), t: 31.0 }
+            } else if ask == 3 {
+                w.units[w.heroes[seat].unit.ix.to_u64()].act = .Dead
+                w.heroes[seat].respawn = 24.0
             }
             stage.labels(w, seat, 1.0, sw, sh, 1.0)
             scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0)
             scene.draw_minimap(mut stage.frame, w, seat, sw, sh, 1.0, yaw)
             scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, 1.0)
+            if ask == 1 { scene.draw_gates(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
             if what == "board" { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
             if what == "shop" { scene.draw_shop(mut stage.frame, stage.fonts, w, seat, scene.Shop { open: true, at: env_num("ASHEN_ITEM", 0.0).to_u64() % scene.SPOTS }, sw, sh, 1.0) }
         }

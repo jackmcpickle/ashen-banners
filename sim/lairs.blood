@@ -18,17 +18,18 @@ pub struct Dweller {
     xp: f32
 }
 
-/// A camp of one tier: `count` bodies, the first of them the chief if it has one.
+/// A camp of one tier: `count` bodies, the first of them the chief if it has one. It fills on every full `every`
+/// seconds of the match if its clearing is empty then, so whoever lures its beasts off it in time gets a second lot.
 @derive(Copy)
 pub struct Lair { count: u32, level: f32, grows: f32, every: f32 }
 
 pub fn lair(tier: u64) -> Lair {
     match tier {
-        0 => Lair { count: 3, level: 2.0, grows: 0.35, every: 75.0 }
-        1 => Lair { count: 5, level: 5.0, grows: 0.35, every: 80.0 }
-        2 => Lair { count: 5, level: 8.0, grows: 0.35, every: 90.0 }
+        0 => Lair { count: 3, level: 2.0, grows: 0.35, every: 60.0 }
+        1 => Lair { count: 5, level: 5.0, grows: 0.35, every: 60.0 }
+        2 => Lair { count: 5, level: 8.0, grows: 0.35, every: 60.0 }
         3 => Lair { count: 3, level: 11.0, grows: 0.35, every: 120.0 }
-        _ => Lair { count: 3, level: 15.0, grows: 0.35, every: 180.0 }
+        _ => Lair { count: 3, level: 15.0, grows: 0.35, every: 120.0 }
     }
 }
 

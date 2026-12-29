@@ -1,0 +1,244 @@
+/// Springs, the portal, the call and the buyback; and what a camp does by the clock.
+/// `arena`, `put_hero` and `put_spear` live in combat_tests.blood; `order`, `steps` and `KILL` in rules_tests.blood.
+namespace sim
+
+/// Seat 0 standing somewhere quiet on Jade's half, with all bots and waves still.
+priv fn quiet(at: V2) -> World {
+    let w = arena(0)
+    for h in 0..HEROES { w.heroes[h].bot = false }
+    for c in mut w.camps { c.wait = 1.0e9 }
+    w.next_wave = 1.0e9
+    let _ = put_hero(mut w, at)
+    move w
+}
+
+test "every spring leads to the one beside the other side lane, and nobody comes out into another" {
+    for k in 0..4u64 {
+        let all = springs()
+        let w = quiet(all[k])
+        let i = w.heroes[0].unit.ix.to_u64()
+        w.step()
+        let there = w.units[i].pos
+        assert there.dist(all[k ^ 1]) < 3.0 && there.dist(all[k]) > 90.0
+        assert w.map.fits(there, 0.45)
+        for s in all { assert there.dist(s) > SPRING_R }
+        // Back in at once does nothing until it has rested.
+        w.units[i].pos = all[k ^ 1]
+        steps(mut w, 60)
+        assert w.units[i].pos.dist(all[k ^ 1]) < 1.0
+        steps(mut w, (SPRING_WAIT / DT).to_u64())
+        assert w.units[i].pos.dist(all[k]) < 3.0
+        // Both sides reach it from their base.
+        for t in [Team.Jade, Team.Cinder] { assert find_path(w.map, hero_spawn(t, 1), spring_out(k)).len() > 0 }
+    }
+}
+
+test "a portal carries any champion to the foremost tower that stands in a lane, or home" {
+    for id in 0..HEROES.to_u8() {
+        let w = quiet(MID)
+        w.heroes[0].id = id
+        let i = w.heroes[0].unit.ix.to_u64()
+        order(mut w, Orders { portal: 3 })
+        steps(mut w, (PORTAL_T / DT).to_u64() - 5)
+        assert w.units[i].pos.dist(MID) < 0.1
+        steps(mut w, 10)
+        assert w.units[i].pos.dist(tower_pos(.Jade, 2)) < 5.0
+        // Again only once it has rested.
+        order(mut w, Orders { portal: 4 })
+        assert w.heroes[0].portal_t == 0.0 && w.heroes[0].portal_cool > PORTAL_WAIT - 1.0
+        w.heroes[0].portal_cool = 0.0
+        order(mut w, Orders { portal: 4 })
+        steps(mut w, (PORTAL_T / DT).to_u64() + 5)
+        assert w.can_trade(0)
+    }
+    let w = quiet(MID)
+    w.towers[0] = w.towers[0] & ~4u32
+    assert w.portal_spot(.Jade, 3).dist(tower_pos(.Jade, 5)) < 5.0
+    w.towers[0] = w.towers[0] & ~32u32
+    assert w.portal_spot(.Jade, 3).dist(FOUNTAIN) < FOUNTAIN_R
+}
+
+test "walking on, a champion's blow or a stun breaks a portal and costs nothing, and a soldier's blow doesn't" {
+    for how in 0..4u64 {
+        let w = quiet(MID)
+        let i = w.heroes[0].unit.ix.to_u64()
+        // Still running when it is cast.
+        order(mut w, Orders { portal: 1, walk: v2(1.0, 0.0) })
+        assert w.heroes[0].portal_t > 0.0
+        steps(mut w, 60)
+        assert w.heroes[0].portal_t > 0.0
+        let at = w.units[i].pos
+        let tap = Blow { from: NOBODY, team: .Cinder, origin: v2(at.x + 2.0, at.y), damage: 1.0 }
+        match how {
+            0 => order(mut w, Orders { walk: v2(1.0, 0.0) })
+            1 => { let _ = w.strike(i, Blow { hero: 3, ..tap }) }
+            2 => { let _ = w.strike(i, Blow { stun: 0.5, ..tap }) }
+            _ => { let _ = w.strike(i, Blow { soldier: true, ..tap }) }
+        }
+        steps(mut w, 2)
+        assert (w.heroes[0].portal_t > 0.0) == (how == 3)
+        steps(mut w, 200)
+        assert (w.units[i].pos.dist(at) > 40.0) == (how == 3) && (w.heroes[0].portal_cool > 0.0) == (how == 3)
+    }
+}
+
+test "a call brings both friends from the other lanes, and a second one sends them back" {
+    for seat in [0u64, 4u64] {
+        let w = World.new(11, PICKS, seat)
+        let first: u64 = if seat < 3 { 0 } else { 3 }
+        let place = if seat < 3 { tower_pos(.Jade, 0) } else { tower_pos(.Cinder, 1) }
+        let i = w.heroes[seat].unit.ix.to_u64()
+        w.units[i].pos = w.behind(w.heroes[seat].team, place)
+        w.heroes[seat].orders = Orders { call: true }
+        w.step()
+        w.heroes[seat].orders = Orders {}
+        steps(mut w, (CALL_T * 0.6 / DT).to_u64())
+        for h in first..first + 3 { assert w.units[w.heroes[h].unit.ix.to_u64()].pos.dist(w.units[i].pos) < 14.0 }
+        // The other side heard nothing.
+        assert w.caller((first + 3) % 6) is .None && w.caller(seat) is .None
+        w.heroes[seat].orders = Orders { call: true }
+        w.step()
+        w.heroes[seat].orders = Orders {}
+        assert w.caller(if seat == first { first + 1 } else { first }) is .None
+    }
+}
+
+test "buying back pays the price, returns the fallen at once and not again too soon" {
+    let w = quiet(MID)
+    let i = w.heroes[0].unit.ix.to_u64()
+    // The living have nothing to buy.
+    w.heroes[0].gold = 9000.0
+    order(mut w, Orders { buyback: true })
+    assert w.heroes[0].gold >= 9000.0
+    let _ = w.strike(i, Blow { team: .Cinder, ..KILL })
+    let price = w.buyback_price(0)
+    w.heroes[0].gold = price - 5.0
+    order(mut w, Orders { buyback: true })
+    assert w.live(w.heroes[0].unit) is .None
+    w.heroes[0].gold = price + 100.0
+    order(mut w, Orders { buyback: true })
+    w.step()
+    let .Some(u) = w.live(w.heroes[0].unit) else { return assert false }
+    assert w.units[u].hp == w.units[u].max_hp && w.can_trade(0) && fabs(w.heroes[0].gold - 100.0) < 1.0
+    let _ = w.strike(u, Blow { team: .Cinder, ..KILL })
+    w.heroes[0].gold = 9000.0
+    assert !w.can_buy_back(0)
+    w.heroes[0].level = 20
+    w.time = 1800.0
+    assert w.buyback_price(0) > price * 3.0
+}
+
+/// The living beasts of camp `c`.
+priv fn dwellers(w: World, c: u64) -> u64 {
+    let n: u64 = 0
+    for u in w.units { if u.alive && u.kind.beast() && !(u.act is .Dead) && u.lane.to_u64() == c { n += 1 } }
+    n
+}
+
+test "a camp fills on its minute, unless a beast stands on the clearing, and luring them off stacks up to three" {
+    let w = quiet(FOUNTAIN)
+    let one = lair(1).count.to_u64()
+    w.settle(1, 0.0)
+    w.camps[1].wait = 0.0
+    w.time = 59.9
+    steps(mut w, 20)
+    assert dwellers(w, 1) == one
+    for turn in 1..5u64 {
+        // Out past the edge as the minute comes round.
+        for i in 0..MAX_UNITS { if w.units[i].alive && w.units[i].lane == 1 && w.units[i].kind.beast() { w.units[i].pos = w.camps[1].pos.add(v2(CLEARING_R[1] + 3.0, 0.0)) } }
+        w.time = 60.0 * (turn + 1).to_f32() - DT * 1.5
+        steps(mut w, 4)
+        assert dwellers(w, 1) == one * std.num.min(turn + 1, STACK.to_u64())
+    }
+    // Emptied just after the minute, it waits for the next and no longer.
+    for i in 0..MAX_UNITS { if w.units[i].alive && w.units[i].lane == 1 && w.units[i].kind.beast() { w.units[i].act = .Dead } }
+    w.time = 310.0
+    steps(mut w, 40)
+    assert w.camps[1].wait > 45.0 && w.camps[1].wait < 50.0
+    w.time = 359.0
+    steps(mut w, (w.camps[1].wait / DT).to_u64() + 3)
+    assert dwellers(w, 1) == one
+}
+
+test "the woods let you through at a slower pace, and hidden places stay shut" {
+    let m = Map.new()
+    let (open, wild) = (0u64, 0u64)
+    for t in m.tiles { if t.wild() && !(t is .Cliff) {
+        wild += 1
+        if !t.solid() { open += 1 }
+    } }
+    assert open * 10 > wild * 8
+    let far: [f32; 2] = [0.0, 0.0]
+    // Deep in the woods between the middle and the western camps, and on the middle road.
+    let wood = v2(70.0, 100.0)
+    for (k, at, way) in [(0u64, wood, v2(0.0 - 1.0, 0.0)), (1u64, v2(96.0, 102.0), v2(134.0, 126.0).sub(MID).norm())] {
+        let w = quiet(at)
+        assert (w.map.tile_at(at) is .Forest) == (k == 0)
+        let i = w.heroes[0].unit.ix.to_u64()
+        for _ in 0..30u64 {
+            w.heroes[0].orders = Orders { walk: way }
+            w.step()
+        }
+        far[k] = w.units[i].pos.dist(at)
+    }
+    assert fabs(far[0] / far[1] - WOODS) < 0.02
+}
+
+test "a bot's way home goes round a tower that would shoot it, though the woods lie open" {
+    let w = quiet(MID)
+    let tower = tower_pos(.Cinder, 1)
+    // Straight through its reach.
+    let a = nearest_open(w.map, tower.add(v2(4.0, 24.0)))
+    let b = nearest_open(w.map, tower.sub(v2(4.0, 24.0)))
+    assert seg_dist(tower, a, b) < 6.0
+    let at = a
+    let path = find_path_round(w.map, a, b, [tower])
+    assert path.len() > 1
+    for p in path {
+        assert seg_dist(tower, at, p) > 15.0 && clear_line(w.map, at, p)
+        at = p
+    }
+    assert at.dist(b) < 1.0
+}
+
+test "tempering a great work again and again raises its stats for a climbing price, and half comes back" {
+    let w = quiet(FOUNTAIN)
+    let i = w.heroes[0].unit.ix.to_u64()
+    w.heroes[0].gold = 90000.0
+    order(mut w, Orders { buy: 15 })
+    let (power, hp, start) = (w.kit(0).power, w.units[i].max_hp, w.heroes[0].gold)
+    let paid: f32 = 0.0
+    for n in 0..TEMPERS {
+        assert w.deal(0, 14) is .Fine && w.bill(0, 14).price == temper_price(n)
+        paid += temper_price(n)
+        order(mut w, Orders { buy: 15 })
+        assert w.heroes[0].temper[0] == n + 1
+    }
+    assert w.deal(0, 14) is .Twin && paid == 10000.0
+    assert fabs(w.kit(0).power - power * 2.0) < 0.01 && w.units[i].max_hp > hp + 150.0
+    assert fabs(start - paid - w.heroes[0].gold) < 1.0 && w.effect(0, .Execute) == item_def(14).amount
+    let purse = w.heroes[0].gold
+    order(mut w, Orders { sell: 1 })
+    assert fabs(w.heroes[0].gold - purse - (paid + item_def(14).price) * 0.5) < 1.0
+    order(mut w, Orders { buy: 15 })
+    assert w.heroes[0].temper[0] == 0
+}
+
+test "a chill slows whoever is struck, a leash keeps a champion from dashing, and an old slow doesn't linger" {
+    let w = quiet(MID)
+    let foe = w.heroes[3].unit.ix.to_u64()
+    w.units[foe].pos = MID.add(v2(3.0, 0.0))
+    let tap = Blow { from: w.heroes[0].unit, team: .Jade, hero: 0, origin: MID, damage: 1.0 }
+    let _ = w.strike(foe, tap)
+    assert w.units[foe].slow_t == 0.0 && w.heroes[3].dash_cool == 0.0
+    w.heroes[0].items[0] = 21
+    // Dearer than a chill, and long worn off.
+    w.units[foe].slow = 0.9
+    let _ = w.strike(foe, tap)
+    assert w.units[foe].slow == item_def(20).amount && w.units[foe].slow_t > 0.0
+    w.heroes[3].orders = Orders { dash: true }
+    w.step()
+    assert !(w.units[foe].act is .Dash)
+    // Han Lian's fan holds a runner back without either.
+    assert skill_move(4, 1).slow > 0.0
+}

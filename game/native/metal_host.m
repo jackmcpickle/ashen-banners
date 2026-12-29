@@ -480,6 +480,8 @@ static uint64_t key_bit(unsigned short code) {
         case 51: return 262144;   // backspace
         case 46: return 1ull << 40;  // M
         case 5: return 1ull << 41;   // G
+        case 8: return 1ull << 42;   // C
+        case 9: return 1ull << 43;   // V
         default: return 0;
     }
 }

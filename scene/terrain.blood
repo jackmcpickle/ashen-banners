@@ -82,7 +82,7 @@ priv fn tile_height(t: sim.Tile, x: f32, y: f32, deep: f32) -> f32 {
     match t {
         // Cliffs climb in shoulders from the foot, where crags cover the join.
         .Cliff => 0.35 + sim.fmin(deep, 4.0) * 0.95 + noise(x * 0.33, y * 0.33) * 1.6 + n * 1.2
-        .Forest => 0.28 + sim.fmin(deep, 4.0) * 0.17 + n * 1.25
+        .Forest | .Dense => 0.28 + sim.fmin(deep, 4.0) * 0.17 + n * 1.25
         // Shallows over a shelf of pebbles, then a channel.
         .Water => -0.60 - sim.fmin(deep, 5.0) * 0.095 - noise(x * 0.33, y * 0.33 + 60.0) * 0.16
         .Cave => -0.10
@@ -98,7 +98,7 @@ priv fn tile_height(t: sim.Tile, x: f32, y: f32, deep: f32) -> f32 {
 priv fn tile_color(t: sim.Tile, cold: bool) -> V3 {
     match t {
         .Cliff => if cold { v3(0.135, 0.135, 0.142) } else { v3(0.150, 0.146, 0.132) }
-        .Forest => if cold { v3(0.075, 0.068, 0.050) } else { v3(0.042, 0.072, 0.026) }
+        .Forest | .Dense => if cold { v3(0.075, 0.068, 0.050) } else { v3(0.042, 0.072, 0.026) }
         .Grass => if cold { v3(0.140, 0.122, 0.066) } else { v3(0.085, 0.140, 0.038) }
         .Road => if cold { v3(0.195, 0.145, 0.105) } else { v3(0.245, 0.190, 0.120) }
         .Water => v3(0.085, 0.095, 0.070)
@@ -157,7 +157,7 @@ priv fn ground_color(map: sim.Map, lanes: Vec<Vec<sim.V2>>, t: sim.Tile, x: f32,
     let broad = noise(x * 0.13 + 7.0, y * 0.13)
     let fine = noise(x * 0.55, y * 0.55 + 21.0)
     match t {
-        .Grass | .Forest => {
+        .Grass | .Forest | .Dense => {
             // Patches: sunburnt and lush for Jade, scorched black for Cinder.
             let lush = v3(0.045, 0.105, 0.030).mix(v3(0.080, 0.082, 0.062), e)
             let dry = v3(0.165, 0.165, 0.050).mix(v3(0.185, 0.150, 0.075), e)
@@ -177,7 +177,7 @@ priv fn ground_color(map: sim.Map, lanes: Vec<Vec<sim.V2>>, t: sim.Tile, x: f32,
         _ => {}
     }
     // Sand and wet mud by the water.
-    if shore < 3.5 && t is .Grass | .Forest | .Road { col = col.mix(v3(0.230, 0.190, 0.120).mix(v3(0.180, 0.150, 0.105), e), std.f32.smoothstep(3.4, 0.8, shore + fine * 1.2) * 0.85) }
+    if shore < 3.5 && t is .Grass | .Forest | .Dense | .Road { col = col.mix(v3(0.230, 0.190, 0.120).mix(v3(0.180, 0.150, 0.105), e), std.f32.smoothstep(3.4, 0.8, shore + fine * 1.2) * 0.85) }
     let _ = map
     col
 }
@@ -186,7 +186,7 @@ priv fn ground_color(map: sim.Map, lanes: Vec<Vec<sim.V2>>, t: sim.Tile, x: f32,
 pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
     let raw: Vec<f32> = Vec.with_capacity<f32>(GRID * GRID)
     let tint: Vec<V3> = Vec.with_capacity<V3>(GRID * GRID)
-    let solid = depths(map, |t| t.solid())
+    let solid = depths(map, |t| t.wild())
     let cliff = depths(map, |t| t is .Cliff)
     let wet = depths(map, |t| t is .Water)
     let dry = depths(map, |t| !(t is .Water))
@@ -198,9 +198,9 @@ pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
             let y = j.to_f32() * 0.5
             let p = wobble(x, y)
             let c = sim.cell_of(p)
-            let (along, across) = bridge_place(x, y)
-            let t: sim.Tile = if (sim.fabs(along) < 6.9 && sim.fabs(across) < 3.9) || (in_cove(x, y) && map.tile_at(p).solid()) { .Water } else { map.tile_at(p) }
-            let deep = (match t { .Cliff => cliff[c], .Water => if in_cove(x, y) { 5 } else { std.num.max(wet[c], 1) }, _ => solid[c] }).to_f32()
+            let (along, across) = sim.bridge_place(x, y)
+            let t: sim.Tile = if (sim.fabs(along) < 6.9 && sim.fabs(across) < 3.9) || (sim.in_cove(x, y) && map.tile_at(p).wild()) { .Water } else { map.tile_at(p) }
+            let deep = (match t { .Cliff => cliff[c], .Water => if sim.in_cove(x, y) { 5 } else { std.num.max(wet[c], 1) }, _ => solid[c] }).to_f32()
             // The paved road lies on level ground.
             let paved = (sim.fabs(along) > 6.9 && sim.fabs(along) < ROAD_L && sim.fabs(across) < 3.7) || on_quay(x, y)
             raw.push(if paved { 0.015 } else {
@@ -226,7 +226,7 @@ pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
             }
             let land = s / 9.0
             g.h.push(land)
-            let (along, across) = bridge_place(i.to_f32() * 0.5, j.to_f32() * 0.5)
+            let (along, across) = sim.bridge_place(i.to_f32() * 0.5, j.to_f32() * 0.5)
             g.walk.push(if sim.fabs(along) < BRIDGE_L && sim.fabs(across) < BRIDGE_W + 0.10 { bridge_rise(along) + 0.04 } else { sim.fmax(land, RIVER - 0.36) })
             col.push(c.mul(1.0 / 9.0))
         }
@@ -238,7 +238,7 @@ pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
     for j in 0..half {
         for i in 0..half {
             let c = sim.cell(i, j)
-            let deep = (solid[c] >= 3 || wet[c] >= 3) && !in_cove(i.to_f32() + 0.5, j.to_f32() + 0.5)
+            let deep = (solid[c] >= 3 || wet[c] >= 3) && !sim.in_cove(i.to_f32() + 0.5, j.to_f32() + 0.5)
             coarse.push(deep)
             if !deep { continue }
             let a = j * 2 * GRID + i * 2
@@ -332,14 +332,14 @@ priv fn roadside(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
                 let side: f32 = if run % 2 == 0 { 1.0 } else { -1.0 }
                 let p = pts[k - 1].add(n.mul(at)).add(across.mul(side * 4.7))
                 let t = map.tile_at(p)
-                if run % 2 == 0 && from_ford(p) > 24.0 && !(t is .Court | .Road | .Water) && !t.solid() {
+                if run % 2 == 0 && from_ford(p) > 24.0 && !(t is .Court | .Road | .Water) && !t.wild() {
                     g.lamp([M_LANTERN, M_BRAZIER, M_POST_LAMP][lane], p, n.angle() + (if lane == 2 { side * 1.57 } else { 0.0 }))
                     claim(mut taken, p, 0.5)
                 }
                 // The other side of the road, back among the trees.
                 let far: f32 = if lane == 0 { 6.7 } else { 7.1 }
                 let q = pts[k - 1].add(n.mul(at + 2.6)).sub(across.mul(side * far))
-                let open = from_ford(q) < 27.0 || !map.tile_at(q).solid() || !map.tile_at(q.add(n)).solid() || !map.tile_at(q.sub(n)).solid()
+                let open = from_ford(q) < 27.0 || !map.tile_at(q).wild() || !map.tile_at(q.add(n)).wild() || !map.tile_at(q.sub(n)).wild()
                 if !open {
                     let faces = n.angle() + side * sim.PI * 0.5
                     let what: u64 = match lane { 0 => [M_SHRINE, M_GUARDIAN, M_SHRINE, M_RUIN][run / 2 % 4], 1 => [M_STAKES, M_RELICS, M_CART, M_STAKES, M_BANNER][run / 2 % 5], _ => [M_RICK, M_CART, M_LOG, M_RICK][run / 2 % 4] }
@@ -369,6 +369,12 @@ priv fn secrets(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
         g.props.push(Prop { mesh: M_WELL, m: g.mat(mouth, 0.4, 0.42).scale(0.62, 1.0, 0.62), col: v3(0.10, 0.42, 0.50), glow: 0.4, r: 2.0, halo: 1.6, lamp: 0.6 })
         claim(mut taken, mouth, 1.6)
     }
+    // The springs hide from nobody: bright water in a ring of crystal, a few steps off the side lanes.
+    for p in sim.springs() {
+        g.props.push(Prop { mesh: M_WELL, m: g.mat(p, 0.0, 0.0).scale(0.72, 1.0, 0.72), col: v3(0.35, 0.95, 1.20), glow: 0.7, r: 2.4, halo: 3.2, lamp: 0.8 })
+        claim(mut taken, p, 2.6)
+        ring_of(map, mut g, mut taken, p, 4.6, 9, M_SPIKE, v3(0.10, 0.36, 0.46), 0.3)
+    }
     ring_of(map, mut g, mut taken, sim.TOMB, 8.9, 15, M_RUIN, v3(1.0, 1.0, 1.0), 0.0)
     ring_of(map, mut g, mut taken, sim.TOMB, 10.6, 13, M_SPIKE, v3(0.11, 0.105, 0.125), 0.0)
     ring_of(map, mut g, mut taken, sim.POOL, 9.4, 9, KIT_MESH + K_WILLOW, v3(0.075, 0.150, 0.045), 0.0)
@@ -383,7 +389,7 @@ priv fn ring_of(map: sim.Map, mut g: Ground, mut taken: Vec<bool>, c: sim.V2, r:
     for k in 0..n {
         let a = (k.to_f32() + 0.5) / n.to_f32() * sim.TAU
         let p = c.add(sim.from_angle(a).mul(r + noise(k.to_f32() * 2.3, c.x) * 0.8))
-        if !map.tile_at(p).solid() { continue }
+        if !map.tile_at(p).wild() { continue }
         let s: f32 = (0.75 + noise(k.to_f32() * 3.7, c.y) * 0.55) * (if mesh == M_SPIKE { 0.5 } else { 1.0 })
         g.props.push(Prop { mesh, m: g.mat(p, a * 3.1, 0.15).scale(s * 0.95, s * 1.10, s * 0.95), col, glow, r: 5.0, girth: if mesh == KIT_MESH + K_WILLOW { 2.0 } else { 0.8 }, top: if mesh == KIT_MESH + K_WILLOW { 4.9 } else { 3.6 } })
         claim(mut taken, p, 1.1)
@@ -467,13 +473,13 @@ priv fn scatter(map: sim.Map, mut g: Ground, taken: Vec<bool>, solid: Vec<u8>, w
         let turn = r.span(0.0, sim.TAU)
         let hue = r.span(0.80, 1.22)
         let size = r.span(0.72, 1.22)
-        if taken[c] || in_cove(p.x, p.y) { continue }
+        if taken[c] || sim.in_cove(p.x, p.y) { continue }
         let e = chill(p.x, p.y)
         let cold = r.unit() < e
         let grove = noise(p.x * 0.085 + 31.0, p.y * 0.085)
         let patch = noise(p.x * 0.24, p.y * 0.24 + 11.0)
         let base = g.mat(p, turn, 0.06)
-        if dry[c] > 0 && dry[c] <= 4 && map.tiles[c].solid() && p.dist(sim.MID) > 13.0 { g.bank(p, pick, size, hue) }
+        if dry[c] > 0 && dry[c] <= 4 && map.tiles[c].wild() && p.dist(sim.MID) > 13.0 { g.bank(p, pick, size, hue) }
         let sized = base.scale(size, size * r.span(0.92, 1.12), size)
         // Greens drift from blue to yellow across a wood; embers from gold to blood.
         let green = v3(0.036, 0.105, 0.042).mix(v3(0.120, 0.165, 0.032), patch).mul(hue)
@@ -481,7 +487,7 @@ priv fn scatter(map: sim.Map, mut g: Ground, taken: Vec<bool>, solid: Vec<u8>, w
         let leaf = if cold { bleak } else { green }
         let weed = v3(0.075, 0.140, 0.036).mix(v3(0.200, 0.165, 0.080), e).mul(hue)
         match map.tiles[c] {
-            .Forest => {
+            .Forest | .Dense => {
                 let d = solid[c]
                 let near_water = dry[c] <= 4
                 if d >= 5 {
@@ -516,7 +522,7 @@ priv fn scatter(map: sim.Map, mut g: Ground, taken: Vec<bool>, solid: Vec<u8>, w
                 else if roll < 0.114 { g.plant(M_LOG, sized, size, v3(0.075, 0.130, 0.040)) }
                 else if roll < 0.30 { g.plant(M_FERN, sized, size, weed.mul(0.85)) }
             }
-            // Thicket looks like undergrowth but lets you through: the only clue to a hidden way.
+            // Thicket looks like undergrowth and stands along a hidden way.
             .Thicket => {
                 if roll < 0.52 { g.plant(M_BUSH, base.scale(size * 0.95, size * 1.15, size * 0.95), size, v3(0.060, 0.150, 0.045).mul(hue)) }
                 else if roll < 0.70 { g.plant(M_BAMBOO, sized, size, v3(0.100, 0.220, 0.060).mul(hue)) }
@@ -598,56 +604,16 @@ pub fn map_picture(map: sim.Map, found: u32) -> Vec<u8> {
     move out
 }
 
-/// Heading of the middle road where it crosses the river, at the centre of the map.
-const FORD_YAW: f32 = 0.5667
-
-/// Where a place lies in the bridge's own frame: metres along it from the middle, and across it.
-pub fn bridge_place(x: f32, y: f32) -> (f32, f32) {
-    let d = sim.v2(x, y).sub(sim.MID)
-    let n = sim.from_angle(FORD_YAW)
-    (d.dot(n), d.dot(sim.v2(-n.y, n.x)))
-}
-
-/// The open bank at the bridge's corners, along the road and across it, with room for a body.
-const BANK_LONG: f32 = 14.6
-const BANK_WIDE: f32 = 7.9
-
-/// The middle of the little creek beside the western quay.
-const CREEK: sim.V2 = sim.V2 { x: 46.1, y: 190.4 }
-
-/// A still backwater beside the crossing on each side, dug out of solid ground, where a junk lies at
-/// its jetty. Nobody can walk there; the jetty marks the line.
-priv fn in_cove(x: f32, y: f32) -> bool {
-    for t in 0..2u64 {
-        let p = if t == 0 { sim.v2(x, y) } else { sim.mirror(sim.v2(x, y)) }
-        let d = p.sub(sim.MID)
-        let along = d.dot(sim.v2(-0.832, 0.555))
-        let out = d.dot(sim.v2(0.555, 0.832))
-        let a = (along - 10.2) / 6.4
-        let b = (out - 9.8) / 4.6
-        // It keeps clear of the bank beside the bridge, which is walked on.
-        let (s, off) = bridge_place(x, y)
-        let bank = sim.fabs(s) < BANK_LONG && sim.fabs(off) < BANK_WIDE
-        if out > 5.6 && a * a + b * b < 1.0 && !bank { return true }
-        // A smaller one where each outer lane passes the river's head. Both are the same turned about.
-        let e = (if t == 0 { sim.v2(x, y) } else { sim.mirror(sim.v2(x, y)) }).sub(CREEK)
-        let c = e.dot(sim.v2(0.7071, -0.7071)) / 3.9
-        let f = e.dot(sim.v2(0.7071, 0.7071)) / 3.6
-        if c * c + f * f < 1.0 { return true }
-    }
-    false
-}
-
 /// The crossing of the middle road: the bridge, its paved approaches, flags, boulders, and a junk in
 /// the backwater to either side. Everything is laid out for Jade's bank and mirrored for Cinder's.
 priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
     let r = sim.Rng.new(5150)
     let plain = v3(1.0, 1.0, 1.0)
     let mid = sim.MID
-    let n = sim.from_angle(FORD_YAW)
+    let n = sim.from_angle(sim.FORD_YAW)
     let across = sim.v2(-n.y, n.x)
-    g.props.push(Prop { mesh: KIT_MESH + K_BRIDGE, m: Mat.at(lift(mid, 0.0)).rot_y(FORD_YAW), col: plain, r: 12.0 })
-    let deck = Mat.at(lift(mid, 0.0)).rot_y(FORD_YAW)
+    g.props.push(Prop { mesh: KIT_MESH + K_BRIDGE, m: Mat.at(lift(mid, 0.0)).rot_y(sim.FORD_YAW), col: plain, r: 12.0 })
+    let deck = Mat.at(lift(mid, 0.0)).rot_y(sim.FORD_YAW)
     for piece in [K_ROAD, K_WALLS] { g.props.push(Prop { mesh: KIT_MESH + piece, m: deck, col: plain, r: 27.0 }) }
     for (piece, m) in bridge_stones() { g.props.push(Prop { mesh: KIT_MESH + piece, m: deck.mul(m), col: plain, r: 1.4 }) }
     for k in 0..23u64 { claim(mut taken, mid.add(n.mul(k.to_f32() - 11.0)), 3.7) }
@@ -657,7 +623,7 @@ priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
         for i in 0..16u64 { claim(mut taken, mid.add(n.mul(k * (11.0 + i.to_f32()))), 3.3) }
         for (s, out) in [(11.9f32, 4.5f32), (11.9, -4.5), (19.0, 5.9), (19.0, -5.9), (25.5, 6.1), (25.5, -6.1)] {
             let p = mid.add(n.mul(k * s)).add(across.mul(out))
-            g.props.push(Prop { mesh: KIT_MESH + pennant_of(t == 0), m: g.mat(p, FORD_YAW + (if t == 0 { 0.35 } else { sim.PI - 0.35 }), 0.0), col: flag, r: 3.0, girth: 0.6, top: 4.3 })
+            g.props.push(Prop { mesh: KIT_MESH + pennant_of(t == 0), m: g.mat(p, sim.FORD_YAW + (if t == 0 { 0.35 } else { sim.PI - 0.35 }), 0.0), col: flag, r: 3.0, girth: 0.6, top: 4.3 })
             claim(mut taken, p, 0.6)
         }
         // The backwater: `a` metres up the river from the road, `o` metres out from midstream.
@@ -674,7 +640,7 @@ priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
         for piece in [if t == 0 { K_JUNK } else { K_JUNK_C }, K_HULL] { g.props.push(Prop { mesh: KIT_MESH + piece, m: afloat, col: flag, r: 7.0, girth: 2.4, top: 6.5 }) }
         for (a, o, s) in [(2.2f32, 8.4f32, 1.25f32), (1.0, 7.0, 0.85), (16.2, 7.6, 1.35), (15.4, 9.4, 0.95), (17.4, 9.0, 0.8), (3.4, 12.6, 1.5), (13.6, 13.6, 1.4), (8.4, 14.6, 1.1)] {
             let p = mid.add(up.mul(a)).add(side.mul(o))
-            if !map.tile_at(p).solid() { continue }
+            if !map.tile_at(p).wild() { continue }
             g.props.push(Prop { mesh: KIT_MESH + K_BOULDER + r.next() % 3, m: Mat.at(lift(p, sim.fmax(g.at(p), RIVER) - 0.25)).rot_y(r.span(0.0, 6.0)).scale(s * 1.1, s, s), col: plain, r: 2.0, girth: s, top: s })
             claim(mut taken, p, s)
         }
@@ -700,10 +666,10 @@ priv fn ford(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
     for c in 0..sim.SIZE * sim.SIZE {
         let p = sim.cell_center(c).add(sim.v2(r.span(-0.4, 0.4), r.span(-0.4, 0.4)))
         let (roll, turn, size) = (r.unit(), r.span(0.0, sim.TAU), r.span(0.55, 1.25))
-        if taken[c] || in_cove(p.x, p.y) || from_ford(p) > 34.0 { continue }
+        if taken[c] || sim.in_cove(p.x, p.y) || from_ford(p) > 34.0 { continue }
         let shore: f32 = sim.polyline_dist(p, sim.river_points())
-        if shore < 6.0 || shore > 13.0 || !map.tiles[c].solid() {
-            if shore > 6.0 && shore < 7.6 && !map.tiles[c].solid() && roll < 0.20 && !(map.tiles[c] is .Road) { g.props.push(Prop { mesh: KIT_MESH + K_PLUMES, m: g.mat(p, turn, 0.05).scale(size, size, size), col: v3(0.17, 0.25, 0.06), r: 1.4, far: 70.0 }) }
+        if shore < 6.0 || shore > 13.0 || !map.tiles[c].wild() {
+            if shore > 6.0 && shore < 7.6 && !map.tiles[c].wild() && roll < 0.20 && !(map.tiles[c] is .Road) { g.props.push(Prop { mesh: KIT_MESH + K_PLUMES, m: g.mat(p, turn, 0.05).scale(size, size, size), col: v3(0.17, 0.25, 0.06), r: 1.4, far: 70.0 }) }
             continue
         }
         let edge = shore < 7.4
@@ -777,12 +743,12 @@ priv fn quays(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
         // The creek: a boat, a jetty along the line where wading ends, and rocks round its shore.
         let up = sim.v2(0.7071, -0.7071)
         let side = sim.v2(0.7071, 0.7071)
-        g.props.push(Prop { mesh: KIT_MESH + K_SAMPAN, m: Mat.at(lift(turned(CREEK.add(side.mul(0.3)), t), RIVER + 0.02)).rot_y(up.angle() + turn + 0.12), col: plain, r: 3.0, girth: 1.0, top: 1.6 })
-        g.props.push(Prop { mesh: KIT_MESH + K_DOCK, m: Mat.at(lift(turned(CREEK.add(up.mul(0.5)).sub(side.mul(1.8)), t), 0.0)).rot_y(up.angle() + turn), col: plain, r: 3.0 })
+        g.props.push(Prop { mesh: KIT_MESH + K_SAMPAN, m: Mat.at(lift(turned(sim.CREEK.add(side.mul(0.3)), t), RIVER + 0.02)).rot_y(up.angle() + turn + 0.12), col: plain, r: 3.0, girth: 1.0, top: 1.6 })
+        g.props.push(Prop { mesh: KIT_MESH + K_DOCK, m: Mat.at(lift(turned(sim.CREEK.add(up.mul(0.5)).sub(side.mul(1.8)), t), 0.0)).rot_y(up.angle() + turn), col: plain, r: 3.0 })
         for k in 0..9u64 {
             let a = k.to_f32() * 0.698 + r.span(-0.15, 0.15)
-            let q = turned(CREEK.add(up.mul(std.f32.cos(a) * 4.6)).add(side.mul(std.f32.sin(a) * 4.3)), t)
-            if !map.tile_at(q).solid() { continue }
+            let q = turned(sim.CREEK.add(up.mul(std.f32.cos(a) * 4.6)).add(side.mul(std.f32.sin(a) * 4.3)), t)
+            if !map.tile_at(q).wild() { continue }
             let size = r.span(0.6, 1.25)
             g.props.push(Prop { mesh: KIT_MESH + K_BOULDER + k % 3, m: Mat.at(lift(q, sim.fmax(g.at(q), RIVER) - 0.25)).rot_y(a * 3.0).scale(size * 1.1, size, size), col: plain, r: 1.8, girth: size, top: size })
             claim(mut taken, q, size * 0.8)

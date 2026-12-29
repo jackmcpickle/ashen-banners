@@ -24,6 +24,7 @@ pub struct Bill {
 
 /// Parts count at their full price, and so do the parts of parts.
 pub fn World.bill(w: World, h: u64, id: u64) -> Bill {
+    if w.temper_slot(h, id) is .Some(k) { return Bill { price: temper_price(w.heroes[h].temper[k]) } }
     let b = Bill { price: item_def(id).price }
     w.count_parts(h, id, mut b)
     b
@@ -47,6 +48,7 @@ priv fn World.count_parts(w: World, h: u64, id: u64, mut b: Bill) {
 pub fn World.deal(w: World, h: u64, id: u64) -> Deal {
     if id >= ITEMS { return .Invalid }
     if !w.can_trade(h) { return .Far }
+    if w.temper_slot(h, id) is .Some(_) { return if w.heroes[h].gold < w.bill(h, id).price { .Poor } else { .Fine } }
     let d = item_def(id)
     let room = false
     for s in w.heroes[h].items {
@@ -62,14 +64,32 @@ pub fn World.deal(w: World, h: u64, id: u64) -> Deal {
     if w.heroes[h].gold < b.price { .Poor } else { .Fine }
 }
 
-/// Buys an item, or makes it from the parts already carried and pays for the rest.
+/// The slot that holds this great work, if it can still be tempered.
+pub fn World.temper_slot(w: World, h: u64, id: u64) -> Option<u64> {
+    if id >= ITEMS || !(item_def(id).tier is .Great) { return .None }
+    for k in 0..SLOTS { if w.heroes[h].items[k].to_u64() == id && w.heroes[h].temper[k] < TEMPERS { return .Some(k) } }
+    .None
+}
+
+/// What the thing in a slot gives, with its tempering. The slot must not be empty.
+pub fn World.worn(w: World, h: u64, k: u64) -> ItemDef { item_def(w.heroes[h].items[k].to_u64()).tempered(w.heroes[h].temper[k]) }
+
+/// Buys an item, or makes it from the parts already carried and pays for the rest. Buying a great work again tempers it.
 pub fn World.buy(mut w: World, h: u64, id: u64) {
     if !(w.deal(h, id) is .Fine) { return }
     let b = w.bill(h, id)
+    if w.temper_slot(h, id) is .Some(k) {
+        w.heroes[h].temper[k] += 1
+        w.heroes[h].gold -= b.price
+        w.refresh_hero(h)
+        w.emit(Event { what: .Bought, pos: w.units[w.heroes[h].unit.ix.to_u64()].pos, hero: h.to_u8(), ix: id.to_u8(), team: w.heroes[h].team, value: w.heroes[h].temper[k].to_f32() })
+        return
+    }
     for k in 0..SLOTS { if b.uses & (1u32 << k.to_u32()) != 0 { w.heroes[h].items[k] = NO_ITEM } }
     for k in 0..SLOTS {
         if w.heroes[h].items[k] != NO_ITEM { continue }
         w.heroes[h].items[k] = id.to_u8()
+        w.heroes[h].temper[k] = 0
         w.heroes[h].gold -= b.price
         w.refresh_hero(h)
         w.emit(Event { what: .Bought, pos: w.units[w.heroes[h].unit.ix.to_u64()].pos, hero: h.to_u8(), ix: id.to_u8(), team: w.heroes[h].team })
@@ -81,8 +101,9 @@ pub fn World.sell(mut w: World, h: u64, slot: u64) {
     if slot >= SLOTS || !w.can_trade(h) { return }
     let id = w.heroes[h].items[slot]
     if id == NO_ITEM { return }
+    w.heroes[h].gold += w.slot_resale(h, slot)
     w.heroes[h].items[slot] = NO_ITEM
-    w.heroes[h].gold += item_def(id.to_u64()).resale()
+    w.heroes[h].temper[slot] = 0
     w.refresh_hero(h)
     w.emit(Event { what: .Sold, pos: w.units[w.heroes[h].unit.ix.to_u64()].pos, hero: h.to_u8(), ix: id, team: w.heroes[h].team })
 }
@@ -202,7 +223,12 @@ pub fn World.stand(mut w: World, h: u64, i: u64) -> bool {
 /// A bot's next errand at the fountain: the next thing on its list, or room for it.
 pub fn World.errand(mut w: World, h: u64) -> Orders {
     let at = w.heroes[h].build_at.to_u64()
-    if at >= BUILD { return Orders {} }
+    if at >= BUILD {
+        let k = w.next_temper(h)
+        if k == SLOTS { return Orders {} }
+        let id = w.heroes[h].items[k]
+        return if w.deal(h, id.to_u64()) is .Fine { Orders { buy: id + 1 } } else { Orders {} }
+    }
     let id = build_of(w.heroes[h].id.to_u64())[at].to_u64()
     match w.deal(h, id) {
         .Fine => {
@@ -222,6 +248,16 @@ pub fn World.errand(mut w: World, h: u64) -> Orders {
     }
 }
 
+/// The great work a bot tempers next, the least tempered first, or `SLOTS` when there's none.
+priv fn World.next_temper(w: World, h: u64) -> u64 {
+    let best = SLOTS
+    for k in 0..SLOTS {
+        if w.temper_slot(h, w.heroes[h].items[k].to_u64()) is .None { continue }
+        if best == SLOTS || w.heroes[h].temper[k] < w.heroes[h].temper[best] { best = k }
+    }
+    best
+}
+
 /// The cheapest thing carried, which is the first to go.
 priv fn World.spare_slot(w: World, h: u64) -> u64 {
     let best: u64 = 0
@@ -229,16 +265,25 @@ priv fn World.spare_slot(w: World, h: u64) -> u64 {
     best
 }
 
-/// What a slot would fetch; nothing for an empty one.
-priv fn World.slot_resale(w: World, h: u64, k: u64) -> f32 {
+/// What a slot would fetch, with half of what its tempering cost; nothing for an empty one.
+pub fn World.slot_resale(w: World, h: u64, k: u64) -> f32 {
     let id = w.heroes[h].items[k]
-    if id == NO_ITEM { 0.0 } else { item_def(id.to_u64()).resale() }
+    if id == NO_ITEM { return 0.0 }
+    let paid = item_def(id.to_u64()).resale()
+    for done in 0..w.heroes[h].temper[k] { paid += temper_price(done) * 0.5 }
+    paid
 }
+
+/// What a bot saves up before it walks home to temper. One that went for every step of it would never push.
+const TEMPER_PURSE: f32 = 4000.0
 
 /// Whether a bot has the gold to make the walk home worth it.
 pub fn World.errand_ready(w: World, h: u64) -> bool {
     let at = w.heroes[h].build_at.to_u64()
-    if at >= BUILD { return false }
+    if at >= BUILD {
+        let k = w.next_temper(h)
+        return k < SLOTS && w.heroes[h].gold >= TEMPER_PURSE
+    }
     let price = w.bill(h, build_of(w.heroes[h].id.to_u64())[at].to_u64()).price
     w.heroes[h].gold + w.slot_resale(h, w.spare_slot(h)) >= fmax(price, 700.0)
 }
