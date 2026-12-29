@@ -187,6 +187,32 @@ test "Parting Cut strikes, carries her back out and heals her" {
     assert w.units[me].hp > air.units[me].hp + 1.0
 }
 
+/// What the foe this many metres off loses to Parting Cut, cast this many steps into the match.
+priv fn cut_costs(away: f32, late: u64) -> f32 {
+    let w = facing_off(1, [away])
+    steps(mut w, late)
+    let t = foe_unit(w, 0)
+    let least = w.units[t].hp
+    order(mut w, Orders { aim: ROAD, skill: QUICK })
+    // Wounds close by themselves, so the lowest point is what counts.
+    for _ in 0..40u64 {
+        least = fmin(least, w.units[t].hp)
+        w.step()
+    }
+    w.units[t].max_hp - least
+}
+
+test "Parting Cut strikes everyone in reach, once and as hard, whenever it is cast" {
+    // Its reach is measured to the edge of a body.
+    let reach = skill_move(1, QUICK).range + 0.5
+    let full = cut_costs(1.5, 0)
+    assert full > 0.0
+    for late in 0..4u64 {
+        for away in [1.1f32, 2.0, 2.4, 2.8, reach - 0.05] { assert fabs(cut_costs(away, late) - full) < 0.01 }
+        assert cut_costs(reach + 0.1, late) == 0.0
+    }
+}
+
 test "Landslip hauls in a champion who is out of the maul's reach" {
     let w = facing_off(2, [7.0, 12.0])
     quick_cast(mut w)

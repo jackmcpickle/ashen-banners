@@ -208,7 +208,7 @@ priv fn World.item_helps(w: World, h: u64, i: u64, foe_near: f32, crowd: u64) ->
 priv fn World.quick_helps(w: World, id: u64, t: u64, d: f32) -> bool {
     match id {
         // It carries her away, so only to finish a champion, or from beasts, who come after her.
-        1 => d < 2.4 && (w.units[t].kind.beast() || (w.units[t].kind is .Hero && w.units[t].hp < w.units[t].max_hp * 0.3))
+        1 => d < 2.3 && (w.units[t].kind.beast() || (w.units[t].kind is .Hero && w.units[t].hp < w.units[t].max_hp * 0.3))
         // Only for what the maul can't reach by itself.
         2 => d > 2.5 && d < 7.5
         3 => d < 3.5
