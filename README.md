@@ -56,6 +56,7 @@ Use `mise run test:dev` for the development build used in CI, or `blood test -k 
 | Tab / Esc | scores / pause; Backspace there leaves the match |
 | M | sound off and on; the pause screen sets music and effects, by key or by click |
 | G | on the pause screen: show or hide what each kill earns you |
+| F | on the pause screen: fill the screen, or go back to a window; ⌃⌘F does it at any time |
 
 On the champion screen, point at a skill or press its key to see it cast, click a name to choose a champion, and click
 March or press Return to begin.

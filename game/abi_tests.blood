@@ -10,5 +10,5 @@ test "structs shared with the host are the size host.h says" {
     assert std.mem.size_of<scene.Range>() == 16u64
     assert std.mem.size_of<scene.Quad>() == 64u64
     assert std.mem.size_of<scene.Globals>() == 1392u64
-    assert std.mem.size_of<Input>() == 56u64
+    assert std.mem.size_of<Input>() == 64u64
 }

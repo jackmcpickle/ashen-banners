@@ -46,6 +46,7 @@ typedef struct {
     float mouse_x, mouse_y;             // points from the top left
     float width, height;
     uint32_t quit;
+    uint32_t full;                      // whether the window fills the screen, however it came to
 } AbInput;
 
 // game/abi_tests.blood checks the same sizes from the Blood side.
@@ -57,7 +58,7 @@ _Static_assert(sizeof(AbBone) == 48, "AbBone");
 _Static_assert(sizeof(AbBody) == 48, "AbBody");
 _Static_assert(sizeof(AbQuad) == 64, "AbQuad");
 _Static_assert(sizeof(AbGlobals) == 1392, "AbGlobals");
-_Static_assert(sizeof(AbInput) == 56, "AbInput");
+_Static_assert(sizeof(AbInput) == 64, "AbInput");
 
 // 0 on success; otherwise the reason has been printed: 1 no GPU, 2 shaders, 3 pipelines, 4 settings, 5 textures.
 int32_t ab_open(uint32_t width, uint32_t height, uint32_t shot);
@@ -84,6 +85,8 @@ void ab_cutout(uint32_t model);
 void ab_texture(uint32_t slot, uint32_t w, uint32_t h, uint32_t channels, const uint8_t *data, size_t n);
 void ab_poll(AbInput *in);
 void ab_grab(uint32_t on);
+// Fills the screen, or goes back to a window. It takes a moment; AbInput.full says when.
+void ab_full(uint32_t on);
 // The still scenery, for the shadow map of the whole battlefield. Give all of it, seen or not, at the
 // start and again when some of it falls. The new map is drawn over several frames, then takes over.
 void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt);

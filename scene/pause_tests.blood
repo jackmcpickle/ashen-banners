@@ -16,7 +16,7 @@ test "the pause screen stays on its panel at every size, and no line runs into a
         assert inside(p, Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] })
         for hero in 0..6u64 { for on in [true, false] {
             let fr = Frame.new()
-            draw_pause(mut fr, f, w, hero, PauseView { gains: on, muted: !on, music: 10, effects: 10 }, size[0], size[1], k)
+            draw_pause(mut fr, f, w, hero, PauseView { gains: on, muted: !on, full: !on, music: 10, effects: 10 }, size[0], size[1], k)
             assert fr.quads.len() > 300
             // The first quad dims the match behind.
             let words: Vec<Rect> = []
@@ -28,7 +28,7 @@ test "the pause screen stays on its panel at every size, and no line runs into a
             }
             for a in 0..words.len() { for b in 0..a { assert apart(words[a], words[b]) } }
         } }
-        for a in 0..6u64 {
+        for a in 0..7u64 {
             assert inside(pause_row(a, size[0], size[1], k), p)
             for b in 0..a { assert apart(pause_row(a, size[0], size[1], k), pause_row(b, size[0], size[1], k)) }
         }
@@ -38,8 +38,8 @@ test "the pause screen stays on its panel at every size, and no line runs into a
 test "a click on the pause screen does what it lands on, and nothing elsewhere" {
     for size in SIZES {
         let (sw, sh, k) = (size[0], size[1], scale(size[0], size[1]))
-        let want: [PauseSpot; 4] = [.Sound, .Gains, .Return, .Leave]
-        for n in 0..4u64 {
+        let want: [PauseSpot; 5] = [.Sound, .Gains, .Full, .Return, .Leave]
+        for n in 0..5u64 {
             let r = pause_row(n + 2, sw, sh, k)
             assert pause_spot(r.x + r.w * 0.5, r.y + r.h * 0.5, sw, sh, k) == want[n]
         }

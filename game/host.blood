@@ -14,6 +14,7 @@ pub struct Input {
     width: f32 = 0.0
     height: f32 = 0.0
     quit: u32 = 0
+    full: u32 = 0
 }
 
 pub fn Input.on(i: Input, key: u64) -> bool { i.down & key != 0 }
@@ -63,6 +64,7 @@ pub extern service Host {
     fn texture(slot: u32, w: u32, h: u32, channels: u32, data: [u8]) = "ab_texture"
     fn poll(mut input: Input) = "ab_poll"
     fn grab(on: u32) = "ab_grab"
+    fn full(on: u32) = "ab_full"
     fn present(g: scene.Globals, insts: [scene.Inst], ranges: [scene.Range], quads: [scene.Quad], bodies: [scene.Body], bones: [scene.Bone]) -> i32 = "ab_present"
     fn scenery(g: scene.Globals, insts: [scene.Inst], ranges: [scene.Range], bodies: [scene.Body], bones: [scene.Bone]) = "ab_scenery"
     fn capture(path: [u8]) -> i32 = "ab_capture"

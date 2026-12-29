@@ -241,6 +241,7 @@ void ab_poll(AbInput *in) {
     in->width = W; in->height = H;
 }
 void ab_grab(uint32_t on) { (void)on; }
+void ab_full(uint32_t on) { (void)on; }
 int32_t ab_capture(const uint8_t *p, size_t n) {
     if (n >= sizeof shot) return -1;
     memcpy(shot, p, n); shot[n] = 0;

@@ -112,9 +112,9 @@ pub fn Volumes.click(mut v: Volumes, spot: scene.PauseSpot, mut d: sound.Directo
     d.ui(sound.UI_MOVE)
 }
 
-/// What the pause screen is to show, with the pointer at (x, y).
-pub fn Volumes.view(v: Volumes, gains: bool, x: f32, y: f32) -> scene.PauseView {
-    scene.PauseView { music: v.music, effects: v.effects, muted: v.muted, gains, x, y }
+/// What the pause screen is to show, with the pointer and the window as `i` has them.
+pub fn Volumes.view(v: Volumes, gains: bool, i: Input) -> scene.PauseView {
+    scene.PauseView { music: v.music, effects: v.effects, muted: v.muted, gains, full: i.full != 0, x: i.mouse_x, y: i.mouse_y }
 }
 
 /// The camera as a pair of ears on the map.

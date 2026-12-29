@@ -113,6 +113,8 @@ static NSString *shot_path;
 @interface AshenDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @end
 
+static BOOL is_full(void) { return (window.styleMask & NSWindowStyleMaskFullScreen) != 0; }
+
 static void set_grab(uint32_t on) {
     if (on == grabbed || shot_mode) return;
     grabbed = on;
@@ -552,6 +554,7 @@ void ab_poll(AbInput *out) {
         state.height = size.height;
         state.mouse_x = m.x;
         state.mouse_y = size.height - m.y;
+        state.full = is_full();
         CFTimeInterval now = CACurrentMediaTime();
         state.dt = now - last_time;
         last_time = now;
@@ -562,6 +565,10 @@ void ab_poll(AbInput *out) {
 void ab_grab(uint32_t on) {
     want_grab = on;
     set_grab(on && NSApp.isActive);
+}
+
+void ab_full(uint32_t on) {
+    if (!shot_mode && is_full() != (on != 0)) [window toggleFullScreen:nil];
 }
 
 int32_t ab_capture(const uint8_t *path, size_t n) {
