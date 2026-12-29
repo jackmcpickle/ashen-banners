@@ -19,12 +19,12 @@ const HUE_INK: V3 = V3 { x: 0.03, y: 0.025, z: 0.03 }
 struct Plaque { x: f32, y: f32, s: f32 }
 
 /// A round dab.
-priv fn Frame.dab(mut fr: Frame, t: Plaque, x: f32, y: f32, r: f32, col: V3) {
+fn Frame.dab(mut fr: Frame, t: Plaque, x: f32, y: f32, r: f32, col: V3) {
     fr.dial(t.x + x * t.s / 100.0, t.y + y * t.s / 100.0, sim.fmax(r * t.s / 100.0, 0.9), 1.0, 0.0, col, 1.0)
 }
 
 /// A brush stroke from `a` to `b`, each given as x, y and half-width.
-priv fn Frame.brush(mut fr: Frame, t: Plaque, a: [f32; 3], b: [f32; 3], col: V3) {
+fn Frame.brush(mut fr: Frame, t: Plaque, a: [f32; 3], b: [f32; 3], col: V3) {
     let long = sim.v2(b[0] - a[0], b[1] - a[1]).length()
     // Dabs close enough together to read as one line.
     let n = sim.clampf(long / sim.fmax((a[2] + b[2]) * 0.22, 1.6), 1.0, 24.0).to_u64()
@@ -34,7 +34,7 @@ priv fn Frame.brush(mut fr: Frame, t: Plaque, a: [f32; 3], b: [f32; 3], col: V3)
     }
 }
 
-priv fn Frame.slab(mut fr: Frame, t: Plaque, x: f32, y: f32, w: f32, h: f32, col: V3) {
+fn Frame.slab(mut fr: Frame, t: Plaque, x: f32, y: f32, w: f32, h: f32, col: V3) {
     let k = t.s / 100.0
     fr.panel(t.x + x * k, t.y + y * k, w * k, h * k, col, 1.0, 4.0 * k, 0.0, 0.4)
 }

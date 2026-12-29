@@ -1,0 +1,333 @@
+/// Pictures of the champions' skills, painted with the same strokes as the items but on a round tile. Coordinates
+/// run from 0 to 100 across the tile, y downward, and everything keeps within 46 of its middle.
+namespace scene
+
+const HUE_FOAM: V3 = V3 { x: 0.84, y: 0.94, z: 1.0 }
+const HUE_EARTH: V3 = V3 { x: 0.50, y: 0.33, z: 0.18 }
+const HUE_BOLT: V3 = V3 { x: 1.0, y: 0.88, z: 0.42 }
+const HUE_FLAME: V3 = V3 { x: 1.0, y: 0.80, z: 0.28 }
+const HUE_GHOST: V3 = V3 { x: 0.72, y: 0.92, z: 0.78 }
+const HUE_VANE: V3 = V3 { x: 0.70, y: 0.66, z: 0.58 }
+
+/// A stroke round (x, y) from angle `from` to `to`: radius and half-width each run from their first number to their
+/// second. Angles start on the right and grow clockwise.
+priv fn Frame.curl(mut fr: Frame, t: Plaque, x: f32, y: f32, r: [f32; 2], from: f32, to: f32, thick: [f32; 2], col: V3) {
+    let long = sim.fabs(to - from) * (r[0] + r[1]) * 0.5
+    // Dabs close where the stroke is thin and further apart where it is thick.
+    let p: f32 = 0.0
+    while p < 1.0 {
+        let w = sim.mix(thick[0], thick[1], p)
+        let d = sim.from_angle(sim.mix(from, to, p)).mul(sim.mix(r[0], r[1], p))
+        fr.dab(t, x + d.x, y + d.y, w, col)
+        p += sim.fmax(w * 0.55, sim.fmax(0.75, 45.0 / t.s)) / long
+    }
+    let d = sim.from_angle(to).mul(r[1])
+    fr.dab(t, x + d.x, y + d.y, thick[1], col)
+}
+
+/// A crescent round (x, y): a point at either end, and `thick` in the middle.
+priv fn Frame.crescent(mut fr: Frame, t: Plaque, x: f32, y: f32, r: f32, from: f32, to: f32, thick: f32, col: V3) {
+    let mid = (from + to) * 0.5
+    fr.curl(t, x, y, [r, r], mid, from, [thick, 1.1], col)
+    fr.curl(t, x, y, [r, r], mid, to, [thick, 1.1], col)
+}
+
+/// The point of an arrow and the way it flies.
+@derive(Copy)
+struct Quill { x: f32, y: f32, d: sim.V2 }
+
+/// A place this far back along it and this far to the side, for a brush of half-width `w`.
+priv fn Quill.back(q: Quill, far: f32, side: f32, w: f32) -> [f32; 3] {
+    [q.x - q.d.x * far - q.d.y * side, q.y - q.d.y * far + q.d.x * side, w]
+}
+
+/// An arrow whose point is at (x, y), flying at angle `way`.
+priv fn Frame.shaft(mut fr: Frame, t: Plaque, x: f32, y: f32, way: f32, long: f32, size: f32, col: V3) {
+    let at = Quill { x, y, d: sim.from_angle(way) }
+    fr.brush(t, at.back(size * 1.5, 0.0, size * 0.34), at.back(long, 0.0, size * 0.30), HUE_WOOD.mul(2.2))
+    for side in [-1.0f32, 1.0] { fr.brush(t, at.back(long - size, 0.0, size * 0.30), at.back(long + size * 0.8, side * size * 1.1, size * 0.28), HUE_VANE) }
+    fr.brush(t, at.back(size * 2.2, 0.0, size * 0.95), at.back(0.0, 0.0, 0.6), col)
+}
+
+/// Lightning through these points, thinning toward the last.
+priv fn Frame.zigzag(mut fr: Frame, t: Plaque, pts: [[f32; 2]], thick: f32, col: V3) {
+    let last = (pts.len() - 1).to_f32()
+    for k in 0..pts.len() - 1 {
+        let (a, b) = (1.0 - k.to_f32() / last, 1.0 - (k + 1).to_f32() / last)
+        fr.brush(t, [pts[k][0], pts[k][1], thick * (0.25 + 0.75 * a)], [pts[k + 1][0], pts[k + 1][1], thick * (0.25 + 0.75 * b)], col)
+    }
+}
+
+/// A flame that stands on (x, y).
+priv fn Frame.flame(mut fr: Frame, t: Plaque, x: f32, y: f32, high: f32) {
+    let w = high * 0.26
+    fr.brush(t, [x, y - w, w], [x + w * 0.35, y - high, 0.8], HUE_EMBER)
+    fr.brush(t, [x - w * 0.6, y - w, w * 0.6], [x - w * 1.1, y - high * 0.62, 0.8], HUE_EMBER)
+    fr.brush(t, [x, y - w * 0.8, w * 0.56], [x + w * 0.1, y - high * 0.62, 0.8], HUE_FLAME)
+}
+
+/// A wandering spirit: a face, and a tail that trails off at angle `way`.
+priv fn Frame.ghost(mut fr: Frame, t: Plaque, x: f32, y: f32, size: f32, way: f32, col: V3) {
+    let d = sim.from_angle(way)
+    let s = sim.v2(0.0 - d.y, d.x)
+    fr.brush(t, [x, y, size], [x + d.x * size * 1.5 + s.x * size * 0.3, y + d.y * size * 1.5 + s.y * size * 0.3, size * 0.55], col)
+    fr.brush(t, [x + d.x * size * 1.5 + s.x * size * 0.3, y + d.y * size * 1.5 + s.y * size * 0.3, size * 0.55], [x + d.x * size * 2.9, y + d.y * size * 2.9, 0.8], col)
+    for e in [-0.42f32, 0.42] { fr.dab(t, x + e * size, y - size * 0.12, size * 0.21, HUE_INK) }
+    fr.dab(t, x, y + size * 0.45, size * 0.20, HUE_INK)
+}
+
+/// Skill `n` of champion `id`, numbered as in `sim.skill_name`, on a round tile about (cx, cy). `lit` is how bright it
+/// stands: 1 when it can be used, less while it can't.
+pub fn Frame.skill_icon(mut fr: Frame, id: u64, n: u64, cx: f32, cy: f32, r: f32, lit: f32) {
+    let glow = hero_glow(id)
+    let first = fr.quads.len()
+    fr.dial(cx, cy, r, 1.0, 0.0, glow.mul(0.06), 1.0)
+    fr.dial(cx, cy, r * 0.72, 1.0, 0.0, glow.mul(0.13), 0.7)
+    let t = Plaque { x: cx - r, y: cy - r, s: r * 2.0 }
+    match id * sim.SKILLS + n {
+        // Undertow: arms of water drawn round into the middle.
+        1 => {
+            for k in 0..3u64 {
+                let a = k.to_f32() * sim.TAU / 3.0 + 0.5
+                fr.curl(t, 50.0, 50.0, [39.0, 7.0], a, a + 3.3, [2.4, 6.5], HUE_RIVER)
+                fr.curl(t, 50.0, 50.0, [42.0, 13.0], a - 0.15, a + 2.5, [1.4, 2.2], HUE_FOAM)
+            }
+            fr.dab(t, 50.0, 50.0, 6.0, HUE_INK)
+        }
+        // Floodgate: a torrent that bursts out between the posts.
+        2 => {
+            fr.brush(t, [12.0, 50.0, 7.0], [34.0, 50.0, 9.0], HUE_RIVER.mul(0.7))
+            fr.brush(t, [34.0, 50.0, 9.0], [64.0, 50.0, 24.0], HUE_RIVER)
+            fr.crescent(t, 60.0, 50.0, 28.0, -1.35, 1.35, 5.0, HUE_FOAM)
+            for up in [-1.0f32, 0.0, 1.0] { fr.brush(t, [30.0, 50.0 + up * 3.0, 1.2], [66.0, 50.0 + up * 13.0, 2.4], HUE_FOAM) }
+            for y in [16.0f32, 61.0] {
+                fr.slab(t, 25.0, y, 11.0, 23.0, HUE_WOOD.mul(2.6))
+                fr.slab(t, 22.0, if y < 50.0 { y + 17.0 } else { y }, 17.0, 6.0, HUE_BRASS)
+            }
+        }
+        // Nine Bends: the glaive swung through a full ring of water.
+        3 => {
+            fr.curl(t, 50.0, 50.0, [38.0, 38.0], 0.3, 2.7, [1.0, 5.5], HUE_RIVER)
+            fr.curl(t, 50.0, 50.0, [38.0, 38.0], 3.44, 5.84, [1.0, 5.5], HUE_RIVER)
+            fr.curl(t, 50.0, 50.0, [29.0, 29.0], 0.7, 2.5, [0.8, 2.2], HUE_FOAM)
+            fr.curl(t, 50.0, 50.0, [29.0, 29.0], 3.84, 5.64, [0.8, 2.2], HUE_FOAM)
+            fr.brush(t, [26.0, 74.0, 2.6], [62.0, 38.0, 2.6], HUE_BRASS)
+            fr.brush(t, [60.0, 40.0, 6.5], [80.0, 14.0, 0.9], BONE)
+            fr.brush(t, [58.0, 32.0, 2.0], [68.0, 44.0, 2.0], HUE_JADE)
+        }
+        // Breaking Crest: a wave let go, with others behind it.
+        4 => {
+            fr.crescent(t, 4.0, 50.0, 40.0, -0.62, 0.62, 3.0, HUE_RIVER.mul(0.55))
+            fr.crescent(t, 14.0, 50.0, 46.0, -0.72, 0.72, 5.0, HUE_RIVER.mul(0.8))
+            fr.crescent(t, 26.0, 50.0, 52.0, -0.78, 0.78, 9.0, HUE_RIVER)
+            fr.crescent(t, 32.0, 50.0, 52.0, -0.66, 0.66, 3.4, HUE_FOAM)
+        }
+        // Swallow Dive: the bird stooping, and the air behind it.
+        5 => {
+            let q = Quill { x: 53.0, y: 53.0, d: sim.from_angle(0.785) }
+            for side in [-1.0f32, 1.0] {
+                fr.brush(t, q.back(20.0, side * 14.0, 1.0), q.back(38.0, side * 14.0, 1.0), HUE_PETAL.mul(0.5))
+                fr.brush(t, q.back(6.0, side, 3.6), q.back(33.0, side * 8.0, 1.0), HUE_PETAL)
+                fr.brush(t, q.back(-9.0, side * 3.0, 6.0), q.back(-5.0, side * 20.0, 4.8), HUE_PETAL)
+                fr.brush(t, q.back(-5.0, side * 20.0, 4.8), q.back(15.0, side * 37.0, 1.0), HUE_PETAL)
+            }
+            fr.brush(t, q.back(8.0, 0.0, 4.5), q.back(-15.0, 0.0, 7.4), BONE)
+            fr.dab(t, 66.5, 66.5, 6.6, HUE_RED.mul(1.4))
+            fr.brush(t, q.back(-22.0, 0.0, 4.0), q.back(-33.0, 0.0, 1.0), HUE_BRASS)
+        }
+        // Razor Eddy: three blades turning about one point.
+        6 => {
+            for k in 0..3u64 {
+                let a = k.to_f32() * sim.TAU / 3.0 - 0.4
+                fr.curl(t, 50.0, 50.0, [12.0, 42.0], a, a + 1.75, [7.5, 0.9], HUE_STEEL.mul(1.5))
+                fr.curl(t, 50.0, 50.0, [17.0, 43.0], a - 0.12, a + 1.5, [2.0, 0.9], HUE_PETAL)
+            }
+            fr.dab(t, 50.0, 50.0, 7.0, HUE_RED)
+        }
+        // Thousand Feathers: more cuts than can be counted, out of one hand.
+        7 => {
+            for k in 0..9u64 {
+                let d = sim.from_angle(sim.mix(-1.15, 1.15, k.to_f32() / 8.0))
+                let far: f32 = if k % 2 == 0 { 68.0 } else { 56.0 }
+                fr.brush(t, [16.0 + d.x * 20.0, 50.0 + d.y * 20.0, 1.2], [16.0 + d.x * far * 0.68, 50.0 + d.y * far * 0.62, 4.6], if k % 2 == 0 { HUE_PETAL } else { HUE_RED.mul(1.4) })
+                fr.brush(t, [16.0 + d.x * far * 0.68, 50.0 + d.y * far * 0.62, 4.6], [16.0 + d.x * far, 50.0 + d.y * far * 0.76, 0.8], if k % 2 == 0 { BONE } else { HUE_PETAL })
+            }
+            fr.dab(t, 18.0, 50.0, 6.0, HUE_BRASS)
+        }
+        // Parting Cut: one stroke, and the way back out of it.
+        8 => {
+            fr.crescent(t, 40.0, 50.0, 40.0, -1.05, 1.05, 7.5, HUE_RED.mul(1.4))
+            fr.crescent(t, 43.0, 50.0, 40.0, -0.8, 0.8, 2.6, BONE)
+            fr.brush(t, [62.0, 50.0, 3.6], [30.0, 50.0, 3.6], HUE_PETAL)
+            fr.brush(t, [14.0, 50.0, 1.4], [33.0, 34.0, 4.2], HUE_PETAL)
+            fr.brush(t, [14.0, 50.0, 1.4], [33.0, 66.0, 4.2], HUE_PETAL)
+        }
+        // Faultline: the ground split open.
+        9 => {
+            fr.brush(t, [26.0, 44.0, 14.0], [30.0, 68.0, 13.0], HUE_EARTH)
+            fr.brush(t, [74.0, 38.0, 14.0], [70.0, 66.0, 13.0], HUE_EARTH)
+            fr.brush(t, [48.0, 32.0, 10.0], [50.0, 78.0, 10.0], HUE_EARTH.mul(0.8))
+            fr.brush(t, [18.0, 32.0, 2.4], [82.0, 28.0, 2.4], HUE_EARTH.mul(1.7))
+            fr.zigzag(t, [[54.0, 14.0], [42.0, 34.0], [58.0, 48.0], [44.0, 64.0], [52.0, 88.0]], 8.0, HUE_INK)
+            fr.zigzag(t, [[54.0, 16.0], [42.0, 34.0], [58.0, 48.0], [44.0, 64.0], [51.0, 82.0]], 4.0, HUE_EMBER)
+            fr.zigzag(t, [[42.0, 35.0], [28.0, 44.0], [20.0, 58.0]], 3.4, HUE_INK)
+            fr.zigzag(t, [[58.0, 48.0], [72.0, 54.0], [80.0, 66.0]], 3.4, HUE_INK)
+        }
+        // Stonehide: a shield laid up out of stones.
+        10 => {
+            let stone = v3(0.52, 0.47, 0.40)
+            fr.brush(t, [50.0, 40.0, 30.0], [50.0, 58.0, 22.0], HUE_BRASS.mul(0.8))
+            fr.brush(t, [50.0, 58.0, 22.0], [50.0, 88.0, 2.0], HUE_BRASS.mul(0.8))
+            fr.slab(t, 27.0, 22.0, 21.0, 19.0, stone)
+            fr.slab(t, 52.0, 22.0, 21.0, 19.0, stone.mul(0.75))
+            fr.slab(t, 24.0, 44.0, 15.0, 17.0, stone.mul(0.7))
+            fr.slab(t, 42.0, 44.0, 17.0, 17.0, stone.mul(1.1))
+            fr.slab(t, 62.0, 44.0, 14.0, 17.0, stone.mul(0.8))
+            fr.slab(t, 35.0, 64.0, 30.0, 12.0, stone.mul(0.85))
+        }
+        // Falling Mountain: a peak come down out of the sky, and the ground split under it.
+        11 => {
+            for (x, y) in [(26.0f32, 34.0f32), (74.0, 34.0)] { fr.brush(t, [x, y - 16.0, 1.0], [x, y, 2.6], HUE_FLAME.mul(0.8)) }
+            fr.brush(t, [33.0, 38.0, 1.2], [34.0, 58.0, 14.0], HUE_EARTH.mul(0.8))
+            fr.brush(t, [67.0, 38.0, 1.2], [66.0, 58.0, 14.0], HUE_EARTH.mul(0.6))
+            fr.brush(t, [50.0, 13.0, 1.2], [50.0, 56.0, 20.0], HUE_EARTH.mul(1.3))
+            fr.zigzag(t, [[50.0, 13.0], [45.0, 28.0], [51.0, 32.0], [47.0, 42.0]], 5.0, BONE)
+            fr.slab(t, 13.0, 57.0, 74.0, 21.0, HUE_EARTH.mul(0.34))
+            fr.brush(t, [15.0, 58.0, 1.6], [85.0, 58.0, 1.6], HUE_FLAME)
+            fr.zigzag(t, [[50.0, 58.0], [44.0, 66.0], [53.0, 70.0], [48.0, 78.0]], 3.4, HUE_EMBER)
+            fr.zigzag(t, [[34.0, 58.0], [29.0, 65.0], [34.0, 69.0], [28.0, 75.0]], 2.6, HUE_EMBER)
+            fr.zigzag(t, [[66.0, 58.0], [71.0, 65.0], [66.0, 69.0], [72.0, 75.0]], 2.6, HUE_EMBER)
+        }
+        // Landslip: rocks that slide back toward the maul.
+        12 => {
+            for (x, y, w) in [(62.0f32, 14.0f32, 17.0f32), (58.0, 38.0, 25.0), (38.0, 26.0, 14.0)] {
+                fr.slab(t, x, y, w, w, HUE_EARTH.mul(0.6))
+                fr.slab(t, x + 1.0, y + 1.0, w * 0.78, w * 0.74, HUE_EARTH.mul(1.5))
+            }
+            for (x, y, long) in [(34.0f32, 33.0f32, 14.0f32), (52.0, 50.0, 26.0), (36.0, 42.0, 14.0)] { fr.brush(t, [x, y, 2.2], [x - long, y, 0.9], HUE_FLAME.mul(0.7)) }
+            fr.brush(t, [74.0, 77.0, 4.0], [30.0, 77.0, 4.0], HUE_FLAME)
+            fr.brush(t, [16.0, 77.0, 1.2], [32.0, 66.0, 4.0], HUE_FLAME)
+            fr.brush(t, [22.0, 78.0, 1.2], [34.0, 87.0, 3.6], HUE_FLAME)
+        }
+        // Forked Bolt: one stroke of lightning and its three points.
+        13 => {
+            fr.zigzag(t, [[20.0, 26.0], [40.0, 34.0], [36.0, 46.0], [54.0, 50.0]], 7.0, HUE_VIOLET)
+            fr.zigzag(t, [[52.0, 50.0], [62.0, 34.0], [68.0, 38.0], [84.0, 22.0]], 6.0, HUE_VIOLET)
+            fr.zigzag(t, [[52.0, 50.0], [66.0, 56.0], [72.0, 50.0], [92.0, 54.0]], 6.0, HUE_VIOLET)
+            fr.zigzag(t, [[52.0, 50.0], [56.0, 66.0], [66.0, 68.0], [72.0, 86.0]], 6.0, HUE_VIOLET)
+            fr.zigzag(t, [[20.0, 26.0], [40.0, 34.0], [36.0, 46.0], [54.0, 50.0]], 3.4, BONE)
+            fr.zigzag(t, [[52.0, 50.0], [62.0, 34.0], [68.0, 38.0], [84.0, 22.0]], 3.0, HUE_BOLT)
+            fr.zigzag(t, [[52.0, 50.0], [66.0, 56.0], [72.0, 50.0], [92.0, 54.0]], 3.0, HUE_BOLT)
+            fr.zigzag(t, [[52.0, 50.0], [56.0, 66.0], [66.0, 68.0], [72.0, 86.0]], 3.0, HUE_BOLT)
+        }
+        // Static Field: a ring on the ground that spits sparks.
+        14 => {
+            for k in 0..22u64 {
+                let d = sim.from_angle(k.to_f32() * sim.TAU / 22.0)
+                fr.dab(t, 50.0 + d.x * 38.0, 66.0 + d.y * 17.0, 3.6, HUE_VIOLET.mul(if k % 2 == 0 { 1.2 } else { 0.75 }))
+            }
+            fr.zigzag(t, [[30.0, 62.0], [36.0, 50.0], [28.0, 42.0], [33.0, 26.0]], 3.4, HUE_BOLT)
+            fr.zigzag(t, [[50.0, 70.0], [57.0, 54.0], [47.0, 42.0], [54.0, 16.0]], 4.4, HUE_BOLT)
+            fr.zigzag(t, [[70.0, 62.0], [66.0, 50.0], [74.0, 42.0], [69.0, 28.0]], 3.4, HUE_BOLT)
+        }
+        // Toll of Heaven: the bell, and the bolt it calls down.
+        15 => {
+            fr.brush(t, [50.0, 10.0, 4.0], [50.0, 16.0, 4.0], HUE_WOOD.mul(2.0))
+            fr.brush(t, [50.0, 28.0, 14.0], [50.0, 48.0, 18.0], HUE_BRASS)
+            fr.brush(t, [30.0, 58.0, 6.0], [70.0, 58.0, 6.0], HUE_BRASS)
+            fr.brush(t, [38.0, 26.0, 2.4], [35.0, 50.0, 2.4], HUE_FLAME)
+            fr.brush(t, [30.0, 47.0, 1.5], [70.0, 47.0, 1.5], HUE_BRASS.mul(0.4))
+            fr.zigzag(t, [[54.0, 60.0], [42.0, 74.0], [58.0, 76.0], [47.0, 93.0]], 5.4, HUE_VIOLET.mul(1.3))
+            fr.zigzag(t, [[54.0, 60.0], [42.0, 74.0], [58.0, 76.0], [47.0, 92.0]], 2.8, BONE)
+            fr.crescent(t, 50.0, 46.0, 40.0, -0.5, 0.5, 2.6, HUE_VIOLET)
+            fr.crescent(t, 50.0, 46.0, 40.0, 2.64, 3.64, 2.6, HUE_VIOLET)
+        }
+        // Thunderclap: a burst that throws everything outward.
+        16 => {
+            for k in 0..8u64 {
+                let d = sim.from_angle(k.to_f32() * sim.TAU / 8.0 + 0.2)
+                fr.brush(t, [50.0 + d.x * 16.0, 50.0 + d.y * 16.0, 5.5], [50.0 + d.x * 43.0, 50.0 + d.y * 43.0, 0.8], if k % 2 == 0 { HUE_BOLT } else { HUE_VIOLET.mul(1.3) })
+            }
+            fr.curl(t, 50.0, 50.0, [30.0, 30.0], 0.0, sim.TAU, [2.0, 2.0], HUE_VIOLET)
+            fr.dab(t, 50.0, 50.0, 14.0, HUE_VIOLET)
+            fr.dab(t, 50.0, 50.0, 8.5, BONE)
+        }
+        // Fan of Quills: arrows spread from one bow.
+        17 => for k in 0..5u64 {
+            let a = sim.mix(-2.45, -0.69, k.to_f32() / 4.0)
+            let d = sim.from_angle(a)
+            fr.shaft(t, 50.0 + d.x * 62.0 * 0.86, 88.0 + d.y * 72.0, a, 46.0, 6.0, if k % 2 == 0 { HUE_JADE.mul(1.6) } else { HUE_STEEL.mul(1.3) })
+        }
+        // Backwing: a wing, beating its way backward.
+        18 => {
+            for k in 0..5u64 {
+                let y = 28.0 + k.to_f32() * 8.0
+                fr.brush(t, [80.0 - k.to_f32() * 4.0, 24.0 + k.to_f32() * 4.0, 5.0], [36.0 + k.to_f32() * 6.0, y + 10.0 + k.to_f32() * 3.0, 1.2], if k % 2 == 0 { BONE } else { HUE_JADE.mul(1.7) })
+            }
+            fr.brush(t, [84.0, 32.0, 5.0], [68.0, 72.0, 3.0], HUE_JADE.mul(1.2))
+            for k in 0..2u64 {
+                let x = 14.0 + k.to_f32() * 14.0
+                fr.brush(t, [x, 64.0, 1.4], [x + 13.0, 52.0, 3.2], HUE_FROST)
+                fr.brush(t, [x, 64.0, 1.4], [x + 13.0, 76.0, 3.2], HUE_FROST)
+            }
+        }
+        // Black Rain: arrows out of a dark cloud.
+        19 => {
+            let cloud = v3(0.20, 0.13, 0.36)
+            fr.brush(t, [26.0, 34.0, 10.0], [74.0, 34.0, 10.0], cloud)
+            fr.dab(t, 42.0, 24.0, 13.0, cloud.mul(1.3))
+            fr.dab(t, 61.0, 27.0, 10.0, cloud.mul(1.3))
+            for (x, y) in [(26.0f32, 72.0f32), (43.0, 90.0), (59.0, 78.0), (74.0, 72.0)] { fr.shaft(t, x, y, 1.72, 30.0, 5.4, HUE_FROST) }
+        }
+        // Heartseeker: a single heavy arrow, and what it was meant for.
+        20 => {
+            fr.dab(t, 57.0, 36.0, 13.0, HUE_RED)
+            fr.dab(t, 74.0, 46.0, 12.0, HUE_RED)
+            fr.brush(t, [64.0, 44.0, 14.0], [54.0, 68.0, 1.6], HUE_RED)
+            fr.brush(t, [19.0, 81.0, 3.0], [70.0, 30.0, 3.0], HUE_WOOD.mul(2.4))
+            fr.brush(t, [66.0, 34.0, 9.0], [84.0, 16.0, 0.8], HUE_FROST)
+            fr.brush(t, [26.0, 74.0, 2.6], [12.0, 72.0, 2.0], HUE_JADE.mul(1.6))
+            fr.brush(t, [26.0, 74.0, 2.6], [28.0, 88.0, 2.0], HUE_JADE.mul(1.6))
+        }
+        // Reap: the scythe.
+        21 => {
+            fr.brush(t, [30.0, 88.0, 3.0], [62.0, 22.0, 3.4], HUE_WOOD.mul(2.4))
+            fr.curl(t, 46.0, 56.0, [38.0, 40.0], -1.12, -3.0, [8.5, 0.9], HUE_STEEL.mul(1.5))
+            fr.curl(t, 46.0, 56.0, [33.0, 38.0], -1.2, -2.8, [2.2, 0.8], HUE_EMBER)
+            fr.dab(t, 62.0, 22.0, 5.0, HUE_BRASS)
+            fr.brush(t, [66.0, 56.0, 1.0], [66.0, 66.0, 5.0], HUE_RED.mul(1.4))
+            fr.brush(t, [79.0, 40.0, 0.9], [79.0, 48.0, 3.8], HUE_RED.mul(1.4))
+        }
+        // Grave Lantern: a light on a post, and the ground it holds.
+        22 => {
+            fr.brush(t, [28.0, 86.0, 3.4], [28.0, 20.0, 3.4], HUE_BRASS.mul(0.8))
+            fr.brush(t, [28.0, 20.0, 3.4], [60.0, 18.0, 2.6], HUE_BRASS.mul(0.8))
+            fr.dab(t, 60.0, 50.0, 26.0, HUE_EMBER.mul(0.32))
+            fr.brush(t, [60.0, 18.0, 1.6], [60.0, 30.0, 1.6], HUE_BRASS)
+            fr.brush(t, [60.0, 45.0, 14.0], [60.0, 55.0, 14.0], HUE_EMBER)
+            fr.brush(t, [60.0, 47.0, 7.5], [60.0, 54.0, 7.5], HUE_FLAME)
+            fr.brush(t, [50.0, 32.0, 3.6], [70.0, 32.0, 3.6], HUE_BRASS)
+            fr.brush(t, [50.0, 69.0, 3.6], [70.0, 69.0, 3.6], HUE_BRASS)
+            fr.brush(t, [18.0, 84.0, 2.4], [80.0, 84.0, 2.4], HUE_EMBER)
+        }
+        // Pyre Walk: footprints that burn.
+        23 => {
+            fr.flame(t, 25.0, 68.0, 36.0)
+            fr.flame(t, 76.0, 68.0, 36.0)
+            fr.flame(t, 51.0, 44.0, 32.0)
+            // A bare foot, glowing at the edges.
+            fr.brush(t, [51.0, 54.0, 14.0], [49.0, 74.0, 10.0], HUE_EMBER)
+            fr.dab(t, 49.0, 82.0, 11.0, HUE_EMBER)
+            fr.brush(t, [51.0, 55.0, 11.0], [49.0, 74.0, 7.0], HUE_INK)
+            fr.dab(t, 49.0, 82.0, 8.0, HUE_INK)
+            for k in 0..5u64 { fr.dab(t, 38.0 + k.to_f32() * 6.6, 41.0 - (if k == 0 { 2.0 } else { 0.0 }) + k.to_f32() * 1.5, 4.2 - k.to_f32() * 0.45, HUE_INK) }
+        }
+        // Hungry Ghosts: three spirits on their way out.
+        _ => {
+            fr.ghost(t, 35.0, 63.0, 9.0, 2.5, HUE_GHOST.mul(0.6))
+            fr.ghost(t, 72.0, 72.0, 9.5, 2.6, HUE_GHOST.mul(0.75))
+            fr.ghost(t, 57.0, 36.0, 16.0, 2.55, HUE_GHOST)
+        }
+    }
+    for k in first..fr.quads.len() { for c in 0..3u64 { fr.quads[k].color[c] *= lit } }
+}

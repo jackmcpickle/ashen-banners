@@ -117,9 +117,10 @@ pub fn draw_talents(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: TalentV
         let edge = if t == v.at { BONE } else if how is .Open { GOLD.mul(1.4) } else if how is .Taken { glow.mul(0.9) } else if last { DIM } else { DIM.mul(0.6) }
         fr.panel(r.x, r.y, r.w, r.h, edge, if t == shown || how is .Open | .Taken { 1.0 } else { 0.6 }, 7.0 * k, (if t == v.at { 2.4 } else if last { 2.0 } else { 1.2 }) * k, 0.0)
         let _ = fr.caps(f, TALENT_KEYS[t], r.x + 8.0 * k, r.y + 7.0 * k, k)
+        if last { fr.skill_icon(id, sim.mastered(id, t / sim.DEPTH).to_u64(), r.x + r.w - 20.0 * k, r.y + r.h - 20.0 * k, 14.0 * k, if how is .Taken | .Open { 1.0 } else { 0.55 }) }
         let tag: str = match how { .Taken => "yours", .Open => "open", _ => "" }
         fr.text_right(f, BODY, tag, r.x + r.w - 9.0 * k, r.y + 9.0 * k, 16.0 * k, paint(if how is .Open { GOLD.mul(1.5) } else { glow.mix(BONE, 0.4) }, 1.0))
-        let _ = fr.text_wrap(f, sim.talent_name(id, t), r.x + 9.0 * k, r.y + 37.0 * k, 17.0 * k, r.w - 16.0 * k, paint(if how is .Taken | .Open { BONE } else { DIM.mul(1.7) }, 1.0))
+        let _ = fr.text_wrap(f, sim.talent_name(id, t), r.x + 9.0 * k, r.y + 37.0 * k, 17.0 * k, r.w - (if last { 46.0 } else { 16.0 }) * k, paint(if how is .Taken | .Open { BONE } else { DIM.mul(1.7) }, 1.0))
     }
 
     // The chosen one, at length.
@@ -135,7 +136,8 @@ pub fn draw_talents(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: TalentV
         let low = fr.text_wrap(f, sim.talent_text(id, shown), b.x, y + 64.0 * k, 19.0 * k, b.w, paint(glow.mix(BONE, 0.6), 1.0))
         if shown % sim.DEPTH + 1 == sim.DEPTH {
             let n = sim.mastered(id, shown / sim.DEPTH).to_u64()
-            let _ = fr.text_wrap(f, "${sim.skill_name(id, n)}: ${skill_blurb(id, n)}", b.x, low + 12.0 * k, 17.0 * k, b.w, paint(DIM.mul(2.0), 1.0))
+            fr.skill_icon(id, n, b.x + 30.0 * k, low + 44.0 * k, 28.0 * k, 1.0)
+            let _ = fr.text_wrap(f, "${sim.skill_name(id, n)}: ${skill_blurb(id, n)}", b.x + 70.0 * k, low + 14.0 * k, 17.0 * k, b.w - 70.0 * k, paint(DIM.mul(2.0), 1.0))
         }
         let label: str = match how {
             .Taken => "Yours", .Open => "Take it", .Early => "At level ${next_talent(h)}"
