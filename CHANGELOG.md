@@ -2,6 +2,18 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.10.0](https://github.com/jackmcpickle/ashen-banners/compare/fd4710d2ccb6b9957d88d6050fb37c937b2fc771..v0.10.0) - 2026-12-29
+#### Features
+- champions and their talents evened out after the new skills - ([03d2633](https://github.com/jackmcpickle/ashen-banners/commit/03d2633d522ee2128867b071381887299b333174)) - Jack McNicol, Claude Opus 5.6
+- a skill on show on the champion screen is heard, and the title music keeps its level - ([4d994a3](https://github.com/jackmcpickle/ashen-banners/commit/4d994a3600712733ce9476a12e3b18632ed8173f)) - Jack McNicol, Claude Opus 5.6
+- the champion screen shows what each can do: point at a skill to see it cast - ([b5adcd9](https://github.com/jackmcpickle/ashen-banners/commit/b5adcd91671365a656bbc7d04e1d74d00125c8f9)) - Jack McNicol, Claude Opus 5.6
+- every skill has a picture of its own - ([1516a9d](https://github.com/jackmcpickle/ashen-banners/commit/1516a9dff8c0f2080172f511cde4c252c56531ee)) - Jack McNicol, Claude Opus 5.6
+#### Bug Fixes
+- record talents chosen while the match is paused in the diary - ([7321c3a](https://github.com/jackmcpickle/ashen-banners/commit/7321c3a5f72444a8ffc47669d6e624b2ebbebbc8)) - Jack McNicol
+- the other champions begin each branch of talents equally often - ([fd4710d](https://github.com/jackmcpickle/ashen-banners/commit/fd4710d2ccb6b9957d88d6050fb37c937b2fc771)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.9.0](https://github.com/jackmcpickle/ashen-banners/compare/5a871c5f03d0e49b72eee91e838b086683d57e6a..v0.9.0) - 2026-12-29
 #### Features
 - a fourth, quick skill for every champion on R, and three branches of talents on a screen of their own - ([0ecbe7b](https://github.com/jackmcpickle/ashen-banners/commit/0ecbe7bab38eef427851f95e29c2559bc4f1743b)) - Amp, jack@mcpickle.com.au
