@@ -80,7 +80,7 @@ pub enum Shape {
     Arc
     /// Everyone within `range`.
     Ring
-    /// A rush: everyone the body passes, `range` wide.
+    /// A rush: everyone the body passes, `range` wide. With `at` 0 it strikes once instead, where it sets off.
     Rush
     /// `count` missiles fanned over `arc`.
     Shots
@@ -179,8 +179,8 @@ pub fn skill_move(id: u64, n: u8) -> Move {
         5 => Move { shape: .Rush, dur: 0.32, at: 0.02, range: 2.1, mult: 1.7, impact: 14.0, shove: 1.0, lunge: 31.0, cooldown: 5.0 }
         6 => Move { shape: .Ring, dur: 0.55, at: 0.10, hits: 3, range: 4.2, mult: 0.95, impact: 8.0, burn: 16.0, shove: 1.0, lunge: 0.0, cooldown: 8.0 }
         7 => Move { shape: .Arc, dur: 2.2, at: 0.15, hits: 15, range: 5.4, arc: 1.6, mult: 1.13, impact: 9.0, lift: 2.0, shove: 1.5, lunge: 5.0, leech: 0.05 }
-        // The quick one is her way back out.
-        8 => Move { shape: .Rush, dur: 0.38, at: 0.05, range: 2.8, mult: 2.6, impact: 14.0, shove: 1.0, lunge: 0.0 - 18.0, leech: 0.08, cooldown: 4.0 }
+        // The quick one is her way back out. It strikes before she moves, or it would miss whoever she leaves.
+        8 => Move { shape: .Rush, dur: 0.38, at: 0.0, range: 2.8, mult: 0.884, impact: 7.0, shove: 1.0, lunge: 0.0 - 18.0, leech: 0.08, cooldown: 4.0 }
         // Bao Tie: the ground does the talking.
         9 => Move { shape: .Ring, dur: 0.75, at: 0.34, range: 6.0, mult: 2.3, impact: 50.0, stun: 1.3, lift: 5.0, shove: 4.0, lunge: 0.0, cooldown: 10.0 }
         10 => Move { shape: .Ward, dur: 0.35, at: 0.12, shield: 5.2, lunge: 0.0, cooldown: 14.0 }

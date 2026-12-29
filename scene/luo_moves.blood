@@ -324,10 +324,12 @@ priv fn luo_skill(ix: u64, m: sim.Move, from: Stance, t: f32) -> Stance {
         }
         4 => {
             // Both blades shut on the enemy, and she is off backwards over the ground with her knees drawn up.
+            // The cut itself lands at once; the blades take this long to shut.
+            let shut: f32 = 0.05
             let (_, hit, past) = luo_shears()
             let away = Stance { lift: 0.46, foot_r: v3(0.22, 0.44, 0.12), foot_l: v3(0.40, 0.58, -0.12), step_r: sim.v2(-0.1, 0.25), step_l: sim.v2(0.1, 0.35), hips: v3(-0.06, 0.92, 0.0), turn: v3(0.0, -0.16, 0.0), chest: v3(0.0, 0.10, 0.0), ..past }
             let land = Stance { hips: v3(0.02, 0.68, 0.0), foot_r: v3(-0.40, 0.12, 0.18), foot_l: v3(0.26, 0.10, -0.16), step_r: sim.v2(-0.5, 0.35), step_l: sim.v2(0.1, 0.0), ..luo_manner(0.0).guard }
-            play([Beat { t: 0.0, s: from.unwound(hit) }, Beat { t: m.at, s: hit }, Beat { t: m.dur * 0.34, s: away }, Beat { t: m.dur * 0.66, s: away }, Beat { t: m.dur, s: land }], t)
+            play([Beat { t: 0.0, s: from.unwound(hit) }, Beat { t: shut, s: hit }, Beat { t: m.dur * 0.34, s: away }, Beat { t: m.dur * 0.66, s: away }, Beat { t: m.dur, s: land }], t)
         }
         _ => luo_flurry(m, from, t, luo_feathers(), Stance { lift: 0.0, ..luo_shears().0 })
     }

@@ -187,6 +187,32 @@ test "Parting Cut strikes, carries her back out and heals her" {
     assert w.units[me].hp > air.units[me].hp + 1.0
 }
 
+/// What the foe this many metres off loses to Parting Cut, cast this many steps into the match.
+priv fn cut_costs(away: f32, late: u64) -> f32 {
+    let w = facing_off(1, [away])
+    steps(mut w, late)
+    let t = foe_unit(w, 0)
+    let least = w.units[t].hp
+    order(mut w, Orders { aim: ROAD, skill: QUICK })
+    // Wounds close by themselves, so the lowest point is what counts.
+    for _ in 0..40u64 {
+        least = fmin(least, w.units[t].hp)
+        w.step()
+    }
+    w.units[t].max_hp - least
+}
+
+test "Parting Cut strikes everyone in reach, once and as hard, whenever it is cast" {
+    // Its reach is measured to the edge of a body.
+    let reach = skill_move(1, QUICK).range + 0.5
+    let full = cut_costs(1.5, 0)
+    assert full > 0.0
+    for late in 0..4u64 {
+        for away in [1.1f32, 2.0, 2.4, 2.8, reach - 0.05] { assert fabs(cut_costs(away, late) - full) < 0.01 }
+        assert cut_costs(reach + 0.1, late) == 0.0
+    }
+}
+
 test "Landslip hauls in a champion who is out of the maul's reach" {
     let w = facing_off(2, [7.0, 12.0])
     quick_cast(mut w)
@@ -258,4 +284,65 @@ test "a bot casts the quick skill where it helps, and holds it where it would no
     assert bot_casts(2, 2.0, 1.0) == 0 && bot_casts(2, 6.0, 1.0) == QUICK
     assert bot_casts(3, 3.0, 1.0) == QUICK && bot_casts(3, 8.0, 1.0) == 0
     for id in [0u64, 4, 5] { assert bot_casts(id, 8.0, 1.0) == QUICK }
+}
+
+test "walls and towers stop Parting Cut and a champion drawn in by Landslip" {
+    for pull in [false, true] { for tower in [false, true] {
+        let w = facing_off(if pull { 2 } else { 1 }, [7.0])
+        let me = w.heroes[0].unit.ix.to_u64()
+        let i = if pull { foe_unit(w, 0) } else { me }
+        let edge = if pull { 116.5f32 } else { 109.5f32 }
+        let radius = 1.7f32
+        // Isolate the obstacle from the river banks. Both skills move the tested body west.
+        w.map.tiles = Vec.filled<Tile>(SIZE * SIZE, .Road)
+        w.units[me].pos = MID
+        w.units[foe_unit(w, 0)].pos = v2(119.0, 112.0)
+        if tower {
+            let .Some(_) = w.spawn(Unit { kind: .Tower, team: .Jade, pos: v2(edge, 112.0), radius, reach: -10.0, hp: 9000.0, max_hp: 9000.0 }) else { return assert false }
+        } else {
+            for y in 100..125u64 { w.map.tiles[cell_of(v2(edge, y.to_f32()))] = .Cliff }
+            w.map.room = Vec.filled<u8>(SIZE * SIZE, 0)
+        }
+        order(mut w, Orders { aim: 0.0, skill: QUICK })
+        let closest = 99.0f32
+        for _ in 0..60u64 {
+            w.step()
+            if tower { closest = fmin(closest, w.units[i].pos.dist(v2(edge, 112.0))) } else { assert w.units[i].pos.x > edge }
+        }
+        if tower { assert closest >= radius }
+        assert w.heroes[0].cool[3] > 0.0
+        assert w.units[i].pos.x < (if pull { 118.8 } else { 111.9 })
+    } }
+}
+
+test "bots prefer a ready first skill, a needed second skill or full fury over a quick skill" {
+    for id in 0..HEROES {
+        for expected in [1u8, 2, 3] {
+            let w = facing_off(id, [if id == 2 { 4.0 } else { 2.0 }])
+            w.units[foe_unit(w, 0)].hp *= 0.2
+            if expected == 2 {
+                w.heroes[0].cool[0] = 5.0
+                w.units[w.heroes[0].unit.ix.to_u64()].hp *= 0.6
+            }
+            if expected == 3 { w.heroes[0].fury = 100.0 }
+            let found: Vec<u64> = []
+            w.index()
+            w.think_bot(0, mut found)
+            assert w.heroes[0].orders.skill == expected
+        }
+    }
+}
+
+test "a shield denies leech to Hungry Ghosts" {
+    let (w, air) = (facing_off(5, [7.0]), facing_off(5, [30.0]))
+    let t = foe_unit(w, 0)
+    w.units[t].shield = 10000.0
+    w.units[t].shield_t = 5.0
+    let me = w.heroes[0].unit.ix.to_u64()
+    w.units[me].hp = 100.0
+    air.units[me].hp = 100.0
+    quick_cast(mut w)
+    quick_cast(mut air)
+    assert w.units[t].shield < 10000.0 && !hurt(w, 0)
+    assert w.units[me].hp == air.units[me].hp
 }
