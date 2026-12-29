@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb (Debian, x64): Clang, mise, the tools mise.toml pins, Blood packages, git hooks.
+# Safe to run again; a second run downloads nothing that is already here.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.local/bin:$PATH"
+
+step() { echo "[setup ${SECONDS}s] $*"; }
+
+# Blood links native programs, tests included, with Clang and lld.
+if ! command -v clang >/dev/null || ! command -v ld.lld >/dev/null; then
+  step "installing clang and lld"
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends clang lld
+fi
+
+# The version the workflows use. The checksum is this archive's line in the release's SHASUMS256.txt.
+mise_version=2026.12.12
+mise_sha256=9c64ebbe688057f845b3e5a73d170eae10d914f5d8a6b83f8d19a06c8c9ab1ac
+have=$(mise --version 2>/dev/null | cut -d' ' -f1 || true)
+if [ "$(printf '%s\n' "$mise_version" "${have:-0}" | sort -V | head -n1)" != "$mise_version" ]; then
+  step "installing mise $mise_version"
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL --compressed --retry 3 -o "$tmp/mise.tar.zst" \
+    "https://github.com/jdx/mise/releases/download/v$mise_version/mise-v$mise_version-linux-x64.tar.zst"
+  echo "$mise_sha256  $tmp/mise.tar.zst" | sha256sum -c --quiet
+  tar --zstd -xf "$tmp/mise.tar.zst" -C "$tmp"
+  install -D -m 755 "$tmp/mise/bin/mise" "$HOME/.local/bin/mise"
+fi
+
+step "installing the pinned tools"
+mise trust --quiet
+mise install --locked
+
+step "fetching Blood packages"
+mise x -- blood pkg fetch
+
+step "enabling the git hooks"
+mise x -- prek install
+
+step "done"
