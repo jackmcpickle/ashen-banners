@@ -83,14 +83,14 @@ pub fn talent_def(id: u64, t: u64) -> ItemDef {
         12 => ItemDef { price: 0.0, regen: 12.0 }
         13 => ItemDef { price: 0.0, power: 10.0, spirit: 26.0 }
 
-        15 => ItemDef { price: 0.0, effect: .Crit, amount: 0.07 }
+        15 => ItemDef { price: 0.0, effect: .Crit, amount: 0.09 }
         16 => ItemDef { price: 0.0, effect: .Execute, amount: 0.2 }
-        17 => ItemDef { price: 0.0, power: 20.0 }
+        17 => ItemDef { price: 0.0, power: 27.0 }
         18 => ItemDef { price: 0.0, effect: .Crit, amount: 0.12 }
-        20 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
-        21 => ItemDef { price: 0.0, speed: 0.5 }
-        22 => ItemDef { price: 0.0, effect: .Reach, amount: 0.18 }
-        23 => ItemDef { price: 0.0, effect: .Haste, amount: 0.16 }
+        20 => ItemDef { price: 0.0, effect: .Dash, amount: 0.25 }
+        21 => ItemDef { price: 0.0, speed: 0.7 }
+        22 => ItemDef { price: 0.0, effect: .Reach, amount: 0.24 }
+        23 => ItemDef { price: 0.0, effect: .Haste, amount: 0.22 }
         25 => ItemDef { price: 0.0, effect: .Leech, amount: 0.05 }
         26 => ItemDef { price: 0.0, hp: 160.0, armor: 10.0 }
         27 => ItemDef { price: 0.0, hp: 240.0, speed: 0.3 }
@@ -104,10 +104,10 @@ pub fn talent_def(id: u64, t: u64) -> ItemDef {
         36 => ItemDef { price: 0.0, effect: .Thorns, amount: 0.15 }
         37 => ItemDef { price: 0.0, armor: 20.0, ward: 20.0 }
         38 => ItemDef { price: 0.0, hp: 520.0 }
-        40 => ItemDef { price: 0.0, regen: 6.0 }
-        41 => ItemDef { price: 0.0, speed: 0.4 }
-        42 => ItemDef { price: 0.0, effect: .Haste, amount: 0.14 }
-        43 => ItemDef { price: 0.0, hp: 400.0 }
+        40 => ItemDef { price: 0.0, regen: 12.0 }
+        41 => ItemDef { price: 0.0, speed: 0.6 }
+        42 => ItemDef { price: 0.0, effect: .Haste, amount: 0.2 }
+        43 => ItemDef { price: 0.0, hp: 600.0 }
 
         45 => ItemDef { price: 0.0, effect: .Burn, amount: 0.1 }
         46 => ItemDef { price: 0.0, effect: .Crit, amount: 0.08 }
@@ -124,15 +124,15 @@ pub fn talent_def(id: u64, t: u64) -> ItemDef {
 
         60 => ItemDef { price: 0.0, effect: .Crit, amount: 0.07 }
         61 => ItemDef { price: 0.0, effect: .Execute, amount: 0.2 }
-        62 => ItemDef { price: 0.0, power: 22.0 }
-        63 => ItemDef { price: 0.0, effect: .Crit, amount: 0.13 }
+        62 => ItemDef { price: 0.0, power: 16.0 }
+        63 => ItemDef { price: 0.0, effect: .Crit, amount: 0.1 }
         65 => ItemDef { price: 0.0, effect: .Reach, amount: 0.12 }
         66 => ItemDef { price: 0.0, effect: .Leech, amount: 0.04 }
-        67 => ItemDef { price: 0.0, effect: .Haste, amount: 0.14 }
-        68 => ItemDef { price: 0.0, power: 16.0, spirit: 24.0 }
+        67 => ItemDef { price: 0.0, effect: .Haste, amount: 0.11 }
+        68 => ItemDef { price: 0.0, power: 12.0, spirit: 18.0 }
         70 => ItemDef { price: 0.0, effect: .Dash, amount: 0.2 }
-        71 => ItemDef { price: 0.0, armor: 12.0, ward: 12.0 }
-        72 => ItemDef { price: 0.0, regen: 12.0 }
+        71 => ItemDef { price: 0.0, armor: 16.0, ward: 16.0 }
+        72 => ItemDef { price: 0.0, regen: 15.0 }
         73 => ItemDef { price: 0.0, hp: 400.0, speed: 0.3 }
 
         75 => ItemDef { price: 0.0, effect: .Leech, amount: 0.05 }
@@ -140,13 +140,13 @@ pub fn talent_def(id: u64, t: u64) -> ItemDef {
         77 => ItemDef { price: 0.0, effect: .Haste, amount: 0.12 }
         78 => ItemDef { price: 0.0, effect: .Execute, amount: 0.25 }
         80 => ItemDef { price: 0.0, effect: .Mend, amount: 0.006 }
-        81 => ItemDef { price: 0.0, effect: .Burn, amount: 0.12 }
-        82 => ItemDef { price: 0.0, spirit: 22.0 }
-        83 => ItemDef { price: 0.0, hp: 260.0, spirit: 26.0 }
+        81 => ItemDef { price: 0.0, effect: .Burn, amount: 0.09 }
+        82 => ItemDef { price: 0.0, spirit: 14.0 }
+        83 => ItemDef { price: 0.0, hp: 200.0, spirit: 17.0 }
         85 => ItemDef { price: 0.0, regen: 5.0 }
         86 => ItemDef { price: 0.0, effect: .Thorns, amount: 0.12 }
-        87 => ItemDef { price: 0.0, armor: 20.0, ward: 20.0 }
-        88 => ItemDef { price: 0.0, hp: 420.0 }
+        87 => ItemDef { price: 0.0, armor: 14.0, ward: 14.0 }
+        88 => ItemDef { price: 0.0, hp: 300.0 }
         _ => ItemDef { price: 0.0 }
     }
 }
