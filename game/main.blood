@@ -23,6 +23,8 @@
 ///   ASHEN_LEARN=1     capture with skill points and a talent waiting to be spent; 2..30 capture at that level, with the
 ///                     talents before its own already taken
 ///   ASHEN_PACK=0,1,6  what you carry in a capture, by item number; 14+3 is one tempered three times
+///   ASHEN_DIARY=file  where the diary of your last five matches goes, instead of ashen-banners-matches.txt in the
+///                     temporary folder
 ///   ASHEN_MUTE=1      start with the sound off
 ///   ASHEN_GAINS=0     start with what kills earn you hidden
 namespace game
@@ -132,6 +134,12 @@ priv fn orders_from(i: Input, yaw: f32, shopping: bool, portal: u8) -> sim.Order
     }
 }
 
+/// The day and the hour, for the diary.
+priv fn today() -> str needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    std.time.format_civil(try { std.time.local(now)? } catch { std.sys.IoError { .. } => std.time.utc(now) }, "%Y-%m-%d %H:%M")
+}
+
 /// Asks where a portal should lead, and returns the answer in the frame it's given. The keys it reads are taken from
 /// the input, since they mean other things when nothing is asked. `able` is whether a portal could begin.
 priv fn ask_portal(mut i: Input, mut asking: bool, able: bool) -> u8 {
@@ -156,7 +164,7 @@ priv fn shop_input(i: Input) -> scene.ShopInput {
     }
 }
 
-priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, NoWindow } {
+priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, std.Malformed, NoWindow } {
     let shot = std.sys.Env.var("ASHEN_SHOT")
     let shooting = shot is .Some(_)
     let code = Host.open(1280, 720, if shooting { 1 } else { 0 })
@@ -202,6 +210,8 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
     let known: u32 = 0
     let shop = scene.Shop {}
     let asking = false
+    let diary = Diary.new(std.sys.Env.var("ASHEN_DIARY") ?? std.path.join(std.sys.Env.var("TMPDIR") ?? "/tmp", "ashen-banners-matches.txt"))
+    defer diary.save()
     let end_t: f32 = 0.0
     let input = Input {}
     let smoke = env_num("ASHEN_SMOKE", 0.0).to_f32()
@@ -246,6 +256,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
                     shop = scene.Shop {}
                     asking = false
                     held = sim.Orders {}
+                    diary.begin(w, seat, seed, today())
                     yaw = if side is .Jade { 0.785 } else { 0.785 - sim.PI }
                     pitch = 0.40
                     debt = 0.0
@@ -285,12 +296,15 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
                 debt = sim.fmin(debt + dt, 0.1)
                 while debt >= sim.DT {
                     debt -= sim.DT
-                    w.heroes[seat].orders = held
+                    let given = held
+                    w.heroes[seat].orders = given
                     held = sim.Orders { walk: held.walk, aim: held.aim, guard: held.guard }
                     w.step()
                     stage.after_step(w, seat.to_u8())
                     director.listen(w, seat, ears(stage.cam))
+                    diary.note(w, if w.heroes[seat].bot { w.heroes[seat].orders } else { given })
                 }
+                if diary.due(w) { diary.save() }
                 alpha = debt / sim.DT
                 if w.found[side.ix()] != known {
                     known = w.found[side.ix()]
@@ -308,6 +322,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
                     if input.down & KEY_TAB != 0 { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, k) }
                     if input.hit(KEY_ESC) {
                         screen = .Pause
+                        diary.save()
                         director.pause(true)
                         Host.grab(0)
                     }
@@ -343,6 +358,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } f
                 }
                 if input.hit(KEY_BACK) || spot is .Leave {
                     screen = .Select
+                    diary.save()
                     director.leave()
                 }
             }
@@ -574,7 +590,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
     if r != 1 { fail NoWindow { code: 6 } }
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Threads } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Threads, std.sys.Clock } {
     provide { Host, Speaker } {
         // Captures are silent and never touch a sound device.
         let wire = Wire.open(std.sys.Env.var("ASHEN_SHOT") is .Some(_))

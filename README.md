@@ -161,4 +161,10 @@ look is meant, `sh tools/refs.sh build/refs --write` takes them again in a throw
 match, `ASHEN_HERO` and `ASHEN_SIDE` who you are, and `ASHEN_X`, `ASHEN_Y`, `ASHEN_YAW` and `ASHEN_DIST` the view.
 `game/main.blood` lists them all.
 
+### The diary
+
+The game writes your last five matches to one text file, `ashen-banners-matches.txt` in the temporary folder: every
+order you gave and when, what befell each champion, and how all six stood every half minute. On a Mac, open it with
+`open -t "$TMPDIR/ashen-banners-matches.txt"`. `ASHEN_DIARY=file` puts it somewhere else.
+
 Fonts: Barlow Condensed and Marcellus SC, both under the SIL Open Font License (`assets/OFL-*.txt`).

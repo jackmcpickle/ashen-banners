@@ -40,6 +40,8 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 
 `game/main.blood` documents the other capture settings.
 
+The game keeps the player's last five matches in `$TMPDIR/ashen-banners-matches.txt` (`game/diary.blood`). Read it when they ask about a match they played.
+
 A change that isn't meant to be seen should leave captures of the same view identical byte for byte. For one that is, renew `tests/golden` with `sh tools/refs.sh build/refs --write`, never from Metal's own pictures.
 
 ## Models

@@ -1,0 +1,75 @@
+/// The diary of the last matches: what goes in, what stays, and that a bad disk never hurts the match.
+namespace game
+
+priv fn field() -> sim.World { sim.World.new(5, [0, 4, 2, 3, 1, 5], 1) }
+
+test "the diary holds the last five matches in one file, the newest at the end" {
+    provide { std.sys.MemFs } {
+        let d = Diary.new("games.txt")
+        let w = field()
+        for n in 1..8u64 {
+            d.begin(w, 1, 100 + n, "day $n")
+            d.note(w, sim.Orders { heavy: true })
+            d.save()
+        }
+        let text = std.sys.Fs.read_text("games.txt")?
+        assert text.split(HEAD).len() == DIARY_KEEPS + 1
+        assert !text.contains("day 2,") && text.contains("=== Match day 3, seed 103\n") && text.contains("day 7,")
+        // Each keeps what was written during it.
+        assert text.split("you: heavy attack\n").len() == DIARY_KEEPS + 1
+        assert text.contains("You are Han Lian of the Jade Court.")
+    }
+}
+
+test "every order the player gives is written down once, with the moment it was given" {
+    let d = Diary.new("games.txt")
+    d.seat = 1
+    d.way = "stand"
+    let w = field()
+    w.time = 83.45
+    d.next_account = 1000.0
+    let north = sim.v2(0.0, 1.0)
+    let all = sim.Orders { walk: north, light: true, heavy: true, dash: true, guard: true, skill: 2, use_item: true, portal: 3, call: true, buyback: true }
+    d.note(w, all)
+    for want in ["walk north from", "guard", "light attack", "heavy attack", "dash", "press E, ", "press F", "press T 3", "press C", "press V"] {
+        assert d.text.split("1:23.4  you: $want").len() == 2
+    }
+    // Keys that stay down are not told again.
+    d.text = ""
+    d.note(w, sim.Orders { walk: north, guard: true })
+    assert d.text == ""
+    d.note(w, sim.Orders {})
+    assert d.text.contains("you: stand at ") && d.text.contains("you: stop guarding")
+}
+
+test "a match played by bots leaves a full account, and the end is told once" {
+    let d = Diary.new("games.txt")
+    let w = field()
+    w.heroes[1].bot = true
+    d.seat = 1
+    while w.time < 235.0 {
+        w.step()
+        d.note(w, w.heroes[1].orders)
+    }
+    assert d.text.contains("you: bought ") && d.text.contains("you: level 2")
+    // One at the start and one every half minute.
+    assert d.text.split("towers 8 to 8").len() == 9
+    w.winner = .Some(.Jade)
+    for _ in 0..3u64 { d.note(w, sim.Orders { light: true }) }
+    assert d.text.split("match: the Jade Court won").len() == 2
+}
+
+test "a diary that can't be written is given up, and tried again at the next match" {
+    provide { std.sys.MemFs } {
+        let d = Diary.new("nowhere/games.txt")
+        let w = field()
+        d.begin(w, 1, 7, "day 1")
+        assert d.lost
+        d.note(w, sim.Orders { light: true })
+        d.save()
+        assert d.text == ""
+        std.sys.Fs.make_dir_all("nowhere")?
+        d.begin(w, 1, 8, "day 2")
+        assert !d.lost && std.sys.Fs.read_text("nowhere/games.txt")?.contains("day 2")
+    }
+}

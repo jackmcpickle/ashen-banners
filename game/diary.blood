@@ -1,0 +1,193 @@
+/// The diary: one text file that holds the last matches you played, so that they can be compared. Every order you
+/// give is in it, what befell each champion, and how all six stood every half minute. A diary that can't be written
+/// is given up without a word: the match goes on.
+namespace game
+
+/// How many matches the file holds. The oldest makes room.
+pub const DIARY_KEEPS: u64 = 5
+const HEAD: str = "=== Match "
+/// Seconds of the match between two accounts of all six, and between two visits to the disk.
+const ACCOUNT_EVERY: f32 = 30.0
+const SAVE_EVERY: f32 = 5.0
+
+pub struct Diary {
+    path: str
+    /// What isn't on the disk yet.
+    text: str = ""
+    seat: u64 = 0
+    /// What you were doing a step ago, as the diary puts it.
+    way: str = ""
+    guard: bool = false
+    act: sim.Act = sim.Act.Idle
+    next_account: f32 = 0.0
+    next_save: f32 = 0.0
+    ended: bool = false
+    lost: bool = false
+}
+
+pub fn Diary.new(move path: str) -> Diary { Diary { path: move path } }
+
+/// The last `n` matches of a diary.
+priv fn last_matches(old: str, n: u64) -> str {
+    let parts = old.split(HEAD)
+    let out: str = ""
+    // Whatever stands before the first heading belongs to no match.
+    let first = std.num.max(parts.len(), n + 1) - n
+    if parts.len() <= n { first = 1 }
+    for k in first..parts.len() {
+        out.push(HEAD)
+        out.push(parts[k])
+    }
+    move out
+}
+
+priv fn heading(way: sim.V2) -> str {
+    if way.len2() < 0.01 { return "stand" }
+    let names: [str; 8] = ["east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east"]
+    let turn = way.angle() / sim.TAU
+    names[((turn - std.f32.floor(turn)) * 8.0 + 0.5).to_u64() % 8].clone()
+}
+
+priv fn stamp(t: f32) -> str { "${scene.clock(t)}.${(t * 10.0).to_u64() % 10}" }
+
+priv fn Diary.who(d: Diary, w: sim.World, h: u8) -> str {
+    if h.to_u64() == d.seat { return "you" }
+    if h == sim.NO_HERO { "nobody" } else { sim.hero_name(w.heroes[h.to_u64()].id.to_u64()) }
+}
+
+priv fn Diary.line(mut d: Diary, w: sim.World, who: str, what: str) { d.text.push("${stamp(w.time)}  $who: $what\n") }
+
+/// Opens the page of a new match. `day` is when it was played.
+pub fn Diary.begin(mut d: Diary, w: sim.World, seat: u64, seed: u64, day: str) needs { std.sys.Fs } {
+    d.save()
+    d.seat = seat
+    d.way = "stand"
+    d.guard = false
+    d.act = .Idle
+    d.next_account = 0.0
+    d.next_save = SAVE_EVERY
+    d.ended = false
+    d.lost = false
+    let page = "$HEAD$day, seed $seed\nYou are ${sim.hero_name(w.heroes[seat].id.to_u64())} of the ${scene.team_name(w.heroes[seat].team)}.\n"
+    for t in 0..2u64 {
+        page.push("${scene.team_name(w.heroes[t * 3].team)}:")
+        for n in 0..3u64 { page.push(" ${sim.hero_name(w.heroes[t * 3 + n].id.to_u64())} (${scene.lane_name(w.heroes[t * 3 + n].lane.to_u64()).lower()})${if n < 2 { "," } else { "\n" }}") }
+    }
+    try {
+        let text = if std.sys.Fs.exists(d.path)? { last_matches(std.sys.Fs.read_text(d.path)?, DIARY_KEEPS - 1) } else { "" }
+        text.push(page)
+        // Beside it first, so that a crash can't take the old matches with it.
+        std.sys.Fs.write("${d.path}.new", std.bytes.of_str(text))?
+        std.sys.Fs.rename("${d.path}.new", d.path)?
+    } catch {
+        std.sys.IoError { .. } => { d.lost = true }
+        // Not a diary at all, so it is left as it is.
+        std.Malformed { .. } => { d.lost = true }
+    }
+}
+
+/// Puts what is new on the disk.
+pub fn Diary.save(mut d: Diary) needs { std.sys.Fs } {
+    if d.text.len() == 0 { return }
+    if !d.lost {
+        try {
+            let fd = std.sys.Fs.open(d.path, .Append)?
+            let wrote = try std.sys.Fs.write_all(fd, std.bytes.of_str(d.text))
+            std.sys.Fs.close(move fd)?
+            wrote?
+        } catch { std.sys.IoError { .. } => { d.lost = true } }
+    }
+    d.text = ""
+}
+
+/// Writes down one step of the match, after it: the orders you gave for it and what came of it.
+pub fn Diary.note(mut d: Diary, w: sim.World, o: sim.Orders) {
+    if d.ended { return }
+    d.orders(w, o)
+    let me = w.units[w.heroes[d.seat].unit.ix.to_u64()]
+    if me.act != d.act {
+        let how: str = match me.act { .Stagger => "staggered", .Launched => "thrown into the air", .Down => "knocked down", _ => "" }
+        if how.len() > 0 { d.line(w, "you", "$how${if me.last_hero != sim.NO_HERO && me.since_hit < 0.5 { " by ${d.who(w, me.last_hero)}" } else { "" }}, ${sim.fmax(me.hp, 0.0).to_u64()} health left") }
+        d.act = me.act
+    }
+    for e in w.events {
+        let who = d.who(w, e.hero)
+        let what: str = match e.what {
+            .HeroDown => if e.ix != sim.NO_HERO { "felled by ${d.who(w, e.ix)}" } else { "fell" }
+            .LevelUp => "level ${e.value.to_u64()}"
+            .Bought => if e.value > 0.0 { "tempered ${sim.item_name(e.ix.to_u64())} to ${e.value.to_u64()}" } else { "bought ${sim.item_name(e.ix.to_u64())}" }
+            .Sold => "sold ${sim.item_name(e.ix.to_u64())}"
+            .Learned => {
+                let id = w.heroes[e.hero.to_u64()].id.to_u64()
+                if e.ix < 4 { "raised ${sim.skill_name(id, e.ix.to_u64())} to ${e.value.to_u64()}" } else { "took ${sim.talent_name(id, e.value.to_u64(), (e.ix - 4).to_u64())}" }
+            }
+            .Portal => "opens a portal ${if e.ix == sim.PORTAL_HOME { "home" } else { "to the ${scene.lane_name(e.ix.to_u64() - 1).lower()}" }}"
+            .Call => if e.value > 0.0 { "calls allies" } else { "sends allies away" }
+            .Buyback => "bought their way back"
+            .ItemUsed => "${sim.item_name(e.ix.to_u64())} works"
+            .TowerDown => "a tower of the ${scene.team_name(e.team)} fell"
+            .BossDown => "the ${scene.team_name(e.team)} felled ${if e.ix == 0 { "the Sleeper" } else { "the Mire Serpent" }}"
+            .SealBroken => "a seal broke"
+            .Crumble => "both citadels begin to crumble"
+            _ => ""
+        }
+        if what.len() == 0 { continue }
+        d.line(w, if e.what is .TowerDown | .BossDown | .SealBroken | .Crumble { "match" } else { who }, what)
+    }
+    if w.winner is .Some(t) {
+        d.line(w, "match", "the ${scene.team_name(t)} won")
+        d.account(w)
+        d.ended = true
+    } else if w.time >= d.next_account {
+        d.account(w)
+        d.next_account += ACCOUNT_EVERY
+    }
+}
+
+/// Whether it's time to save: every few seconds, and at once when the match is over.
+pub fn Diary.due(mut d: Diary, w: sim.World) -> bool {
+    if !d.ended && w.time < d.next_save { return false }
+    d.next_save = w.time + SAVE_EVERY
+    d.text.len() > 0
+}
+
+priv fn Diary.orders(mut d: Diary, w: sim.World, o: sim.Orders) {
+    let h = w.heroes[d.seat]
+    let at = w.units[h.unit.ix.to_u64()].pos
+    let way = heading(o.walk)
+    if way != d.way {
+        d.line(w, "you", if way == "stand" { "stand at ${at.x.to_u64()},${at.y.to_u64()}" } else { "walk $way from ${at.x.to_u64()},${at.y.to_u64()}" })
+        d.way = move way
+    }
+    if o.guard != d.guard {
+        d.line(w, "you", if o.guard { "guard" } else { "stop guarding" })
+        d.guard = o.guard
+    }
+    if o.light { d.line(w, "you", "light attack") }
+    if o.heavy { d.line(w, "you", "heavy attack") }
+    if o.dash { d.line(w, "you", "dash") }
+    if o.skill > 0 { d.line(w, "you", "press ${["Q", "E", "R"][(o.skill - 1).to_u64()]}, ${sim.skill_name(h.id.to_u64(), o.skill.to_u64())}") }
+    if o.use_item { d.line(w, "you", "press F") }
+    if o.portal > 0 { d.line(w, "you", "press T ${o.portal}") }
+    if o.call { d.line(w, "you", "press C") }
+    if o.buyback { d.line(w, "you", "press V") }
+}
+
+/// How all six stand.
+priv fn Diary.account(mut d: Diary, w: sim.World) {
+    let up: [u64; 2] = [0, 0]
+    for t in 0..2u64 { for n in 0..8u64 { if w.towers[t] & (1u32 << n.to_u32()) != 0 { up[t] += 1 } } }
+    d.line(w, "match", "towers ${up[0]} to ${up[1]}")
+    for k in 0..sim.HEROES {
+        let h = w.heroes[k]
+        let u = w.units[h.unit.ix.to_u64()]
+        d.text.push("    ${d.who(w, k.to_u8())}: level ${h.level}, health ${sim.fmax(u.hp, 0.0).to_u64()}/${u.max_hp.to_u64()}, gold ${h.gold.to_u64()}, defeats ${h.kills}, deaths ${h.deaths}, assists ${h.assists}, troops ${h.kos}, at ${u.pos.x.to_u64()},${u.pos.y.to_u64()}, carries")
+        let any = false
+        for s in 0..sim.SLOTS {
+            if h.items[s] == sim.NO_ITEM { continue }
+            d.text.push("${if any { "," } else { "" }} ${sim.item_name(h.items[s].to_u64())}${if h.temper[s] > 0 { " +${h.temper[s]}" } else { "" }}")
+            any = true
+        }
+        d.text.push(if any { "\n" } else { " nothing\n" })
+    }
+}
