@@ -110,7 +110,21 @@ pub fn Diary.note(mut d: Diary, w: sim.World, o: sim.Orders) {
         if how.len() > 0 { d.line(w, "you", "$how${if me.last_hero != sim.NO_HERO && me.since_hit < 0.5 { " by ${d.who(w, me.last_hero)}" } else { "" }}, ${sim.fmax(me.hp, 0.0).to_u64()} health left") }
         d.act = me.act
     }
-    for e in w.events {
+    d.events_since(w, 0)
+    if w.winner is .Some(t) {
+        d.line(w, "match", "the ${scene.team_name(t)} won")
+        d.account(w)
+        d.ended = true
+    } else if w.time >= d.next_account {
+        d.account(w)
+        d.next_account += ACCOUNT_EVERY
+    }
+}
+
+/// Writes the events from first onward, skipping those already recorded.
+pub fn Diary.events_since(mut d: Diary, w: sim.World, first: u64) {
+    for i in first..w.events.len() {
+        let e = w.events[i]
         let who = d.who(w, e.hero)
         let what: str = match e.what {
             .HeroDown => if e.ix != sim.NO_HERO { "felled by ${d.who(w, e.ix)}" } else { "fell" }
@@ -133,14 +147,6 @@ pub fn Diary.note(mut d: Diary, w: sim.World, o: sim.Orders) {
         }
         if what.len() == 0 { continue }
         d.line(w, if e.what is .TowerDown | .BossDown | .SealBroken | .Crumble { "match" } else { who }, what)
-    }
-    if w.winner is .Some(t) {
-        d.line(w, "match", "the ${scene.team_name(t)} won")
-        d.account(w)
-        d.ended = true
-    } else if w.time >= d.next_account {
-        d.account(w)
-        d.next_account += ACCOUNT_EVERY
     }
 }
 

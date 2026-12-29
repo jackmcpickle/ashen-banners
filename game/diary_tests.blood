@@ -81,3 +81,23 @@ test "a diary that can't be written is given up, and tried again at the next mat
         assert !d.lost && std.sys.Fs.read_text("nowhere/games.txt")?.contains("day 2")
     }
 }
+
+test "talents chosen while paused are recorded once without repeating the last step" {
+    let w = field()
+    let d = Diary.new("games.txt")
+    d.seat = 1
+    d.next_account = 1000.0
+    w.heroes[1].level = sim.TALENT_EVERY * 2
+    w.time = 83.45
+    w.emit(sim.Event { what: .LevelUp, pos: sim.MID, hero: 1, value: 6.0 })
+    d.note(w, sim.Orders {})
+    // Two choices at the same instant and one attempt without a point.
+    for b in 0..3u64 { choose_talent(mut w, 1, sim.learn_branch(b), mut d) }
+    w.step()
+    d.note(w, sim.Orders {})
+    assert d.text.split("you: level 6").len() == 2
+    for b in 0..3u64 {
+        let line = "1:23.4  you: took ${sim.talent_name(4, b * sim.DEPTH)}"
+        assert d.text.split(line).len() == (if b < 2 { 2 } else { 1 })
+    }
+}

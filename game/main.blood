@@ -175,6 +175,13 @@ priv fn shop_input(i: Input) -> scene.ShopInput {
     }
 }
 
+/// The match is paused. Record only the new events before the next step clears them.
+priv fn choose_talent(mut w: sim.World, seat: u64, what: u8, mut diary: Diary) {
+    let first = w.events.len()
+    w.learn(seat, what)
+    diary.events_since(w, first)
+}
+
 /// And as the talent screen reads it: the letters of three rows of the keyboard, one for each branch.
 priv fn talent_input(i: Input) -> scene.TalentInput {
     let keys: [u64; 15] = [KEY_Q, KEY_W, KEY_E, KEY_R, KEY_T, KEY_A, KEY_S, KEY_D, KEY_F, KEY_G, KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B]
@@ -375,7 +382,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
             .Talents => {
                 let what = talents.steer(talent_input(input), w, seat, sw, sh, k)
                 if what > 0 {
-                    w.learn(seat, what)
+                    choose_talent(mut w, seat, what, mut diary)
                     director.ui(sound.UI_OK)
                 }
                 stage.follow(w, seat, yaw, pitch, dist, 1.0, false)
