@@ -1,9 +1,11 @@
 use glam::{Mat3, Mat4, Quat, Vec3};
 
 const BONES: usize = 60;
+/// A bow limb stretches its string and an arrow off the string has no size, so a joint carries scale.
 struct Joint {
     rotation: Quat,
     position: Vec3,
+    scale: Vec3,
 }
 pub struct Motion {
     frames: Vec<[Joint; BONES]>,
@@ -24,9 +26,25 @@ impl Motion {
             .map(|_| {
                 std::array::from_fn(|_| {
                     let basis = Mat3::from_cols(column(), column(), column());
+                    let scale = Vec3::new(
+                        basis.x_axis.length(),
+                        basis.y_axis.length(),
+                        basis.z_axis.length(),
+                    );
+                    let rotation = if scale.min_element() > 1e-4 {
+                        let turn = Mat3::from_cols(
+                            basis.x_axis / scale.x,
+                            basis.y_axis / scale.y,
+                            basis.z_axis / scale.z,
+                        );
+                        Quat::from_mat3(&turn).normalize()
+                    } else {
+                        Quat::IDENTITY
+                    };
                     Joint {
-                        rotation: Quat::from_mat3(&basis).normalize(),
+                        rotation,
                         position: column(),
+                        scale,
                     }
                 })
             })
@@ -47,7 +65,11 @@ impl Motion {
             .zip(&self.frames[j])
             .zip(palette.as_chunks_mut::<16>().0)
         {
-            let m = Mat4::from_rotation_translation(
+            // Nothing slides between shown and hidden. It changes on the frame.
+            let same = a.scale.min_element() < 1e-4 || b.scale.min_element() < 1e-4;
+            let (b, t) = if same { (a, 0.) } else { (b, t) };
+            let m = Mat4::from_scale_rotation_translation(
+                a.scale.lerp(b.scale, t),
                 a.rotation.slerp(b.rotation, t),
                 a.position.lerp(b.position, t),
             );
@@ -85,5 +107,27 @@ mod tests {
         assert!((last.determinant() - 1.).abs() < 1e-5);
         assert_eq!(last.w_axis.x, 0.5);
         assert_eq!(motion.sample(0.), motion.sample(motion.duration()));
+    }
+
+    #[test]
+    fn a_hidden_joint_stays_finite_and_a_stretched_one_keeps_its_length() {
+        let mut bytes = 2_u32.to_le_bytes().to_vec();
+        bytes.extend(0.5_f32.to_le_bytes());
+        for m in [
+            Mat4::from_scale(Vec3::ZERO),
+            Mat4::from_scale(Vec3::new(1.4, 1., 1.)),
+        ] {
+            for _ in 0..BONES {
+                for col in m.to_cols_array_2d() {
+                    for x in &col[..3] {
+                        bytes.extend(x.to_le_bytes());
+                    }
+                }
+            }
+        }
+        let motion = Motion::read(&mut &bytes[..]);
+        assert!(motion.sample(0.25).iter().all(|x| x.is_finite()));
+        assert_eq!(motion.sample(0.25)[0], 0.);
+        assert!((motion.sample(0.5)[0] - 1.4).abs() < 1e-5);
     }
 }

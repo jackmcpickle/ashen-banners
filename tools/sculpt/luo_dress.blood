@@ -582,12 +582,13 @@ fn luo_blade_line() -> Outline {
     ], 7)
 }
 priv fn luo_hold() -> scene.Mat { luo_place(scene.B_ARM_R + 3).after(scene.Mat.at(GRIP.mul(LUO_HAND))) }
-fn luo_blade() -> Raw {
+/// `close` is for the close camera: a finer grid, and an edge just thick enough for it to hold.
+fn luo_blade(close: bool) -> Raw {
     let o = luo_blade_line()
     let groove = curve([Knot { p: v(0.120, 0.0085, 0.0), r: 0.0040, q: 0.01 }, Knot { p: v(0.300, 0.0140, 0.0), r: 0.0040, q: 0.01 }, Knot { p: v(0.480, 0.0120, 0.0), r: 0.0036, q: 0.01 }, Knot { p: v(0.620, 0.0200, 0.0), r: 0.0010, q: 0.01 }], 6)
-    let m = solid(Room { lo: v(0.060, -0.075, -0.020), hi: v(0.920, 0.200, 0.020), cell: 0.0022, slack: 1.6 }, { p =>
+    let m = solid(Room { lo: v(0.060, -0.075, -0.020), hi: v(0.920, 0.200, 0.020), cell: if close { 0.0013 } else { 0.0022 }, slack: 1.6 }, { p =>
         let e = o.edge(p.x, p.y)
-        let d = hi(e, (ab(p.z) - lo(0.0074, hi(0.0 - e, 0.0) * 0.40 + 0.0006)) * 0.92)
+        let d = hi(e, (ab(p.z) - lo(0.0074, hi(0.0 - e, 0.0) * 0.40 + (if close { 0.0014 } else { 0.0006 }))) * 0.92)
         let n = groove.near(v(p.x, p.y, 0.0))
         d + 0.0024 * step(1.0, 0.4, n.far / n.r)
     })

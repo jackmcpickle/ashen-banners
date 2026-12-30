@@ -4,7 +4,7 @@ namespace tools.sculpt
 const SHEN_PARTS: u64 = 38
 
 /// The head's parts are sculpted round its own centre.
-priv fn shen_on_head(move m: Raw) -> Raw {
+fn shen_on_head(move m: Raw) -> Raw {
     m.place(scene.Mat.at(SHEN_HEAD).scale(SHEN_SIZE, SHEN_SIZE, SHEN_SIZE))
     m.weigh({ s =>
         let q = s.p.sub(SHEN_HEAD).mul(1.0 / SHEN_SIZE)
@@ -27,7 +27,7 @@ priv fn shen_held(move m: Raw) -> Raw {
 fn shen_raw(k: u64) -> Raw {
     let f = shen_face()
     match k {
-        0 => shen_half(shen_on_head(shen_visage()), 0.0020)
+        0 => shen_half(shen_on_head(shen_visage(f)), 0.0020)
         1 => shen_on_head(whites(SOCKET))
         37 | 38 => {
             let m = shen_on_head(if k == 37 { irises(SOCKET, f.iris) } else { lid_caps(SOCKET, f.skin, v(0.060, 0.050, 0.080)) })

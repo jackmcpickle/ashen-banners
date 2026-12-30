@@ -22,7 +22,7 @@ priv fn han_crown(move m: Raw) -> Raw {
 }
 fn han_raw(k: u64) -> Raw {
     match k {
-        0 => han_half(han_face(), 0.0019)
+        0 => han_half(han_face(false), 0.0019)
         1 => han_eyes(0)
         34 | 35 => han_eyes(k - 33)
         2 => han_near(han_half(han_crown(han_brows()), 0.0014))

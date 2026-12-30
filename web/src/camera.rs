@@ -8,10 +8,14 @@ pub(super) struct Camera {
     pub(super) pitch: f32,
     height: f32,
     phase: f32,
+    /// The champion last looked at, whom the close and the full view are of.
+    pub(super) hero: usize,
     pub(super) paused: bool,
     pub(super) gi: bool,
     pub(super) keys: HashSet<String>,
 }
+/// Where the bridge's pillars are along each rail, as in scene/ford.blood.
+const PILLARS: [f32; 6] = [-10.45, -6.62, -2.45, 2.45, 6.62, 10.45];
 impl Default for Camera {
     fn default() -> Self {
         Self {
@@ -22,6 +26,7 @@ impl Default for Camera {
             pitch: -0.13,
             height: 1.57,
             phase: 0.,
+            hero: 0,
             gi: true,
             paused: false,
             keys: HashSet::new(),
@@ -29,24 +34,30 @@ impl Default for Camera {
     }
 }
 impl Camera {
+    /// Steps in front of champion `hero`, `gap` metres from `target` and a little to one side, and looks at it.
+    pub(super) fn frame(&mut self, hero: usize, target: Vec3, gap: f32, fov: f32) {
+        self.hero = hero;
+        let side = if hero.is_multiple_of(2) { 1. } else { -1. };
+        // The full figure is seen from further round, clear of whoever stands across the bridge.
+        self.x = target.x + side * gap * if gap > 2. { 0.72 } else { 0.27 };
+        self.z = (target.z + side * gap).clamp(-2.87, 2.87);
+        self.fov = fov;
+        self.height = 1.57;
+        let to = target - Vec3::new(self.x, self.eye_height(), self.z);
+        self.yaw = to.x.atan2(-to.z);
+        self.pitch = to.y.atan2(to.x.hypot(to.z));
+    }
+    /// Whether a key is walking or turning the visitor.
+    pub(super) fn moving(&self) -> bool {
+        self.keys.iter().any(|k| {
+            k.starts_with("Arrow") || matches!(k.as_str(), "KeyW" | "KeyA" | "KeyS" | "KeyD")
+        })
+    }
+    fn eye_height(&self) -> f32 {
+        self.height + 0.045 + 0.51 * (1. + (self.x * std::f32::consts::PI / 10.6).cos())
+    }
     pub(super) fn focus(&mut self, i: usize) {
         self.fov = 1.03;
-        if i == 8 {
-            self.x = -4.08;
-            self.z = 1.03;
-            self.pitch = -0.16;
-            self.yaw = -0.49;
-            self.fov = 1.13;
-            return;
-        }
-        if i == 7 {
-            self.x = -4.73;
-            self.z = -0.55;
-            self.pitch = 0.038;
-            self.yaw = -0.32;
-            self.fov = 0.48;
-            return;
-        }
         if i == 6 {
             self.x = -8.4;
             self.z = 0.2;
@@ -54,6 +65,7 @@ impl Camera {
             self.yaw = 1.57;
             return;
         }
+        self.hero = i;
         self.x = (i / 2) as f32 * 5. - 5.;
         self.z = 0.;
         self.yaw = if i.is_multiple_of(2) {
@@ -81,14 +93,18 @@ impl Camera {
                 pos += d.normalize_or_zero() * (0.64 - d.length()).max(0.);
             }
         }
+        // The pillars stand proud of the rail.
+        for x in PILLARS {
+            for z in [-3.33, 3.33] {
+                let d = pos - Vec3::new(x, 0., z);
+                pos += d.normalize_or_zero() * (0.92 - d.length()).max(0.);
+            }
+        }
         self.x = pos.x.clamp(-9.8, 9.8);
         self.z = pos.z.clamp(-2.87, 2.87);
         self.phase += delta.length() * 5.;
         self.height += (1.57 - key("KeyC") * 0.58 - self.height) * (1. - (-dt * 9.).exp());
-        let y = self.height
-            + 0.045
-            + 0.51 * (1. + (self.x * std::f32::consts::PI / 10.6).cos())
-            + self.phase.sin() * 0.013;
+        let y = self.eye_height() + self.phase.sin() * 0.013;
         (
             Vec3::new(self.x, y, self.z),
             forward * self.pitch.cos() + Vec3::Y * self.pitch.sin(),
@@ -98,23 +114,41 @@ impl Camera {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn leaving_portrait_restores_wide_lens() {
+    fn portraits_look_straight_at_the_face_and_leaving_restores_the_lens() {
         let mut cam = Camera::default();
         let wide = cam.fov;
-        assert!(!cam.paused);
-        cam.focus(7);
-        let (eye, direction) = cam.step(0.);
-        assert!(cam.fov < wide && direction.y > 0.);
-        assert!((eye.z + 1.54).abs() > 0.64);
-        for i in 0..7 {
-            cam.focus(7);
-            cam.focus(i);
+        for hero in 0..6 {
+            let z = if hero % 2 == 0 { -1.44 } else { 1.44 };
+            let face = Vec3::new((hero / 2) as f32 * 5. - 5., 2.6, z);
+            cam.frame(hero, face, 0.98, 0.48);
+            let (eye, look) = cam.step(0.);
+            assert!((face - eye).normalize().dot(look) > 0.999);
+            assert!(cam.fov < wide);
+            // The step out of the champion's way leaves the camera where it was framed.
+            assert!((eye.z - face.z).abs() > 0.9);
+            cam.focus(hero);
             assert_eq!(cam.fov, wide);
+            assert_eq!(cam.hero, hero);
         }
     }
 
-    use super::*;
+    #[test]
+    fn never_walks_into_a_pillar() {
+        let mut cam = Camera::default();
+        for x in PILLARS {
+            for (yaw, z) in [(0., -3.33), (std::f32::consts::PI, 3.33)] {
+                (cam.x, cam.z, cam.yaw) = (x.clamp(-9.7, 9.7), 0., yaw);
+                cam.keys.insert("KeyW".into());
+                for _ in 0..200 {
+                    cam.step(0.016);
+                }
+                assert!((cam.x - x).hypot(cam.z - z) > 0.85);
+            }
+        }
+    }
 
     #[test]
     fn stops_before_every_champion() {

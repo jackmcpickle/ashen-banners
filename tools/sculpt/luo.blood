@@ -24,7 +24,9 @@ priv fn luo_lids(q: scene.V3) -> f32 {
 }
 priv fn luo_lid_axis(t: f32) -> f32 { LUO_EYE.y - 0.0044 + 0.0096 * t }
 
-fn luo_skull(p: scene.V3) -> f32 {
+fn luo_skull(p: scene.V3) -> f32 { luo_mask(p, true) }
+/// The same with the lips parted, or closed for the close camera.
+priv fn luo_mask(p: scene.V3, parted: bool) -> f32 {
     let q = half(p)
     let d = egg(q.sub(v(-0.014, 0.036, 0.0)), v(0.098, 0.094, 0.075))
     d = blend(d, egg(q.sub(v(0.032, 0.040, 0.0)), v(0.055, 0.054, 0.058)), 0.03)
@@ -61,7 +63,7 @@ fn luo_skull(p: scene.V3) -> f32 {
     let lower = seg(q, v(0.0918, -0.0652, 0.0), v(0.0828, -0.0588, 0.0140), 0.0066, 0.0015)
     d = carve(d, seg(q, v(0.0950, -0.0400, 0.0), v(0.0945, -0.0500, 0.0), 0.0004, 0.0005), 0.004)
     d = blend(blend(d, upper, 0.0024), lower, 0.0028)
-    d = cut(d, luo_mouth(q))
+    if parted { d = cut(d, luo_mouth(q)) }
     let e = into(scene.Mat.at(v(-0.008, -0.006, 0.0700)).rot_y(0.30).rot_z(0.18), q)
     d = blend(d, auricle(e.mul(1.27)) / 1.27, 0.005)
     // A long neck.
@@ -75,23 +77,30 @@ priv fn luo_mouth(q: scene.V3) -> f32 {
     hi(ab(q.y - line) - 0.0006, hi(q.z - 0.0115, 0.0775 + 0.35 * q.z - q.x))
 }
 
-fn luo_face() -> Raw {
-    let m = solid(Room { lo: v(-0.13, -0.24, -0.10), hi: v(0.125, 0.145, 0.10), cell: 0.0016 }, { p => hi(luo_skull(p), -0.215 - p.y) })
+/// `close` leaves the lashes to the hairs that the browser grows, and paints in less of the form.
+fn luo_face(close: bool) -> Raw {
+    let m = solid(Room { lo: v(-0.13, -0.24, -0.10), hi: v(0.125, 0.145, 0.10), cell: if close { 0.0012 } else { 0.0016 } }, { p => hi(luo_mask(p, !close), -0.215 - p.y) })
     m.paint({ s =>
         let q = half(s.p)
-        let c = Flesh { skin: LUO_SKIN, age: 0.0, rouge: 0.60, carved: 0.15 }.on_face(q, s, LUO_MARKS)
+        let c = Flesh { skin: LUO_SKIN, age: 0.0, rouge: if close { 0.40 } else { 0.60 }, carved: if close { 0.0 } else { 0.15 }, throat: if close { 0.05 } else { 0.42 } }.on_face(q, s, LUO_MARKS)
         let bow = 0.0036 * step(0.0, 0.007, ab(q.z - 0.0035)) * step(0.013, 0.004, q.z)
         let red = lo(step(0.0062, 0.0040, (if q.y > LUO_MOUTH { q.y - LUO_MOUTH + 0.0012 - bow * 0.4 } else { (LUO_MOUTH - q.y) * 0.62 }) + 6.0 * q.z * q.z), step(0.0188, 0.0158, q.z)) * step(0.076, 0.082, q.x)
+        if close {
+            let h = q.y - LUO_MOUTH - 6.0 * q.z * q.z
+            let ends = std.f32.pow(sat(1.0 - (q.z / 0.0190) * (q.z / 0.0190)), 0.62)
+            red = step(0.0009, -0.0009, ab(h) - (if h > 0.0 { 0.0056 - bow * 0.35 } else { 0.0072 }) * ends) * step(0.0190, 0.0165, q.z) * step(0.074, 0.080, q.x)
+        }
         let full = if q.y > LUO_MOUTH { 0.80 } else { 0.95 + 0.45 * step(0.0036, 0.0008, ab(q.y - LUO_MOUTH + 0.0052)) * step(0.012, 0.002, q.z) }
         c = c.mix(v(0.440, 0.068, 0.062).mul(full), red * 0.90)
         let l = luo_lids(q)
         let above = q.y > luo_lid_axis(sat((q.z - 0.0135) / 0.0370)) + 0.0006
-        c = shaded(c, 0.28 * (if above { bump(0.0074, 0.0022, l) } else { 0.4 * bump(0.0046, 0.0028, l) }) * step(0.052, 0.058, q.x) * step(0.012, 0.018, q.z))
-        let lash = step((if above { 0.0043 } else { 0.0014 }), 0.0006, l) * step(0.052, 0.056, q.x) * step(0.010, 0.0135, q.z)
+        c = shaded(c, (if close { 0.12 } else { 0.28 }) * (if above { bump(0.0074, 0.0022, l) } else { 0.4 * bump(0.0046, 0.0028, l) }) * step(0.052, 0.058, q.x) * step(0.012, 0.018, q.z))
+        let lash = (if close && !above { 0.0 } else { 1.0 }) * step((if close { 0.0016 } else if above { 0.0043 } else { 0.0014 }), 0.0004, l) * step(0.052, 0.056, q.x) * step(0.010, 0.0135, q.z)
         c = c.mix(LUO_INK, lash * (if above { 0.97 } else { 0.6 }))
         let wing = seg(v(0.0, q.y, q.z), v(0.0, 0.0058, 0.0480), v(0.0, 0.0125, 0.0580), 0.0018, 0.0002)
-        c = c.mix(LUO_INK, 0.9 * step(0.0009, 0.0, wing) * step(0.03, 0.04, q.x))
-        if luo_mouth(q) < 0.0008 && q.x < 0.0815 { c = v(0.020, 0.004, 0.004).mix(shaded(LUO_SKIN, 0.35), step(0.0050, 0.0095, q.z)) }
+        c = c.mix(LUO_INK, (if close { 0.45 } else { 0.9 }) * step(0.0009, 0.0, wing) * step(0.03, 0.04, q.x))
+        if close { c = c.mix(v(0.090, 0.014, 0.014), 0.8 * step(0.0011, 0.0003, ab(q.y - LUO_MOUTH - 6.0 * q.z * q.z)) * step(0.0180, 0.0140, q.z) * step(0.074, 0.080, q.x)) }
+        else if luo_mouth(q) < 0.0008 && q.x < 0.0815 { c = v(0.020, 0.004, 0.004).mix(shaded(LUO_SKIN, 0.35), step(0.0050, 0.0095, q.z)) }
         Paint { col: c, mat: scene.SKIN, gloss: 0.5 + 0.25 * red }
     })
     m.care = 3.0

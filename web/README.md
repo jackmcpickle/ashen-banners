@@ -11,23 +11,39 @@ brew install trunk
 sh web/run.sh
 ```
 
-Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 88 MiB. Trunk generates the browser bootstrap. Run the script again after changing Blood or the assets. For a static build, run `trunk build --release` inside web after exporting the scene and serve web/dist over HTTP.
+Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 160 MB. For a static build, run `trunk build --release` inside web after exporting the scene and serve web/dist over HTTP.
 
-Click for mouse look and press Escape to release it. Arrow keys also turn the camera. Walk with WASD, hold left Shift to move faster and C to crouch. H toggles the guide. G isolates the effect of indirect sunlight. Keys 1 through 6 face Wei, Luo, Bao, Shen, Han and Gu. Key 7 looks down the bridge. Key 8 frames Wei Shan in close-up. Key 9 frames the full guard drill. Space pauses and resumes Wei while you walk around him. For a clean opening frame append #wei, #luo, #bao, #shen, #han, #gu, #bridge, #portrait or #drill to the URL before loading. Append @ and a time in seconds to inspect a pose, for example [high guard](http://localhost:8127/#drill@2.35) or [mid-sweep](http://localhost:8127/#wei@2.95).
+The first launch sculpts all six champions for the close camera. That takes four to eight minutes each, two at a time. After that a champion is sculpted again only when their own files change: see `bake.sh`. BLOOD_THREADS sets the cores for each, three unless you say otherwise.
+
+Click for mouse look and press Escape to release it. Arrow keys also turn the camera. Walk with WASD, hold left Shift to move faster and C to crouch. H toggles the guide. G isolates the effect of indirect sunlight.
+
+| Key | View |
+|---|---|
+| 1 to 6 | Wei, Luo, Bao, Shen, Han, Gu |
+| 7 | Down the bridge |
+| 8 | The face of the champion last looked at, followed until you move |
+| 9 | Their whole figure, from the side |
+| Space | Stops and starts everyone while you walk round them |
+
+For a clean opening frame append a champion's name to the URL before loading, such as #gu, #gu-face or #gu-full, or #bridge. Append @ and a time in seconds to stop them in a pose, for example [Luo's crossed blades](http://localhost:8127/#luo-full@2.9) or [Wei's high guard](http://localhost:8127/#wei-full@2.35).
 
 ## Light and scale
 
-The [Xuzhou lamellar armour photograph](https://commons.wikimedia.org/wiki/File:铁札甲_徐州.jpg) shows small bright edges against dark gaps and a matte binding. The [Huangshan photograph](https://commons.wikimedia.org/wiki/File:Huangshan_pic_4.jpg) shows warm stone separating from progressively cooler ridges. These guided lighting and materials. All geometry and texture data come from this repository. The original metre scale, 6.3 m carriageway and stylised proportions are preserved.
+The [Xuzhou lamellar armour photograph](https://commons.wikimedia.org/wiki/File:铁札甲_徐州.jpg) shows small bright edges against dark gaps and a matte binding. The [Huangshan photograph](https://commons.wikimedia.org/wiki/File:Huangshan_pic_4.jpg) shows warm stone separating from progressively cooler ridges. These guided lighting and materials. The champions' poses and colours, and the river, follow the game's original art sheets. All geometry and texture data come from this repository. The original metre scale, 6.3 m carriageway and stylised proportions are preserved.
 
-* At build time tools/ford.blood solves the champion rigs, settles the cloth, places the champions on the arch and skins the five stationary champions. For Wei, tools/wei_motion.blood solves both arms from the glaive grips, plants the feet and runs the hanging layers through a warm-up loop. The exporter saves six seconds of joint transforms at 60 Hz, with the hand and wrapped shaft scaled together. It writes an intermediate file under build. The asset files stay untouched.
-* At load time the GPU renders sunlight into a depth, normal and reflected radiance map. Each of 196,608 probes integrates 192 samples over a disk in sun space. The result approximates one diffuse bounce. It only sees surfaces visible from the sun and can leak through thin objects. The five stationary champions use resting shadows for small breathing movements. Wei is excluded from this static lighting pass.
-* During playback the browser interpolates joint rotations and translations. The GPU deforms Wei and the loose fibres and draws a separate 1536 × 1536 sun depth map for moving shadows. The bracers and five hip plates follow rigid joints. Cloth panels and the glaive tassel bend across two joints each. The silk fibres share the brush motion. Indirect light stays cached.
-* Each frame interpolates the probe field and shades the visible surfaces with normal maps, filtered shadows and a GGX specular lobe. Metal rays sample the sun map and fall back to a sky gradient. The river reflects procedural sky. Focus uses central depth and exposure follows the viewing direction. The RGBA16F scene is tone mapped for standard browser output. This does not request HDR monitor mode.
+* At build time tools/ford.blood solves six seconds of joint transforms at 60 Hz for each champion. Wei's guard is in tools/wei_motion.blood. The others are in tools/drills.blood: each goes from a resting stance to a pose from their sheet and back, one foot at a time. Springs move their cloth, hair and pendants, and run through whole loops first so that the end meets the start. The exporter writes an intermediate file under build. The asset files stay untouched.
+* `Stance.solve_grip` turns each elbow about the line from shoulder to grip until the forearm meets the shaft squarely, so that the wrist doesn't bend sideways. The close camera's hands are 68 to 78 percent of the size that the match uses, which is made to be read from far above. The match keeps its own hands and its own solver.
+* At load time the GPU renders sunlight into a depth, normal and reflected radiance map. Each of 196,608 probes integrates 192 samples over a disk in sun space. The result approximates one diffuse bounce. It only sees surfaces visible from the sun and can leak through thin objects. The champions are left out of it, since they move.
+* During playback the browser interpolates joint rotations, translations and scale, which a bowstring needs. Each champion has a 1280 × 1280 tile in a map of moving shadows. Tiles of champions far from the visitor are redrawn in one frame of three.
+* Each frame interpolates the probe field and shades the visible surfaces with normal maps, filtered shadows and a GGX specular lobe. Metal rays sample the sun map and fall back to a sky gradient. Gu Moran's lantern is a second light, without shadows. Focus uses central depth and exposure follows the viewing direction. The RGBA16F scene has four samples a pixel and is tone mapped for standard browser output. This does not request HDR monitor mode.
+* The river is not a mesh. The sky shader finds the surface, refracts the ray to a bed of cobbles and gravel, and takes out red light with depth. Solid things fade below the waterline in the same way.
 
-Run `cargo test` in web for movement tests and `cargo clippy --target wasm32-unknown-unknown -- -D warnings` for the browser code. Check the actual shaders by loading the release build in a browser.
+Run `cargo test` in web for the movement, playback and hair tests and `cargo clippy --target wasm32-unknown-unknown -- -D warnings` for the browser code. Check the actual shaders by loading the release build in a browser.
 
-## Wei Shan portrait
+## Skin and hair
 
-The first launch bakes a separate 2048 × 2048 colour and normal atlas under build. This can take several minutes. The launcher reuses it until the sculpture, motion or scene sources change. The portrait keeps geometry visible in four poses from the drill and the bind pose. Use the normal game bake for combat animation.
+tools/sculpt/portraits.blood sculpts the champions for the close camera, and tools/sculpt/wei_main.blood does Wei. Each has a separate 2048 × 2048 colour and normal atlas under build. The bake drops surfaces that none of its sampled poses can see, but keeps all of a face. Use the normal game bake for combat.
 
-The [beard reference](https://commons.wikimedia.org/wiki/File:Photography-wallpaper-facial-hair-man-beard-chin-moustache-human-elder-portrait-1453095.jpg) informed the direction and density of the individual hairs. The exporter scatters tapered ribbons on the scalp, beard and brow triangles. A continuous layer below the ribbons fills the gaps at a distance. The shader evaluates pores, creases, cloth weave and metal wear in bind space, so the detail follows the model. The skin lighting approximates scattering with a colour-dependent diffuse response.
+The [beard reference](https://commons.wikimedia.org/wiki/File:Photography-wallpaper-facial-hair-man-beard-chin-moustache-human-elder-portrait-1453095.jpg) informed the direction and density of the individual hairs. The exporter scatters hairs over the scalp, beard and brows and along the upper lids, 64 bytes each, and the vertex shader draws each as a ribbon that faces the camera. Hair on a spring runs along it. Fewer and thicker ones are drawn with distance.
+
+The lit shader evaluates pores, creases, cloth weave and metal wear in bind space, so the detail follows the model. FLESH in lit.frag gives each champion their own age, colour and dryness of skin. The tables of heads and brows there repeat those in tools/ford_hair.blood: change both together. The skin lighting approximates scattering with a colour-dependent diffuse response.

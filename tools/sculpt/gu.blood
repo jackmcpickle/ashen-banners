@@ -5,7 +5,7 @@ const GU_HEAD: scene.V3 = scene.V3 { x: 0.018, y: 1.790, z: 0.0 }
 
 fn gu_face() -> Face { Face { skin: v(0.410, 0.275, 0.215), lips: v(0.280, 0.140, 0.120), iris: v(0.120, 0.045, 0.015), hair: v(0.0058, 0.0052, 0.0066), heavy: 0.05, scowl: 0.008, open: 0.78, gaunt: 0.34, age: 0.0, rouge: 0.10, carved: 0.40, folds: 0.15 } }
 
-priv fn gu_hairline(q: scene.V3) -> f32 {
+fn gu_hairline(q: scene.V3) -> f32 {
     let front = 0.084 - 0.95 * hi(0.070 - q.x, 0.0) - 0.10 * q.z
     let line = mix(front, -0.400, step(-0.004, -0.030, q.x))
     (line - q.y) * 0.45
@@ -64,7 +64,7 @@ fn gu_gaze(lids: bool) -> Raw {
 }
 
 /// The head's parts are sculpted round its own centre.
-priv fn gu_on_head(move m: Raw) -> Raw {
+fn gu_on_head(move m: Raw) -> Raw {
     m.place(scene.Mat.at(GU_HEAD).scale(GU_SIZE.x, GU_SIZE.y, GU_SIZE.z))
     m.weigh({ s =>
         let w = s.p.sub(GU_HEAD)

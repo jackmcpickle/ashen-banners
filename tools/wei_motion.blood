@@ -44,8 +44,8 @@ pub fn Drill.new() -> Drill {
 
 pub fn Drill.frame(mut d: Drill, i: u64) -> [scene.Mat; 60] {
     let t = i.to_f32() * sim.DT
-    let build = scene.Build { hand: SCALE / 1.42 }
-    let bones = stance(t).solve_as(build)
+    let build = drill_build(0)
+    let bones = stance(t).solve_grip(build, true)
     let breeze = std.f32.sin(t * sim.TAU / 6.0)
     let wind = scene.v3(-0.95 - 0.65 * breeze, 0.0, 0.48 + 0.22 * breeze)
     d.swing.t = t
@@ -79,7 +79,7 @@ test "both palms stay on the shaft and the tassel stays on the socket" {
             let hand = arm + 3
             let side: f32 = if arm == scene.B_ARM_R { 1.0 } else { -1.0 }
             let at = if arm == scene.B_ARM_R { HOLD.x } else { HOLD.y }
-            let palm = scene.first_place(hand).point(scene.v3(0.0, -0.094, -0.014 * side).mul(SCALE))
+            let palm = scene.first_place(hand).point(scene.v3(0.0, -0.094, -0.014 * side).mul(SCALE * hand_scale(0)))
             let miss = b[hand].point(palm).sub(tool.point(scene.v3(at, 0.0, 0.0)))
             assert miss.length() < 0.001
         }

@@ -10,28 +10,27 @@ uniform mat4 bones[60];
 out vec3 rest;
 uniform mat4 vp;
 uniform int material;
-uniform float time;
 out vec2 uv;
 out vec3 p,n,tint,coat;
+out float glow;
 void main(){
     p=position;
     rest=position;
     n=normal;
-    if(material==0 || material==10){
+    if(material<6 || material>=10){
         ivec4 b=ivec4(indices);
         mat4 skin=bones[b.x]*weights.x+bones[b.y]*weights.y+
                   bones[b.z]*weights.z+bones[b.w]*weights.w;
         p=(skin*vec4(position,1.)).xyz;
         n=mat3(skin)*normal;
         // Conform the soles to the bridge without bending equipment.
-        float arch=.51*(cos(p.x*3.141593/10.6)-cos(-5.*3.141593/10.6));
+        float stand=float(material%10/2)*5.-5.;
+        float arch=.51*(cos(p.x*3.141593/10.6)-cos(stand*3.141593/10.6));
         p.y+=arch*(1.-smoothstep(.12,.50,position.y));
-    } else if(material<6){
-        float chest=smoothstep(1.35,2.5,p.y);
-        p.y+=chest*.008*sin(time*2.1+float(material%10));
     }
     uv=tex;
     tint=color;
-    coat=finish;
+    glow=material<6?max(0.,finish.z-1.):0.;
+    coat=vec3(finish.xy,min(finish.z,1.));
     gl_Position=vp*vec4(p,1.);
 }

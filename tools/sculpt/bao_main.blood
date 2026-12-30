@@ -4,7 +4,7 @@ namespace tools.sculpt
 const BAO_PARTS: u64 = 32
 
 /// The head's parts are sculpted round its own centre.
-priv fn bao_on_head(move m: Raw) -> Raw {
+fn bao_on_head(move m: Raw) -> Raw {
     m.place(scene.Mat.at(BAO_HEAD).scale(BAO_SIZE, BAO_SIZE, BAO_SIZE))
     m.weigh({ s =>
         let q = s.p.sub(BAO_HEAD).mul(1.0 / BAO_SIZE)
@@ -24,7 +24,7 @@ fn bao_raw(k: u64) -> Raw {
     let f = bao_face()
     let weapon = scene.BAO.place(scene.B_WEAPON)
     match k {
-        0 => bao_half(bao_on_head(bao_visage()), 0.0020)
+        0 => bao_half(bao_on_head(bao_visage(f)), 0.0020)
         1 => bao_on_head(whites(SOCKET))
         31 | 32 => {
             let m = bao_on_head(if k == 31 { irises(SOCKET, f.iris) } else { lid_caps(SOCKET, f.skin, f.hair) })
@@ -38,7 +38,7 @@ fn bao_raw(k: u64) -> Raw {
         }
         4 => bao_half(bao_on_head(bao_beard()), 0.0025)
         5 => bao_braid_part()
-        6 => bao_half(bao_body(), 0.0046)
+        6 => bao_half(bao_body(false), 0.0046)
         7 => {
             let m = bao_fist()
             m.pair()

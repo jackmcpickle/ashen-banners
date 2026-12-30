@@ -78,6 +78,8 @@ pub struct Raw {
     backs: bool = false
     /// How much higher the numbers of the mirror image's spring bones are.
     swap: u64 = 0
+    /// Skin for the close camera: all of it stays, even what hair hangs over in the poses given.
+    whole: bool = false
 }
 
 pub fn Raw.new() -> Raw { Raw { spot: [], coat: [], skin: [], tri: [], norm: [] } }

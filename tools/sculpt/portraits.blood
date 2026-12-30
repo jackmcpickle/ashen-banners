@@ -1,0 +1,105 @@
+namespace tools.sculpt
+
+/// Work in the wrist frame before thinning, so the texture baker sees the
+/// shorter joints too. Leave the hidden forearm inside its bracer untouched.
+fn portrait_hand(mut m: Raw, id: u64, left: bool) {
+    let at = scene.hero_build(id).place(if left { scene.B_ARM_L + 3 } else { scene.B_ARM_R + 3 })
+    let back = at.back()
+    let scale = tools.warden.hand_scale(id)
+    let width = scale * 1.08
+    // The fist is solid where a shaft would pass. In an empty hand that has to look like the dark inside it.
+    let life = scene.hero_build(id).hand * 1.42
+    // The left hands made on their own are open ones, and have a palm there.
+    for i in 0..(if left { 0 } else { m.spot.len() }) {
+        let q = back.point(m.spot[i].p).mul(1.0 / life)
+        let core = v(0.0, q.y - GRIP.y, q.z - GRIP.z).length()
+        m.coat[i].col = m.coat[i].col.mul(1.0 - 0.90 * step(SHAFT * 1.12, SHAFT * 0.96, core) * step(0.060, 0.050, ab(q.x)))
+    }
+    for s in mut m.spot {
+        let q = back.point(s.p)
+        let blend_in = step(0.016, -0.035, q.y)
+        // Little and ring fingers curl sooner than the middle finger.
+        let tip = step(-0.087, -0.141, q.y) * step(0.008, -0.043, q.x)
+        let x = mix(1.0, width, blend_in)
+        let y = mix(1.0, scale * (1.0 - 0.075 * tip), blend_in)
+        let z = mix(1.0, scale, blend_in)
+        s.p = at.point(v(q.x * x, q.y * y, q.z * z))
+        let n = back.dir(s.n)
+        s.n = at.dir(v(n.x / x, n.y / y, n.z / z)).norm()
+    }
+    m.care = 3.6
+    m.fine = 3.2
+}
+
+/// A face for the close camera: finer, and lit by the scene rather than by its paint. Its brows are hairs.
+priv fn portrait_face(id: u64) -> Raw {
+    match id {
+        1 => {
+            let m = luo_face(true)
+            m.rooted(LUO_INK, { q => luo_hairline(q) })
+            luo_on_head(move m)
+        }
+        2 => bao_on_head(bao_visage(Face { portrait: true, carved: 0.36, scowl: 0.009, open: 0.92, ..bao_face() }))
+        3 => shen_on_head(shen_visage(Face { portrait: true, carved: 0.34, scowl: 0.007, open: 0.86, ..shen_face() }))
+        4 => han_face(true)
+        _ => {
+            let f = Face { portrait: true, carved: 0.22, scowl: 0.004, open: 0.92, lips: v(0.250, 0.105, 0.090), ..gu_face() }
+            let m = face(f)
+            m.rooted(f.hair, { q => gu_hairline(q) })
+            gu_on_head(move m)
+        }
+    }
+}
+/// The solid brows, which the close camera does without.
+priv fn solid_brow(id: u64) -> u64 { [3u64, 2, 3, 3, 2, 2][id] }
+
+/// The part that is a blade, whose edge the match's grid is too coarse for.
+priv fn blade(id: u64) -> u64 { [99u64, 26, 99, 99, 99, 22][id] }
+priv fn portrait_blade(id: u64) -> Raw {
+    let m = if id == 1 { luo_blade(true) } else { gu_scythe_blade(true) }
+    if id == 1 { m.pair() } else { m.place(scene.first_place(scene.B_WEAPON)) }
+    // Enough triangles to keep the edge a clean line.
+    m.care = 3.0
+    m.fine = 2.6
+    move m
+}
+
+priv fn portrait_part(id: u64, k: u64) -> Raw {
+    let m = if k == 0 { portrait_face(id) } else if id == 2 && k == 6 { bao_body(true) } else if k == blade(id) { portrait_blade(id) } else { match id { 1 => luo_piece(k), 2 => bao_raw(k), 3 => shen_raw(k), 4 => han_raw(k), _ => gu_part(k) } }
+    if k < 4 { m.care *= 1.7 }
+    m.whole = k == 0
+    if id == 5 && k == 22 {
+        // Dark steel with a violet cast. The match paints it brighter, to be read from far off.
+        for c in mut m.coat { c.col = v(c.col.x + c.col.y + c.col.z, c.col.x + c.col.y + c.col.z, c.col.x + c.col.y + c.col.z).mul(0.26).mix(c.col, 0.34) }
+    }
+    let hand: u64 = [16u64, 13, 7, 17, 12, 11][id]
+    if k == hand || ((id == 3 || id == 5) && k == hand + 1) { portrait_hand(mut m, id, k != hand) }
+    if id == 1 && (k == 26 || k == 27) {
+        // Her swords are bound directly to the hands, including the mirrored one.
+        let offset = luo_place(scene.B_ARM_R + 3).dir(GRIP.mul(LUO_HAND * (tools.warden.hand_scale(id) - 1.0)))
+        m.place(scene.Mat.at(offset))
+    }
+    move m
+}
+
+fn portrait_bake(id: u64, path: str) needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio } fails { std.sys.IoError } {
+    let count = [0u64, LUO_PARTS, BAO_PARTS + 1, SHEN_PARTS + 1, HAN_PARTS, GU_PARTS][id]
+    let which: Vec<u64> = [k for k in 0..count if k != solid_brow(id) && (id != 3 || k != 34)]
+    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(portrait_part(id, k), 1.0) })
+    let eyes = [scene.WEI_EYES, scene.LUO_EYES, scene.BAO_EYES, scene.SHEN_EYES, scene.HAN_EYES, scene.GU_EYES][id]
+    let name = ["wei", "luo", "bao", "shen", "han", "gu"][id]
+    // What the drill shows, and the eyes turned and shut.
+    let poses = tools.warden.show_poses(id)
+    for pose in eye_poses(eyes) { poses.push(pose.clone()) }
+    let a = dress(name, pieces, poses, Plan { counts: [105000, 0, 0, 0] }, 2048)?
+    std.sys.Fs.write(path, pack(a))?
+}
+
+namespace tools.sculpt.portraits
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        tools.sculpt.portrait_bake(std.num.parse_u64(args[0])?, args[1])?
+    }
+}

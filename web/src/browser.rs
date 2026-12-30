@@ -9,6 +9,14 @@ use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent};
 
 const QUAD: &str = include_str!("quad.vert");
 const MESH: &str = include_str!("mesh.vert");
+/// The side of each champion's tile in the moving shadow map.
+const SHADOW: i32 = 1280;
+/// The closer looks at a champion that keys 8 and 9 give.
+#[derive(Clone, Copy)]
+enum View {
+    Face,
+    Full,
+}
 pub fn start() {
     console_error_panic_hook::set_once();
     let win = web_sys::window().unwrap();
@@ -29,25 +37,32 @@ pub fn start() {
         return;
     }
     let g = Context::from_webgl2_context(ctx);
-    let stage = Stage::load(&g);
+    let mut stage = Stage::load(&g);
     let bake = program(&g, MESH, include_str!("sun.frag"));
     let shadow = program(&g, MESH, "#version 300 es\nvoid main(){}");
     let gather = program(&g, QUAD, include_str!("gather.frag"));
     let lit = program(&g, MESH, include_str!("lit.frag"));
+    let hair = program(&g, include_str!("hair.vert"), include_str!("lit.frag"));
     let sky = program(&g, QUAD, include_str!("sky.frag"));
     let finish = program(&g, QUAD, include_str!("film.frag"));
     let sun = Target::new(&g, 3072, 3072, Surface::Sun);
-    let moving = Target::new(&g, 1536, 1536, Surface::Depth);
+    let moving = Target::new(&g, SHADOW * 3, SHADOW * 2, Surface::Depth);
     let probes = Target::new(&g, 128, 48 * 32, Surface::Hdr);
     let dir = Vec3::new(-0.68, 0.62, 0.52).normalize();
     let light = Mat4::orthographic_rh_gl(-14., 14., -14., 14., 1., 61.)
         * Mat4::look_at_rh(dir * 31., Vec3::ZERO, Vec3::Y);
-    let centre = Vec3::new(-5., 1.65, -1.54);
-    let moving_light = Mat4::orthographic_rh_gl(-2.25, 2.25, -2.25, 2.25, 0.1, 12.1)
-        * Mat4::look_at_rh(centre + dir * 6., centre, Vec3::Y);
+    let moving_light: Vec<Mat4> = (0..HEROES)
+        .map(|id| {
+            let centre = Vec3::new(
+                (id / 2) as f32 * 5. - 5.,
+                if id / 2 == 1 { 2.1 } else { 1.65 },
+                if id.is_multiple_of(2) { -1.54 } else { 1.54 },
+            );
+            Mat4::orthographic_rh_gl(-2.25, 2.25, -2.25, 2.25, 0.1, 12.1)
+                * Mat4::look_at_rh(centre + dir * 6., centre, Vec3::Y)
+        })
+        .collect();
     unsafe {
-        g.use_program(Some(shadow));
-        matrix(&g, shadow, "vp", moving_light);
         sun.begin(&g);
         g.enable(glow::DEPTH_TEST);
         g.use_program(Some(bake));
@@ -63,9 +78,13 @@ pub fn start() {
         matrix(&g, gather, "inverseLight", light.inverse());
         g.draw_arrays(glow::TRIANGLES, 0, 3);
         bind(&g, 5, probes.color.unwrap());
-        g.use_program(Some(lit));
-        matrix(&g, lit, "light", light);
-        matrix(&g, lit, "movingLight", moving_light);
+        for p in [lit, hair] {
+            g.use_program(Some(p));
+            matrix(&g, p, "light", light);
+            for (id, m) in moving_light.iter().enumerate() {
+                matrix(&g, p, &format!("movingLight[{id}]"), *m);
+            }
+        }
         bind(&g, 8, moving.depth);
     }
     let input = Rc::new(RefCell::new(Camera::default()));
@@ -77,33 +96,34 @@ pub fn start() {
                 name,
                 t.parse::<f32>()
                     .ok()
-                    .filter(|t| (0.0..stage.motion.duration()).contains(t)),
+                    .filter(|t| (0.0..stage.motion[0].duration()).contains(t)),
             )
         });
     input.borrow_mut().paused = instant.is_some();
-    if let Some(index) = [
-        "#wei",
-        "#luo",
-        "#bao",
-        "#shen",
-        "#han",
-        "#gu",
-        "#bridge",
-        "#portrait",
-        "#drill",
-    ]
-    .iter()
-    .position(|name| *name == hash)
-    {
+    let names = ["#wei", "#luo", "#bao", "#shen", "#han", "#gu", "#bridge"];
+    let (name, close) = match hash {
+        "#portrait" => ("#wei", Some(View::Face)),
+        "#drill" => ("#wei", Some(View::Full)),
+        _ => match hash.split_once('-') {
+            Some((name, "face")) => (name, Some(View::Face)),
+            Some((name, "full")) => (name, Some(View::Full)),
+            _ => (hash, None),
+        },
+    };
+    let mut wanted = None;
+    if let Some(index) = names.iter().position(|n| *n == name) {
         input.borrow_mut().focus(index);
+        wanted = close.filter(|_| index < HEROES);
         let _ = doc
             .get_element_by_id("help")
             .unwrap()
             .class_list()
             .add_1("hidden");
     }
+    let wanted = Rc::new(std::cell::Cell::new(wanted));
     for name in ["keydown", "keyup"] {
         let input = input.clone();
+        let wanted = wanted.clone();
         let help = doc.get_element_by_id("help").unwrap();
         let cb = Closure::<dyn Fn(KeyboardEvent)>::new(move |e: KeyboardEvent| {
             let mut cam = input.borrow_mut();
@@ -129,7 +149,14 @@ pub fn start() {
                 .and_then(|s| s.parse::<usize>().ok())
                 .filter(|n| (1..=9).contains(n))
             {
-                cam.focus(i - 1);
+                match i {
+                    8 => wanted.set(Some(View::Face)),
+                    9 => wanted.set(Some(View::Full)),
+                    _ => {
+                        wanted.set(None);
+                        cam.focus(i - 1);
+                    }
+                }
             }
             cam.keys.insert(key);
         });
@@ -151,8 +178,10 @@ pub fn start() {
     canvas.set_onclick(Some(click.as_ref().unchecked_ref()));
     click.forget();
     let mouse = input.clone();
+    let following = wanted.clone();
     let motion = Closure::<dyn Fn(MouseEvent)>::new(move |e: MouseEvent| {
         if doc.pointer_lock_element().is_some() || e.buttons() == 1 {
+            following.set(None);
             let mut cam = mouse.borrow_mut();
             cam.yaw += e.movement_x() as f32 * 0.002;
             cam.pitch = (cam.pitch - e.movement_y() as f32 * 0.002).clamp(-1.52, 1.52);
@@ -160,11 +189,13 @@ pub fn start() {
     });
     canvas.set_onmousemove(Some(motion.as_ref().unchecked_ref()));
     motion.forget();
-    status.set_text_content(Some("Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  8 portrait  ·  9 drill  ·  Space pause  ·  C crouch  ·  G bounce light  ·  H hide  ·  Esc release"));
+    status.set_text_content(Some("Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  8 face  ·  9 full figure  ·  Space pause  ·  C crouch  ·  G bounce light  ·  H hide  ·  Esc release"));
     let mut hdr = None::<Target>;
     let mut prev = 0.;
     let mut seconds = instant.unwrap_or(0.);
     let mut dirty = true;
+    // Frames in which something moved.
+    let mut shown = 0_usize;
     let mut exposure = 1.;
     let frame = Rc::new(RefCell::new(None::<Closure<dyn FnMut(f64)>>));
     let next = frame.clone();
@@ -173,6 +204,18 @@ pub fn start() {
         let dt = ((ms - prev) as f32 * 0.001).clamp(0., 0.05);
         prev = ms;
         let mut cam = input.borrow_mut();
+        // Follow the champion until the visitor walks or looks away.
+        if cam.moving() {
+            wanted.set(None);
+        }
+        if let Some(view) = wanted.get() {
+            let hero = cam.hero;
+            let (target, gap, fov) = match view {
+                View::Face => (stage.face(hero), 0.98, 0.48),
+                View::Full => (stage.middle(hero), 2.3, 1.0),
+            };
+            cam.frame(hero, target, gap, fov);
+        }
         let (eye, look) = cam.step(dt);
         let scale = win
             .device_pixel_ratio()
@@ -185,33 +228,37 @@ pub fn start() {
             if let Some(t) = hdr.take() {
                 t.delete(&g);
             }
-            hdr = Some(Target::new(&g, w, h, Surface::Hdr));
+            hdr = Some(Target::new(&g, w, h, Surface::Screen));
         }
         let target = hdr.as_ref().unwrap();
         if !cam.paused {
-            seconds = (seconds + dt) % stage.motion.duration();
+            seconds = (seconds + dt) % stage.motion[0].duration();
             dirty = true;
         }
         if dirty {
-            let pose = stage.motion.sample(seconds);
-            for p in [lit, shadow] {
-                g.use_program(Some(p));
-                g.uniform_matrix_4_f32_slice(
-                    g.get_uniform_location(p, "bones[0]").as_ref(),
-                    false,
-                    &pose,
-                );
+            for id in 0..HEROES {
+                stage.poses[id] = stage.motion[id].sample(seconds);
             }
-            moving.begin(&g);
             g.enable(glow::DEPTH_TEST);
-            stage.render(&g, shadow, Pass::Moving);
+            g.use_program(Some(shadow));
+            for (id, m) in moving_light.iter().enumerate() {
+                // Far off, a shadow a few frames old looks the same. Two of those are drawn in each frame at most.
+                let far = eye.distance(stage.crown(id)) > 4.5;
+                if far && !cam.paused && shown > 4 && !(shown + id).is_multiple_of(3) {
+                    continue;
+                }
+                moving.tile(&g, id as i32, SHADOW);
+                matrix(&g, shadow, "vp", *m);
+                stage.render(&g, shadow, Pass::Moving(id));
+            }
             g.disable(glow::DEPTH_TEST);
+            shown += 1;
             dirty = false;
         }
         target.begin(&g);
         let vp = Mat4::perspective_rh_gl(cam.fov, w as f32 / h as f32, 0.032, 240.)
             * Mat4::look_to_rh(eye, look, Vec3::Y);
-        for p in [sky, lit] {
+        for p in [sky, lit, hair] {
             g.use_program(Some(p));
             g.uniform_3_f32_slice(g.get_uniform_location(p, "eye").as_ref(), &eye.to_array());
             g.uniform_1_f32(
@@ -228,10 +275,25 @@ pub fn start() {
                     if cam.gi { 1. } else { 0. },
                 );
                 g.enable(glow::DEPTH_TEST);
-                stage.render(&g, p, Pass::Lit);
+                let pixel = 2. * (cam.fov * 0.5).tan() / h as f32;
+                g.uniform_3_f32_slice(
+                    g.get_uniform_location(p, "lamp").as_ref(),
+                    &stage.lamp().to_array(),
+                );
+                g.uniform_2_f32(g.get_uniform_location(p, "pixel").as_ref(), pixel, pixel);
+                stage.render(
+                    &g,
+                    p,
+                    if p == hair {
+                        Pass::Hair(eye)
+                    } else {
+                        Pass::Lit
+                    },
+                );
                 g.disable(glow::DEPTH_TEST);
             }
         }
+        target.resolve(&g);
         g.bind_framebuffer(glow::FRAMEBUFFER, None);
         g.use_program(Some(finish));
         bind(&g, 6, target.color.unwrap());

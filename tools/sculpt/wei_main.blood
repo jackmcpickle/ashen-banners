@@ -71,7 +71,7 @@ fn wei_part(k: u64, portrait: bool) -> Raw {
         19 => half_of(wei_trousers(), 0.0044)
         20 => both(wei_boot())
         21 => glaive_shaft(if portrait { tools.warden.SCALE } else { HAND })
-        22 => glaive_blade()
+        22 => glaive_blade(portrait)
         23 => glaive_socket()
         24 => near_only(glaive_tassel())
         34 | 35 => {
@@ -102,9 +102,13 @@ fn wei_part(k: u64, portrait: bool) -> Raw {
 fn wei_raw(k: u64, portrait: bool) -> Raw {
     let m = wei_part(k, portrait)
     if portrait && k < 6 { m.care *= 1.8 }
+    m.whole = portrait && k == 0
+    if portrait && k == 22 {
+        m.care = 2.8
+        m.fine = 2.2
+    }
     if portrait && k == 16 {
-        m.care = 3.2
-        m.fine = 3.5
+        portrait_hand(mut m, 0, false)
     }
     if k >= 21 && k <= 24 { m.place(scene.first_place(scene.B_WEAPON)) }
     move m

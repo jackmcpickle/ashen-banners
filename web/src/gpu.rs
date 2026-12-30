@@ -1,18 +1,35 @@
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use glow::*;
+/// Materials 0 to 5 are the champions and this many more is their loose hair.
 const FIBRES: i32 = 10;
+pub const HEROES: usize = 6;
+const HEAD: usize = 4;
 pub struct Draw {
     vao: VertexArray,
     count: i32,
     material: i32,
+    /// How many hairs, where this is hair.
+    strands: i32,
+}
+impl Draw {
+    /// Which champion this belongs to.
+    fn hero(&self) -> Option<usize> {
+        (self.material < 6 || self.material >= FIBRES).then_some((self.material % FIBRES) as usize)
+    }
 }
 pub enum Pass {
     Static,
-    Moving,
+    Moving(usize),
     Lit,
+    /// Every champion's hair, as seen from a place.
+    Hair(Vec3),
 }
 pub struct Stage {
-    pub motion: crate::motion::Motion,
+    pub motion: Vec<crate::motion::Motion>,
+    /// The bones of each champion at the moment shown.
+    pub poses: Vec<[f32; 960]>,
+    /// The lantern's middle before anything moves.
+    lamp: Vec3,
     draws: Vec<Draw>,
     maps: Vec<Texture>,
 }
@@ -69,22 +86,75 @@ fn map(g: &Context, data: &mut &[u8], normal: bool) -> Texture {
         tex
     }
 }
+/// The mean place of the vertices that give light: their gloss is past 1.
+fn glowing_middle(vertices: &[u8], stride: usize) -> Vec3 {
+    let float = |v: &[u8], at: usize| f32::from_le_bytes(v[at..at + 4].try_into().unwrap());
+    let (mut sum, mut n) = (Vec3::ZERO, 0.);
+    for v in vertices.chunks_exact(stride) {
+        if float(v, 52) > 1. {
+            sum += Vec3::new(float(v, 0), float(v, 4), float(v, 8));
+            n += 1.;
+        }
+    }
+    sum / f32::max(n, 1.)
+}
+/// One record per hair. The vertex shader makes each a ribbon of five rows.
+fn hair(g: &Context, data: &mut &[u8], material: i32, strands: i32) -> Draw {
+    const STRIDE: i32 = 64;
+    unsafe {
+        let vao = g.create_vertex_array().unwrap();
+        g.bind_vertex_array(Some(vao));
+        let buffer = g.create_buffer().unwrap();
+        g.bind_buffer(ARRAY_BUFFER, Some(buffer));
+        let bytes = take(data, (strands * STRIDE) as usize);
+        g.buffer_data_u8_slice(
+            ARRAY_BUFFER,
+            &crate::hair::scattered(bytes, STRIDE as usize),
+            STATIC_DRAW,
+        );
+        for (slot, n, kind, unit, offset) in [
+            (0, 3, FLOAT, false, 0),
+            (1, 3, FLOAT, false, 12),
+            (3, 3, FLOAT, false, 24),
+            (7, 4, FLOAT, false, 36),
+            (8, 4, UNSIGNED_BYTE, true, 52),
+            (5, 4, UNSIGNED_BYTE, false, 56),
+            (6, 4, UNSIGNED_BYTE, true, 60),
+        ] {
+            g.enable_vertex_attrib_array(slot);
+            g.vertex_attrib_pointer_f32(slot, n, kind, unit, STRIDE, offset);
+            g.vertex_attrib_divisor(slot, 1);
+        }
+        Draw {
+            vao,
+            count: 10,
+            material,
+            strands,
+        }
+    }
+}
 impl Stage {
     pub fn load(g: &Context) -> Self {
         unsafe {
             let mut data = &include_bytes!("../../build/ford.bin")[..];
-            let motion = crate::motion::Motion::read(&mut data);
+            let motion: Vec<_> = (0..HEROES)
+                .map(|_| crate::motion::Motion::read(&mut data))
+                .collect();
+            let mut lamp = Vec3::ZERO;
             let mut maps = vec![];
             let mut draws = vec![];
             while !data.is_empty() {
                 let material = word(&mut data);
                 let vertices = word(&mut data);
-                let stride = if matches!(material, 0 | FIBRES) {
-                    64
-                } else {
-                    56
-                };
+                let stride = if material < 6 { 64 } else { 56 };
                 let count = word(&mut data);
+                if material == 5 {
+                    lamp = glowing_middle(&data[..(vertices * stride) as usize], stride as usize);
+                }
+                if material >= FIBRES {
+                    draws.push(hair(g, &mut data, material, vertices));
+                    continue;
+                }
                 let vao = g.create_vertex_array().unwrap();
                 g.bind_vertex_array(Some(vao));
                 for (target, n) in [
@@ -119,6 +189,7 @@ impl Stage {
                     vao,
                     count,
                     material,
+                    strands: 0,
                 });
                 if material < 6 {
                     for _ in 0..if material == 5 { 4 } else { 1 } {
@@ -129,40 +200,92 @@ impl Stage {
             }
             g.bind_vertex_array(None);
             // Blend the tapered strands after all opaque surfaces have written depth.
-            draws.sort_by_key(|draw| draw.material == FIBRES);
+            draws.sort_by_key(|draw| draw.material >= FIBRES);
+            let poses = motion.iter().map(|m| m.sample(0.)).collect();
             Self {
                 maps,
                 draws,
                 motion,
+                poses,
+                lamp,
             }
         }
+    }
+    /// Where a champion's face is now.
+    pub fn face(&self, id: usize) -> Vec3 {
+        /// The same table as in lit.frag, moved forward to the bridge of the nose.
+        const AT: [[f32; 3]; HEROES] = [
+            [0.10, 1.765, 0.],
+            [0.10, 1.760, 0.],
+            [0.17, 1.800, 0.],
+            [0.10, 1.795, 0.],
+            [0.10, 1.765, 0.],
+            [0.10, 1.782, 0.],
+        ];
+        self.carried(id, HEAD, Vec3::from(AT[id]))
+    }
+    /// Where a bone has taken a place of the first pose.
+    fn carried(&self, id: usize, bone: usize, at: Vec3) -> Vec3 {
+        Mat4::from_cols_slice(&self.poses[id][bone * 16..][..16]).transform_point3(at)
+    }
+    pub fn crown(&self, id: usize) -> Vec3 {
+        self.carried(id, HEAD, Vec3::new(0., 1.8, 0.))
+    }
+    /// The middle of Gu Moran's lantern.
+    pub fn lamp(&self) -> Vec3 {
+        const LANTERN: usize = 53;
+        self.carried(5, LANTERN, self.lamp)
+    }
+    /// The middle of a standing figure.
+    pub fn middle(&self, id: usize) -> Vec3 {
+        let x = (id / 2) as f32 * 5. - 5.;
+        let deck = 0.045 + 0.51 * (1. + (x * std::f32::consts::PI / 10.6).cos());
+        Vec3::new(
+            x,
+            deck + 1.12,
+            if id.is_multiple_of(2) { -1.54 } else { 1.54 },
+        )
     }
     pub fn render(&self, g: &Context, p: Program, pass: Pass) {
         unsafe {
             let loc = g.get_uniform_location(p, "material");
+            let bones = g.get_uniform_location(p, "bones[0]");
+            let thick = g.get_uniform_location(p, "thick");
             for d in &self.draws {
                 if match pass {
-                    Pass::Static => matches!(d.material, 0 | FIBRES),
-                    Pass::Moving => d.material != 0,
-                    Pass::Lit => false,
+                    Pass::Static => d.hero().is_some(),
+                    Pass::Moving(id) => d.material != id as i32,
+                    Pass::Lit => d.strands > 0,
+                    Pass::Hair(_) => d.strands == 0,
                 } {
                     continue;
                 }
-                if d.material < 8 || d.material == 9 {
-                    let atlas = if d.material == 9 { 8 } else { d.material };
+                if let Some(id) = d.hero() {
+                    g.uniform_matrix_4_f32_slice(bones.as_ref(), false, &self.poses[id]);
+                }
+                if d.material < FIBRES {
+                    // The kit and the rocks share one stone.
+                    let atlas = d.material.min(8);
                     for i in 0..2 {
                         bind(g, i, self.maps[(atlas * 2 + i as i32) as usize]);
                     }
                 }
-                if d.material == FIBRES {
+                if d.material >= FIBRES {
                     g.enable(BLEND);
                     g.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
                     g.depth_mask(false);
                 }
                 g.uniform_1_i32(loc.as_ref(), d.material);
                 g.bind_vertex_array(Some(d.vao));
-                g.draw_elements(TRIANGLES, d.count, UNSIGNED_INT, 0);
-                if d.material == FIBRES {
+                if let (Pass::Hair(eye), Some(id)) = (&pass, d.hero()) {
+                    let share = crate::hair::share(eye.distance(self.crown(id)));
+                    g.uniform_1_f32(thick.as_ref(), share.powf(-0.6));
+                    let n = (d.strands as f32 * share) as i32;
+                    g.draw_arrays_instanced(TRIANGLE_STRIP, 0, d.count, n);
+                } else {
+                    g.draw_elements(TRIANGLES, d.count, UNSIGNED_INT, 0);
+                }
+                if d.material >= FIBRES {
                     g.disable(BLEND);
                     g.depth_mask(true);
                 }
@@ -225,9 +348,18 @@ pub enum Surface {
     Sun,
     Depth,
     Hdr,
+    /// The visitor's view: floating point and four samples a pixel.
+    Screen,
+}
+/// The multisampled buffers a picture is drawn into before it is resolved.
+struct Samples {
+    f: Framebuffer,
+    color: Renderbuffer,
+    depth: Renderbuffer,
 }
 pub struct Target {
     f: Framebuffer,
+    samples: Option<Samples>,
     pub color: Option<Texture>,
     pub depth: Texture,
     pub normal: Option<Texture>,
@@ -284,8 +416,27 @@ impl Target {
                 g.check_framebuffer_status(FRAMEBUFFER),
                 FRAMEBUFFER_COMPLETE
             );
+            let samples = matches!(surface, Surface::Screen).then(|| {
+                let f = g.create_framebuffer().unwrap();
+                g.bind_framebuffer(FRAMEBUFFER, Some(f));
+                let attach = |slot, format| {
+                    let b = g.create_renderbuffer().unwrap();
+                    g.bind_renderbuffer(RENDERBUFFER, Some(b));
+                    g.renderbuffer_storage_multisample(RENDERBUFFER, 4, format, w, h);
+                    g.framebuffer_renderbuffer(FRAMEBUFFER, slot, RENDERBUFFER, Some(b));
+                    b
+                };
+                let color = attach(COLOR_ATTACHMENT0, RGBA16F);
+                let depth = attach(DEPTH_ATTACHMENT, DEPTH_COMPONENT24);
+                assert_eq!(
+                    g.check_framebuffer_status(FRAMEBUFFER),
+                    FRAMEBUFFER_COMPLETE
+                );
+                Samples { f, color, depth }
+            });
             Self {
                 f,
+                samples,
                 color,
                 depth,
                 normal,
@@ -296,14 +447,44 @@ impl Target {
     }
     pub fn begin(&self, g: &Context) {
         unsafe {
-            g.bind_framebuffer(FRAMEBUFFER, Some(self.f));
+            let f = self.samples.as_ref().map_or(self.f, |s| s.f);
+            g.bind_framebuffer(FRAMEBUFFER, Some(f));
             g.viewport(0, 0, self.w, self.h);
             g.clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT);
+        }
+    }
+    /// Averages the samples into the textures that the lens reads.
+    pub fn resolve(&self, g: &Context) {
+        let Some(s) = &self.samples else { return };
+        unsafe {
+            g.bind_framebuffer(READ_FRAMEBUFFER, Some(s.f));
+            g.bind_framebuffer(DRAW_FRAMEBUFFER, Some(self.f));
+            for part in [COLOR_BUFFER_BIT, DEPTH_BUFFER_BIT] {
+                g.blit_framebuffer(0, 0, self.w, self.h, 0, 0, self.w, self.h, part, NEAREST);
+            }
+        }
+    }
+    /// Clears one tile of a target and draws into it. The others keep what they hold.
+    pub fn tile(&self, g: &Context, i: i32, size: i32) {
+        let across = self.w / size;
+        let (x, y) = (i % across * size, i / across * size);
+        unsafe {
+            g.bind_framebuffer(FRAMEBUFFER, Some(self.f));
+            g.viewport(x, y, size, size);
+            g.enable(SCISSOR_TEST);
+            g.scissor(x, y, size, size);
+            g.clear(DEPTH_BUFFER_BIT);
+            g.disable(SCISSOR_TEST);
         }
     }
     pub fn delete(self, g: &Context) {
         unsafe {
             g.delete_framebuffer(self.f);
+            if let Some(s) = self.samples {
+                g.delete_framebuffer(s.f);
+                g.delete_renderbuffer(s.color);
+                g.delete_renderbuffer(s.depth);
+            }
             if let Some(t) = self.color {
                 g.delete_texture(t);
             }

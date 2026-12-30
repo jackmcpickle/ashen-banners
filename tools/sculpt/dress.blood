@@ -61,7 +61,7 @@ priv fn budget(parts: [(u64, Vec<Fold>, f32, u64)], count: u64) -> f32 {
 priv fn thinned(p: Piece, err: f32, crumb: f32, level: u64) -> Raw {
     if err < 0.0 { return Raw { twin: p.full.twin, backs: p.full.backs, sheet: p.full.sheet, last: p.full.last, ..Raw.new() } }
     let map = gather(p.full.spot.len(), p.folds, lo(err / care_at(p.full, level), RAGS))
-    let out = Raw { spot: [], coat: [], skin: [], tri: [], norm: [], care: ab(p.full.care), afar: p.full.afar, last: p.full.last, fine: p.full.fine, sheet: p.full.sheet, twin: p.full.twin, swap: p.full.swap, backs: p.full.backs, puff: p.full.puff }
+    let out = Raw { spot: [], coat: [], skin: [], tri: [], norm: [], care: ab(p.full.care), afar: p.full.afar, last: p.full.last, fine: p.full.fine, sheet: p.full.sheet, twin: p.full.twin, swap: p.full.swap, backs: p.full.backs, puff: p.full.puff, whole: p.full.whole }
     let name = Vec.filled<u32>(map.len(), NONE)
     for t in 0..std.num.min(p.full.decor, p.full.tri.len() / 3) {
         if p.full.sheet.x > 0.0 && !front_of(p.full, t) { continue }
@@ -257,7 +257,7 @@ priv fn whittle(pieces: [Piece], level: u64, count: u64, poses: [Vec<scene.Mat>]
                 let at = from[k]
                 let n = m.tri.len() / 3
                 let tri: Vec<u32> = []
-                let mine: Vec<bool> = [m.sheet.x > 0.0 || seen[at + t] || (m.twin && seen[at + n + t]) for t in 0..n]
+                let mine: Vec<bool> = [m.whole || m.sheet.x > 0.0 || seen[at + t] || (m.twin && seen[at + n + t]) for t in 0..n]
                 let keep = kept(m, mine)
                 for t in 0..n { if keep[t] { for e in 0..3u64 { tri.push(m.tri[t * 3 + e]) } } }
                 total += tri.len() / 3 * copies(m)

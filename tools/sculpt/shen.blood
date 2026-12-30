@@ -55,8 +55,7 @@ priv fn shen_hairline(q: scene.V3) -> f32 {
 }
 
 /// His face, with his white hair growing out of it.
-fn shen_visage() -> Raw {
-    let k = shen_face()
+fn shen_visage(k: Face) -> Raw {
     let m = face(k)
     m.rooted(v(0.200, 0.185, 0.310).mix(SHEN_WHITE, 0.5), { q => shen_hairline(q) })
     move m

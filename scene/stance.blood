@@ -146,7 +146,26 @@ priv fn reach(a: V3, b: V3, up: f32, low: f32, pole: V3) -> (V3, V3) {
 pub fn Stance.solve(s: Stance) -> [Mat; 60] { s.solve_as(Build {}) }
 
 /// The same for a body of another build.
-pub fn Stance.solve_as(s: Stance, b: Build) -> [Mat; 60] {
+pub fn Stance.solve_as(s: Stance, b: Build) -> [Mat; 60] { s.solve_grip(b, false) }
+
+/// Move the elbow round the shoulder-to-grip axis. The component of the
+/// forearm along the shaft is the sideways bend the wrist would have to take.
+/// A soft limit on each turn keeps the elbow on its intended side.
+priv fn elbow_pole(shoulder: V3, grip: V3, axis: V3, pole: V3, b: Build) -> V3 {
+    let line = grip.sub(shoulder).norm()
+    let radial = pole.sub(line.mul(line.dot(pole))).norm()
+    for _ in 0..5u64 {
+        let elbow = reach(shoulder, grip, b.upper_arm, b.forearm + 0.133 * b.hand, radial).0
+        let tangent = line.cross(radial)
+        let error = elbow.sub(grip).dot(axis)
+        let slope = tangent.dot(axis)
+        let turn = sim.clampf(error * slope / (0.040 + 0.19 * slope * slope), -0.19, 0.19)
+        radial = radial.sub(tangent.mul(turn)).norm()
+    }
+    radial
+}
+
+pub fn Stance.solve_grip(s: Stance, b: Build, align: bool) -> [Mat; 60] {
     let out: [Mat; 60] = [Mat.id(); 60]
     let at: [Mat; 25] = [Mat.id(); 25]
     let first: [Mat; 25] = [Mat.id(); 25]
@@ -194,7 +213,11 @@ pub fn Stance.solve_as(s: Stance, b: Build) -> [Mat; 60] {
         // The wrist follows from the grip: thumb along the shaft, back of the hand toward the elbow.
         let bend = if right { s.elbows.x } else { s.elbows.y }
         let pole = chest.y.mul(0.0 - std.f32.cos(bend)).add(chest.z.mul(z * std.f32.sin(bend))).sub(chest.x.mul(0.45))
-        let guess = reach(joint.t, grip, b.upper_arm, b.forearm + 0.10 * b.hand, pole).0
+        if align && (loose == 0.0 || twin == 1.0) {
+            let axis = if twin == 1.0 { Mat.id().turned(v3(s.aim_l.x, 0.0 - s.aim_l.y, 0.0)).x } else { tool.x }
+            pole = elbow_pole(joint.t, grip, axis, pole, b)
+        }
+        let guess = reach(joint.t, grip, b.upper_arm, b.forearm + (if align { 0.133 } else { 0.10 }) * b.hand, pole).0
         let hand = squared(guess.sub(grip).sub(tool.x.mul(guess.sub(grip).dot(tool.x))), tool.x, grip)
         if loose > 0.0 {
             let rest = squared(guess.sub(grip), chest.x.add(chest.y.mul(0.4)), grip)
@@ -204,6 +227,10 @@ pub fn Stance.solve_as(s: Stance, b: Build) -> [Mat; 60] {
                 rest = half_way(rest, squared(guess.sub(grip).sub(way.mul(guess.sub(grip).dot(way))), way, grip), twin)
             }
             hand = Mat { t: grip, ..half_way(hand, rest, loose) }
+        }
+        if align {
+            // The centre of the shaft is palm-side of the wrist axis.
+            hand = hand.rot_x(0.0 - z * 0.115)
         }
         let wrist = hand.point(v3(0.0, 0.133, z * 0.020).mul(b.hand))
         let (elbow, end) = reach(joint.t, wrist, b.upper_arm, b.forearm, pole)
@@ -236,7 +263,7 @@ pub fn Stance.solve_as(s: Stance, b: Build) -> [Mat; 60] {
         at[leg + 2] = Mat.at(ankle).rot_y(gait.x).rot_z(0.0 - gait.y)
         at[leg + 3] = carried(at, first, leg + 2, leg + 3).rot_z(sim.clampf(gait.y, 0.0, 0.7) * 0.8)
     }
-    if miss.length() < 0.004 || pass == 7 { break }
+    if miss.length() < (if align { 0.00005 } else { 0.004 }) || pass == 7 { break }
     tool.t = tool.t.add(miss.mul(0.8))
     }
     at[B_WEAPON] = tool

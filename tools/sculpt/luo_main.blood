@@ -3,7 +3,7 @@ namespace tools.sculpt
 
 const LUO_PARTS: u64 = 32
 
-priv fn luo_on_head(move m: Raw) -> Raw {
+fn luo_on_head(move m: Raw) -> Raw {
     m.place(scene.Mat.at(LUO_HEAD).scale(LUO_SIZE, LUO_SIZE, LUO_SIZE))
     m.weigh({ s =>
         let q = s.p.sub(LUO_HEAD).mul(1.0 / LUO_SIZE)
@@ -37,7 +37,7 @@ priv fn luo_crown(move m: Raw) -> Raw {
 fn luo_raw(k: u64) -> Raw {
     match k {
         0 => {
-            let m = luo_face()
+            let m = luo_face(false)
             m.rooted(LUO_INK, { q => luo_hairline(q) })
             luo_half(luo_on_head(move m), 0.0019)
         }
@@ -72,12 +72,12 @@ fn luo_raw(k: u64) -> Raw {
         28 => luo_sash_tail(2.0)
         29 => luo_sash_birds()
         24 | 25 => luo_front_end(k - 24)
-        26 => luo_both(luo_blade())
+        26 => luo_both(luo_blade(false))
         _ => luo_both(luo_hilt())
     }
 }
 /// The pairs of tassets are numbered next to each other.
-priv fn luo_piece(k: u64) -> Raw {
+fn luo_piece(k: u64) -> Raw {
     let m = luo_raw(k)
     if k == 18 || k == 19 { m.swap = 1 }
     move m

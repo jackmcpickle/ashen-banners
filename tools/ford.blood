@@ -1,31 +1,63 @@
-/// The ford stream starts with a loop of 60-bone poses, then a series of draws.
+/// The ford stream starts with six loops of 60-bone poses, one per champion, then a series of draws.
 /// Each draw has a material, two counts, 14 floats per vertex, optional weights and u32 indices.
+/// The last float is the gloss, and past 1 how brightly it glows as well.
+/// Materials 0 to 5 are the champions, 6 to 9 the kit, and 10 to 15 the champions' loose hair, which has a
+/// count of strands and then 64 bytes for each: see `strand`.
 namespace tools.ford
-// Only Wei carries live weights. Keep the four bone numbers and influences
+// The champions carry live weights. Keep the four bone numbers and influences
 // packed as bytes. The rest of the kit stays in world space.
 priv fn weights(mut out: Vec<u8>, v: scene.Point) {
     for b in v.bones { out.push(b) }
     for w in v.weights { out.push(w) }
 }
 
-priv fn animation(mut out: Vec<u8>, base: scene.Mat) {
-    let drill = tools.warden.Drill.new()
+priv fn poses(mut out: Vec<u8>, base: scene.Mat, bones: [scene.Mat; 60]) {
+    for b in bones {
+        let m = base.after(b)
+        for axis in [m.x, m.y, m.z, m.t] {
+            for f in [axis.x, axis.y, axis.z] { out.push_u32_le(f.to_bits()) }
+        }
+    }
+}
+
+/// No dye, and the jade of the ford's sails and pennants.
+const PLAIN: scene.V3 = scene.V3 { x: 1.0, y: 1.0, z: 1.0 }
+const JADE: scene.V3 = scene.V3 { x: 0.030, y: 0.300, z: 0.270 }
+
+/// Where champion `id` stands on the bridge, and which way they face.
+priv fn stand(id: u64) -> scene.Mat {
+    let x = (id / 2).to_f32() * 5.0 - 5.0
+    let side: f32 = if id % 2 == 0 { -1.0 } else { 1.0 }
+    scene.Mat.at(scene.v3(x, scene.bridge_rise(x) + 0.045, side * 1.54)).rot_y(side * 1.57)
+}
+
+priv fn animation(mut out: Vec<u8>, id: u64) {
     out.push_u32_le(tools.warden.FRAMES.to_u32())
     out.push_u32_le(sim.DT.to_bits())
-    for i in 0..tools.warden.FRAMES {
-        let bones = drill.frame(i)
-        for b in bones {
-            let m = base.after(b)
-            for axis in [m.x, m.y, m.z, m.t] {
-                for f in [axis.x, axis.y, axis.z] { out.push_u32_le(f.to_bits()) }
-            }
-        }
+    if id == 0 {
+        let drill = tools.warden.Drill.new()
+        for i in 0..tools.warden.FRAMES { poses(mut out, stand(id), drill.frame(i)) }
+    } else {
+        let show = tools.warden.Show.new(id)
+        for i in 0..tools.warden.FRAMES { poses(mut out, stand(id), show.frame(i)) }
+    }
+}
+
+/// The cloth that a side dyes in a match wears the colour of the champion's own sheet here.
+priv fn own_dye(id: u64) -> scene.V3 {
+    match id {
+        0 => scene.v3(0.030, 0.250, 0.235)
+        1 => scene.v3(0.420, 0.022, 0.026)
+        2 => scene.v3(0.560, 0.290, 0.030)
+        3 => scene.v3(0.165, 0.050, 0.420)
+        4 => scene.v3(0.270, 0.016, 0.060)
+        _ => scene.v3(0.340, 0.018, 0.026)
     }
 }
 
 priv fn channel(a: u8, b: u8) -> f32 { (a.to_f32() + 256.0 * b.to_f32()) / 65535.0 }
 
-priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, bones: [scene.Mat; 60], material: u32, painted: bool) {
+priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, painted: bool, flag: scene.V3) {
     for x in [material, l.verts.len().to_u32(), l.idx.len().to_u32()] { out.push_u32_le(x) }
     for v in l.verts {
         let pos = scene.v3(v.x, v.y, v.z)
@@ -38,25 +70,13 @@ priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, bones: [scene.Mat; 
         let ao = a[3].to_f32() / 255.0
         let u = p.x / 5.0
         let t = p.z / 5.0
-        if material == 0 {
+        if material < 6 {
             p = pos
             n = normal
-        } else if material < 6 {
-            p = scene.v3(0.0, 0.0, 0.0)
-            n = p
-            for j in 0..4u64 {
-                let b = bones[v.bones[j].to_u64()]
-                let w = v.weights[j].to_f32() / 255.0
-                p = p.add(b.point(pos).mul(w))
-                n = n.add(b.dir(normal).mul(w))
-            }
-            // Follow the camber at each sole and blend back to the solved pose at the knees.
-            let arch = scene.bridge_rise(p.x) - scene.bridge_rise(m.t.x)
-            p.y += arch * (1.0 - std.f32.smoothstep(0.12, 0.50, p.y - m.t.y))
         }
         if material < 6 {
             let dye = v.surface[1].to_f32() / 255.0
-            let tint = if material % 2 == 0 { scene.v3(0.035, 0.31, 0.29) } else { scene.v3(0.57, 0.045, 0.024) }
+            let tint = own_dye(material.to_u64())
             col = scene.v3(1.0, 1.0, 1.0).mul(1.0 - dye).add(tint.mul(dye))
             ao = v.normal[3].to_f32() / 127.0
             u = channel(a[0], a[1])
@@ -68,11 +88,13 @@ priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, bones: [scene.Mat; 
             col = scene.v3(col.x * col.x, col.y * col.y, col.z * col.z)
             ao = v.normal[3].to_f32() / 127.0
         }
-        if material == 8 && v.surface[0] == 8 { col = scene.v3(col.x * 0.16, col.y * 0.31, col.z * 0.06) }
+        // Sails, roofs and foliage that a match would dye.
+        if material == 8 && v.surface[1] > 0 { col = scene.v3(col.x * flag.x, col.y * flag.y, col.z * flag.z) }
+        else if material == 8 && v.surface[0] == 8 { col = scene.v3(col.x * 0.16, col.y * 0.31, col.z * 0.06) }
         if material == 7 && v.surface[0] == 8 { col = scene.v3(col.x * 0.09, col.y * 0.20, col.z * 0.08) }
         n = n.norm()
-        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0] { out.push_u32_le(x.to_bits()) }
-        if material == 0 { weights(mut out, v) }
+        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0 + (if material < 6 && v.surface[3] > 5 && v.surface[0] != 4 { 1.0 + v.surface[3].to_f32() / 255.0 } else { 0.0 })] { out.push_u32_le(x.to_bits()) }
+        if material < 6 { weights(mut out, v) }
     }
     for i in l.idx { out.push_u32_le(i) }
 }
@@ -83,46 +105,82 @@ priv fn blocks(mut out: Vec<u8>, size: u32, data: [u8]) {
     for b in data { out.push(b) }
 }
 
-pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let out: Vec<u8> = []
-    let cast = scene.Cast.new()
-    for id in 0..6u64 {
-        let a = scene.Asset.parse(std.sys.Fs.read(if id == 0 { "build/wei-portrait.abm" } else { scene.model_file(id) })?)?
-        let x = (id / 2).to_f32() * 5.0 - 5.0
-        let side: f32 = if id % 2 == 0 { -1.0 } else { 1.0 }
-        let m = scene.Mat.at(scene.v3(x, scene.bridge_rise(x) + 0.045, side * 1.54)).rot_y(side * 1.57)
-        if id == 0 {
-            animation(mut out, m)
-            emit(mut out, a.levels[0], m, [scene.Mat.id(); 60], 0, false)
-        } else {
-            for k in 0..100u64 { cast.step(id, id, sim.Unit {}, sim.Move {}, m, k.to_f32() * sim.DT, sim.DT) }
-            emit(mut out, a.levels[0], m, cast.bones(id, m, 1.0), id.to_u32(), false)
-        }
-        for pic in a.maps { blocks(mut out, pic.w, pic.blocks) }
-        if id == 0 { fibres(mut out, a.levels[0]) }
-    }
+priv fn tiles(mut out: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     for name in ["paving", "leaves", "rock"] {
         let tile = scene.Tile.parse(std.sys.Fs.read("assets/tiles/$name.abt")?)?
         blocks(mut out, tile.size, tile.colour)
         blocks(mut out, tile.size, tile.normal)
     }
-    let empty = [scene.Mat.id(); 60]
-    for k in [scene.K_ROAD, scene.K_BRIDGE, scene.K_WALLS, scene.K_PAVILION, scene.K_BAMBOO, scene.K_PENNANT] {
-        let (verts, idx) = scene.to_model(scene.kit_part(k, 0))
-        let l = scene.Level { verts: move verts, idx: move idx }
-        if k == scene.K_ROAD { emit(mut out, l, scene.Mat.id(), empty, 6, false) }
-        else if k == scene.K_PAVILION || k == scene.K_BAMBOO || k == scene.K_PENNANT {
+}
+
+priv fn kit(k: u64) -> scene.Level {
+    let (verts, idx) = scene.to_model(scene.kit_part(k, 0))
+    scene.Level { verts: move verts, idx: move idx }
+}
+
+/// The river as the ford is painted: junks at anchor and a dock upstream, bamboo over both ends of the
+/// bridge, and plume grass in the shallows.
+priv fn river(mut out: Vec<u8>) {
+    let (rig, hull) = (kit(scene.K_JUNK), kit(scene.K_HULL))
+    // The match lays planks over the hull. Here it is stained as if they were there. Colours are stored as roots.
+    for v in mut hull.verts {
+        let plank = 0.86 + 0.14 * std.f32.sin(v.y * 46.0)
+        v.color[0] = (v.color[0].to_f32() * 0.60 * plank).to_u8()
+        v.color[1] = (v.color[1].to_f32() * 0.44 * plank).to_u8()
+        v.color[2] = (v.color[2].to_f32() * 0.32 * plank).to_u8()
+    }
+    for (x, z, turn, size) in [(-3.4f32, -15.5f32, 0.42f32, 1.12f32), (9.5, -33.0, 2.70, 1.05), (4.2, 19.0, 2.86, 1.12), (-12.0, 40.0, 0.30, 1.0)] {
+        let m = scene.Mat.at(scene.v3(x, scene.RIVER + 0.02, z)).rot_y(turn).scale(size, size, size)
+        emit(mut out, rig, m, 8, false, JADE)
+        emit(mut out, hull, m, 8, false, JADE)
+    }
+    let dock = kit(scene.K_DOCK)
+    for (x, z) in [(-9.4f32, -10.4f32), (-9.4, -14.4), (9.8, 12.0)] { emit(mut out, dock, scene.Mat.at(scene.v3(x, 0.10, z)).rot_y(1.571), 8, false, PLAIN) }
+    let cane = kit(scene.K_BAMBOO)
+    let green = scene.v3(0.150, 0.300, 0.045)
+    for i in 0..18u64 {
+        let end: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        let side: f32 = if i / 2 % 2 == 0 { -1.0 } else { 1.0 }
+        let k = i.to_f32()
+        let m = scene.Mat.at(scene.v3(end * (11.6 + 1.7 * (i % 5).to_f32()), -0.2, side * (4.6 + 1.15 * (i / 4).to_f32()))).rot_y(k * 2.1)
+        let s = 0.92 + 0.07 * (i % 4).to_f32()
+        emit(mut out, cane, m.scale(s, s, s), 8, false, green)
+    }
+    let plumes = kit(scene.K_PLUMES)
+    for i in 0..22u64 {
+        let s: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        let m = scene.Mat.at(scene.v3((i / 2).to_f32() * 2.0 - 10.0 + 0.7 * s, scene.RIVER - 0.05, s * (5.6 + (i * 5 % 7).to_f32() * 0.9))).rot_y(i.to_f32())
+        emit(mut out, plumes, m, 8, false, scene.v3(0.17, 0.25, 0.06))
+    }
+}
+
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out: Vec<u8> = []
+    for id in 0..6u64 { animation(mut out, id) }
+    for id in 0..6u64 {
+        let a = scene.Asset.parse(std.sys.Fs.read("build/hero-$id.abm")?)?
+        emit(mut out, a.levels[0], scene.Mat.id(), id.to_u32(), false, PLAIN)
+        for pic in a.maps { blocks(mut out, pic.w, pic.blocks) }
+        // The renderer reads the kit's three tiles straight after the last champion's own maps.
+        if id == 5 { tiles(mut out)? }
+        fibres(mut out, a.levels[0], id)
+    }
+    for k in [scene.K_ROAD, scene.K_BRIDGE, scene.K_WALLS, scene.K_PAVILION, scene.K_PENNANT] {
+        let l = kit(k)
+        if k == scene.K_ROAD { emit(mut out, l, scene.Mat.id(), 6, false, PLAIN) }
+        else if k == scene.K_PAVILION || k == scene.K_PENNANT {
             for s in [-1.0f32, 1.0] {
-                if k == scene.K_PAVILION { emit(mut out, l, scene.Mat.at(scene.v3(14.0 * s, -1.0, 0.0)), empty, 8, false) }
+                if k == scene.K_PAVILION { emit(mut out, l, scene.Mat.at(scene.v3(14.0 * s, -1.0, 0.0)), 8, false, JADE) }
                 else {
-                    for z in [-1.0f32, 1.0] { emit(mut out, l, scene.Mat.at(scene.v3(s * 10.6, 0.0, z * 3.5)), empty, 8, false) }
+                    for z in [-1.0f32, 1.0] { emit(mut out, l, scene.Mat.at(scene.v3(s * 10.6, 0.0, z * 3.5)), 8, false, JADE) }
                 }
             }
-        } else { emit(mut out, l, scene.Mat.id(), empty, 8, false) }
+        } else { emit(mut out, l, scene.Mat.id(), 8, false, PLAIN) }
     }
+    river(mut out)
     for (k, m) in scene.bridge_stones() {
         let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(k)}.abm")?)?
-        emit(mut out, a.levels[0], m, empty, 8, a.maps.len() > 0)
+        emit(mut out, a.levels[0], m, 8, a.maps.len() > 0, PLAIN)
     }
     // River islets.
     let pine = scene.grown(scene.K_CLOUD_PINE, 0)
@@ -133,19 +191,27 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         let scale = 1.2 + (i % 4).to_f32() * 0.42
         let m = scene.Mat.at(scene.v3(x, -0.94, z)).rot_y(i.to_f32() * 1.7)
         let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(scene.K_BOULDER + i % 3)}.abm")?)?
-        emit(mut out, a.levels[1], m.scale(scale * 1.6, scale, scale), empty, 9, a.maps.len() > 0)
+        emit(mut out, a.levels[1], m.scale(scale * 1.6, scale, scale), 9, a.maps.len() > 0, PLAIN)
         if i % 3 != 0 {
             let h = scale * 0.75
-            emit(mut out, pine, m.move_by(0.0, scale * 0.7, 0.0).scale(h, h, h), empty, 7, true)
+            emit(mut out, pine, m.move_by(0.0, scale * 0.7, 0.0).scale(h, h, h), 7, true, PLAIN)
         }
     }
-    for i in 0..24u64 {
-        let k = scene.K_PEAK + i % 3
+    let water = kit(scene.K_FALLS)
+    for i in 0..26u64 {
+        // Slender karst near the river, and broader mountains behind it.
+        let near = i % 2 == 0
+        let which = (i / 2) % 3
+        let k = (if near { scene.K_SPIRE } else { scene.K_PEAK }) + which
         let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(k)}.abm")?)?
         let angle = i.to_f32() * 2.4
-        let r = 46.0 + (i % 5).to_f32() * 12.0
-        let m = scene.Mat.id().rot_y(angle).move_by(r, -2.0, 0.0).rot_y(angle).scale(0.42, r * 0.0033, 0.42)
-        emit(mut out, a.levels[1], m, empty, 9, a.maps.len() > 0)
+        let r = (if near { 48.0 } else { 78.0f32 }) + (i % 5).to_f32() * 9.0
+        let high = if near { 0.30 + (i % 7).to_f32() * 0.035 } else { r * 0.0036 }
+        let wide = if near { 0.34 } else { 0.50f32 }
+        // The gully of the second spire looks back at the bridge.
+        let m = scene.Mat.id().rot_y(angle).move_by(r, -2.0, 0.0).rot_y(if near && which == 1 { sim.PI } else { angle }).scale(wide, high, wide)
+        emit(mut out, a.levels[1], m, 9, a.maps.len() > 0, PLAIN)
+        if near && which == 1 { emit(mut out, water, m, 8, false, PLAIN) }
     }
     std.sys.Fs.write("build/ford.bin", out)?
 }

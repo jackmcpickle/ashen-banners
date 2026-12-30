@@ -43,7 +43,8 @@ fn gu_scythe_shaft() -> Raw {
     move m
 }
 
-fn gu_scythe_blade() -> Raw {
+/// `close` is for the close camera: a finer grid, and an edge just thick enough for it to hold.
+fn gu_scythe_blade(close: bool) -> Raw {
     let o = outline([
         .Corner { x: 1.030, y: 0.235 }
         .Bend { x: 1.150, y: 0.060 }
@@ -58,11 +59,11 @@ fn gu_scythe_blade() -> Raw {
         .Bend { x: 0.995, y: -0.200 }
         .Bend { x: 1.010, y: 0.030 }
     ], 7)
-    let m = solid(Room { lo: v(0.400, -1.275, -0.028), hi: v(1.225, 0.260, 0.028), cell: 0.0034 }, { p =>
+    let m = solid(Room { lo: v(0.400, -1.275, -0.028), hi: v(1.225, 0.260, 0.028), cell: if close { 0.0021 } else { 0.0034 } }, { p =>
         let e = 0.0 - o.edge(p.x, p.y)
         // Thick along the back and ground away toward both edges, the inner one far more.
         let thick = 0.0045 + 0.0085 * step(0.0, 0.070, e)
-        hi(0.0 - e, (ab(p.z) - lo(thick, hi(e, 0.0) * 0.30 + 0.0006)) * 0.94)
+        hi(0.0 - e, (ab(p.z) - lo(thick, hi(e, 0.0) * 0.30 + (if close { 0.0022 } else { 0.0006 }))) * 0.94)
     })
     m.paint({ s =>
         let e = 0.0 - o.edge(s.p.x, s.p.y)
