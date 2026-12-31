@@ -11,6 +11,7 @@ of_theirs() {
     for f in tools/sculpt/*.blood; do
         case "$(basename "$f")" in
             "$name"* | portraits.blood) echo "$f" ;;
+            bust* | visage* | tresses*) case "$name" in luo | han | gu) echo "$f" "tools/blender/heads/$name.head" ;; esac ;;
             luo*) if [ "$name" = han ]; then echo "$f"; fi ;;
             wei* | bao* | shen* | han* | gu* | troop* | beast* | wolf* | serpent* | sleeper* | bandit* | temple* | pass* | ford* | *_tests*) ;;
             *) echo "$f" ;;

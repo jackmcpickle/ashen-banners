@@ -55,27 +55,26 @@ impl Motion {
         self.frames.len() as f32 * self.dt
     }
     pub fn sample(&self, seconds: f32) -> [f32; BONES * 16] {
+        let mut palette = [0.; BONES * 16];
+        for (bone, out) in palette.as_chunks_mut::<16>().0.iter_mut().enumerate() {
+            *out = self.bone(seconds, bone).to_cols_array();
+        }
+        palette
+    }
+    /// How a bone has moved from the first pose at a second of the loop.
+    pub fn bone(&self, seconds: f32, bone: usize) -> Mat4 {
         let phase = seconds / self.dt;
         let i = phase as usize % self.frames.len();
         let j = (i + 1) % self.frames.len();
-        let t = phase.fract();
-        let mut palette = [0.; BONES * 16];
-        for ((a, b), out) in self.frames[i]
-            .iter()
-            .zip(&self.frames[j])
-            .zip(palette.as_chunks_mut::<16>().0)
-        {
-            // Nothing slides between shown and hidden. It changes on the frame.
-            let same = a.scale.min_element() < 1e-4 || b.scale.min_element() < 1e-4;
-            let (b, t) = if same { (a, 0.) } else { (b, t) };
-            let m = Mat4::from_scale_rotation_translation(
-                a.scale.lerp(b.scale, t),
-                a.rotation.slerp(b.rotation, t),
-                a.position.lerp(b.position, t),
-            );
-            out.copy_from_slice(&m.to_cols_array());
-        }
-        palette
+        let (a, b) = (&self.frames[i][bone], &self.frames[j][bone]);
+        // Nothing slides between shown and hidden. It changes on the frame.
+        let same = a.scale.min_element() < 1e-4 || b.scale.min_element() < 1e-4;
+        let (b, t) = if same { (a, 0.) } else { (b, phase.fract()) };
+        Mat4::from_scale_rotation_translation(
+            a.scale.lerp(b.scale, t),
+            a.rotation.slerp(b.rotation, t),
+            a.position.lerp(b.position, t),
+        )
     }
 }
 

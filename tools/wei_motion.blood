@@ -45,7 +45,7 @@ pub fn Drill.new() -> Drill {
 pub fn Drill.frame(mut d: Drill, i: u64) -> [scene.Mat; 60] {
     let t = i.to_f32() * sim.DT
     let build = drill_build(0)
-    let bones = stance(t).solve_grip(build, true)
+    let bones = stance(t).solve_grip(build, 1.0)
     let breeze = std.f32.sin(t * sim.TAU / 6.0)
     let wind = scene.v3(-0.95 - 0.65 * breeze, 0.0, 0.48 + 0.22 * breeze)
     d.swing.t = t

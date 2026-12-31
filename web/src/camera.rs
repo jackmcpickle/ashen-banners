@@ -39,10 +39,16 @@ impl Camera {
         self.hero = hero;
         let side = if hero.is_multiple_of(2) { 1. } else { -1. };
         // The full figure is seen from further round, clear of whoever stands across the bridge.
-        self.x = target.x + side * gap * if gap > 2. { 0.72 } else { 0.27 };
+        // Luo Qing is seen from her other side, or Wei Shan's glaive would swing through the picture.
+        let round = if hero == 1 { -0.62 } else { 0.72 };
+        self.x = target.x + side * gap * if gap > 2. { round } else { 0.27 };
         self.z = (target.z + side * gap).clamp(-2.87, 2.87);
         self.fov = fov;
+        // A face is met at its own height, as in a portrait.
         self.height = 1.57;
+        if gap < 1.5 {
+            self.height += target.y + 0.015 - self.eye_height();
+        }
         let to = target - Vec3::new(self.x, self.eye_height(), self.z);
         self.yaw = to.x.atan2(-to.z);
         self.pitch = to.y.atan2(to.x.hypot(to.z));

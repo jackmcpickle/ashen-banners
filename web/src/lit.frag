@@ -6,6 +6,8 @@ in vec3 rest;
 in float glow;
 // Where Gu Moran's lantern hangs now.
 uniform vec3 lamp;
+// The light of each champion's spell, and where it comes from.
+uniform vec3 spellAt[6],spellGlow[6];
 in vec2 uv;
 uniform vec3 eye;
 uniform mat4 light,movingLight[6];
@@ -21,8 +23,8 @@ const vec4 HEAD[10]=vec4[10](vec4(.024,1.772,0.,1.16),vec4(.018,1.768,0.,1.16),v
 const vec4 FLESH[6]=vec4[6](vec4(1.,.35,1.,.93),vec4(0.,.60,.55,.62),vec4(.8,.55,1.1,.9),
     vec4(1.15,.15,1.05,.25),vec4(0.,.45,.5,.6),vec4(.22,.05,.8,.8));
 // The brows, as in tools/ford_hair.blood: inner height, arch, climb and half width.
-const vec4 BROW[6]=vec4[6](vec4(.0145,.008,.005,.0048),vec4(.019,.005,.0085,.0027),vec4(.0135,.0085,.011,.0066),
-    vec4(.0125,.007,.013,.0046),vec4(.0205,.0055,.006,.0025),vec4(.0145,.0065,.0085,.0036));
+const vec4 BROW[6]=vec4[6](vec4(.0145,.008,.005,.0048),vec4(.0118,.0036,.0112,.0031),vec4(.0135,.0085,.011,.0066),
+    vec4(.0125,.007,.013,.0046),vec4(.0128,.0034,.0112,.0031),vec4(.01,.003,.0125,.0036));
 const float WATER=-.5;
 const vec3 L=normalize(vec3(-.68,.62,.52));
 // Trace the reflection through the sun-visible surfaces. Reject large depth
@@ -202,7 +204,8 @@ vec3 mapped(vec3 N){
 }
 void main(){
     vec3 N=normalize(n),V=normalize(eye-p);
-    vec3 base=max(tint,0.);
+    bool woven=material<6 && abs(coat.y-14.)<.4;
+    vec3 base=woven?vec3(1.):max(tint,0.);
     if(material==7){
         vec4 leaf=texture(paint,uv);
         if(leaf.a<.43) discard;
@@ -288,6 +291,8 @@ void main(){
     vec3 R=reflect(-V,N);
     vec3 env=mix(vec3(.14,.108,.08),vec3(.6,.83,1.18),smoothstep(-.22,.38,R.y));
     if(metal>.5) env=mix(env,reflection(R,env),material<6?.4:1.);
+        // An eye under a brow sees little of the sky.
+    if(iris) env*=.30;
     float cloth=float(abs(coat.y-3.)<.4);
     color+=cloth*smoothstep(-.02,.10,dot(N,V))*pow(1.-nv,4.)*sqrt(base)*(.10+.26*sun)*ao;
     // At a tight lid fold the perturbed normal can turn away from the
@@ -299,21 +304,34 @@ void main(){
     float seen=smoothstep(-.02,.10,dot(N,V));
     color+=env*skyWeight*(f0+graze*seen*pow(1.-nv,5.))*(1.-rough*.55)*ao;
     if(hair){
-        // A strand reflects in a cone around its axis.
-        vec3 T=vec3(.22,1.,-.3);
-        if(material>=10){
-            T=rest/max(length(rest),1e-6);
-        } else {
-            T=normalize(T-N*dot(T,N));
+        // A strand reflects in a cone around its axis: a clear sheen off its surface, shifted toward the root, and
+        // a broader one that has been through it and taken its colour.
+        vec3 T=material>=10?rest:tint-N*dot(tint,N);
+        T/=max(length(T),1e-6);
+        float jitter=material>=10?.09*(fract(base.r*3571.+base.g*911.)-.5):.10*locks(q,footprint);
+        vec3 deep=sqrt(max(base,0.))*.55+base;
+        float far=1.-ao;
+        vec3 sheen=vec3(0.);
+        for(int i=0;i<2;i++){
+            // The sun, then the sky from over the shoulder.
+            vec3 from=i==0?L:normalize(vec3(.10,1.,.0)+.55*V);
+            vec3 light=i==0?direct:vec3(.52,.66,.98)*(.35+.65*ao);
+            vec3 h=normalize(V+from);
+            float th=dot(T,h)+jitter;
+            float tl=dot(T,from);
+            float facing=i==0?smoothstep(-.25,.55,dot(N,from)):1.;
+            float first=ridge(th+.055,.105);
+            float second=ridge(th-.10,.24);
+            sheen+=light*facing*sqrt(max(0.,1.-tl*tl*.8))*(first*.034+second*deep*.115);
         }
-        float glint=ridge(abs(dot(T,H))-.085,.16);
         float rim=pow(1.-nv,3.);
         float variation=material<6 ? locks(q,footprint) : 0.;
-        float fibre=material>=10?1.:.4;
-        color=base*(ambient+direct*(.06+.18*nl)+indirect(N))*ao;
-        color+=fibre*(glint*direct*.012*(.18+nl)+vec3(.023,.029,.039)*rim)*ao;
-        color*=max(.12,1.+variation*1.6);
-        color+=vec3(.035,.039,.053)*ao*max(0.,N.y)*(.5+variation)*(.46+rim);
+        color=base*(ambient+direct*(.10+.20*nl)+indirect(N))*ao;
+        color*=max(.2,1.+variation*1.2);
+        // Where no long hairs lie over the solid its shine would look like bark.
+        bool draped=hero==1||hero==4||hero==5;
+        color+=sheen*(1.-.85*far)*(material>=10?1.:max(.25,.62+variation*.7)*(draped?1.:.38));
+        color+=vec3(.030,.034,.052)*rim*ao*(material>=10?1.:.5);
     }
     if(iris){
         // Small corneal reflections of sky and sun above the shaded iris.
@@ -325,6 +343,13 @@ void main(){
     vec3 toLamp=lamp-p;
     float away=dot(toLamp,toLamp);
     if(glow<=0.) color+=diffuse*vec3(1.,.36,.075)*flame*ao*.55*(.25+.75*max(0.,dot(N,toLamp)/sqrt(away+1e-4)))/(away+.05)*smoothstep(9.,2.,away);
+    for(int i=0;i<6;i++){
+        if(spellGlow[i].r+spellGlow[i].g+spellGlow[i].b<=0.) continue;
+        vec3 to=spellAt[i]-p;
+        float d2=dot(to,to);
+        if(d2>12.) continue;
+        color+=diffuse*spellGlow[i]*ao*1.7*(.22+.78*max(0.,dot(N,to)/sqrt(d2+1e-4)))/(d2+.16)*smoothstep(12.,4.,d2);
+    }
     if(material==5) color+=glow*base*vec3(9.,5.2,2.6)*flame;
     if(material==8 && abs(coat.y-13.)<.4){
         // Falling water: threads that slide down and break into spray.

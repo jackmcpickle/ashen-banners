@@ -62,11 +62,9 @@ priv fn comb(q: scene.V3, brow: bool) -> scene.V3 {
 priv fn brow_line(id: u64) -> [f32; 4] {
     match id {
         0 => [0.0145, 0.0080, 0.0050, 0.0048]
-        1 => [0.0190, 0.0050, 0.0085, 0.0027]
         2 => [0.0135, 0.0085, 0.0110, 0.0066]
         3 => [0.0125, 0.0070, 0.0130, 0.0046]
-        4 => [0.0205, 0.0055, 0.0060, 0.0025]
-        _ => [0.0145, 0.0065, 0.0085, 0.0036]
+        _ => tools.sculpt.visage(id).brow
     }
 }
 
@@ -84,11 +82,11 @@ priv fn brow_density(id: u64, q: scene.V3) -> f32 {
 /// The edge of an upper lid: the eye's middle and radius, then where the slit starts, how long it is, the height of
 /// its axis at the inner end, how that climbs, and how far the lid opens above it.
 priv fn lid_line(id: u64) -> (scene.V3, [f32; 6]) {
-    match id {
-        1 => (scene.v3(0.0585, 0.0020, 0.0310), [0.0195, 0.0135, 0.0370, -0.0024, 0.0096, 0.0084])
-        4 => (scene.v3(0.0580, 0.0020, 0.0312), [0.0195, 0.0130, 0.0395, -0.0014, 0.0070, 0.0070])
-        _ => (scene.v3(0.0615, 0.0030, 0.0305), [0.0180, 0.0140, 0.0350, 0.0004, 0.0046, 0.0046])
+    if id == 1 || id == 4 || id == 5 {
+        let k = tools.sculpt.visage(id)
+        return (k.eye, [k.ball, k.eye.z - 0.0140, 0.0290, k.slit[0], k.slit[1] - k.slit[0], k.slit[2]])
     }
+    (scene.v3(0.0615, 0.0030, 0.0305), [0.0180, 0.0140, 0.0350, 0.0004, 0.0046, 0.0046])
 }
 
 /// Lashes along both upper lids, longest past the middle. They curl up and fan outward.
@@ -121,7 +119,8 @@ priv fn lashes(mut data: Vec<u8>, id: u64, rng_seed: u64) -> u32 {
 
 /// One hair: where it is rooted, which way the skin faces and the hair runs, then its length, sideways bend,
 /// half width and lift, its colour with the darkness at its root, and the joints it hangs on. The vertex shader
-/// draws the curve.
+/// draws the curve. Where the half width is negative this is one length of a longer hair: it doesn't narrow, and
+/// the bend and the lift say how far its middle stands off the line between its ends.
 priv fn strand(mut out: Vec<u8>, root: scene.V3, normal: scene.V3, along: scene.V3, shape: [f32; 4], ink: scene.V3, shut: f32, bones: [u8; 4], pull: [u8; 4]) {
     for v in [root, normal, along] { for x in [v.x, v.y, v.z] { out.push_u32_le(x.to_bits()) } }
     for x in shape { out.push_u32_le(x.to_bits()) }
@@ -131,7 +130,13 @@ priv fn strand(mut out: Vec<u8>, root: scene.V3, normal: scene.V3, along: scene.
     for w in pull { out.push(w) }
 }
 
-priv fn fibres(mut out: Vec<u8>, l: scene.Level, id: u64) {
+/// Whether a place is under a head's skin, where no hair may start.
+priv fn buried(head: Option<tools.sculpt.Bust>, id: u64, p: scene.V3) -> bool {
+    let .Some(b) = head else { return false }
+    b.mould.at(local_head(id, p)) < -0.002
+}
+
+priv fn fibres(mut out: Vec<u8>, l: scene.Level, id: u64, locks: [tools.sculpt.Tress], head: Option<tools.sculpt.Bust>) {
     let rng = sim.Rng.new(91377 + id)
     let falls = falls(id)
     let data: Vec<u8> = []
@@ -148,15 +153,16 @@ priv fn fibres(mut out: Vec<u8>, l: scene.Level, id: u64) {
         let ac = spot(c).sub(spot(a))
         let fall = falls[a.bones[0].to_u64()]
             let long = !brow && fall.length() > 0.5
-            let density: f32 = if brow { 2400000.0 } else if long { 34000.0 } else if a.y < 1.73 { 210000.0 } else { 57000.0 }
+            let density: f32 = if brow { 2400000.0 } else if long { 34000.0 } else if locks.len() > 0 { 15000.0 } else if a.y < 1.73 { 210000.0 } else { 57000.0 }
         let amount = (ab.cross(ac).length() * 0.5 * density + rng.unit()).to_u64()
         for _ in 0..amount {
             let u = std.f32.sqrt(rng.unit())
             let t = rng.unit()
             let root = spot(a).add(ab.mul(u * t)).add(ac.mul(u * (1.0 - t)))
             if brow && rng.unit() > brow_density(id, local_head(id, root)) { continue }
+            if !brow && buried(head, id, root) { continue }
             let normal = outward(a).mix(outward(c).mix(outward(b), t), u).norm()
-            let flow = if long { fall } else { comb(local_head(id, root), brow).norm() }
+            let flow = if !brow && locks.len() > 0 { grain(id, root, a.bones[0].to_u64(), falls, locks) } else if long { fall } else { comb(local_head(id, root), brow).norm() }
             let along = flow.sub(normal.mul(flow.dot(normal))).norm()
             let bend = rng.span(-0.28, 0.28)
             let length = rng.span(0.005, 0.016) * (if brow { if id == 3 { 1.25 } else if id == 2 { 0.80 } else if id == 1 || id == 4 { 0.44 } else { 0.57 } } else if long { 4.2 } else { 1.0 })
@@ -176,8 +182,107 @@ priv fn fibres(mut out: Vec<u8>, l: scene.Level, id: u64) {
             count += 1
         }
     }
-    for x in [10 + id.to_u32(), count, 0] { out.push_u32_le(x) }
+    for x in [10 + id.to_u32(), count, 1] { out.push_u32_le(x) }
     for b in data { out.push(b) }
+}
+
+/// What each joint pulls, in parts of 255 that add up to just that. Anything less would draw a hair toward the middle
+/// of the world.
+priv fn shares(pull: [f32; 4]) -> [u8; 4] {
+    let sum = sim.fmax(pull[0] + pull[1] + pull[2] + pull[3], 0.0001)
+    let out: [u8; 4] = [0; 4]
+    let (left, most) = (255u64, 0u64)
+    for j in 0..4u64 {
+        let n = std.num.min((sim.fmax(pull[j], 0.0) / sum * 255.0).to_u64(), left)
+        out[j] = n.to_u8()
+        left -= n
+        if pull[j] > pull[most] { most = j }
+    }
+    out[most] += left.to_u8()
+    out
+}
+
+test "the shares of a hair's joints always add up" {
+    for p in [[1.0f32, 0.0, 0.0, 0.0], [0.5, 0.2, 0.2, 0.05], [0.333, 0.333, 0.333, 0.0], [0.31, 0.29, 0.2, 0.17], [0.0, 0.0, 0.0, 0.4]] {
+        let s = shares(p)
+        assert s[0].to_u64() + s[1].to_u64() + s[2].to_u64() + s[3].to_u64() == 255
+    }
+    assert shares([0.0, 0.6, 0.0, 0.2])[1] > shares([0.0, 0.6, 0.0, 0.2])[3]
+}
+
+/// How many lengths a long hair is made of.
+const LENGTHS: u64 = 14
+
+/// Long hairs laid along the locks that the head was sculpted with. They start inside the lock, spread over it, and
+/// come together in a few points at its tip.
+priv fn long_hairs(mut out: Vec<u8>, id: u64, locks: [tools.sculpt.Tress], head: Option<tools.sculpt.Bust>) {
+    let rng = sim.Rng.new(40961 + id)
+    let data: Vec<u8> = []
+    let count: u32 = 0
+    for t in locks {
+        for _ in 0..t.hairs {
+            // A place on the oval of the lock, more often on its outside. One in nine strays.
+            let a = rng.unit() * sim.TAU
+            let (s, c) = std.f32.sin_cos(a)
+            let stray = rng.unit() < 0.11
+            let off = rng.span(0.86, 1.06) + t.loose * rng.unit() * 0.8 + (if stray { rng.span(0.15, 0.7) } else { 0.0 })
+            let out_ = if s < 0.0 && rng.unit() < 0.6 { 0.0 - s } else { s }
+            let first = rng.span(0.0, 0.10) + (if rng.unit() < 0.25 { rng.span(0.0, 0.35) } else { 0.0 })
+            let last = sim.fmin(rng.span(0.80, 1.03), 1.0)
+            let (w1, w2) = (rng.unit() * sim.TAU, rng.unit() * sim.TAU)
+            let wild = (if stray { 0.34 } else { 0.10 }) + t.loose * 0.5
+            let tone = rng.unit()
+            let ink = if t.pale > 0.5 { scene.v3(0.92, 0.93, 1.0).mul(0.20 + 0.30 * tone) } else { shade_of(id, scene.v3(0.0, 0.0, 0.0), tone) }
+            let width = rng.span(0.00022, 0.00042) * (if stray { 0.7 } else { 1.0 })
+            // Tips gather in points.
+            let point = 0.75 * std.f32.floor(rng.unit() * 3.0) - 0.75
+            // Both ends and the middle of each length.
+            let place: [scene.V3; 29] = [scene.v3(0.0, 0.0, 0.0); 29]
+            for i in 0..LENGTHS * 2 + 1 {
+                let u = first + (last - first) * i.to_f32() / (LENGTHS * 2).to_f32()
+                let shut = std.f32.smoothstep(0.55, 1.0, u)
+                let swing = wild * std.f32.smoothstep(0.05, 0.5, u)
+                place[i] = t.at(u, sim.mix(c * off, c * 0.35 + point, shut * 0.7) + swing * std.f32.sin(u * 7.0 + w1), out_ * off + swing * 0.8 * std.f32.sin(u * 9.0 + w2) + 0.04)
+            }
+            for i in 0..LENGTHS {
+                let x0 = i.to_f32() / LENGTHS.to_f32()
+                let x1 = (i + 1).to_f32() / LENGTHS.to_f32()
+                let (p, m, q) = (place[i * 2], place[i * 2 + 1], place[i * 2 + 2])
+                let along = q.sub(p)
+                let long = sim.fmax(along.length(), 0.0001)
+                along = along.mul(1.0 / long)
+                // Away from the middle of the lock.
+                let mid = t.at(first + (last - first) * (x0 + x1) * 0.5, 0.0, -0.4)
+                let normal = m.sub(mid).sub(along.mul(m.sub(mid).dot(along))).norm()
+                let across = normal.cross(along)
+                let bow = m.sub(p.mix(q, 0.5))
+                let k = t.skin(m)
+                // A length under the skin shrinks to nothing, so that every hair keeps its number of lengths.
+                if buried(head, id, m) { long = 0.0 }
+                let pull = shares(k.pull)
+                let thin = width * (1.0 - 0.80 * std.f32.smoothstep(0.72, 1.0, x0))
+                strand(mut data, p, normal, along, [long, bow.dot(across), 0.0 - thin, bow.dot(normal)], ink, 0.45 + 0.50 * std.f32.smoothstep(0.0, 0.25, x0), k.bone, pull)
+                count += 1
+            }
+        }
+    }
+    for x in [10 + id.to_u32(), count, LENGTHS.to_u32()] { out.push_u32_le(x) }
+    for b in data { out.push(b) }
+}
+
+/// Which way the hair of the solid undercoat runs at each of its places, for the shine across it.
+priv fn grain(id: u64, p: scene.V3, bone: u64, falls: [scene.V3; 60], locks: [tools.sculpt.Tress]) -> scene.V3 {
+    let (best, way) = (0.030f32, scene.v3(0.0, 0.0, 0.0))
+    for t in locks {
+        if p.sub(t.c.mid).length() > t.c.reach + 0.02 { continue }
+        let n = t.c.near(p)
+        if n.far < best {
+            best = n.far
+            way = t.way(n.t)
+        }
+    }
+    if way.length() > 0.5 { return way }
+    if falls[bone].length() > 0.5 { falls[bone] } else { comb(local_head(id, p), false).norm() }
 }
 
 test "brows follow both brow ridges and leave the eyes and bridge clear" {

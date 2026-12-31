@@ -11,3 +11,5 @@ fn main() {
     browser::start();
 }
 mod motion;
+#[cfg(any(target_arch = "wasm32", test))]
+mod spells;

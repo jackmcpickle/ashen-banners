@@ -1,3 +1,4 @@
+use crate::spells::{Caster, Light, STRIDE, Spells};
 use glam::{Mat4, Vec3};
 use glow::*;
 /// Materials 0 to 5 are the champions and this many more is their loose hair.
@@ -8,8 +9,9 @@ pub struct Draw {
     vao: VertexArray,
     count: i32,
     material: i32,
-    /// How many hairs, where this is hair.
+    /// How many ribbons, where this is hair, and how many of them make one hair.
     strands: i32,
+    lengths: i32,
 }
 impl Draw {
     /// Which champion this belongs to.
@@ -30,6 +32,8 @@ pub struct Stage {
     pub poses: Vec<[f32; 960]>,
     /// The lantern's middle before anything moves.
     lamp: Vec3,
+    /// What each champion's spell hangs on: a bone, and a place of the first pose.
+    anchors: Vec<[(usize, Vec3); 4]>,
     draws: Vec<Draw>,
     maps: Vec<Texture>,
 }
@@ -98,8 +102,8 @@ fn glowing_middle(vertices: &[u8], stride: usize) -> Vec3 {
     }
     sum / f32::max(n, 1.)
 }
-/// One record per hair. The vertex shader makes each a ribbon of five rows.
-fn hair(g: &Context, data: &mut &[u8], material: i32, strands: i32) -> Draw {
+/// One record for each length of hair. The vertex shader makes each a ribbon of five rows.
+fn hair(g: &Context, data: &mut &[u8], material: i32, strands: i32, lengths: i32) -> Draw {
     const STRIDE: i32 = 64;
     unsafe {
         let vao = g.create_vertex_array().unwrap();
@@ -109,7 +113,7 @@ fn hair(g: &Context, data: &mut &[u8], material: i32, strands: i32) -> Draw {
         let bytes = take(data, (strands * STRIDE) as usize);
         g.buffer_data_u8_slice(
             ARRAY_BUFFER,
-            &crate::hair::scattered(bytes, STRIDE as usize),
+            &crate::hair::scattered(bytes, (STRIDE * lengths) as usize),
             STATIC_DRAW,
         );
         for (slot, n, kind, unit, offset) in [
@@ -130,6 +134,7 @@ fn hair(g: &Context, data: &mut &[u8], material: i32, strands: i32) -> Draw {
             count: 10,
             material,
             strands,
+            lengths,
         }
     }
 }
@@ -139,6 +144,15 @@ impl Stage {
             let mut data = &include_bytes!("../../build/ford.bin")[..];
             let motion: Vec<_> = (0..HEROES)
                 .map(|_| crate::motion::Motion::read(&mut data))
+                .collect();
+            let anchors = (0..HEROES)
+                .map(|_| {
+                    std::array::from_fn(|_| {
+                        let bone = word(&mut data) as usize;
+                        let at = std::array::from_fn(|_| f32::from_bits(word(&mut data) as u32));
+                        (bone, Vec3::from_array(at))
+                    })
+                })
                 .collect();
             let mut lamp = Vec3::ZERO;
             let mut maps = vec![];
@@ -152,7 +166,7 @@ impl Stage {
                     lamp = glowing_middle(&data[..(vertices * stride) as usize], stride as usize);
                 }
                 if material >= FIBRES {
-                    draws.push(hair(g, &mut data, material, vertices));
+                    draws.push(hair(g, &mut data, material, vertices, count));
                     continue;
                 }
                 let vao = g.create_vertex_array().unwrap();
@@ -190,6 +204,7 @@ impl Stage {
                     count,
                     material,
                     strands: 0,
+                    lengths: 1,
                 });
                 if material < 6 {
                     for _ in 0..if material == 5 { 4 } else { 1 } {
@@ -208,8 +223,28 @@ impl Stage {
                 motion,
                 poses,
                 lamp,
+                anchors,
             }
         }
+    }
+    /// Everything cast at `t` seconds into the loop, as `eye` sees it.
+    pub fn spells(&self, t: f32, eye: Vec3) -> (Spells, Vec<Light>) {
+        let places: Vec<_> = (0..HEROES)
+            .map(|id| {
+                move |t: f32| {
+                    self.anchors[id]
+                        .map(|(bone, at)| self.motion[id].bone(t, bone).transform_point3(at))
+                }
+            })
+            .collect();
+        let casters: Vec<_> = (0..HEROES)
+            .map(|id| Caster {
+                id,
+                ground: self.middle(id) - Vec3::Y * 1.105,
+                anchors: &places[id],
+            })
+            .collect();
+        Spells::cast(&casters, t, eye)
     }
     /// Where a champion's face is now.
     pub fn face(&self, id: usize) -> Vec3 {
@@ -280,7 +315,8 @@ impl Stage {
                 if let (Pass::Hair(eye), Some(id)) = (&pass, d.hero()) {
                     let share = crate::hair::share(eye.distance(self.crown(id)));
                     g.uniform_1_f32(thick.as_ref(), share.powf(-0.6));
-                    let n = (d.strands as f32 * share) as i32;
+                    // Whole hairs only.
+                    let n = ((d.strands / d.lengths) as f32 * share) as i32 * d.lengths;
                     g.draw_arrays_instanced(TRIANGLE_STRIP, 0, d.count, n);
                 } else {
                     g.draw_elements(TRIANGLES, d.count, UNSIGNED_INT, 0);
@@ -290,6 +326,46 @@ impl Stage {
                     g.depth_mask(true);
                 }
             }
+            g.bind_vertex_array(None);
+        }
+    }
+}
+/// The buffer that each frame's spells are written into.
+pub struct Air {
+    vao: VertexArray,
+    buffer: Buffer,
+}
+impl Air {
+    pub fn new(g: &Context) -> Self {
+        unsafe {
+            let vao = g.create_vertex_array().unwrap();
+            let buffer = g.create_buffer().unwrap();
+            g.bind_vertex_array(Some(vao));
+            g.bind_buffer(ARRAY_BUFFER, Some(buffer));
+            for (slot, n, at) in [(0, 3, 0), (1, 3, 3), (2, 2, 6), (3, 4, 8), (4, 2, 12)] {
+                g.enable_vertex_attrib_array(slot);
+                g.vertex_attrib_pointer_f32(slot, n, FLOAT, false, STRIDE as i32 * 4, at * 4);
+            }
+            g.bind_vertex_array(None);
+            Self { vao, buffer }
+        }
+    }
+    /// Draws over what is there, hidden by what stands before it. The colours carry their own cover.
+    pub fn draw(&self, g: &Context, corners: &[f32]) {
+        if corners.is_empty() {
+            return;
+        }
+        let bytes: Vec<u8> = corners.iter().flat_map(|x| x.to_le_bytes()).collect();
+        unsafe {
+            g.bind_buffer(ARRAY_BUFFER, Some(self.buffer));
+            g.buffer_data_u8_slice(ARRAY_BUFFER, &bytes, STREAM_DRAW);
+            g.bind_vertex_array(Some(self.vao));
+            g.enable(BLEND);
+            g.blend_func(ONE, ONE_MINUS_SRC_ALPHA);
+            g.depth_mask(false);
+            g.draw_arrays(TRIANGLES, 0, (corners.len() / STRIDE) as i32);
+            g.depth_mask(true);
+            g.disable(BLEND);
             g.bind_vertex_array(None);
         }
     }

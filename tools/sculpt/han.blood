@@ -58,7 +58,8 @@ fn han_hair() -> Raw {
     move m
 }
 
-fn han_braid() -> Raw {
+/// The three strands of the plait, and the locks of the tuft it ends in.
+fn han_plait() -> (Vec<Curve>, Vec<Curve>) {
     let plait: Vec<Curve> = []
     for i in 0..3u64 {
         let k: Vec<Knot> = []
@@ -83,6 +84,10 @@ fn han_braid() -> Raw {
         }
         tuft.push(curve(k, 3))
     }
+    (move plait, move tuft)
+}
+fn han_braid() -> Raw {
+    let (plait, tuft) = han_plait()
     let m = solid(Room { lo: v(-0.360, 0.780, -0.170), hi: v(-0.060, 1.790, 0.050), cell: 0.0030, slack: 1.9 }, { p =>
         let d: f32 = 9.0
         for c in plait { d = if d > 8.0 { c.oval(p) } else { crease(d, c.oval(p), 0.0018) } }

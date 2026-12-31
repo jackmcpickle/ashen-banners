@@ -13,16 +13,20 @@ uniform int material;
 out vec2 uv;
 out vec3 p,n,tint,coat;
 out float glow;
+FLUTTER
 void main(){
     p=position;
     rest=position;
     n=normal;
+    mat3 way=mat3(1.);
     if(material<6 || material>=10){
         ivec4 b=ivec4(indices);
         mat4 skin=bones[b.x]*weights.x+bones[b.y]*weights.y+
                   bones[b.z]*weights.z+bones[b.w]*weights.w;
-        p=(skin*vec4(position,1.)).xyz;
-        n=mat3(skin)*normal;
+        bool hair=abs(finish.y-14.)<.4;
+        p=(skin*vec4(hair?position+flutter(position):position,1.)).xyz;
+        way=mat3(skin);
+        n=way*normal;
         // Conform the soles to the bridge without bending equipment.
         float stand=float(material%10/2)*5.-5.;
         float arch=.51*(cos(p.x*3.141593/10.6)-cos(stand*3.141593/10.6));
@@ -30,6 +34,8 @@ void main(){
     }
     uv=tex;
     tint=color;
+    // A champion's hair carries the way it runs in place of a colour.
+    if(material<6 && abs(finish.y-14.)<.4) tint=way*color;
     glow=material<6?max(0.,finish.z-1.):0.;
     coat=vec3(finish.xy,min(finish.z,1.));
     gl_Position=vp*vec4(p,1.);

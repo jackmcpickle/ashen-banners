@@ -11,7 +11,7 @@ brew install trunk
 sh web/run.sh
 ```
 
-Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 160 MB. For a static build, run `trunk build --release` inside web after exporting the scene and serve web/dist over HTTP.
+Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 170 MB. For a static build, run `trunk build --release` inside web after exporting the scene and serve web/dist over HTTP.
 
 The first launch sculpts all six champions for the close camera. That takes four to eight minutes each, two at a time. After that a champion is sculpted again only when their own files change: see `bake.sh`. BLOOD_THREADS sets the cores for each, three unless you say otherwise.
 
@@ -25,11 +25,11 @@ Click for mouse look and press Escape to release it. Arrow keys also turn the ca
 | 9 | Their whole figure, from the side |
 | Space | Stops and starts everyone while you walk round them |
 
-For a clean opening frame append a champion's name to the URL before loading, such as #gu, #gu-face or #gu-full, or #bridge. Append @ and a time in seconds to stop them in a pose, for example [Luo's crossed blades](http://localhost:8127/#luo-full@2.9) or [Wei's high guard](http://localhost:8127/#wei-full@2.35).
+For a clean opening frame append a champion's name to the URL before loading, such as #gu, #gu-face or #gu-full, or #bridge. Append @ and a time in seconds to stop them in a pose, for example [Luo's crossed blades](http://localhost:8127/#luo-full@3.1) or [Wei's high guard](http://localhost:8127/#wei-full@2.35).
 
 ## Light and scale
 
-The [Xuzhou lamellar armour photograph](https://commons.wikimedia.org/wiki/File:铁札甲_徐州.jpg) shows small bright edges against dark gaps and a matte binding. The [Huangshan photograph](https://commons.wikimedia.org/wiki/File:Huangshan_pic_4.jpg) shows warm stone separating from progressively cooler ridges. These guided lighting and materials. The champions' poses and colours, and the river, follow the game's original art sheets. All geometry and texture data come from this repository. The original metre scale, 6.3 m carriageway and stylised proportions are preserved.
+The [Xuzhou lamellar armour photograph](https://commons.wikimedia.org/wiki/File:铁札甲_徐州.jpg) shows small bright edges against dark gaps and a matte binding. The [Huangshan photograph](https://commons.wikimedia.org/wiki/File:Huangshan_pic_4.jpg) shows warm stone separating from progressively cooler ridges. These guided lighting and materials. The champions' poses and colours, and the river, follow the game's original art sheets. The heads of Luo Qing, Han Lian and Gu Moran begin as Blender's public domain base heads, warped to their portraits: see [tools/blender](../tools/blender/README.md). All other geometry and all texture data come from this repository. The original metre scale, 6.3 m carriageway and stylised proportions are preserved.
 
 * At build time tools/ford.blood solves six seconds of joint transforms at 60 Hz for each champion. Wei's guard is in tools/wei_motion.blood. The others are in tools/drills.blood: each goes from a resting stance to a pose from their sheet and back, one foot at a time. Springs move their cloth, hair and pendants, and run through whole loops first so that the end meets the start. The exporter writes an intermediate file under build. The asset files stay untouched.
 * `Stance.solve_grip` turns each elbow about the line from shoulder to grip until the forearm meets the shaft squarely, so that the wrist doesn't bend sideways. The close camera's hands are 68 to 78 percent of the size that the match uses, which is made to be read from far above. The match keeps its own hands and its own solver.
@@ -38,7 +38,9 @@ The [Xuzhou lamellar armour photograph](https://commons.wikimedia.org/wiki/File:
 * Each frame interpolates the probe field and shades the visible surfaces with normal maps, filtered shadows and a GGX specular lobe. Metal rays sample the sun map and fall back to a sky gradient. Gu Moran's lantern is a second light, without shadows. Focus uses central depth and exposure follows the viewing direction. The RGBA16F scene has four samples a pixel and is tone mapped for standard browser output. This does not request HDR monitor mode.
 * The river is not a mesh. The sky shader finds the surface, refracts the ray to a bed of cobbles and gravel, and takes out red light with depth. Solid things fade below the waterline in the same way.
 
-Run `cargo test` in web for the movement, playback and hair tests and `cargo clippy --target wasm32-unknown-unknown -- -D warnings` for the browser code. Check the actual shaders by loading the release build in a browser.
+* Each champion casts at the height of the loop: Wei's river, Luo's feathers, Bao's amber, Shen's storm, Han's quills and Gu's grave lantern. `src/spells.rs` works all of it out from the second of the loop and where the weapon is, so a stopped moment always looks the same. It goes on after everything solid, in one draw, and each spell lights what is near it.
+
+Run `cargo test` in web for the movement, playback, spell and hair tests and `cargo clippy --target wasm32-unknown-unknown -- -D warnings` for the browser code. Check the actual shaders by loading the release build in a browser.
 
 ## Skin and hair
 
@@ -46,4 +48,6 @@ tools/sculpt/portraits.blood sculpts the champions for the close camera, and too
 
 The [beard reference](https://commons.wikimedia.org/wiki/File:Photography-wallpaper-facial-hair-man-beard-chin-moustache-human-elder-portrait-1453095.jpg) informed the direction and density of the individual hairs. The exporter scatters hairs over the scalp, beard and brows and along the upper lids, 64 bytes each, and the vertex shader draws each as a ribbon that faces the camera. Hair on a spring runs along it. Fewer and thicker ones are drawn with distance.
 
-The lit shader evaluates pores, creases, cloth weave and metal wear in bind space, so the detail follows the model. FLESH in lit.frag gives each champion their own age, colour and dryness of skin. The tables of heads and brows there repeat those in tools/ford_hair.blood: change both together. The skin lighting approximates scattering with a colour-dependent diffuse response.
+The hair of Luo, Han and Gu is described lock by lock in tools/sculpt/tresses.blood, after their portraits. The solid undercoat is those locks melted together, and the exporter lays long hairs along the same curves, fourteen lengths to each. The undercoat carries the way it runs in place of a colour, so that the shine lies across it. Springs swing the locks, and the shaders add a small stir that both the solid and the hairs share.
+
+The lit shader evaluates pores, creases, cloth weave and metal wear in bind space, so the detail follows the model. FLESH in lit.frag gives each champion their own age, colour and dryness of skin. The tables of heads and brows there repeat those in tools/ford_hair.blood and tools/sculpt/visage.blood: change both together. The skin lighting approximates scattering with a colour-dependent diffuse response.

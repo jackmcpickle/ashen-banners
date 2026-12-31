@@ -146,12 +146,13 @@ priv fn reach(a: V3, b: V3, up: f32, low: f32, pole: V3) -> (V3, V3) {
 pub fn Stance.solve(s: Stance) -> [Mat; 60] { s.solve_as(Build {}) }
 
 /// The same for a body of another build.
-pub fn Stance.solve_as(s: Stance, b: Build) -> [Mat; 60] { s.solve_grip(b, false) }
+pub fn Stance.solve_as(s: Stance, b: Build) -> [Mat; 60] { s.solve_grip(b, 0.0) }
 
 /// Move the elbow round the shoulder-to-grip axis. The component of the
 /// forearm along the shaft is the sideways bend the wrist would have to take.
-/// A soft limit on each turn keeps the elbow on its intended side.
-priv fn elbow_pole(shoulder: V3, grip: V3, axis: V3, pole: V3, b: Build) -> V3 {
+/// A soft limit on each turn keeps the elbow on its intended side. `much`, 0 to 1, is how far it may go: a sword in
+/// one hand can lie nearer the line of the forearm than a staff.
+priv fn elbow_pole(shoulder: V3, grip: V3, axis: V3, pole: V3, b: Build, much: f32) -> V3 {
     let line = grip.sub(shoulder).norm()
     let radial = pole.sub(line.mul(line.dot(pole))).norm()
     for _ in 0..5u64 {
@@ -160,12 +161,15 @@ priv fn elbow_pole(shoulder: V3, grip: V3, axis: V3, pole: V3, b: Build) -> V3 {
         let error = elbow.sub(grip).dot(axis)
         let slope = tangent.dot(axis)
         let turn = sim.clampf(error * slope / (0.040 + 0.19 * slope * slope), -0.19, 0.19)
-        radial = radial.sub(tangent.mul(turn)).norm()
+        radial = radial.sub(tangent.mul(turn * much)).norm()
     }
     radial
 }
 
-pub fn Stance.solve_grip(s: Stance, b: Build, align: bool) -> [Mat; 60] {
+/// The same, with each elbow turned `much` of the way to where the forearm meets the shaft squarely. Over 0 it also
+/// sets the shaft in the palm as the close camera needs it.
+pub fn Stance.solve_grip(s: Stance, b: Build, much: f32) -> [Mat; 60] {
+    let align = much > 0.0
     let out: [Mat; 60] = [Mat.id(); 60]
     let at: [Mat; 25] = [Mat.id(); 25]
     let first: [Mat; 25] = [Mat.id(); 25]
@@ -215,7 +219,7 @@ pub fn Stance.solve_grip(s: Stance, b: Build, align: bool) -> [Mat; 60] {
         let pole = chest.y.mul(0.0 - std.f32.cos(bend)).add(chest.z.mul(z * std.f32.sin(bend))).sub(chest.x.mul(0.45))
         if align && (loose == 0.0 || twin == 1.0) {
             let axis = if twin == 1.0 { Mat.id().turned(v3(s.aim_l.x, 0.0 - s.aim_l.y, 0.0)).x } else { tool.x }
-            pole = elbow_pole(joint.t, grip, axis, pole, b)
+            pole = elbow_pole(joint.t, grip, axis, pole, b, much)
         }
         let guess = reach(joint.t, grip, b.upper_arm, b.forearm + (if align { 0.133 } else { 0.10 }) * b.hand, pole).0
         let hand = squared(guess.sub(grip).sub(tool.x.mul(guess.sub(grip).dot(tool.x))), tool.x, grip)

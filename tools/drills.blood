@@ -34,13 +34,29 @@ priv fn rest(id: u64, t: f32) -> scene.Stance {
         s.look.y += 0.008 * b
         return s
     }
+        if id == 1 {
+        // At ease with a sabre in each hand: arms down and a little out, the points low and turned away.
+        let s = scene.luo_idle(breath(1, t) / 2.1)
+        return scene.Stance {
+            arms: scene.v3(0.09, 0.905 + s.arms.y - 0.93, 0.375), aim: scene.v3(-0.50, -0.88, 0.0), palm: scene.v3(0.15, 0.925 + s.palm.y - 1.02, -0.365), aim_l: sim.v2(0.42, -0.82), elbows: sim.v2(0.72, 0.72), ..s
+        }
+    }
     scene.hero_stance(id, sim.Unit { act_t: 9.0 }, sim.Move {}, scene.Stance {}, breath(id, t))
 }
 
 /// The pose from the sheet that keeps their feet on the ground.
 priv fn shown(id: u64) -> scene.Stance {
     match id {
-        1 => scene.luo_feathers()
+                1 => {
+            // After her sheet: a long low lunge to her left with the chest upright, elbows out level with the
+            // shoulders, fists ahead of them, and the blades crossed before her waist.
+            let s = scene.luo_feathers()
+            scene.Stance {
+                hips: scene.v3(-0.02, 0.665, -0.13), turn: scene.v3(0.0, 0.05, 0.0), chest: scene.v3(0.0, 0.13, 0.0), look: scene.v3(0.0, 0.10, 0.0)
+                foot_r: scene.v3(0.02, 0.10, 0.66), foot_l: scene.v3(0.02, 0.10, -0.60), step_r: sim.v2(-0.95, 0.0), step_l: sim.v2(0.95, 0.0), knees: sim.v2(1.05, 1.05)
+                arms: scene.v3(0.44, 1.085, 0.215), aim: scene.v3(1.34, -0.46, 0.0), palm: scene.v3(0.475, 1.085, -0.475), aim_l: sim.v2(-1.34, -0.46), elbows: sim.v2(1.72, 1.72), ..s
+            }
+        }
         2 => {
             // He heaves the maul off his shoulder and sets his weight under it.
             let s = scene.bao_stonehide()
@@ -116,7 +132,7 @@ pub fn Show.frame(mut d: Show, i: u64) -> [scene.Mat; 60] {
     let id = d.id
     let t = i.to_f32() * sim.DT
     let build = drill_build(id)
-    let bones = drilled(id, t).solve_grip(build, true)
+    let bones = drilled(id, t).solve_grip(build, if id == 1 { 0.12 } else { 1.0 })
     if id == 3 { scene.shen_hands(scene.Doing {}, mut bones) }
     if id == 4 {
         let (draw, arrow) = drawn(t)
@@ -124,7 +140,10 @@ pub fn Show.frame(mut d: Show, i: u64) -> [scene.Mat; 60] {
     }
     let breeze = std.f32.sin(t * sim.TAU / LOOP + id.to_f32())
     d.swing.t = t
-    d.swing.step(d.strands, mut bones, build, scene.v3(-0.80 - 0.50 * breeze, 0.0, 0.42 + 0.20 * breeze), 0.0, sim.DT)
+    // What they cast stirs the air: it streams Luo Qing's hair and sash to her right, and lifts the others' behind them.
+    let cast = std.f32.smoothstep(1.5, 2.6, t) * (1.0 - std.f32.smoothstep(3.8, 5.0, t)) * (1.0 + 0.16 * std.f32.sin(t * sim.TAU * 1.5))
+    let gust = match id { 1 => scene.v3(-1.10, 1.10, 3.60), 3 => scene.v3(-2.40, 0.90, 0.80), 5 => scene.v3(-1.60, 0.60, 1.20), _ => scene.v3(0.0, 0.0, 0.0) }
+    d.swing.step(d.strands, mut bones, build, scene.v3(-0.80 - 0.50 * breeze, 0.0, 0.42 + 0.20 * breeze).add(gust.mul(cast)), 0.0, sim.DT)
     let blink = 1.0 - std.f32.smoothstep(0.0, 0.105, sim.fabs(t - (0.6 + 0.8 * id.to_f32())))
     let eyes = [scene.WEI_EYES, scene.LUO_EYES, scene.BAO_EYES, scene.SHEN_EYES, scene.HAN_EYES, scene.GU_EYES][id]
     eyes.set(mut bones, blink, sim.v2(breeze * 0.2, 0.0))

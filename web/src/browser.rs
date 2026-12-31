@@ -8,7 +8,10 @@ use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent};
 
 const QUAD: &str = include_str!("quad.vert");
-const MESH: &str = include_str!("mesh.vert");
+/// What both kinds of vertex shader share takes the place of a line in each.
+fn stirred(source: &str) -> String {
+    source.replace("FLUTTER", include_str!("flutter.glsl"))
+}
 /// The side of each champion's tile in the moving shadow map.
 const SHADOW: i32 = 1280;
 /// The closer looks at a champion that keys 8 and 9 give.
@@ -38,11 +41,18 @@ pub fn start() {
     }
     let g = Context::from_webgl2_context(ctx);
     let mut stage = Stage::load(&g);
-    let bake = program(&g, MESH, include_str!("sun.frag"));
-    let shadow = program(&g, MESH, "#version 300 es\nvoid main(){}");
+    let mesh = &stirred(include_str!("mesh.vert"));
+    let bake = program(&g, mesh, include_str!("sun.frag"));
+    let shadow = program(&g, mesh, "#version 300 es\nvoid main(){}");
     let gather = program(&g, QUAD, include_str!("gather.frag"));
-    let lit = program(&g, MESH, include_str!("lit.frag"));
-    let hair = program(&g, include_str!("hair.vert"), include_str!("lit.frag"));
+    let lit = program(&g, mesh, include_str!("lit.frag"));
+    let hair = program(
+        &g,
+        &stirred(include_str!("hair.vert")),
+        include_str!("lit.frag"),
+    );
+    let magic = program(&g, include_str!("spells.vert"), include_str!("spells.frag"));
+    let air = Air::new(&g);
     let sky = program(&g, QUAD, include_str!("sky.frag"));
     let finish = program(&g, QUAD, include_str!("film.frag"));
     let sun = Target::new(&g, 3072, 3072, Surface::Sun);
@@ -212,7 +222,7 @@ pub fn start() {
             let hero = cam.hero;
             let (target, gap, fov) = match view {
                 View::Face => (stage.face(hero), 0.98, 0.48),
-                View::Full => (stage.middle(hero), 2.3, 1.0),
+                View::Full => (stage.middle(hero), 2.05, 1.08),
             };
             cam.frame(hero, target, gap, fov);
         }
@@ -241,6 +251,7 @@ pub fn start() {
             }
             g.enable(glow::DEPTH_TEST);
             g.use_program(Some(shadow));
+            g.uniform_1_f32(g.get_uniform_location(shadow, "beat").as_ref(), seconds);
             for (id, m) in moving_light.iter().enumerate() {
                 // Far off, a shadow a few frames old looks the same. Two of those are drawn in each frame at most.
                 let far = eye.distance(stage.crown(id)) > 4.5;
@@ -258,6 +269,9 @@ pub fn start() {
         target.begin(&g);
         let vp = Mat4::perspective_rh_gl(cam.fov, w as f32 / h as f32, 0.032, 240.)
             * Mat4::look_to_rh(eye, look, Vec3::Y);
+        let (spells, lights) = stage.spells(seconds, eye);
+        let places: Vec<f32> = lights.iter().flat_map(|l| l.0.to_array()).collect();
+        let glows: Vec<f32> = lights.iter().flat_map(|l| l.1.to_array()).collect();
         for p in [sky, lit, hair] {
             g.use_program(Some(p));
             g.uniform_3_f32_slice(g.get_uniform_location(p, "eye").as_ref(), &eye.to_array());
@@ -270,10 +284,13 @@ pub fn start() {
                 g.draw_arrays(glow::TRIANGLES, 0, 3);
             } else {
                 matrix(&g, p, "vp", vp);
+                g.uniform_1_f32(g.get_uniform_location(p, "beat").as_ref(), seconds);
                 g.uniform_1_f32(
                     g.get_uniform_location(p, "gi").as_ref(),
                     if cam.gi { 1. } else { 0. },
                 );
+                g.uniform_3_f32_slice(g.get_uniform_location(p, "spellAt").as_ref(), &places);
+                g.uniform_3_f32_slice(g.get_uniform_location(p, "spellGlow").as_ref(), &glows);
                 g.enable(glow::DEPTH_TEST);
                 let pixel = 2. * (cam.fov * 0.5).tan() / h as f32;
                 g.uniform_3_f32_slice(
@@ -293,6 +310,16 @@ pub fn start() {
                 g.disable(glow::DEPTH_TEST);
             }
         }
+        g.enable(glow::DEPTH_TEST);
+        g.use_program(Some(magic));
+        matrix(&g, magic, "vp", vp);
+        g.uniform_3_f32_slice(
+            g.get_uniform_location(magic, "eye").as_ref(),
+            &eye.to_array(),
+        );
+        g.uniform_1_f32(g.get_uniform_location(magic, "beat").as_ref(), seconds);
+        air.draw(&g, &spells.corners);
+        g.disable(glow::DEPTH_TEST);
         target.resolve(&g);
         g.bind_framebuffer(glow::FRAMEBUFFER, None);
         g.use_program(Some(finish));

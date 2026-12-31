@@ -1,8 +1,9 @@
-/// The ford stream starts with six loops of 60-bone poses, one per champion, then a series of draws.
+/// The ford stream starts with six loops of 60-bone poses, one per champion, and four
+/// places for each that spells hang on, then a series of draws.
 /// Each draw has a material, two counts, 14 floats per vertex, optional weights and u32 indices.
 /// The last float is the gloss, and past 1 how brightly it glows as well.
 /// Materials 0 to 5 are the champions, 6 to 9 the kit, and 10 to 15 the champions' loose hair, which has a
-/// count of strands and then 64 bytes for each: see `strand`.
+/// count of strands, how many of them make one hair, and then 64 bytes for each: see `strand`.
 namespace tools.ford
 // The champions carry live weights. Keep the four bone numbers and influences
 // packed as bytes. The rest of the kit stays in world space.
@@ -40,6 +41,29 @@ priv fn animation(mut out: Vec<u8>, id: u64) {
     } else {
         let show = tools.warden.Show.new(id)
         for i in 0..tools.warden.FRAMES { poses(mut out, stand(id), show.frame(i)) }
+    }
+}
+
+/// The four places each champion's spell hangs on, or two of them twice: a bone, and the place in the first pose that it carries. For Wei
+/// the tip and the neck of his glaive, for Luo the points of her sabres and then their guards, for Bao his chest, for Shen the bell and the
+/// foot of his staff, for Han an arrow's nock and its point, and for Gu his open palm and the foot of the scythe.
+priv fn anchors(id: u64) -> [(u64, scene.V3); 4] {
+    let tool = scene.first_place(scene.B_WEAPON)
+    let hand = scene.hero_build(id)
+    match id {
+        0 => [(scene.B_WEAPON, tool.point(scene.v3(1.120, -0.230, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(0.700, 0.0, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(1.120, -0.230, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(0.700, 0.0, 0.0)))]
+        1 => {
+            // The grip is where the close camera's smaller hand has it: see portrait_part.
+            let grip = scene.v3(0.0, -0.094, -0.014).mul(1.16 * tools.warden.hand_scale(1))
+            let (r, l) = (hand.place(scene.B_ARM_R + 3), hand.place(scene.B_ARM_L + 3))
+            // Her blades: from the guard to the point.
+            let (guard, point) = (grip.add(scene.v3(0.12, 0.0, 0.0)), grip.add(scene.v3(0.885, 0.150, 0.0)))
+            [(scene.B_ARM_R + 3, r.point(point)), (scene.B_ARM_L + 3, l.point(point)), (scene.B_ARM_R + 3, r.point(guard)), (scene.B_ARM_L + 3, l.point(guard))]
+        }
+        3 => [(scene.SHEN_BELL, scene.SHEN.place(scene.B_WEAPON).point(scene.v3(0.914, 0.0, 0.0))), (scene.B_WEAPON, scene.SHEN.place(scene.B_WEAPON).point(scene.v3(-0.95, 0.0, 0.0))), (scene.SHEN_BELL, scene.SHEN.place(scene.B_WEAPON).point(scene.v3(0.914, 0.0, 0.0))), (scene.B_WEAPON, scene.SHEN.place(scene.B_WEAPON).point(scene.v3(-0.95, 0.0, 0.0)))]
+        4 => [(scene.HAN_ARROW, scene.HAN_BOW.arrow_at), (scene.HAN_ARROW, scene.HAN_BOW.arrow_at.add(scene.v3(0.80, 0.0, 0.0))), (scene.HAN_ARROW, scene.HAN_BOW.arrow_at), (scene.HAN_ARROW, scene.HAN_BOW.arrow_at.add(scene.v3(0.80, 0.0, 0.0)))]
+        5 => [(scene.B_ARM_L + 3, hand.place(scene.B_ARM_L + 3).point(scene.v3(0.0, -0.120, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(-1.0, 0.0, 0.0))), (scene.B_ARM_L + 3, hand.place(scene.B_ARM_L + 3).point(scene.v3(0.0, -0.120, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(-1.0, 0.0, 0.0)))]
+        _ => [(scene.B_CHEST, scene.v3(0.0, 1.35, 0.0)), (scene.B_HIPS, scene.v3(0.0, 1.0, 0.0)), (scene.B_CHEST, scene.v3(0.0, 1.35, 0.0)), (scene.B_HIPS, scene.v3(0.0, 1.0, 0.0))]
     }
 }
 
@@ -154,16 +178,43 @@ priv fn river(mut out: Vec<u8>) {
     }
 }
 
+/// Turns the colour of a champion's hair, which nothing dyes, into the way it runs.
+priv fn combed(mut out: Vec<u8>, from: u64, l: scene.Level, id: u64, locks: [tools.sculpt.Tress]) {
+    let falls = falls(id)
+    for i in 0..l.verts.len() {
+        let v = l.verts[i]
+        if v.surface[0] != 14 { continue }
+        let way = grain(id, scene.v3(v.x, v.y, v.z), v.bones[0].to_u64(), falls, locks)
+        let at = from + 12 + i * 64 + 32
+        for x in [way.x, way.y, way.z] {
+            let b = x.to_bits()
+            for k in 0..4u32 { out[at + k.to_u64()] = ((b >> (k * 8)) & 255).to_u8() }
+            at += 4
+        }
+    }
+}
+
 pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out: Vec<u8> = []
     for id in 0..6u64 { animation(mut out, id) }
     for id in 0..6u64 {
+        for (bone, at) in anchors(id) {
+            out.push_u32_le(bone.to_u32())
+            for x in [at.x, at.y, at.z] { out.push_u32_le(x.to_bits()) }
+        }
+    }
+    for id in 0..6u64 {
         let a = scene.Asset.parse(std.sys.Fs.read("build/hero-$id.abm")?)?
+        let head: Option<tools.sculpt.Bust> = if id == 1 || id == 4 || id == 5 { .Some(tools.sculpt.bust(id)?) } else { .None }
+        let locks = if head is .Some(b) { b.locks(id) } else { [] }
+        let from = out.len()
         emit(mut out, a.levels[0], scene.Mat.id(), id.to_u32(), false, PLAIN)
+        combed(mut out, from, a.levels[0], id, locks)
         for pic in a.maps { blocks(mut out, pic.w, pic.blocks) }
         // The renderer reads the kit's three tiles straight after the last champion's own maps.
         if id == 5 { tiles(mut out)? }
-        fibres(mut out, a.levels[0], id)
+        fibres(mut out, a.levels[0], id, locks, head)
+        if locks.len() > 0 { long_hairs(mut out, id, locks, head) }
     }
     for k in [scene.K_ROAD, scene.K_BRIDGE, scene.K_WALLS, scene.K_PAVILION, scene.K_PENNANT] {
         let l = kit(k)

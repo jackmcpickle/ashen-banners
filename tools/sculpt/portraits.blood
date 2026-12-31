@@ -32,23 +32,29 @@ fn portrait_hand(mut m: Raw, id: u64, left: bool) {
 }
 
 /// A face for the close camera: finer, and lit by the scene rather than by its paint. Its brows are hairs.
-priv fn portrait_face(id: u64) -> Raw {
+priv fn portrait_face(id: u64, b: Option<Bust>) -> Raw {
     match id {
-        1 => {
-            let m = luo_face(true)
-            m.rooted(LUO_INK, { q => luo_hairline(q) })
-            luo_on_head(move m)
-        }
         2 => bao_on_head(bao_visage(Face { portrait: true, carved: 0.36, scowl: 0.009, open: 0.92, ..bao_face() }))
         3 => shen_on_head(shen_visage(Face { portrait: true, carved: 0.34, scowl: 0.007, open: 0.86, ..shen_face() }))
-        4 => han_face(true)
         _ => {
-            let f = Face { portrait: true, carved: 0.22, scowl: 0.004, open: 0.92, lips: v(0.250, 0.105, 0.090), ..gu_face() }
-            let m = face(f)
-            m.rooted(f.hair, { q => gu_hairline(q) })
-            gu_on_head(move m)
+            let .Some(head) = b else { return Raw.new() }
+            head.k.on_head(head.face(false))
         }
     }
+}
+/// What Luo Qing, Han Lian and Gu Moran have in place of the match's version of a part.
+priv fn portrait_head(id: u64, k: u64, b: Option<Bust>) -> Option<Raw> {
+    let .Some(head) = b else { return .None }
+    let eyes: [u64; 3] = match id { 1 => [1, 30, 31], 4 => [1, 34, 35], _ => [1, 44, 45] }
+    for i in 0..3u64 { if k == eyes[i] { return .Some(head.k.eyes(i)) } }
+    if k == 3 {
+        let m = head.tresses(id)
+        if id == 5 { m.add(gu_crown()) }
+        return .Some(move m)
+    }
+    if id == 4 && k == 6 { return .Some(han_plumes()) }
+    if id == 4 && k == 7 { return .Some(han_near(han_both(han_jade_ring()))) }
+    .None
 }
 /// The solid brows, which the close camera does without.
 priv fn solid_brow(id: u64) -> u64 { [3u64, 2, 3, 3, 2, 2][id] }
@@ -64,8 +70,9 @@ priv fn portrait_blade(id: u64) -> Raw {
     move m
 }
 
-priv fn portrait_part(id: u64, k: u64) -> Raw {
-    let m = if k == 0 { portrait_face(id) } else if id == 2 && k == 6 { bao_body(true) } else if k == blade(id) { portrait_blade(id) } else { match id { 1 => luo_piece(k), 2 => bao_raw(k), 3 => shen_raw(k), 4 => han_raw(k), _ => gu_part(k) } }
+priv fn portrait_part(id: u64, k: u64, b: Option<Bust>) -> Raw {
+    if portrait_head(id, k, b) is .Some(m) { return move m }
+    let m = if k == 0 { portrait_face(id, b) } else if id == 2 && k == 6 { bao_body(true) } else if k == blade(id) { portrait_blade(id) } else { match id { 1 => luo_piece(k), 2 => bao_raw(k), 3 => shen_raw(k), 4 => han_raw(k), _ => gu_part(k) } }
     if k < 4 { m.care *= 1.7 }
     m.whole = k == 0
     if id == 5 && k == 22 {
@@ -82,10 +89,11 @@ priv fn portrait_part(id: u64, k: u64) -> Raw {
     move m
 }
 
-fn portrait_bake(id: u64, path: str) needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio } fails { std.sys.IoError } {
+fn portrait_bake(id: u64, path: str) needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let b: Option<Bust> = if id == 1 || id == 4 || id == 5 { .Some(bust(id)?) } else { .None }
     let count = [0u64, LUO_PARTS, BAO_PARTS + 1, SHEN_PARTS + 1, HAN_PARTS, GU_PARTS][id]
     let which: Vec<u64> = [k for k in 0..count if k != solid_brow(id) && (id != 3 || k != 34)]
-    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(portrait_part(id, k), 1.0) })
+    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(portrait_part(id, k, b), 1.0) })
     let eyes = [scene.WEI_EYES, scene.LUO_EYES, scene.BAO_EYES, scene.SHEN_EYES, scene.HAN_EYES, scene.GU_EYES][id]
     let name = ["wei", "luo", "bao", "shen", "han", "gu"][id]
     // What the drill shows, and the eyes turned and shut.
@@ -97,9 +105,10 @@ fn portrait_bake(id: u64, path: str) needs { std.sys.Fs, std.tasks.Tasks, std.sy
 
 namespace tools.sculpt.portraits
 
-pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, image.Error } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
+        if args[0] == "look" { return tools.sculpt.look_at_head(std.num.parse_u64(args[1])?, args[2], args.len() > 3)? }
         tools.sculpt.portrait_bake(std.num.parse_u64(args[0])?, args[1])?
     }
 }
