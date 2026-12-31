@@ -118,23 +118,48 @@ void main(){
         cover=smoothstep(1.,.88,r)*.86;
         c+=vec3(.010,.007,.006)*cover;
     }else if(k==8){
-        // One of the dead: a bowed head on a long neck, sloping shoulders, and a robe of smoke drawn out behind.
+        // One of the dead: a hood with a hollow face in it, arms that reach out of the sleeves, and a robe of
+        // smoke in threads that streams away behind.
         vec2 q=uv;
         float low=smoothstep(.45,-1.,q.y);
         float drift=field(q*vec2(2.2,1.5)+vec2(seed*3.,-beat*1.9));
-        q.x+=low*(.22*sin(q.y*2.6+beat*3.1+seed*2.)+.30*(drift-.5));
-        float head=length((q-vec2(.05,.63))*vec2(1.32,1.))-.155;
-        float slope=mix(.05,.33,smoothstep(.50,.12,q.y))*mix(.30,1.,smoothstep(-1.05,.05,q.y));
-        float body=max(abs(q.x)-slope,q.y-.52);
-        float d=-.06*log(exp(-head/.06)+exp(-body/.06));
+        q.x+=low*(.20*sin(q.y*2.6+beat*3.1+seed*2.)+.28*(drift-.5));
+        // The hood comes to a soft peak and leans the way it flies.
+        vec2 h=q-vec2(.03+.10*max(0.,q.y-.62),.60);
+        float hood=length(h*vec2(1.22,mix(.86,1.05,step(h.y,0.))))-.190;
+        float slope=mix(.06,.30,smoothstep(.50,.12,q.y))*mix(.34,1.,smoothstep(-1.05,.05,q.y));
+        float body=max(abs(q.x)-slope,q.y-.50);
+        float d=-.05*log(exp(-hood/.05)+exp(-body/.05));
+        for(int i=0;i<2;i++){
+            float side=i==0?1.:-1.;
+            float reach=.5+.5*sin(beat*2.3+seed*4.+side);
+            vec2 a=vec2(side*.22,.24),e=vec2(side*(.36+.05*reach),-.04+.10*reach),w=vec2(side*(.33-.13*reach),.20+.18*reach);
+            vec2 u=q-a,m=e-a;
+            float arm=length(u-m*clamp(dot(u,m)/dot(m,m),0.,1.))-.048;
+            u=q-e;m=w-e;
+            float along=clamp(dot(u,m)/dot(m,m),0.,1.);
+            // Long fingers, as nicks in the end of the arm.
+            float fore=length(u-m*along)-mix(.042,.022,along)+.014*smoothstep(.72,1.,along)*sin(dot(u,vec2(m.y,-m.x))*560.);
+            d=min(d,min(arm,fore));
+        }
+        float threads=field(vec2(q.x*13.+seed*5.+drift*2.,q.y*1.1-beat*1.4));
         float wisp=field(q*vec2(5.,2.4)+vec2(seed,-beat*2.6));
-        float torn=d+.20*(wisp-.42)*(.35+low);
-        float inside=smoothstep(.09,-.12,torn);
-        float rim=line(torn,.050)*(.35+.65*wisp);
-        float hollow=line(length((q-vec2(.00,.64))*vec2(1.,.75)),.045)+line(length((q-vec2(.115,.64))*vec2(1.,.75)),.045);
-        float fade=smoothstep(-1.,-.30,q.y);
-        c=(inside*mix(vec3(.62,.14,.012),vec3(1.5,.55,.07),wisp*wisp*1.6)+rim*vec3(1.35,.50,.08))*fade*(1.-.85*hollow);
-        cover=.50*inside*fade;
+        float torn=d+.20*(mix(wisp,threads,.5)-.42)*(.25+1.1*low);
+        float inside=smoothstep(.07,-.10,torn);
+        float rim=line(torn,.034)*(.45+.75*wisp);
+        // The face: a skull's sockets and an open mouth, dark in the glow under the hood.
+        vec2 f=h+vec2(.005,.030);
+        float face=smoothstep(.02,-.03,length(f*vec2(1.35,1.))-.135);
+        float eyes=smoothstep(.040,.018,length((vec2(abs(f.x)-.046,f.y-.022)+vec2(0.,.25*(abs(f.x)-.046)))*vec2(1.,1.25)));
+        float mouth=smoothstep(.036,.014,length((f+vec2(0.,.068))*vec2(1.35,.62)));
+        float spark=line(length(vec2(abs(f.x)-.046,f.y-.020)),.010);
+        float fade=smoothstep(-1.,-.25,q.y);
+        vec3 smoke=mix(vec3(.26,.045,.004),vec3(1.25,.40,.045),pow(mix(wisp,threads,.65),2.2)*2.3)*mix(.75,1.15,smoothstep(-.6,.5,q.y));
+        c=(inside*smoke+rim*vec3(1.35,.50,.08))*fade;
+        c=mix(c,vec3(1.45,.80,.26),.55*face);
+        c=mix(c,vec3(.050,.012,.004),clamp(eyes+mouth,0.,1.)*face);
+        c+=spark*face*vec3(3.,1.1,.20);
+        cover=clamp(.34*inside*fade*(.5+threads)+.42*face,0.,.8);
     }else{
         // An arrow of light.
         float a=abs(uv.y);

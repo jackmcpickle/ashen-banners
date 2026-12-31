@@ -685,9 +685,11 @@ impl Spells {
                     ) * 0.07
                         * (1. - u);
                     (
-                        Vec3::new(from.x, deck(from.x) + 0.02, from.z).lerp(p - up * 0.6, u) + sway,
-                        0.015 + 0.045 * u,
-                        fade * 0.7 * u,
+                        Vec3::new(from.x, deck(from.x) + 0.02, from.z).lerp(p - up * 0.25, u)
+                            + sway,
+                        // It narrows again into the robe and fades there.
+                        0.012 + 0.10 * u * (1. - u),
+                        fade * 1.5 * u * (1. - u).sqrt(),
                     )
                 })
                 .collect();

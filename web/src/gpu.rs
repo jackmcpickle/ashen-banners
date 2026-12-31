@@ -319,7 +319,16 @@ impl Stage {
                     let n = ((d.strands / d.lengths) as f32 * share) as i32 * d.lengths;
                     g.draw_arrays_instanced(TRIANGLE_STRIP, 0, d.count, n);
                 } else {
+                    // As in the game, the backs of a champion's surfaces are left out: what is hidden was cut away, so that
+                    // some cloth has only its outside left.
+                    let worn = matches!(pass, Pass::Lit) && d.hero().is_some();
+                    if worn {
+                        g.enable(CULL_FACE);
+                    }
                     g.draw_elements(TRIANGLES, d.count, UNSIGNED_INT, 0);
+                    if worn {
+                        g.disable(CULL_FACE);
+                    }
                 }
                 if d.material >= FIBRES {
                     g.disable(BLEND);

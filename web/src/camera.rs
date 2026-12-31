@@ -39,8 +39,13 @@ impl Camera {
         self.hero = hero;
         let side = if hero.is_multiple_of(2) { 1. } else { -1. };
         // The full figure is seen from further round, clear of whoever stands across the bridge.
-        // Luo Qing is seen from her other side, or Wei Shan's glaive would swing through the picture.
-        let round = if hero == 1 { -0.62 } else { 0.72 };
+        // Luo Qing is seen from her other side, or Wei Shan's glaive would swing through the picture, and
+        // Han Lian from the side away from her bow.
+        let round = match hero {
+            1 => -0.62,
+            4 => -0.38,
+            _ => 0.72,
+        };
         self.x = target.x + side * gap * if gap > 2. { round } else { 0.27 };
         self.z = (target.z + side * gap).clamp(-2.87, 2.87);
         self.fov = fov;

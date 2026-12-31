@@ -130,8 +130,8 @@ fn shen_pin() -> Raw {
 }
 fn shen_len(x: f32, y: f32) -> f32 { std.f32.sqrt(x * x + y * y) }
 
-/// One of his three long locks: many strands that part and curl at their tips.
-fn shen_mane(k: u64) -> Raw {
+/// The strands of one of his three long locks, which part and curl at their tips.
+fn shen_mane_locks(k: u64) -> Vec<Curve> {
     let locks: Vec<Curve> = []
     let count: u64 = if k == 0 { 5 } else { 4 }
     for i in 0..count {
@@ -154,6 +154,10 @@ fn shen_mane(k: u64) -> Raw {
         }
         locks.push(curve(line, 3))
     }
+    move locks
+}
+fn shen_mane(k: u64) -> Raw {
+    let locks = shen_mane_locks(k)
     let m = solid(Room { lo: v(-0.520, 0.740, -0.400), hi: v(0.020, 1.970, 0.400), cell: 0.0036, slack: 1.9 }, { p =>
         let d: f32 = 9.0
         for c in locks {
@@ -174,15 +178,17 @@ fn shen_mane(k: u64) -> Raw {
         }
         shen_hair_paint(s, noise(v(across * 260.0, t * 5.0, 3.0)))
     })
-    let first = (scene.SHEN_HAIR + k * 3).to_u8()
-    m.weigh({ s =>
-        let w = sat((1.835 - s.p.y) / 0.88)
-        let (a, b, top) = (step(0.24, 0.44, w), step(0.56, 0.78, w), step(0.10, 0.0, w))
-        Skin { bone: [first, first + 1, first + 2, scene.B_HEAD.to_u8()], pull: [(1.0 - a) * (1.0 - top), a * (1.0 - b), a * b, (1.0 - a) * top] }
-    })
+    m.weigh({ s => shen_mane_skin(k, s.p) })
     m.care = 1.1
     m.afar = 1.2
     move m
+}
+
+fn shen_mane_skin(k: u64, p: scene.V3) -> Skin {
+    let first = (scene.SHEN_HAIR + k * 3).to_u8()
+    let w = sat((1.835 - p.y) / 0.88)
+    let (a, b, top) = (step(0.24, 0.44, w), step(0.56, 0.78, w), step(0.10, 0.0, w))
+    Skin { bone: [first, first + 1, first + 2, scene.B_HEAD.to_u8()], pull: [(1.0 - a) * (1.0 - top), a * (1.0 - b), a * b, (1.0 - a) * top] }
 }
 
 /// A thin moustache that falls past his mouth, and a long narrow beard.

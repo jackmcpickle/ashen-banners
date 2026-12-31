@@ -155,8 +155,9 @@ fn gu_sleeve(k: u64) -> Raw {
     move m
 }
 
-/// An arm of his, leaner than Wei Shan's: the right one grips, the left hand is open.
-fn gu_arm(open: bool) -> Raw {
+/// An arm of his, leaner than Wei Shan's: the right one grips, the left hand is open. The wraps hide
+/// `wrapped` metres of it to each side of the middle of the forearm, which are left out.
+fn gu_arm(open: bool, wrapped: f32) -> Raw {
     let f = Fist.new()
     let skin = gu_face().skin
     let wrist = scene.UPPER_ARM + scene.FOREARM
@@ -185,8 +186,7 @@ fn gu_arm(open: bool) -> Raw {
     ], 4)
     let m = solid(Room { lo: v(-0.115, -0.820, -0.110), hi: v(0.135, -0.250, 0.110), cell: 0.0022 }, { q =>
         let d = hi(arm(v(q.x / 0.86, q.y, q.z / 0.86)) * 0.86, q.y + 0.275)
-        // The wraps hide this much.
-        d = cut(d, ab(q.y + 0.470) - 0.048)
+        if wrapped > 0.0 { d = cut(d, ab(q.y + 0.470) - wrapped) }
         if q.y > 0.0 - wrist + 0.06 { return d }
         let h = q.add(v(0.0, wrist, 0.0)).mul(1.0 / size)
         if !open { return blend(d, f.at(h) * size, 0.010) }

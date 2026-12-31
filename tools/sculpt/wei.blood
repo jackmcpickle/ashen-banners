@@ -29,6 +29,7 @@ fn hairline(q: scene.V3) -> f32 {
     lo(lo(above, behind), burn)
 }
 
+/// Where Wei Shan's hair is gathered.
 const KNOT: scene.V3 = scene.V3 { x: -0.050, y: 0.128, z: 0.0 }
 
 fn wei_hair() -> Raw {

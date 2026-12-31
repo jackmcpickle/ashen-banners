@@ -118,11 +118,34 @@ priv fn drawn(t: f32) -> (f32, bool) {
     (std.f32.smoothstep(ARRIVE - 0.55, ARRIVE - 0.05, t), t > ARRIVE - 0.62)
 }
 
+/// The middle line of Han's braid as the close camera sees it, from 0 at the nape, over her right shoulder and down before it to 1.
+pub fn braid(w: f32) -> scene.V3 {
+    let over = std.f32.smoothstep(0.0, 0.14, w)
+    let on = std.f32.smoothstep(0.03, 0.33, w)
+    let hill = std.f32.sin(sim.clampf(w / 0.26, 0.0, 1.0) * sim.PI)
+    scene.v3(-0.078 + 0.212 * on + 0.036 * std.f32.smoothstep(0.6, 1.0, w), 1.735 - 0.92 * w + 0.022 * hill, 0.044 + 0.046 * over - 0.012 * std.f32.smoothstep(0.2, 0.6, w))
+}
+/// Her own strands, but with the braid on that line.
+priv fn han_loose() -> Vec<scene.Strand> {
+    let out = scene.han_strands()
+    let none = scene.v3(0.0, 0.0, 0.0)
+    out[0] = scene.Strand { trunk: 0.146, joint: [braid(0.0), braid(0.20), braid(0.40), braid(0.60)], ..out[0] }
+    out[1] = scene.Strand { trunk: 0.146, joint: [braid(0.60), braid(0.80), braid(1.0), none], ..out[1] }
+    move out
+}
+
+/// Shen Yu's own, with a right sleeve that hangs outside his skirts instead of through them.
+priv fn shen_loose() -> Vec<scene.Strand> {
+    let out = scene.shen_strands()
+    for s in mut out { if s.bone >= scene.SHEN_SLEEVE && s.bone < scene.SHEN_SLEEVE + 4 { s.clear = 0.190 } }
+    move out
+}
+
 /// One champion's loop and what swings from them.
 pub struct Show { id: u64, swing: scene.Swing, strands: Vec<scene.Strand> }
 
 pub fn Show.new(id: u64) -> Show {
-    let strands = match id { 1 => scene.luo_strands(), 2 => scene.bao_strands(), 3 => scene.shen_strands(), 4 => scene.han_strands(), _ => scene.gu_strands() }
+    let strands = match id { 1 => scene.luo_strands(), 2 => scene.bao_strands(), 3 => shen_loose(), 4 => han_loose(), _ => scene.gu_strands() }
     let d = Show { id, swing: scene.Swing.new(), strands: move strands }
     for i in 0..FRAMES * 3 { let _ = d.frame(i % FRAMES) }
     move d
@@ -156,7 +179,7 @@ pub fn show_poses(id: u64) -> Vec<Vec<scene.Mat>> {
     let out: Vec<Vec<scene.Mat>> = []
     for i in 0..FRAMES {
         let b = d.frame(i)
-        if i == 0 || i == 100 || i == 180 || i == 290 {
+        if i % 45 == 0 || i == 100 || i == 290 {
             let pose: Vec<scene.Mat> = []
             for m in b { pose.push(m) }
             out.push(move pose)
@@ -165,32 +188,37 @@ pub fn show_poses(id: u64) -> Vec<Vec<scene.Mat>> {
     move out
 }
 
-test "every champion keeps hold of the weapon and the loop closes" {
-    for id in 1..6u64 {
-        let d = Show.new(id)
-        let build = drill_build(id)
-        let first = d.frame(0)
-        for i in 1..FRAMES + 1 {
-            let b = d.frame(i % FRAMES)
-            let s = drilled(id, (i % FRAMES).to_f32() * sim.DT)
-            let tool = b[scene.B_WEAPON].after(scene.first_place(scene.B_WEAPON))
-            // Han holds her bow in the left hand; everyone else has the right on it throughout.
-            let right = id != 4
-            let hand = (if right { scene.B_ARM_R } else { scene.B_ARM_L }) + 3
-            let side: f32 = if right { 1.0 } else { -1.0 }
-            let at = b[hand].after(build.place(hand))
-            let palm = at.point(scene.v3(0.0, -0.133, -0.020 * side).mul(build.hand))
-            let far = palm.sub(tool.point(scene.v3(if right { s.hold.x } else { s.hold.y }, 0.0, 0.0))).length()
-            assert far < 0.004
-            // Boots never go through the paving.
-            assert s.foot_r.y > 0.095 && s.foot_l.y > 0.095
-            if i == FRAMES {
-                for strand in d.strands {
-                    let k = strand.bone + strand.n - 1
-                    let end = strand.joint[strand.n]
-                    assert b[k].point(end).sub(first[k].point(end)).length() < 0.02
-                }
+/// Whether champion `id` keeps hold of the weapon and off the paving all through the loop, and the loop closes.
+priv fn holds(id: u64) -> bool {
+    let d = Show.new(id)
+    let build = drill_build(id)
+    let first = d.frame(0)
+    for i in 1..FRAMES + 1 {
+        let b = d.frame(i % FRAMES)
+        let s = drilled(id, (i % FRAMES).to_f32() * sim.DT)
+        let tool = b[scene.B_WEAPON].after(scene.first_place(scene.B_WEAPON))
+        // Han holds her bow in the left hand; everyone else has the right on it throughout.
+        let right = id != 4
+        let hand = (if right { scene.B_ARM_R } else { scene.B_ARM_L }) + 3
+        let side: f32 = if right { 1.0 } else { -1.0 }
+        let at = b[hand].after(build.place(hand))
+        let palm = at.point(scene.v3(0.0, -0.133, -0.020 * side).mul(build.hand))
+        let far = palm.sub(tool.point(scene.v3(if right { s.hold.x } else { s.hold.y }, 0.0, 0.0))).length()
+        if !(far < 0.004) { return false }
+        // Boots never go through the paving.
+        if !(s.foot_r.y > 0.095 && s.foot_l.y > 0.095) { return false }
+        if i == FRAMES {
+            for strand in d.strands {
+                let k = strand.bone + strand.n - 1
+                let end = strand.joint[strand.n]
+                if !(b[k].point(end).sub(first[k].point(end)).length() < 0.02) { return false }
             }
         }
     }
+    true
 }
+test "Luo Qing keeps hold of the weapon and the loop closes" { assert holds(1) }
+test "Bao Tie keeps hold of the weapon and the loop closes" { assert holds(2) }
+test "Shen Yu keeps hold of the weapon and the loop closes" { assert holds(3) }
+test "Han Lian keeps hold of the weapon and the loop closes" { assert holds(4) }
+test "Gu Moran keeps hold of the weapon and the loop closes" { assert holds(5) }

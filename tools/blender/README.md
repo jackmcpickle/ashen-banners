@@ -1,6 +1,6 @@
 # Heads from Blender
 
-`heads.py` shapes the heads that Luo Qing, Han Lian and Gu Moran wear in the browser demo. It starts from Blender's own base heads and warps them until their eyes, nose, lips, chin and jaw lie where the portraits have them. The result is in `heads/`, which is what the bake reads, so the demo builds without Blender. The match doesn't use these heads.
+`heads.py` shapes the heads that the six champions wear in the browser demo. It starts from Blender's own base heads and warps them until their eyes, nose, lips, chin and jaw lie where the portraits have them. The result is in `heads/`, which is what the bake reads, so the demo builds without Blender. The match doesn't use these heads.
 
 To change a face, edit its numbers in `PORTRAITS`, which are in millimetres with the eyes 62 apart. The measures of the features repeat in `tools/sculpt/visage.blood`, which paints them: change both together. Then, with Blender 5.2:
 

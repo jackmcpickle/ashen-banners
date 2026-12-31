@@ -26,6 +26,10 @@ pub fn start() {
     let doc = win.document().unwrap();
     let canvas: HtmlCanvasElement = doc.get_element_by_id("view").unwrap().dyn_into().unwrap();
     let status = doc.get_element_by_id("status").unwrap();
+    // The download came through.
+    if let Some(late) = doc.get_element_by_id("late") {
+        late.remove();
+    }
     let Some(ctx) = canvas.get_context("webgl2").unwrap() else {
         status.set_text_content(Some("WebGL 2 is required."));
         return;

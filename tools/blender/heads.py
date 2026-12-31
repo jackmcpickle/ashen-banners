@@ -1,4 +1,4 @@
-"""Shapes the heads of Luo Qing, Han Lian and Gu Moran for the close camera. See README.md beside this file.
+"""Shapes the champions' heads for the close camera. See README.md beside this file.
 
 Blender's own base heads are warped until their features lie where a portrait has them. Lengths are millimetres from
 the middle between the eyes, which are 62 apart: X ahead, Y up, Z to the champion's right.
@@ -48,6 +48,21 @@ PORTRAITS = {
                         tip=(-36.0, 0), foot=(-45, 0), wing=(-40, 14.6), nasion=(3, 0), mouth=(-65, 0), corner=(-65.2, 22.0), upper=(-59.2, 0),
                         bow=(-58.6, 4.5), lower=(-74.0, 0), groove=(-79, 0), chin=(-94, 0), under=(-104.5, 0), forehead=(45, 0), cheek=(-26, 44)),
                ahead=dict(tip=-3, foot=-1.5), wide={20: 66.5, 0: 65, -20: 63.5, -40: 61.5, -65: 55, -84: 43}),
+    'wei': dict(kind='m', ball=(16.5, -5.2, 31.8), neck=62.0, sunk=128, back=20, at=(0.0667, 0.0030), ear=4.0,
+                pts=dict(inner=(-3.7, 17.4), outer=(0.8, 45.0), top=(3.6, 31.5), low=(-4.2, 32.5), fold=(6.8, 32), brow_in=(7.5, 12), brow_out=(19, 43),
+                         tip=(-31.0, 0), foot=(-43.5, 0), wing=(-36, 18.4), nasion=(2, 0), mouth=(-62, 0), corner=(-62.6, 27.0), upper=(-56.6, 0),
+                         bow=(-56.0, 5), lower=(-70.5, 0), groove=(-75.5, 0), chin=(-96, 0), under=(-107, 0), forehead=(45, 0), cheek=(-25, 47)),
+                ahead=dict(tip=-1, brow_in=2.5), wide={20: 70, 0: 70, -20: 69.5, -38: 68, -62: 65, -84: 54}),
+    'bao': dict(kind='m', ball=(16.5, -5.2, 31.8), neck=78.0, sunk=124, back=10, at=(0.0667, 0.0030), ear=-1.0,
+                pts=dict(inner=(-2.8, 18.4), outer=(0.9, 44.6), top=(4.4, 31.5), low=(-4.6, 32.5), fold=(8.4, 32), brow_in=(9, 12.5), brow_out=(22, 43),
+                         tip=(-17.0, 0), foot=(-31.4, 0), wing=(-24, 21.4), nasion=(3, 0), mouth=(-50.7, 0), corner=(-51.4, 30.5), upper=(-44.9, 0),
+                         bow=(-44.3, 5), lower=(-59.3, 0), groove=(-64, 0), chin=(-86, 0), under=(-97, 0), forehead=(45, 0), cheek=(-18, 48)),
+                ahead=dict(tip=0, brow_in=4, brow_out=1.5, cheek=2), wide={20: 71, 0: 72, -20: 72, -32: 71.5, -51: 69, -74: 60}),
+    'shen': dict(kind='m', ball=(16.5, -5.2, 31.8), neck=47.0, sunk=128, back=18, at=(0.0667, 0.0030), ear=9.0,
+                 pts=dict(inner=(-4.8, 16.2), outer=(3.4, 45.4), top=(3.7, 31.0), low=(-4.0, 32.5), fold=(6.6, 32), brow_in=(5, 11.5), brow_out=(19, 43),
+                          tip=(-39.0, 0), foot=(-49, 0), wing=(-42, 14.8), nasion=(2, 0), mouth=(-62.9, 0), corner=(-63.1, 24.0), upper=(-58.8, 0),
+                          bow=(-58.3, 4.5), lower=(-69.6, 0), groove=(-74, 0), chin=(-93, 0), under=(-103, 0), forehead=(45, 0), cheek=(-26, 42)),
+                 ahead=dict(tip=0, foot=1, brow_in=1.5, cheek=-1.5), wide={20: 65, 0: 63.5, -20: 61, -40: 56.5, -63: 49, -82: 38}),
 }
 
 

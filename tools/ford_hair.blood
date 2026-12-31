@@ -57,20 +57,9 @@ priv fn comb(q: scene.V3, brow: bool) -> scene.V3 {
     scene.v3(-0.050 - q.x, 0.143 - q.y, 0.0 - q.z)
 }
 
-/// A brow's height at its inner end, how it arches, how it climbs to the outer end, and its half width, in head
-/// coordinates. The lit shader tints the skin under the roots with the same table.
-priv fn brow_line(id: u64) -> [f32; 4] {
-    match id {
-        0 => [0.0145, 0.0080, 0.0050, 0.0048]
-        2 => [0.0135, 0.0085, 0.0110, 0.0066]
-        3 => [0.0125, 0.0070, 0.0130, 0.0046]
-        _ => tools.sculpt.visage(id).brow
-    }
-}
-
 /// A shallow arch with a thicker inner third. Thin the roots at both ends.
 priv fn brow_density(id: u64, q: scene.V3) -> f32 {
-    let b = brow_line(id)
+    let b = tools.sculpt.visage(id).brow
     let z = sim.fabs(q.z)
     let t = sim.clampf((z - 0.009) / 0.050, 0.0, 1.0)
     let y = b[0] + b[1] * std.f32.sin(t * 2.65) + b[2] * t
@@ -82,11 +71,8 @@ priv fn brow_density(id: u64, q: scene.V3) -> f32 {
 /// The edge of an upper lid: the eye's middle and radius, then where the slit starts, how long it is, the height of
 /// its axis at the inner end, how that climbs, and how far the lid opens above it.
 priv fn lid_line(id: u64) -> (scene.V3, [f32; 6]) {
-    if id == 1 || id == 4 || id == 5 {
-        let k = tools.sculpt.visage(id)
-        return (k.eye, [k.ball, k.eye.z - 0.0140, 0.0290, k.slit[0], k.slit[1] - k.slit[0], k.slit[2]])
-    }
-    (scene.v3(0.0615, 0.0030, 0.0305), [0.0180, 0.0140, 0.0350, 0.0004, 0.0046, 0.0046])
+    let k = tools.sculpt.visage(id)
+    (k.eye, [k.ball, k.eye.z - 0.0140, 0.0290, k.slit[0], k.slit[1] - k.slit[0], k.slit[2]])
 }
 
 /// Lashes along both upper lids, longest past the middle. They curl up and fan outward.
@@ -131,12 +117,11 @@ priv fn strand(mut out: Vec<u8>, root: scene.V3, normal: scene.V3, along: scene.
 }
 
 /// Whether a place is under a head's skin, where no hair may start.
-priv fn buried(head: Option<tools.sculpt.Bust>, id: u64, p: scene.V3) -> bool {
-    let .Some(b) = head else { return false }
-    b.mould.at(local_head(id, p)) < -0.002
+priv fn buried(head: tools.sculpt.Bust, id: u64, p: scene.V3) -> bool {
+    head.mould.at(local_head(id, p)) < -0.002
 }
 
-priv fn fibres(mut out: Vec<u8>, l: scene.Level, id: u64, locks: [tools.sculpt.Tress], head: Option<tools.sculpt.Bust>) {
+priv fn fibres(mut out: Vec<u8>, l: scene.Level, id: u64, locks: [tools.sculpt.Tress], head: tools.sculpt.Bust) {
     let rng = sim.Rng.new(91377 + id)
     let falls = falls(id)
     let data: Vec<u8> = []
@@ -215,7 +200,7 @@ const LENGTHS: u64 = 14
 
 /// Long hairs laid along the locks that the head was sculpted with. They start inside the lock, spread over it, and
 /// come together in a few points at its tip.
-priv fn long_hairs(mut out: Vec<u8>, id: u64, locks: [tools.sculpt.Tress], head: Option<tools.sculpt.Bust>) {
+priv fn long_hairs(mut out: Vec<u8>, id: u64, locks: [tools.sculpt.Tress], head: tools.sculpt.Bust) {
     let rng = sim.Rng.new(40961 + id)
     let data: Vec<u8> = []
     let count: u32 = 0
@@ -286,11 +271,17 @@ priv fn grain(id: u64, p: scene.V3, bone: u64, falls: [scene.V3; 60], locks: [to
 }
 
 test "brows follow both brow ridges and leave the eyes and bridge clear" {
-    for side in [-1.0f32, 1.0] {
-        assert brow_density(0, scene.v3(0.09, 0.026, 0.032 * side)) > 0.9
-        for id in 0..6u64 { assert brow_density(id, scene.v3(0.09, 0.003, 0.032 * side)) == 0.0 }
+    for id in 0..6u64 {
+        for side in [-1.0f32, 1.0] {
+            // Each face carries its brows at its own height, but always on the ridge, 12 to 26 mm up.
+            let fullest: f32 = 0.0
+            for i in 12..27u64 { fullest = sim.fmax(fullest, brow_density(id, scene.v3(0.09, i.to_f32() * 0.001, 0.032 * side))) }
+            assert fullest > 0.9
+            assert brow_density(id, scene.v3(0.09, 0.003, 0.032 * side)) == 0.0
+            assert brow_density(id, scene.v3(0.09, 0.036, 0.032 * side)) == 0.0
+        }
+        assert brow_density(id, scene.v3(0.09, 0.020, 0.0)) == 0.0
     }
-    for id in 0..6u64 { assert brow_density(id, scene.v3(0.09, 0.020, 0.0)) == 0.0 }
 }
 
 /// Loose silk around the fluted core, let down in three lengths so that each bends with the brush.

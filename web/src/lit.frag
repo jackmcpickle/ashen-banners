@@ -22,9 +22,9 @@ const vec4 HEAD[10]=vec4[10](vec4(.024,1.772,0.,1.16),vec4(.018,1.768,0.,1.16),v
 // Lines of age, colour in the cheeks, how dry the skin is, and how strong the roots of the brows show.
 const vec4 FLESH[6]=vec4[6](vec4(1.,.35,1.,.93),vec4(0.,.60,.55,.62),vec4(.8,.55,1.1,.9),
     vec4(1.15,.15,1.05,.25),vec4(0.,.45,.5,.6),vec4(.22,.05,.8,.8));
-// The brows, as in tools/ford_hair.blood: inner height, arch, climb and half width.
-const vec4 BROW[6]=vec4[6](vec4(.0145,.008,.005,.0048),vec4(.0118,.0036,.0112,.0031),vec4(.0135,.0085,.011,.0066),
-    vec4(.0125,.007,.013,.0046),vec4(.0128,.0034,.0112,.0031),vec4(.01,.003,.0125,.0036));
+// The brows, as in tools/sculpt/visage.blood: inner height, arch, climb and half width.
+const vec4 BROW[6]=vec4[6](vec4(.0092,.0006,.017,.0062),vec4(.0118,.0036,.0112,.0031),vec4(.0118,.001,.0165,.008),
+    vec4(.0066,-.0004,.0195,.0042),vec4(.0128,.0034,.0112,.0031),vec4(.01,.003,.0125,.0036));
 const float WATER=-.5;
 const vec3 L=normalize(vec3(-.68,.62,.52));
 // Trace the reflection through the sun-visible surfaces. Reject large depth
@@ -123,10 +123,10 @@ void forged(float footprint,inout vec3 base,inout vec3 N,inout float rough){
     float brass=smoothstep(.025,.115,base.r-base.b);
     float oxide=brass*smoothstep(.53,.86,stain+.18*(hammer-.5))*(1.-.6*coat.x);
     base=mix(base*mix(vec3(.87,.92,1.),vec3(.92,1.,1.18),brass),vec3(.029,.064,.059),oxide);
-    base*=.66+.43*hammer+.22*pits+.44*scratch;
-    rough=clamp(rough+.23*(hammer-.5)+.18*(pits-.5)+.23*oxide-.18*scratch,.25,.8);
     // A kept blade: ground smooth, neutral, and marked only along its length.
     float steel=(1.-brass)*smoothstep(.06,.15,min(base.r,min(base.g,base.b)));
+    base*=mix(.66+.43*hammer+.22*pits+.44*scratch,.94+.10*stain+.14*scratch,steel);
+    rough=clamp(rough+.23*(hammer-.5)+.18*(pits-.5)+.23*oxide-.18*scratch,.25,.8);
     base=mix(base,vec3(dot(base,vec3(.3,.5,.2)))*vec3(1.12,1.16,1.22),.7*steel);
     rough=mix(rough,.27+.12*pits,steel);
     N=relief(N,(.00025*hammer+.00014*pits)*(1.-.88*steel)-.00009*scratch);
@@ -328,9 +328,8 @@ void main(){
         float variation=material<6 ? locks(q,footprint) : 0.;
         color=base*(ambient+direct*(.10+.20*nl)+indirect(N))*ao;
         color*=max(.2,1.+variation*1.2);
-        // Where no long hairs lie over the solid its shine would look like bark.
-        bool draped=hero==1||hero==4||hero==5;
-        color+=sheen*(1.-.85*far)*(material>=10?1.:max(.25,.62+variation*.7)*(draped?1.:.38));
+        // Where the solid shows between the long hairs it shines less than they do, or it would look like bark.
+        color+=sheen*(1.-.85*far)*(material>=10?1.:.62*max(.25,.62+variation*.7));
         color+=vec3(.030,.034,.052)*rim*ao*(material>=10?1.:.5);
     }
     if(iris){

@@ -10,8 +10,6 @@ pub struct Face {
     hair: scene.V3
     /// 1 is a man's heavy jaw and brow, 0 a woman's.
     heavy: f32 = 1.0
-    /// The portrait resolves the eyelids and the transition from the nose into the cheeks.
-    portrait: bool = false
     /// How far the brows come down in the middle, in metres.
     scowl: f32 = 0.006
     /// How open the eyes are.
@@ -70,7 +68,7 @@ pub fn skull(p: scene.V3, k: Face) -> f32 {
     d = carve(d, egg(q.sub(v(0.054, -0.052, 0.070)), v(0.030, 0.020 + 0.006 * k.gaunt, 0.0125 + 0.0070 * k.gaunt)), 0.030)
     // The brow, heavy over the sockets.
     let dip = k.scowl
-    let brow = seg(q, v(0.0880, 0.0235 - dip * 0.7, 0.012), v(0.0670, 0.0265, 0.052), 0.0100 + (if k.portrait { 0.0006 } else { 0.0025 }) * m, 0.0090)
+    let brow = seg(q, v(0.0880, 0.0235 - dip * 0.7, 0.012), v(0.0670, 0.0265, 0.052), 0.0100 + 0.0025 * m, 0.0090)
     d = blend(d, brow, 0.012)
     d = carve(d, egg(q.sub(v(0.095, 0.0020, 0.031)), v(0.0200, 0.0120, 0.0225)), 0.010)
     // Lids wrapped over the eye, and the slit between them.
@@ -92,13 +90,13 @@ pub fn skull(p: scene.V3, k: Face) -> f32 {
     // A pouch under the eye.
     d = carve(d, seg(q, v(0.0800, -0.0100, 0.0200), v(0.0730, -0.0110, 0.0430), 0.0010, 0.0008), 0.004)
     // The nose: a straight narrow bridge, flat sides, a small firm tip.
-    let nose = seg(q, v(0.0850, 0.016, 0.0), v(0.1050, -0.024, 0.0), 0.0072, if k.portrait { 0.0090 } else { 0.0078 })
-    d = blend(d, nose, if k.portrait { 0.018 } else { 0.012 })
+    let nose = seg(q, v(0.0850, 0.016, 0.0), v(0.1050, -0.024, 0.0), 0.0072, 0.0078)
+    d = blend(d, nose, 0.012)
     d = blend(d, egg(q.sub(v(0.1050, -0.0275, 0.0)), v(0.0100, 0.0082, 0.0088)), 0.007)
-    d = blend(d, egg(q.sub(v(0.0950, -0.0312, 0.0120)), v(0.0098, 0.0072, 0.0064)), if k.portrait { 0.008 } else { 0.004 })
+    d = blend(d, egg(q.sub(v(0.0950, -0.0312, 0.0120)), v(0.0098, 0.0072, 0.0064)), 0.004)
     // The wing is set off from the cheek by a groove that runs up over it.
-    d = carve(d, seg(q, v(0.0925, -0.0245, 0.0165), v(0.0890, -0.0365, 0.0180), 0.0009, 0.0008) + (if k.portrait { 0.0021 } else { 0.0 }), 0.0035)
-    d = carve(d, egg(q.sub(v(0.0980, -0.0385, 0.0072)), v(0.0062, 0.0040, 0.0036)), if k.portrait { 0.0045 } else { 0.0025 })
+    d = carve(d, seg(q, v(0.0925, -0.0245, 0.0165), v(0.0890, -0.0365, 0.0180), 0.0009, 0.0008), 0.0035)
+    d = carve(d, egg(q.sub(v(0.0980, -0.0385, 0.0072)), v(0.0062, 0.0040, 0.0036)), 0.0025)
     // The mouth: a rise, two lips and the line between them, turned down at the ends.
     d = blend(d, egg(q.sub(v(0.069, -0.064, 0.0)), v(0.030, 0.024, 0.034)), 0.016)
     d = carve(d, seg(q, v(0.0930, -0.034, 0.018), v(0.080, -0.064, 0.036), 0.0010 * k.folds, 0.0014 * k.folds) + 0.006 * (1.0 - k.folds), 0.007)
@@ -112,7 +110,7 @@ pub fn skull(p: scene.V3, k: Face) -> f32 {
     d = carve(d, seg(q, v(0.0970, -0.0825, 0.0), v(0.088, -0.0820, 0.014), 0.0030, 0.0020), 0.007)
     d = cut(d, mouth(q))
     // Two lines of a frown.
-    if dip > 0.0 && !k.portrait { d = carve(d, seg(q, v(0.0995, 0.010, 0.0042), v(0.0975, 0.030, 0.0066), 0.0010, 0.0007), 0.004) }
+    if dip > 0.0 { d = carve(d, seg(q, v(0.0995, 0.010, 0.0042), v(0.0975, 0.030, 0.0066), 0.0010, 0.0007), 0.004) }
     // Ears.
     let e = into(scene.Mat.at(v(-0.010, -0.002, 0.079)).rot_y(0.35).rot_z(0.18), q)
     let ear = auricle(e)
@@ -145,7 +143,7 @@ priv fn mouth(q: scene.V3) -> f32 {
 }
 
 pub fn face(k: Face) -> Raw {
-    let m = solid(Room { lo: v(-0.13, -0.24, -0.10), hi: v(0.135, 0.145, 0.10), cell: if k.portrait { 0.0012 } else { 0.0017 } }, { p => hi(skull(p, k), -0.232 - p.y) })
+    let m = solid(Room { lo: v(-0.13, -0.24, -0.10), hi: v(0.135, 0.145, 0.10), cell: 0.0017 }, { p => hi(skull(p, k), -0.232 - p.y) })
     m.paint({ s =>
         let q = drawn_in(half(s.p), k)
         let c = Flesh { skin: k.skin, age: k.age, shaved: k.shaved, rouge: k.rouge, carved: k.carved, throat: 0.08 }.on_face(q, s, Marks {})

@@ -58,17 +58,19 @@ fn han_hair() -> Raw {
     move m
 }
 
-/// The three strands of the plait, and the locks of the tuft it ends in.
-fn han_plait() -> (Vec<Curve>, Vec<Curve>) {
+/// The middle line of the braid: down her back, or for the close camera over her right shoulder.
+priv fn han_braid_line(w: f32, fore: bool) -> scene.V3 { if fore { tools.warden.braid(w) } else { scene.han_braid(w) } }
+/// The three strands of the plait, and the locks of the tuft it ends in. One that lies before her is a little thicker.
+fn han_plait(fore: bool) -> (Vec<Curve>, Vec<Curve>) {
     let plait: Vec<Curve> = []
     for i in 0..3u64 {
         let k: Vec<Knot> = []
         for j in 0..43u64 {
             let t = j.to_f32() / 42.0
             let a = t * sim.TAU * 3.6 + i.to_f32() * sim.TAU / 3.0
-            let fat = mix(1.0, 0.72, t) * step(-0.06, 0.05, t)
+            let fat = mix(1.0, 0.72, t) * step(-0.06, 0.05, t) * (if fore { 1.06 } else { 1.0 })
             // Each strand goes over one and under the next.
-            k.push(Knot { p: scene.han_braid(t * 0.66).add(v(std.f32.sin(a * 2.0) * 0.0135 * fat, 0.0, std.f32.sin(a) * 0.0260 * fat)), r: 0.0225 * fat, q: 0.0185 * fat, up: v(0.0 - 1.0, 0.0, 0.0) })
+            k.push(Knot { p: han_braid_line(t * 0.66, fore).add(v(std.f32.sin(a * 2.0) * 0.0135 * fat, 0.0, std.f32.sin(a) * 0.0260 * fat)), r: 0.0225 * fat, q: 0.0185 * fat, up: v(0.0 - 1.0, 0.0, 0.0) })
         }
         plait.push(polyline(move k))
     }
@@ -80,15 +82,15 @@ fn han_plait() -> (Vec<Curve>, Vec<Curve>) {
         for j in 0..7u64 {
             let t = j.to_f32() / 6.0
             let wide = 0.010 + 0.026 * bump(0.45, 0.45, t)
-            k.push(Knot { p: scene.han_braid(0.665 + (0.30 + 0.05 * dice(i.to_i32(), 3, 1)) * t).add(v(c * wide - 0.045 * t * t, 0.0, s * wide)), r: 0.0170 * (1.0 - 0.85 * t * t), q: 0.0140 * (1.0 - 0.80 * t * t), up: v(c, 0.0, s) })
+            k.push(Knot { p: han_braid_line(0.665 + (0.30 + 0.05 * dice(i.to_i32(), 3, 1)) * t, fore).add(v(c * wide + (if fore { 0.010 } else { -0.045 }) * t * t, 0.0, s * wide)), r: 0.0170 * (1.0 - 0.85 * t * t), q: 0.0140 * (1.0 - 0.80 * t * t), up: v(c, 0.0, s) })
         }
         tuft.push(curve(k, 3))
     }
     (move plait, move tuft)
 }
-fn han_braid() -> Raw {
-    let (plait, tuft) = han_plait()
-    let m = solid(Room { lo: v(-0.360, 0.780, -0.170), hi: v(-0.060, 1.790, 0.050), cell: 0.0030, slack: 1.9 }, { p =>
+fn han_braid(fore: bool) -> Raw {
+    let (plait, tuft) = han_plait(fore)
+    let m = solid(Room { lo: if fore { v(-0.150, 0.760, -0.040) } else { v(-0.360, 0.780, -0.170) }, hi: if fore { v(0.300, 1.810, 0.190) } else { v(-0.060, 1.790, 0.050) }, cell: 0.0030, slack: 1.9 }, { p =>
         let d: f32 = 9.0
         for c in plait { d = if d > 8.0 { c.oval(p) } else { crease(d, c.oval(p), 0.0018) } }
         let e: f32 = 9.0
@@ -119,14 +121,15 @@ fn han_braid_skin(p: scene.V3) -> Skin {
     let next = step(k + 0.62, k + 1.38, w)
     Skin { bone: [first + k.to_u8(), first + k.to_u8() + 1, scene.B_HEAD.to_u8(), 0], pull: [(1.0 - next) * (1.0 - root), next * (1.0 - root), root, 0.0] }
 }
-fn han_braid_ring() -> Raw {
-    let at = scene.han_braid(0.665)
+fn han_braid_ring(fore: bool) -> Raw {
+    let at = han_braid_line(0.665, fore)
     let m = solid(Room { lo: at.sub(v(0.045, 0.045, 0.045)), hi: at.add(v(0.045, 0.045, 0.045)), cell: 0.0018 }, { p =>
         let q = p.sub(at)
         let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
         join(rim(r - 0.0265, ab(q.y) - 0.0230, 0.004), join(ring(q.sub(v(0.0, 0.0200, 0.0)), 0.0265, 0.0052), ring(q.add(v(0.0, 0.0200, 0.0)), 0.0265, 0.0052)))
     })
     m.paint({ s => gold(s) })
+    if fore { for s in mut m.spot { s.p = at.add(s.p.sub(at).mul(1.06)) } }
     m.weigh({ _ => han_braid_skin(at) })
     move m
 }

@@ -15,8 +15,8 @@ fn gu_part(k: u64) -> Raw {
         5 => gu_robe()
         6 => gu_lapel()
         7 | 8 | 9 | 10 => gu_sleeve(k - 7)
-        11 => gu_arm(false)
-        12 => gu_arm(true)
+        11 => gu_arm(false, 0.048)
+        12 => gu_arm(true, 0.048)
         13 => gu_wraps()
         14 => gu_beads()
         15 => gu_belt()
@@ -25,7 +25,7 @@ fn gu_part(k: u64) -> Raw {
         19 => gu_trousers()
         20 => gu_boot()
         21 => gu_scythe_shaft()
-        22 => gu_scythe_blade(false)
+        22 => gu_scythe_blade()
         _ => gu_scythe_socket()
     }
     if k >= 21 { m.place(scene.first_place(scene.B_WEAPON)) }

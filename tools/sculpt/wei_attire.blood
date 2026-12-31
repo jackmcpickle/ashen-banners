@@ -1,0 +1,106 @@
+/// What Wei Shan wears for the close camera besides the match's armour, after his portraits: a broad disc of pale jade, a silk brush that hangs
+/// from it, and a gold medallion on his breast.
+namespace tools.sculpt
+
+const JADE_PALE: scene.V3 = scene.V3 { x: 0.300, y: 0.430, z: 0.320 }
+
+/// The disc: a carved ring of waves round a small hole, in a thin gold rim.
+priv fn wei_jade() -> Raw {
+    let waves: Vec<Curve> = []
+    for i in 0..5u64 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() / 5.0 * sim.TAU)
+        let line: Vec<Knot> = []
+        for w in [[0.0400f32, 0.0f32, 0.0010f32], [0.0370, 0.0110, 0.0018], [0.0290, 0.0170, 0.0020], [0.0220, 0.0130, 0.0018], [0.0230, 0.0060, 0.0014], [0.0275, 0.0060, 0.0008]] { line.push(Knot { p: v(w[0] * c - w[1] * s, w[0] * s + w[1] * c, 0.0), r: w[2], q: 0.01, up: v(0.0, 0.0, 1.0) }) }
+        waves.push(curve(line, 5))
+    }
+    let m = solid(Room { lo: v(DISC - 0.05, WAIST - 0.062, -0.062), hi: v(DISC + 0.040, WAIST + 0.062, 0.062), cell: 0.0016, slack: 1.7 }, { p =>
+        let (x, y, out) = (p.z, p.y - WAIST, p.x - DISC - 0.004)
+        let r = std.f32.sqrt(x * x + y * y)
+        let d = rim(ab(r - 0.0275) - 0.0205, ab(out) - 0.0105, 0.006)
+        for c in waves {
+            let n = c.near(v(x, y, 0.0))
+            d = carve(d, hi(n.far - n.r, 0.0085 - out), 0.0022)
+        }
+        d = join(d, std.f32.sqrt((r - 0.0490) * (r - 0.0490) + (out + 0.001) * (out + 0.001)) - 0.0042)
+        join(d, rim(r - 0.0490, ab(out + 0.0130) - 0.0060, 0.002))
+    })
+    m.paint({ s =>
+        let r = std.f32.sqrt(s.p.z * s.p.z + (s.p.y - WAIST) * (s.p.y - WAIST))
+        if r > 0.0468 || s.p.x < DISC - 0.0075 { return gold(s) }
+        let cloud = rough(s.p.mul(36.0), 3)
+        Paint { col: JADE_PALE.mul((0.62 + 0.60 * cloud) * (1.0 + 0.4 * s.edge - 0.65 * s.dent)), mat: scene.PLAIN, gloss: 0.86 }
+    })
+    m.bind(scene.B_SPINE)
+    m.fine = 2.4
+    m.care = 1.3
+    move m
+}
+
+/// The brush under the disc: a cord, a bead of jade between gold caps, and silk that flares.
+priv fn wei_brush() -> Raw {
+    let top = v(DISC + 0.012, WAIST - 0.050, 0.0)
+    let at = frame(top, v(-0.10, 1.0, 0.0), v(1.0, 0.0, 0.0))
+    let m = solid(Room { lo: v(-0.052, -0.330, -0.052), hi: v(0.052, 0.012, 0.052), cell: 0.0021, slack: 1.8 }, { q =>
+        let t = 0.0 - q.y
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let a = std.f32.atan2(q.z, q.x)
+        let d = rim(r - 0.0046, ab(t - 0.020) - 0.026, 0.002)
+        d = join(d, egg(q.add(v(0.0, 0.062, 0.0)), v(0.0185, 0.0165, 0.0185)))
+        for h in [0.0445f32, 0.0800] { d = join(d, rim(r - 0.0130, ab(t - h) - 0.0042, 0.002)) }
+        d = join(d, rim(r - 0.0150, ab(t - 0.0900) - 0.0050, 0.002))
+        let f = sat((t - 0.094) / 0.215)
+        let pleat = 0.0030 * std.f32.sin(a * 9.0 + 0.8 * std.f32.sin(a * 2.0)) * (0.4 + f)
+        join(d, rim(r - 0.0135 - 0.0260 * std.f32.pow(f, 0.75) - pleat, hi(0.094 - t, t - 0.300 - 0.010 * std.f32.sin(a * 3.0 + 1.0)), 0.004))
+    })
+    m.paint({ s =>
+        let t = 0.0 - s.p.y
+        let a = std.f32.atan2(s.p.z, s.p.x)
+        if ab(t - 0.0445) < 0.0050 || (t > 0.0752 && t < 0.0945) { return gold(s) }
+        if ab(t - 0.062) < 0.0135 { return Paint { col: v(0.420, 0.470, 0.330).mul(0.80 + 0.35 * noise(s.p.mul(90.0))), mat: scene.PLAIN, gloss: 0.85 } }
+        // Pale at the root, and deeper toward its end.
+        let silk_ = v(0.090, 0.330, 0.185).mix(v(0.020, 0.170, 0.110), sat((t - 0.10) / 0.20))
+        Paint { col: silk_.mul((0.72 + 0.50 * noise(v(a * 22.0, t * 9.0, 1.0))) * (1.0 - 0.55 * s.dent)), mat: scene.PLAIN, gloss: 0.18 }
+    })
+    m.place(at)
+    let b = scene.WEI_ENDS.to_u8()
+    m.weigh({ s =>
+        let a = step(WAIST - 0.050, WAIST - 0.090, s.p.y)
+        Skin { bone: [scene.B_HIPS.to_u8(), b, 0, 0], pull: [1.0 - a, a, 0.0, 0.0] }
+    })
+    m.fine = 1.6
+    move m
+}
+
+/// The medallion that holds his cuirass at the breast: a shield with a crane's head in low relief.
+priv fn wei_medal() -> Raw {
+    let y0 = plate_top(v(0.2, 1.42, 0.0)) - 0.010
+    let at = v(trunk_front(y0, 0.0) + 0.034, y0, 0.0)
+    let o = outline([.Corner { x: 0.0, y: 0.038 }, .Bend { x: 0.022, y: 0.032 }, .Corner { x: 0.036, y: 0.016 }, .Bend { x: 0.034, y: -0.012 }, .Bend { x: 0.018, y: -0.034 }, .Corner { x: 0.0, y: -0.046 }, .Bend { x: -0.018, y: -0.034 }, .Bend { x: -0.034, y: -0.012 }, .Corner { x: -0.036, y: 0.016 }, .Bend { x: -0.022, y: 0.032 }], 4)
+    let lines: Vec<Curve> = []
+    for l in [[[-0.018f32, 0.012f32], [-0.004, 0.020], [0.012, 0.014], [0.016, 0.000], [0.006, -0.012], [-0.002, -0.028]], [[-0.018, 0.012], [-0.022, -0.004], [-0.014, -0.018], [-0.002, -0.028], [0.0, -0.030], [0.001, -0.032]], [[0.012, 0.014], [0.020, 0.018], [0.024, 0.010], [0.022, -0.006], [0.014, -0.018], [0.006, -0.026]]] {
+        lines.push(curve([Knot { p: v(q[0], q[1], 0.0), r: 0.0022, q: 0.0026, up: v(0.0, 0.0, 1.0) } for q in l], 5))
+    }
+    let m = solid(Room { lo: at.sub(v(0.040, 0.060, 0.050)), hi: at.add(v(0.030, 0.050, 0.050)), cell: 0.0015, slack: 1.7 }, { p =>
+        let q = v(0.0 - p.z, p.y - at.y, p.x - at.x + 1.8 * p.z * p.z)
+        let e = 0.0 - o.edge(q.x, q.y)
+        let face = 0.0040 + 0.0050 * bump(0.0035, 0.0045, e) + 0.0020 * step(0.008, 0.030, e)
+        let d = hi(0.0 - e, hi(q.z - face, -0.022 - q.z)) * 0.8
+        for c in lines { d = join(d, c.oval(v(q.x, q.y, q.z - 0.0052))) }
+        d
+    })
+    m.paint({ s => gold(s) })
+    m.weigh({ s => trunk_skin(s.p) })
+    m.fine = 2.2
+    m.care = 1.3
+    move m
+}
+
+/// The parts that he has instead of the match's, and those from 36 on that are the close camera's alone.
+fn wei_attire(k: u64) -> Option<Raw> {
+    .Some(match k {
+        18 => wei_jade()
+        36 => wei_medal()
+        37 => wei_brush()
+        _ => { return .None }
+    })
+}

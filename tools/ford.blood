@@ -57,7 +57,7 @@ priv fn anchors(id: u64) -> [(u64, scene.V3); 4] {
             let grip = scene.v3(0.0, -0.094, -0.014).mul(1.16 * tools.warden.hand_scale(1))
             let (r, l) = (hand.place(scene.B_ARM_R + 3), hand.place(scene.B_ARM_L + 3))
             // Her blades: from the guard to the point.
-            let (guard, point) = (grip.add(scene.v3(0.12, 0.0, 0.0)), grip.add(scene.v3(0.885, 0.150, 0.0)))
+            let (guard, point) = (grip.add(scene.v3(0.12, 0.0, 0.0)), grip.add(scene.v3(0.885, 0.120, 0.0)))
             [(scene.B_ARM_R + 3, r.point(point)), (scene.B_ARM_L + 3, l.point(point)), (scene.B_ARM_R + 3, r.point(guard)), (scene.B_ARM_L + 3, l.point(guard))]
         }
         3 => [(scene.SHEN_BELL, scene.SHEN.place(scene.B_WEAPON).point(scene.v3(0.914, 0.0, 0.0))), (scene.B_WEAPON, scene.SHEN.place(scene.B_WEAPON).point(scene.v3(-0.95, 0.0, 0.0))), (scene.SHEN_BELL, scene.SHEN.place(scene.B_WEAPON).point(scene.v3(0.914, 0.0, 0.0))), (scene.B_WEAPON, scene.SHEN.place(scene.B_WEAPON).point(scene.v3(-0.95, 0.0, 0.0)))]
@@ -68,13 +68,13 @@ priv fn anchors(id: u64) -> [(u64, scene.V3); 4] {
 }
 
 /// The cloth that a side dyes in a match wears the colour of the champion's own sheet here.
-priv fn own_dye(id: u64) -> scene.V3 {
+fn own_dye(id: u64) -> scene.V3 {
     match id {
         0 => scene.v3(0.030, 0.250, 0.235)
-        1 => scene.v3(0.420, 0.022, 0.026)
+        1 => scene.v3(0.250, 0.017, 0.021)
         2 => scene.v3(0.560, 0.290, 0.030)
         3 => scene.v3(0.165, 0.050, 0.420)
-        4 => scene.v3(0.270, 0.016, 0.060)
+        4 => scene.v3(0.165, 0.011, 0.036)
         _ => scene.v3(0.340, 0.018, 0.026)
     }
 }
@@ -205,8 +205,8 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     }
     for id in 0..6u64 {
         let a = scene.Asset.parse(std.sys.Fs.read("build/hero-$id.abm")?)?
-        let head: Option<tools.sculpt.Bust> = if id == 1 || id == 4 || id == 5 { .Some(tools.sculpt.bust(id)?) } else { .None }
-        let locks = if head is .Some(b) { b.locks(id) } else { [] }
+        let head = tools.sculpt.bust(id)?
+        let locks = head.locks(id)
         let from = out.len()
         emit(mut out, a.levels[0], scene.Mat.id(), id.to_u32(), false, PLAIN)
         combed(mut out, from, a.levels[0], id, locks)
@@ -214,7 +214,7 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         // The renderer reads the kit's three tiles straight after the last champion's own maps.
         if id == 5 { tiles(mut out)? }
         fibres(mut out, a.levels[0], id, locks, head)
-        if locks.len() > 0 { long_hairs(mut out, id, locks, head) }
+        long_hairs(mut out, id, locks, head)
     }
     for k in [scene.K_ROAD, scene.K_BRIDGE, scene.K_WALLS, scene.K_PAVILION, scene.K_PENNANT] {
         let l = kit(k)

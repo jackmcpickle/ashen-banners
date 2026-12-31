@@ -15,7 +15,7 @@ fn shen_on_head(move m: Raw) -> Raw {
     })
     move m
 }
-priv fn shen_half(move m: Raw, cell: f32) -> Raw {
+fn shen_half(move m: Raw, cell: f32) -> Raw {
     m.halve(cell)
     move m
 }
@@ -53,9 +53,9 @@ fn shen_raw(k: u64) -> Raw {
         20 => shen_buckle()
         21 => shen_cord_part()
         22 => shen_ribbon_part()
-        23 => shen_skirt_part(0)
-        24 => shen_skirt_part(1)
-        25 => shen_skirt_part(3)
+        23 => shen_skirt_part(0, true)
+        24 => shen_skirt_part(1, true)
+        25 => shen_skirt_part(3, true)
         26 => shen_under(1)
         27 => shen_half(shen_trousers(), 0.0050)
         28 => shen_boot()

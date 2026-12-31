@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <title>Ashen Banners · Jade Ford</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
 <link data-trunk rel="rust" data-wasm-opt="0">
 <style>
 body{margin:0;background:#171d20;color:#fff6db;font:14px system-ui;overflow:hidden}
@@ -11,5 +12,8 @@ aside{position:absolute;inset:auto 0 0;padding:8vh 4vw 4vh;pointer-events:none;b
 strong{display:block;font:small-caps 32px Georgia;letter-spacing:.06em;margin-bottom:9px}
 span{color:#f3cc89;letter-spacing:.24em;font-size:11px}
 .hidden{display:none}
+/* Shows itself if the download stalls or fails, as the program that it holds can't say so. */
+#late{visibility:hidden;margin:8px 0 0;color:#f3cc89;animation:late 0s 25s forwards}
+@keyframes late{to{visibility:visible}}
 </style></head>
-<body><canvas id="view"></canvas><aside id="help"><span>ASHEN BANNERS</span><strong>Jade Ford</strong><div id="status">Preparing the champions and baking sunlight…</div></aside></body></html>
+<body><canvas id="view"></canvas><aside id="help"><span>ASHEN BANNERS</span><strong>Jade Ford</strong><div id="status">Preparing the champions and baking sunlight…</div><p id="late">Still loading. The scene is about 170 MB. If this doesn’t go away, reload the page.</p></aside></body></html>

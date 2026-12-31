@@ -60,7 +60,7 @@ pub fn poses() -> Vec<Vec<scene.Mat>> {
     let out: Vec<Vec<scene.Mat>> = []
     for i in 0..FRAMES {
         let b = d.frame(i)
-        if i == 0 || i == 140 || i == 207 || i == 267 {
+        if i == 0 || i == 70 || i == 140 || i == 207 || i == 267 || i == 320 {
             let pose: Vec<scene.Mat> = []
             for m in b { pose.push(m) }
             out.push(move pose)

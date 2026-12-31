@@ -1,4 +1,4 @@
-/// The hair of Luo Qing, Han Lian and Gu Moran for the close camera, lock by lock after their portraits. Each lock
+/// The champions' hair for the close camera, lock by lock after their portraits. Each lock
 /// is a curve with a width. The solid undercoat is the locks melted together over the scalp, and the exporter lays
 /// long hairs along the same curves, so that both flow one way.
 namespace tools.sculpt
@@ -10,10 +10,12 @@ pub struct Tress {
     hairs: u64
     /// 1 for a white one.
     pale: f32 = 0.0
-    /// What it hangs from: 0 the head, 1 Luo Qing's tail, 2 Gu Moran's mane, 3 Han Lian's braid.
+    /// What it hangs from: 0 the head, 1 Luo Qing's tail, 2 Gu Moran's mane, 3 Han Lian's braid, 4 Bao Tie's, 5 Shen Yu's beard, and
+    /// from 6 on his three long locks.
     hang: u64 = 0
     /// How far its hairs stray from it, in its own widths.
     loose: f32 = 0.0
+    beard: bool = false
 }
 
 /// Where the hair with offsets `a` across and `b` outward, in half widths, is at `s` along the lock.
@@ -34,7 +36,7 @@ pub fn Tress.way(t: Tress, s: f32) -> scene.V3 {
     t.c.way[i].mix(t.c.way[i + 1], x - i.to_f32()).norm()
 }
 pub fn Tress.skin(t: Tress, p: scene.V3) -> Skin {
-    match t.hang { 1 => luo_tail_skin(p), 2 => gu_hair_skin(p), 3 => han_braid_skin(p), _ => Skin { bone: [scene.B_HEAD.to_u8(), 0, 0, 0], pull: [1.0, 0.0, 0.0, 0.0] } }
+    match t.hang { 1 => luo_tail_skin(p), 2 => gu_hair_skin(p), 3 => han_braid_skin(p), 4 => bao_braid_skin(p), 5 => shen_beard_skin(p), 6 | 7 | 8 => shen_mane_skin(t.hang - 6, p), _ => Skin { bone: [scene.B_HEAD.to_u8(), 0, 0, 0], pull: [1.0, 0.0, 0.0, 0.0] } }
 }
 
 /// The middle of the head, that hair lies round.
@@ -63,7 +65,7 @@ priv fn Bust.before(b: Bust, y: f32, z: f32, lift: f32) -> scene.V3 {
 
 /// A lock through `p`: how far ahead, the height and the side of each place, in the head's frame. Where the last number is over 0
 /// the place lies on the skin and that far off it, whatever the first says. Widest at a third, and drawn to a point.
-priv fn Bust.lock(b: Bust, p: [[f32; 4]], wide: f32, flat: f32, hairs: u64) -> Tress {
+fn Bust.lock(b: Bust, p: [[f32; 4]], wide: f32, flat: f32, hairs: u64) -> Tress {
     let k = b.k
     let knots: Vec<Knot> = []
     let n = p.len() - 1
@@ -80,7 +82,7 @@ priv fn Bust.lock(b: Bust, p: [[f32; 4]], wide: f32, flat: f32, hairs: u64) -> T
 }
 
 /// Locks combed from the hairline to `knot`, all round the head between the angles `from` and `to` from the front.
-priv fn Bust.combed(b: Bust, knot: scene.V3, from: f32, to: f32, n: u64, puff: f32, mut out: Vec<Tress>) {
+fn Bust.combed(b: Bust, knot: scene.V3, from: f32, to: f32, n: u64, puff: f32, mut out: Vec<Tress>) {
     let k = b.k
     for i in 0..n {
         let a = mix(from, to, (i.to_f32() + 0.5) / n.to_f32())
@@ -90,7 +92,7 @@ priv fn Bust.combed(b: Bust, knot: scene.V3, from: f32, to: f32, n: u64, puff: f
         while up > -1.20 {
             let (s, c) = std.f32.sin_cos(up)
             if k.hairline(half(b.off(v(std.f32.cos(a) * c, s, std.f32.sin(a) * c), 0.0))) > -0.001 { break }
-            up -= 0.05
+            up -= 0.012
         }
         let first = b.off(v(std.f32.cos(a) * std.f32.cos(up), std.f32.sin(up), std.f32.sin(a) * std.f32.cos(up)), 0.0008)
         let dir0 = first.sub(POLE).norm()
@@ -101,7 +103,7 @@ priv fn Bust.combed(b: Bust, knot: scene.V3, from: f32, to: f32, n: u64, puff: f
             let d = dir0.mix(dir1, t * 0.94).norm()
             let lift = lo(0.001 + puff * std.f32.sin(lo(t * 1.25, 1.0) * 2.6) * (0.85 + 0.35 * luck) + 0.007 * step(0.35, 0.90, t), BAND * 0.90)
             let at = b.off(d, lift).mix(knot, step(0.72, 1.0, t))
-            let r = 0.0135 * (0.75 + 0.55 * std.f32.sin(t * 2.6)) * (0.85 + 0.3 * luck) * mix(1.0, 0.55, step(0.6, 1.0, t))
+            let r = 0.0135 * (0.75 + 0.55 * std.f32.sin(t * 2.6)) * (0.85 + 0.3 * luck) * mix(1.0, 0.55, step(0.6, 1.0, t)) * mix(0.45, 1.0, step(0.0, 0.26, t))
             knots.push(Knot { p: k.place().point(at), r: r * k.size, q: r * (0.14 + 0.36 * step(0.0, 0.30, t)) * k.size, up: at.sub(POLE).norm() })
         }
         out.push(Tress { c: curve(knots, 4), hairs: 46 })
@@ -112,6 +114,9 @@ pub fn Bust.locks(b: Bust, id: u64) -> Vec<Tress> {
     let k = b.k
     let out: Vec<Tress> = []
     match id {
+        0 => { b.wei_locks(mut out) }
+        2 => { b.bao_locks(mut out) }
+        3 => { b.shen_locks(mut out) }
         1 => {
             b.combed(LUO_KNOT, -sim.PI, sim.PI, 26, 0.0125, mut out)
             // Her right side: a broad wing that flicks out, two long locks before the ear, and a fine one on the brow.
@@ -161,7 +166,7 @@ pub fn Bust.locks(b: Bust, id: u64) -> Vec<Tress> {
                 }
                 out.push(Tress { c: curve(knots, 3), hairs: 90 })
             }
-            let (plait, tuft) = han_plait()
+            let (plait, tuft) = han_plait(true)
             for c in plait { out.push(Tress { c: c.clone(), hairs: 190, hang: 3, loose: 0.05 }) }
             for c in tuft { out.push(Tress { c: c.clone(), hairs: 70, hang: 3, loose: 0.35 }) }
         }
@@ -211,8 +216,9 @@ const GU_KNOT: scene.V3 = scene.V3 { x: -0.030, y: 0.134, z: 0.0 }
 fn Bust.tresses(b: Bust, id: u64) -> Raw {
     let k = b.k
     let all = b.locks(id)
-    let mine: Vec<u64> = [i for i in 0..all.len() if (all[i].hang == 0 || all[i].hang == 2)]
+    let mine: Vec<u64> = [i for i in 0..all.len() if (all[i].hang == 0 || all[i].hang == 2) && !all[i].beard && all[i].hairs > 20]
     let (lo_, hi_) = (v(-0.170, -0.175, -0.150), v(0.135, 0.215, 0.150))
+    if id == 0 || id == 3 { hi_.y = 0.262 }
     if id == 5 {
         lo_ = v(-0.400, -0.480, -0.165)
         hi_ = v(0.130, 0.225, 0.250)
@@ -235,7 +241,8 @@ fn Bust.tresses(b: Bust, id: u64) -> Raw {
             // Only hairs reach the tip.
             d = blend(d, c.oval(p) + 0.0006 * std.f32.sin(n.side / hi(n.r, 0.002) * 13.0 + n.t * 5.0) + 0.0040 * step(0.62, 0.95, n.t), 0.0045)
         }
-        d
+        // Wei Shan's headband presses his flat.
+        if id == 0 { cut(d, hi(ab(q.y - band_at(q.x)) - 0.0165, 0.0090 - b.mould.at(q)) * s) } else { d }
     })
     m.paint({ s_ =>
         let (best, across, t, pale) = (9.0f32, 0.0f32, 0.0f32, 0.0f32)
@@ -352,5 +359,6 @@ fn han_jade_ring() -> Raw {
     m.place(k.place())
     m.bind(scene.B_HEAD)
     m.fine = 1.5
+    m.care = 3.0
     move m
 }
