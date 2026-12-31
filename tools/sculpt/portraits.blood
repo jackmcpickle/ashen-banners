@@ -53,7 +53,8 @@ priv fn portrait_head(id: u64, k: u64, b: Bust) -> Option<Raw> {
 /// Parts of the match's that the close camera does without: solid brows, teeth behind shut lips, and what the portraits don't have.
 priv fn unseen(id: u64, k: u64) -> bool {
     match id {
-        0 | 2 => k == 2 || k == 3
+        0 => k == 2 || k == 3
+        2 => k == 2 || k == 3 || bao_unworn(k)
         3 => k == 2 || k == 3 || k == 34 || k == 36
         5 => k == 2 || gu_unworn(k)
         _ => k == 2
@@ -77,6 +78,7 @@ priv fn portrait_part(id: u64, k: u64, b: Bust) -> Raw {
     }
     if id == 0 { return if wei_attire(k) is .Some(worn) { worn } else { wei_raw(k, true) } }
     if id == 1 { if luo_attire(k) is .Some(worn) { return move worn } }
+    if id == 2 { if bao_attire(k) is .Some(worn) { return move worn } }
     if id == 3 { if shen_attire(k) is .Some(worn) { return move worn } }
     if id == 4 { if han_attire(k) is .Some(worn) { return move worn } }
     if id == 5 { if gu_attire(k) is .Some(worn) {
@@ -97,7 +99,7 @@ priv fn portrait_part(id: u64, k: u64, b: Bust) -> Raw {
 
 /// The parts that the close camera sees.
 priv fn portrait_parts(id: u64) -> Vec<u64> {
-    let count = [WEI_PARTS + 3, LUO_PARTS + 2, BAO_PARTS + 1, SHEN_PARTS + 2, HAN_PARTS, 56][id]
+    let count = [WEI_PARTS + 3, LUO_PARTS + 2, BAO_PARTS + 2, SHEN_PARTS + 2, HAN_PARTS, 56][id]
     [k for k in 0..count if !unseen(id, k)]
 }
 
@@ -115,20 +117,31 @@ fn portrait_bake(id: u64, path: str) needs { std.sys.Fs, std.tasks.Tasks, std.sy
 }
 priv fn drill_poses(id: u64) -> Vec<Vec<scene.Mat>> { if id == 0 { tools.warden.poses() } else { tools.warden.show_poses(id) } }
 
-/// Draws champion `id` as sculpted, unthinned, in the first pose of their loop: from the front, between, and behind, or closer on the
-/// chest and the belt if `near`. `which` names parts, or all of them if it is empty.
-fn look_at_body(id: u64, path: str, near: bool, which: Vec<u64>) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+/// Draws champion `id` as sculpted, unthinned. `how` is `full` for the first pose of their loop from the front, between and behind, `near`
+/// for that pose closer on the chest and the belt, or `loop` for six moments from both sides, where layers may come through each other.
+/// `which` names parts, or all of them if it is empty.
+fn look_at_body(id: u64, path: str, how: str, which: Vec<u64>) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
     let b = bust(id)?
     let all = portrait_parts(id)
     let some: Vec<u64> = [k for k in all if which.len() == 0 || which.contains(k)]
     let parts = std.tasks.par_map_dynamic(some, 1, { k => portrait_part(id, k, b) })
     let l = draft(parts, 12)
-    let pose = drill_poses(id)[0].clone()
+    let poses = drill_poses(id)
     let pics: Vec<image.Image> = []
-    for (a, high, far, fov) in if near { [(0.15f32, 1.45f32, 2.4f32, 0.36f32), (0.75, 1.05, 2.4, 0.42), (-0.75, 1.05, 2.4, 0.42)] } else { [(0.0f32, 1.20f32, 5.0f32, 0.55f32), (0.8, 1.20, 5.0, 0.55), (3.3, 1.20, 5.0, 0.55)] } {
+    if how == "loop" {
+        for k in 0..6u64 {
+            for a in [-0.6f32, 0.6] {
+                let (s, c) = std.f32.sin_cos(a)
+                let at = v(0.03, 1.10, 0.0)
+                pics.push(picture(l, [], poses[k * poses.len() / 6], View { eye: at.add(v(c, 0.10, s).mul(5.0)), at, fov: 0.50, w: 480, h: 660, team: tools.ford.own_dye(id), sun: a }))
+            }
+        }
+        return std.sys.Fs.write(path, image.png_encode(strip(pics, 6))?)?
+    }
+    for (a, high, far, fov) in if how == "near" { [(0.15f32, 1.45f32, 2.4f32, 0.36f32), (0.75, 1.05, 2.4, 0.42), (-0.75, 1.05, 2.4, 0.42)] } else { [(0.0f32, 1.20f32, 5.0f32, 0.55f32), (0.8, 1.20, 5.0, 0.55), (3.3, 1.20, 5.0, 0.55)] } {
         let (s, c) = std.f32.sin_cos(a)
         let at = v(0.03, high, 0.0)
-        pics.push(picture(l, [], pose, View { eye: at.add(v(c, 0.10, s).mul(far)), at, fov, w: 640, h: 1040, team: tools.ford.own_dye(id), sun: a }))
+        pics.push(picture(l, [], poses[0], View { eye: at.add(v(c, 0.10, s).mul(far)), at, fov, w: 640, h: 1040, team: tools.ford.own_dye(id), sun: a }))
     }
     std.sys.Fs.write(path, image.png_encode(strip(pics, 3))?)?
 }
@@ -142,7 +155,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, image.Error 
         if args[0] == "wear" {
             let which: Vec<u64> = []
             for i in 4..args.len() { which.push(std.num.parse_u64(args[i])?) }
-            return tools.sculpt.look_at_body(std.num.parse_u64(args[1])?, args[2], args[3] == "near", which)?
+            return tools.sculpt.look_at_body(std.num.parse_u64(args[1])?, args[2], args[3], which)?
         }
         tools.sculpt.portrait_bake(std.num.parse_u64(args[0])?, args[1])?
     }

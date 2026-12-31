@@ -141,11 +141,18 @@ priv fn shen_loose() -> Vec<scene.Strand> {
     move out
 }
 
+/// Gu Moran's own, whose longer skirts keep farther from his legs.
+priv fn gu_loose() -> Vec<scene.Strand> {
+    let out = scene.gu_strands()
+    for s in mut out { if s.bone > scene.GU_PANEL && s.bone < scene.GU_CORD { s.clear = 0.060 } }
+    move out
+}
+
 /// One champion's loop and what swings from them.
 pub struct Show { id: u64, swing: scene.Swing, strands: Vec<scene.Strand> }
 
 pub fn Show.new(id: u64) -> Show {
-    let strands = match id { 1 => scene.luo_strands(), 2 => scene.bao_strands(), 3 => shen_loose(), 4 => han_loose(), _ => scene.gu_strands() }
+    let strands = match id { 1 => scene.luo_strands(), 2 => scene.bao_strands(), 3 => shen_loose(), 4 => han_loose(), _ => gu_loose() }
     let d = Show { id, swing: scene.Swing.new(), strands: move strands }
     for i in 0..FRAMES * 3 { let _ = d.frame(i % FRAMES) }
     move d

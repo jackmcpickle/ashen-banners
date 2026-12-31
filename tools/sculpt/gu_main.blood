@@ -22,7 +22,7 @@ fn gu_part(k: u64) -> Raw {
         15 => gu_belt()
         16 => gu_buckle()
         17 | 18 => gu_cord(k - 17)
-        19 => gu_trousers()
+        19 => gu_trousers(false)
         20 => gu_boot()
         21 => gu_scythe_shaft()
         22 => gu_scythe_blade()
