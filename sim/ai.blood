@@ -131,7 +131,7 @@ pub fn World.think_tower(mut w: World, i: u64, mut found: Vec<u64>) {
 }
 
 /// Walks a bot along its own A* route, planning again when the goal moves or time passes.
-priv fn World.route(mut w: World, h: u64, i: u64, far: V2) -> V2 {
+fn World.route(mut w: World, h: u64, i: u64, far: V2) -> V2 {
     let pos = w.units[i].pos
     let goal = w.by_spring(h, pos, far)
     w.heroes[h].path_t -= DT * 6.0

@@ -1,0 +1,74 @@
+/// An opt-in player for Jade's middle seat. Only the host chooses to run it.
+namespace sim
+
+pub struct HanPilot {
+    held: Orders = Orders {}
+    road: Vec<V2> = lane_points(1)
+    wait: u64 = 0
+}
+
+/// Decide ten times a second. Only movement and facing carry between decisions.
+pub fn HanPilot.next(mut p: HanPilot, mut w: World, h: u64) -> Orders {
+    if p.wait > 0 {
+        p.wait -= 1
+        return Orders { walk: p.held.walk, aim: p.held.aim }
+    }
+    p.wait = 5
+    p.held = p.choose(mut w, h)
+    p.held
+}
+
+priv fn HanPilot.choose(p: HanPilot, mut w: World, h: u64) -> Orders {
+    let o = Orders { learn: w.study(h), ..w.errand(h) }
+    let .Some(i) = w.live(w.heroes[h].unit) else { return o }
+    let me = w.units[i]
+    let goal = fountain(.Cinder)
+    for point in p.road {
+        if point.x + point.y > me.pos.x + me.pos.y + 4.0 {
+            goal = point
+            break
+        }
+    }
+    o.walk = if clear_line(w.map, me.pos, goal) { goal.sub(me.pos).norm() } else { w.route(h, i, goal) }
+    o.aim = o.walk.angle()
+    if w.time < 19.5 && me.pos.x + me.pos.y > 183.0 { o.walk = v2(0.0, 0.0) }
+
+    // Keep drawing the bow while falling back. Give a charging hero priority over the wave.
+    let best: f32 = 100.0
+    let target: Option<u64> = .None
+    for j in 0..w.units.len() {
+        let u = w.units[j]
+        if !u.alive || !(u.team is .Cinder) || u.act is .Dead || u.kind is .Wall | .Seal { continue }
+        let d = me.pos.dist(u.pos)
+        if d > 20.0 { continue }
+        let score = if u.kind is .Hero && d < 14.0 { d - 6.0 } else { d }
+        if score < best {
+            best = score
+            target = .Some(j)
+        }
+    }
+    if target is .Some(j) {
+        let foe = w.units[j]
+        let to = foe.pos.sub(me.pos)
+        let d = to.length()
+        o.aim = to.angle()
+        o.light = d <= 16.8
+        if d < 16.0 { o.walk = v2(0.0, 0.0) }
+        if d < 15.5 && foe.kind.fixed() { o.walk = to.norm().mul(0.0 - 1.0) }
+        if d < 9.0 && !foe.kind.fixed() && w.tick % 30 < 6 {
+            o.walk = to.norm().mul(0.0 - 1.0)
+            o.dash = true
+        }
+        o.call = w.calls[0].t <= 0.0 && me.pos.x + me.pos.y > 183.0
+        let hero = w.heroes[h]
+        if d < 9.0 && hero.cool[1] <= 0.0 { o.skill = 2 }
+        else if !foe.kind.fixed() && d < 16.0 && hero.fury >= 100.0 { o.skill = 3 }
+        else if !foe.kind.fixed() && d < 17.0 && hero.cool[0] <= 0.0 { o.skill = 1 }
+        else if hero.cool[3] <= 0.0 { o.skill = 4 }
+    }
+    if me.hp < me.max_hp * 0.2 {
+        o.walk = fountain(.Jade).sub(me.pos).norm()
+        o.dash = best < 8.0
+    }
+    o
+}

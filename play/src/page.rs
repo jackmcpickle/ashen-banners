@@ -385,7 +385,10 @@ pub async fn run() -> Result<(), JsValue> {
     }
     page.bytes(place, size).copy_from(&files);
     drop(files);
-    let handle = page.call("play_open", &[at.clone(), size.into(), random().into()])?;
+    let query = window().location().search()?;
+    let watch = query.strip_prefix("?han=").or(option_env!("ASHEN_HAN")).and_then(|s| s.parse::<u32>().ok());
+    let seed = watch.unwrap_or_else(random);
+    let handle = page.call("play_open", &[at.clone(), size.into(), seed.into(), watch.is_some().into()])?;
     page.call("blood_free", &[at, size.into()])?;
     if handle.loose_eq(&0.into()) {
         return Err("One of the game's files is missing or damaged.".into());

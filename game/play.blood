@@ -24,6 +24,8 @@ pub struct Game {
     pitch: f32 = 0.40
     dist: f32 = 10.5
     debt: f32 = 0.0
+    watching: bool = false
+    pilot: sim.HanPilot = sim.HanPilot {}
     held: sim.Orders = sim.Orders {}
     known: u32 = 0
     shop: scene.Shop = scene.Shop {}
@@ -35,7 +37,7 @@ pub struct Game {
 /// Makes the battlefield and gives the host everything it draws with. A bot plays your seat until `begin`.
 pub fn Game.load(id: u64, side: sim.Team, seed: u64, diary: str) -> Game needs { Host, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
     let fonts = load_fonts()?
-    let (picks, seat) = deal(id, side, seed)
+    let (picks, seat) = sim.match_picks(id, side, seed)
     let w = sim.World.new(seed, picks, 6)
     let (ground, land) = scene.build_ground(w.map)
     for k in 0..scene.MESHES {
@@ -60,6 +62,15 @@ pub fn Game.begin(mut g: Game, muted: bool) {
     g.volumes.muted = muted
     g.volumes.tell(mut g.director)
     g.director.music(.Title)
+}
+
+/// Start a muted spectator match without capturing the pointer or recording a player's diary.
+pub fn Game.watch_han(mut g: Game) {
+    g.begin(true)
+    g.w.heroes[g.seat].bot = false
+    g.watching = true
+    g.screen = .Play
+    g.director.begin()
 }
 
 /// Writes what the diary still holds.
@@ -96,7 +107,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                 g.demo.reset(g.id, g.side)
                 g.choice = scene.SelectView {}
                 g.seed = seed
-                let dealt = deal(g.id, g.side, g.seed)
+                let dealt = sim.match_picks(g.id, g.side, g.seed)
                 g.seat = dealt.1
                 g.w = sim.World.new(g.seed, dealt.0, g.seat)
                 g.stage.fx = scene.Effects.new()
@@ -123,10 +134,10 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             g.dist = sim.clampf(g.dist - input.wheel * 0.5, 6.0, 17.0)
             // Presses wait for the next step; keys that are down speak for themselves.
             let was_asking = g.asking
-            let portal = ask_portal(mut input, mut g.asking, g.screen is .Play && !g.shop.open && scene.can_portal(g.w, g.seat))
+            let portal = ask_portal(mut input, mut g.asking, !g.watching && g.screen is .Play && !g.shop.open && scene.can_portal(g.w, g.seat))
             if g.asking != was_asking { g.director.ui(sound.UI_MOVE) }
             let now = orders_from(input, g.yaw, g.shop.open, portal)
-            if g.screen is .Play && (input.hit(KEY_B) || (g.shop.open && (input.hit(KEY_ESC) || g.w.winner is .Some(_)))) {
+            if !g.watching && g.screen is .Play && (input.hit(KEY_B) || (g.shop.open && (input.hit(KEY_ESC) || g.w.winner is .Some(_)))) {
                 g.shop.open = !g.shop.open && g.w.winner is .None
                 g.director.ui(sound.UI_MOVE)
                 Host.grab(if g.shop.open { 0 } else { 1 })
@@ -146,19 +157,25 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             g.debt = sim.fmin(g.debt + dt, 0.1)
             while g.debt >= sim.DT {
                 g.debt -= sim.DT
-                let given = g.held
+                let given = if g.watching { g.pilot.next(mut g.w, g.seat) } else { g.held }
                 g.w.heroes[g.seat].orders = given
                 g.held = sim.Orders { walk: g.held.walk, aim: g.held.aim, guard: g.held.guard }
                 g.w.step()
                 g.stage.after_step(g.w, g.seat.to_u8())
                 g.director.listen(g.w, g.seat, ears(g.stage.cam))
-                g.diary.note(g.w, if g.w.heroes[g.seat].bot { g.w.heroes[g.seat].orders } else { given })
+                if !g.watching {
+                    g.diary.note(g.w, if g.w.heroes[g.seat].bot { g.w.heroes[g.seat].orders } else { given })
+                }
             }
             if g.diary.due(g.w) { g.diary.save() }
             alpha = g.debt / sim.DT
             if g.w.found[g.side.ix()] != g.known {
                 g.known = g.w.found[g.side.ix()]
                 upload_map(g.w, g.side)
+            }
+            if g.watching {
+                let turn = sim.wrap_angle(g.w.heroes[g.seat].aim - g.yaw)
+                g.yaw = sim.wrap_angle(g.yaw + turn * dt * 6.0)
             }
             g.stage.follow(g.w, g.seat, g.yaw, g.pitch, g.dist, alpha, false)
             g.stage.world(g.w, g.seat, alpha)
@@ -170,7 +187,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                 if g.asking { scene.draw_gates(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k) }
                 if g.shop.open { scene.draw_shop(mut g.stage.frame, g.stage.fonts, g.w, g.seat, g.shop, sw, sh, k) }
                 if input.down & KEY_TAB != 0 { scene.draw_board(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k) }
-                if input.hit(KEY_N) && g.w.winner is .None {
+                if !g.watching && input.hit(KEY_N) && g.w.winner is .None {
                     g.screen = .Talents
                     g.shop.open = false
                     g.asking = false
@@ -193,6 +210,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             } else {
                 scene.draw_end(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k)
                 if input.hit(KEY_RETURN) || input.hit(KEY_ESC) {
+                    g.watching = false
                     g.screen = .Select
                     g.director.leave()
                 }
@@ -231,9 +249,10 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             if input.hit(KEY_ESC) || spot is .Return {
                 g.screen = .Play
                 g.director.pause(false)
-                Host.grab(1)
+                if !g.watching { Host.grab(1) }
             }
             if input.hit(KEY_BACK) || spot is .Leave {
+                g.watching = false
                 g.screen = .Select
                 g.diary.save()
                 g.director.leave()
@@ -249,29 +268,6 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
 
 priv fn env_num(name: str, or: f64) -> f64 needs { std.sys.Env } {
     match std.sys.Env.var(name) { .Some(v) => std.num.parse_f64(v) ?? or, .None => or }
-}
-
-/// Seats the player's champion on their side and deals the other five round the table.
-priv fn deal(id: u64, side: sim.Team, seed: u64) -> ([u8; 6], u64) {
-    let seat: u64 = if side is .Jade { 1 } else { 4 }
-    let rest: Vec<u8> = []
-    for k in 0..6u64 { if k != id { rest.push(k.to_u8()) } }
-    let r = sim.Rng.new(seed)
-    for k in 0..4u64 {
-        let j = k + r.next() % (5 - k)
-        let t = rest[k]
-        rest[k] = rest[j]
-        rest[j] = t
-    }
-    let picks: [u8; 6] = [0, 0, 0, 0, 0, 0]
-    let n: u64 = 0
-    for s in 0..6u64 {
-        if s == seat { picks[s] = id.to_u8() } else {
-            picks[s] = rest[n]
-            n += 1
-        }
-    }
-    (picks, seat)
 }
 
 priv fn load_fonts() -> scene.Fonts needs { std.sys.Fs, Host } fails { std.sys.IoError, std.Malformed } {

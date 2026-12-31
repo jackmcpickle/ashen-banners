@@ -1,0 +1,121 @@
+/// The match host sees both observations. Each player gets just their own.
+namespace headless
+
+@derive(std.Json)
+struct Round {
+    jade: View
+    cinder: View
+    done: bool
+}
+
+const LIMIT: u64 = 162000
+
+fn Match.state(m: Match) -> str {
+    if !m.duel { return std.json.encode<View>(m.view(m.seat)) }
+    std.json.encode<Round>(Round {
+        jade: m.view(m.seat), cinder: m.view(4), done: m.w.winner is .Some(_) || m.w.tick >= LIMIT
+    })
+}
+
+/// Parsing must leave the world and random stream untouched until both orders are valid.
+fn Match.order(m: Match, seat: u64, sx: str, sy: str, action: str) -> Option<sim.Orders> {
+    let x = std.num.parse_u64(sx) ?? 225
+    let y = std.num.parse_u64(sy) ?? 225
+    if x > 224 || y > 224 { return .None }
+    let o = sim.Orders {}
+    let to = sim.v2(x.to_f32(), y.to_f32())
+    if m.w.live(m.w.heroes[seat].unit) is .Some(i) { to = to.sub(m.w.units[i].pos) }
+    o.aim = to.angle()
+    match action {
+        "walk" => { o.walk = to.norm() }
+        "light" => { o.light = true }
+        "heavy" => { o.heavy = true }
+        "guard" => { o.guard = true }
+        "dash" => {
+            o.walk = to.norm()
+            o.dash = true
+        }
+        "call" => { o.call = true }
+        "item" => { o.use_item = true }
+        "wait" => {}
+        "1" | "2" | "3" | "4" => { o.skill = (std.num.parse_u64(action) ?? 0).to_u8() }
+        _ => { return .None }
+    }
+    .Some(o)
+}
+
+fn Match.prepare(mut m: Match, seat: u64, mut o: sim.Orders) {
+    let trade = m.w.errand(seat)
+    o.buy = trade.buy
+    o.sell = trade.sell
+    o.learn = m.w.study(seat)
+}
+
+priv fn held(o: sim.Orders) -> sim.Orders {
+    sim.Orders { walk: o.walk, aim: o.aim, guard: o.guard }
+}
+
+fn Match.turn(mut m: Match, line: str) -> str {
+    if line == "state" { return m.state() }
+    let a = line.split(" ")
+    if a.len() != 9 || a[0] != "turn" { return "{\"error\":\"expected turn TICK TICKS X Y ACTION X Y ACTION\"}" }
+    if (std.num.parse_u64(a[1]) ?? (LIMIT + 1)) != m.w.tick { return "{\"error\":\"stale tick\"}" }
+    let ticks = std.num.parse_u64(a[2]) ?? 0
+    if ticks == 0 || ticks > 3600 { return "{\"error\":\"invalid duration\"}" }
+    let .Some(j) = m.order(m.seat, a[3], a[4], a[5]) else { return "{\"error\":\"invalid jade order\"}" }
+    let .Some(c) = m.order(4, a[6], a[7], a[8]) else { return "{\"error\":\"invalid cinder order\"}" }
+    if m.w.winner is .Some(_) || m.w.tick >= LIMIT { return m.state() }
+    m.prepare(m.seat, mut j)
+    m.prepare(4, mut c)
+    for _ in 0..ticks {
+        if m.w.winner is .Some(_) || m.w.tick >= LIMIT { break }
+        m.w.heroes[m.seat].orders = j
+        m.w.heroes[4].orders = c
+        m.w.step()
+        j = held(j)
+        c = held(c)
+    }
+    m.state()
+}
+
+priv fn duel_fixture() -> Match {
+    let (picks, seat) = sim.match_picks(4, .Jade, 5)
+    let m = Match { w: sim.World.new(5, picks, seat), seat, duel: true }
+    m.w.heroes[4].bot = false
+    move m
+}
+
+test "duel seats see their own side and move on the same tick" {
+    let m = duel_fixture()
+    let j = m.view(1)
+    let c = m.view(4)
+    assert j.side == "jade" && c.side == "cinder"
+    assert j.champion == "Han Lian" && c.champion != j.champion
+    let selves: u64 = 0
+    for u in c.units { if u.kind == "self" && u.ally && u.x > 112.0 { selves += 1 } }
+    assert selves == 1
+    let _ = m.request("turn 0 6 112 112 walk 112 112 walk")
+    assert m.w.tick == 6
+    assert m.w.heroes[1].orders.walk.x > 0.0
+    assert m.w.heroes[4].orders.walk.x < 0.0
+}
+
+test "a stale or invalid turn cannot spend gold, consume randomness or advance either side" {
+    let m = duel_fixture()
+    let clean = duel_fixture()
+    for line in ["turn 1 6 0 0 wait 0 0 wait", "turn 0 6 0 0 light 0 0 bogus", "turn 0 0 0 0 wait 0 0 wait", "auto 6"] {
+        assert m.request(line) != clean.state()
+        assert m.w.tick == 0
+    }
+    let go = "turn 0 120 100 100 walk 100 100 walk"
+    assert m.request(go) == clean.request(go)
+    assert m.w.digest() == clean.w.digest()
+}
+
+test "duels stop exactly at the time limit" {
+    let m = duel_fixture()
+    m.w.tick = LIMIT - 1
+    let last = m.request("turn 161999 6 0 0 wait 0 0 wait")
+    assert m.w.tick == LIMIT
+    assert m.request("turn 162000 6 0 0 wait 0 0 wait") == last
+}

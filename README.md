@@ -23,6 +23,9 @@ Download the disk image from [Releases](https://github.com/jackmcpickle/ashen-ba
 game to Applications. It needs an Apple Silicon Mac with macOS 15 or later. The app isn't notarized, so the
 first time macOS refuses to open it: allow it under System Settings > Privacy & Security > Open Anyway.
 
+Watch Han Lian play with `sh tools/han.sh live`, or [drive a match from a terminal or an agent](headless/README.md).
+[Play against a local agent or run two agents head to head](tools/arena/README.md).
+
 ### Build it yourself
 
 Needs an Apple Silicon Mac, macOS 15 or later, the Xcode Command Line Tools and Blood 0.0.23.
