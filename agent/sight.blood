@@ -1,0 +1,264 @@
+/// What a program at the controller is told: what a person in the same seat could read off the screen, the map in its
+/// corner, the shop and the scores, and nothing else.
+namespace agent
+
+/// How far the screen shows more of champions and buildings than a dot on the map, and of everyone else. As in
+/// `Stage.labels`, from behind the champion.
+pub const FAR_SIGHT: f32 = 50.0
+pub const NEAR_SIGHT: f32 = 32.0
+
+@derive(std.Json, Copy)
+pub struct Point { x: f32, y: f32 }
+
+/// The champion in this seat.
+@derive(std.Json)
+pub struct Me {
+    x: f32
+    y: f32
+    /// Where they look, in degrees: 0 is east and 90 is north.
+    facing: f32
+    alive: bool
+    act: str
+    hp: f32
+    max_hp: f32
+    shield: f32
+    level: u32
+    gold: u64
+    fury: f32
+    /// Seconds until the dash, the skills q, e, f and r, the item with a key and the portal are ready.
+    dash: f32
+    cooldowns: Vec<f32>
+    item_wait: f32
+    portal_wait: f32
+    /// Seconds until an open portal carries them; 0 when none is open.
+    portal_opens: f32
+    ranks: Vec<u8>
+    /// What `learn` would take now: 1 to 4 a rank of q, e, f or r, 5 to 7 the next talent of a branch.
+    can_learn: Vec<u8>
+    /// What `buy` would get now, by number. Empty away from the fountain.
+    can_buy: Vec<u64>
+    can_trade: bool
+    /// Seconds until they come back, and what coming back at once costs.
+    respawn: f32
+    buyback: u64
+    can_buy_back: bool
+}
+
+/// A line of the scores.
+@derive(std.Json)
+pub struct Score {
+    seat: u64
+    name: str
+    side: str
+    level: u32
+    kills: u32
+    deaths: u32
+    assists: u32
+    routed: u32
+    gold: u64
+    /// By number, slot after slot; -1 is an empty slot.
+    items: Vec<i64>
+}
+
+/// Someone close enough to make out.
+@derive(std.Json)
+pub struct Body {
+    kind: str
+    side: str
+    /// A champion's seat, or -1.
+    seat: i64
+    x: f32
+    y: f32
+    facing: f32
+    /// The part of their health that is left.
+    life: f32
+    act: str
+    /// Seconds they have been at it.
+    since: f32
+    level: u32
+    /// Whether a blow would hurt them. Towers fall from the outside in.
+    open: bool
+}
+
+/// A dot on the map.
+@derive(std.Json)
+pub struct Dot { kind: str, side: str, x: f32, y: f32 }
+
+@derive(std.Json)
+pub struct Flying { side: str, x: f32, y: f32, facing: f32 }
+
+@derive(std.Json)
+pub struct Patch { side: str, x: f32, y: f32, radius: f32 }
+
+@derive(std.Json)
+pub struct Sight {
+    tick: u64
+    time: f32
+    /// Empty until a side has won.
+    winner: str
+    me: Me
+    scores: Vec<Score>
+    near: Vec<Body>
+    map: Vec<Dot>
+    shots: Vec<Flying>
+    ground: Vec<Patch>
+}
+
+@derive(std.Json)
+pub struct Skill { key: str, name: str, range: f32, cooldown: f32 }
+
+@derive(std.Json)
+pub struct Ware { id: u64, name: str, price: u64, parts: Vec<u64>, gives: Vec<str>, effect: str, has_key: bool }
+
+/// The first line: who and where the program is, and all that stays the same.
+@derive(std.Json)
+pub struct Welcome {
+    game: str = "ashen-banners"
+    protocol: u32 = 1
+    seat: u64
+    side: str
+    champion: str
+    ranged: bool
+    ticks_per_second: u64 = 60
+    react_ticks: u64 = sim.REACT
+    press_gap_ticks: u64 = sim.PRESS_GAP
+    look_gap_ticks: u64 = sim.LOOK_GAP
+    size: f32 = sim.SIZEF
+    fountain: Point
+    enemy_citadel: Point
+    /// The three roads, each from this side's gate to the other's. The seat's own is number `road`.
+    road: u64
+    roads: Vec<Vec<Point>>
+    skills: Vec<Skill>
+    shop: Vec<Ware>
+    /// The ground, a letter for each square metre: `#` can't be entered, `~` is water, `,` woods and `.` open. Some
+    /// woods are too thick to enter, and look like the others, as they do on the screen.
+    /// The first line is y = 0, the south edge.
+    terrain: Vec<str>
+}
+
+pub fn side_name(t: sim.Team) -> str { match t { .Jade => "jade", .Cinder => "cinder", .Wild => "wild" } }
+
+priv fn kind_name(k: sim.Kind) -> str {
+    match k {
+        .Hero => "champion", .Spear => "spear", .Archer => "archer", .Captain => "captain", .Wolf => "wolf", .Bandit => "bandit", .Clay => "clay"
+        .Sleeper => "sleeper", .Serpent => "serpent", .Tower => "tower", .Citadel => "citadel", .Wall => "wall", .Seal => "seal"
+    }
+}
+
+priv fn act_name(a: sim.Act) -> str {
+    match a {
+        .Idle => "stand", .Run => "run", .Light => "light", .Heavy => "heavy", .Skill => "skill", .Dash => "dash", .Guard => "guard"
+        .Stagger => "stagger", .Launched => "launched", .Down => "down", .Dead => "dead"
+    }
+}
+
+/// To a tenth: nobody reads more off a screen.
+priv fn tenth(v: f32) -> f32 { std.f32.floor(v * 10.0 + 0.5) / 10.0 }
+priv fn degrees(a: f32) -> f32 { std.f32.floor(a * 180.0 / sim.PI + 0.5) }
+priv fn point(p: sim.V2) -> Point { Point { x: tenth(p.x), y: tenth(p.y) } }
+
+priv fn look_at_me(w: sim.World, seat: u64) -> Me {
+    let h = w.heroes[seat]
+    let u = w.units[h.unit.ix.to_u64()]
+    let cooldowns: Vec<f32> = []
+    let ranks: Vec<u8> = []
+    let can_learn: Vec<u8> = []
+    for n in 0..sim.SKILLS {
+        cooldowns.push(tenth(h.cool[n]))
+        ranks.push(h.ranks[n])
+        if w.can_rank(seat, n) { can_learn.push(n.to_u8() + 1) }
+    }
+    if w.talent_points(seat) > 0 { for b in 0..sim.BRANCHES { if h.talents[b].to_u64() < sim.DEPTH { can_learn.push(sim.learn_branch(b)) } } }
+    let can_buy: Vec<u64> = []
+    for id in 0..sim.ITEMS { if w.deal(seat, id) is .Fine { can_buy.push(id) } }
+    Me {
+        x: tenth(u.pos.x), y: tenth(u.pos.y), facing: degrees(u.facing), alive: !(u.act is .Dead), act: act_name(u.act),
+        hp: tenth(sim.fmax(u.hp, 0.0)), max_hp: tenth(u.max_hp), shield: if u.shield_t > 0.0 { tenth(u.shield) } else { 0.0 },
+        level: h.level, gold: h.gold.to_u64(), fury: tenth(h.fury), dash: tenth(h.dash_cool), cooldowns: move cooldowns,
+        item_wait: tenth(h.item_cool), portal_wait: tenth(h.portal_cool), portal_opens: tenth(h.portal_t),
+        ranks: move ranks, can_learn: move can_learn, can_buy: move can_buy, can_trade: w.can_trade(seat),
+        respawn: tenth(sim.fmax(h.respawn, 0.0)), buyback: w.buyback_price(seat).to_u64(), can_buy_back: w.can_buy_back(seat),
+    }
+}
+
+/// What the player in `seat` can see now.
+pub fn look(w: sim.World, seat: u64) -> Sight {
+    let team = w.heroes[seat].team
+    let me = w.heroes[seat].unit.ix.to_u64()
+    let here = w.units[me].pos
+    let scores: Vec<Score> = []
+    for s in 0..sim.HEROES {
+        let h = w.heroes[s]
+        let items: Vec<i64> = []
+        for id in h.items { items.push(if id == sim.NO_ITEM { -1 } else { id.to_i64() }) }
+        scores.push(Score {
+            seat: s, name: sim.hero_name(h.id.to_u64()), side: side_name(h.team), level: h.level, kills: h.kills, deaths: h.deaths,
+            assists: h.assists, routed: h.kos, gold: h.gold.to_u64(), items: move items,
+        })
+    }
+    let near: Vec<Body> = []
+    let map: Vec<Dot> = []
+    for i in 0..w.units.len() {
+        let u = w.units[i]
+        if !u.alive || u.act is .Dead || i == me { continue }
+        let known = w.on_map(team, u)
+        let far = if u.kind is .Hero || u.kind.fixed() { FAR_SIGHT } else { NEAR_SIGHT }
+        // What isn't on the map shows itself to whoever stands before it.
+        if u.pos.dist(here) <= far && (known || sim.clear_line(w.map, here, u.pos)) {
+            near.push(Body {
+                kind: kind_name(u.kind), side: side_name(u.team), seat: if u.hero == sim.NO_HERO { -1 } else { u.hero.to_i64() },
+                x: tenth(u.pos.x), y: tenth(u.pos.y), facing: degrees(u.facing), life: std.f32.ceil(sim.clampf(u.hp / u.max_hp, 0.0, 1.0) * 100.0) / 100.0,
+                act: act_name(u.act), since: tenth(u.act_t),
+                level: if u.hero == sim.NO_HERO { u.level.to_u32() } else { w.heroes[u.hero.to_u64()].level }, open: w.exposed_unit(u),
+            })
+        } else if known { map.push(Dot { kind: kind_name(u.kind), side: side_name(u.team), x: tenth(u.pos.x), y: tenth(u.pos.y) }) }
+    }
+    let shots: Vec<Flying> = []
+    for s in w.shots { if s.pos.dist(here) <= NEAR_SIGHT { shots.push(Flying { side: side_name(s.team), x: tenth(s.pos.x), y: tenth(s.pos.y), facing: degrees(s.dir.angle()) }) } }
+    let ground: Vec<Patch> = []
+    for z in w.zones { if z.pos.dist(here) <= NEAR_SIGHT { ground.push(Patch { side: side_name(z.team), x: tenth(z.pos.x), y: tenth(z.pos.y), radius: tenth(z.radius) }) } }
+    Sight {
+        tick: w.tick, time: tenth(w.time), winner: match w.winner { .Some(t) => side_name(t), .None => "" },
+        me: look_at_me(w, seat), scores: move scores, near: move near, map: move map, shots: move shots, ground: move ground,
+    }
+}
+
+/// Everything that is the same for the whole match.
+pub fn welcome(w: sim.World, seat: u64) -> Welcome {
+    let h = w.heroes[seat]
+    let id = h.id.to_u64()
+    let roads: Vec<Vec<Point>> = []
+    for lane in 0..sim.LANES {
+        let pts = sim.lane_points(lane)
+        if h.team is .Cinder { pts.reverse() }
+        roads.push(pts.map(|p| point(p)))
+    }
+    let skills: Vec<Skill> = []
+    for n in 0..sim.SKILLS {
+        let m = w.skill_of(seat, n.to_u8() + 1)
+        skills.push(Skill { key: ["q", "e", "f", "r"][n].clone(), name: sim.skill_name(id, n + 1), range: tenth(m.range), cooldown: tenth(m.cooldown) })
+    }
+    let shop: Vec<Ware> = []
+    for k in 0..sim.ITEMS {
+        let d = sim.item_def(k)
+        let parts: Vec<u64> = []
+        for p in sim.parts_of(k) { if p != sim.NO_ITEM { parts.push(p.to_u64()) } }
+        shop.push(Ware { id: k, name: sim.item_name(k), price: d.price.to_u64(), parts: move parts, gives: sim.stat_lines(d), effect: sim.effect_text(d), has_key: d.effect.active() })
+    }
+    let terrain: Vec<str> = []
+    for y in 0..sim.SIZE {
+        let line = ""
+        for x in 0..sim.SIZE {
+            let c = sim.cell(x, y)
+            let t = w.map.tiles[c]
+            line.push(if w.map.hides(c, w.found[h.team.ix()]) || t is .Forest | .Dense { "," } else if t.solid() { "#" } else if t is .Water { "~" } else { "." })
+        }
+        terrain.push(move line)
+    }
+    // The side lanes of the two sides are each other's turned over, so a seat's road is found by where it leads.
+    Welcome {
+        seat, side: side_name(h.team), champion: sim.hero_name(id), ranged: !sim.melee(id), fountain: point(sim.fountain(h.team)),
+        enemy_citadel: point(sim.citadel_pos(h.team.foe())), road: h.lane.to_u64(), roads: move roads, skills: move skills, shop: move shop, terrain: move terrain,
+    }
+}

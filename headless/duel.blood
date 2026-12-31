@@ -1,121 +1,194 @@
-/// The match host sees both observations. Each player gets just their own.
+/// One match whose middle seats are played by programs or by the game's own bots, and the same match again from what
+/// was said in it.
 namespace headless
 
-@derive(std.Json)
-struct Round {
-    jade: View
-    cinder: View
-    done: bool
+/// The longest match, in minutes. The citadels have long crumbled by then.
+const LONGEST: u64 = 45
+const MINUTE: u64 = 3600
+/// How often the match looks up from waiting for a program, in nanoseconds.
+const GLANCE: u64 = 100000000
+pub const JADE_SEAT: u64 = 1
+pub const CINDER_SEAT: u64 = 4
+
+pub struct Setup {
+    seed: u64 = 5
+    champion: u64 = 4
+    /// What plays each side's middle seat: a command, or nothing for a bot.
+    jade: str = ""
+    cinder: str = ""
+    /// Whether the match runs by the clock and leaves the slow behind, as it does in the window.
+    live: bool = false
+    minutes: u64 = LONGEST
+    /// How many seconds a program may think while the match waits for it.
+    patience: u64 = 60
 }
 
-const LIMIT: u64 = 162000
+pub const USAGE: str = """
+Usage: headless [MATCHES [SEED]]                plays bots against each other and counts
+       headless march                           times the roads
+       headless match JADE CINDER [OPTIONS]     plays one match; each side is \"bot\" or a command
+           --seed N        which match (5)
+           --champion 0-5  who Jade's middle seat is (4, Han Lian)
+           --minutes N     ends the match early (45)
+           --patience S    how long the match waits for an answer (60)
+           --live          by the clock, instead of waiting for whoever thinks
+       headless replay                          plays a match again from its record on standard input
+       headless player                          the example player: reads sights, writes answers
+"""
 
-fn Match.state(m: Match) -> str {
-    if !m.duel { return std.json.encode<View>(m.view(m.seat)) }
-    std.json.encode<Round>(Round {
-        jade: m.view(m.seat), cinder: m.view(4), done: m.w.winner is .Some(_) || m.w.tick >= LIMIT
-    })
-}
-
-/// Parsing must leave the world and random stream untouched until both orders are valid.
-fn Match.order(m: Match, seat: u64, sx: str, sy: str, action: str) -> Option<sim.Orders> {
-    let x = std.num.parse_u64(sx) ?? 225
-    let y = std.num.parse_u64(sy) ?? 225
-    if x > 224 || y > 224 { return .None }
-    let o = sim.Orders {}
-    let to = sim.v2(x.to_f32(), y.to_f32())
-    if m.w.live(m.w.heroes[seat].unit) is .Some(i) { to = to.sub(m.w.units[i].pos) }
-    o.aim = to.angle()
-    match action {
-        "walk" => { o.walk = to.norm() }
-        "light" => { o.light = true }
-        "heavy" => { o.heavy = true }
-        "guard" => { o.guard = true }
-        "dash" => {
-            o.walk = to.norm()
-            o.dash = true
+/// Reads the arguments after `match`.
+fn read_setup(args: Vec<str>) -> Option<Setup> {
+    if args.len() < 3 { return .None }
+    let s = Setup {}
+    if args[1] != "bot" { s.jade = args[1].clone() }
+    if args[2] != "bot" { s.cinder = args[2].clone() }
+    let k: u64 = 3
+    while k < args.len() {
+        if args[k] == "--live" {
+            s.live = true
+            k += 1
+            continue
         }
-        "call" => { o.call = true }
-        "item" => { o.use_item = true }
-        "wait" => {}
-        "1" | "2" | "3" | "4" => { o.skill = (std.num.parse_u64(action) ?? 0).to_u8() }
-        _ => { return .None }
+        if k + 1 == args.len() { return .None }
+        let n = std.num.parse_u64(args[k + 1]) ?? std.u64.MAX
+        if args[k] == "--seed" && n <= 4294967295 { s.seed = n } else if args[k] == "--champion" && n < sim.HEROES { s.champion = n } else if args[k] == "--minutes" && n > 0 && n <= LONGEST { s.minutes = n } else if args[k] == "--patience" && n > 0 && n <= 86400 { s.patience = n } else { return .None }
+        k += 2
     }
-    .Some(o)
+    .Some(s)
 }
 
-fn Match.prepare(mut m: Match, seat: u64, mut o: sim.Orders) {
-    let trade = m.w.errand(seat)
-    o.buy = trade.buy
-    o.sell = trade.sell
-    o.learn = m.w.study(seat)
+/// `last` is the tick at which it ends if nobody has won.
+struct Duel { w: sim.World, chairs: Vec<agent.Chair>, last: u64 }
+
+fn Duel.new(seed: u64, champion: u64, seats: Vec<u64>, last: u64) -> Duel {
+    let (picks, _) = sim.match_picks(champion, .Jade, seed)
+    let w = sim.World.new(seed, picks, sim.HEROES)
+    let chairs: Vec<agent.Chair> = []
+    for s in seats { chairs.push(agent.Chair.new(mut w, s)) }
+    Duel { w: move w, chairs: move chairs, last }
 }
 
-priv fn held(o: sim.Orders) -> sim.Orders {
-    sim.Orders { walk: o.walk, aim: o.aim, guard: o.guard }
+fn Duel.over(d: Duel) -> bool { d.w.winner is .Some(_) || d.w.tick >= d.last }
+
+fn Duel.step(mut d: Duel) {
+    for c in mut d.chairs { c.play(mut d.w) }
+    d.w.step()
 }
 
-fn Match.turn(mut m: Match, line: str) -> str {
-    if line == "state" { return m.state() }
-    let a = line.split(" ")
-    if a.len() != 9 || a[0] != "turn" { return "{\"error\":\"expected turn TICK TICKS X Y ACTION X Y ACTION\"}" }
-    if (std.num.parse_u64(a[1]) ?? (LIMIT + 1)) != m.w.tick { return "{\"error\":\"stale tick\"}" }
-    let ticks = std.num.parse_u64(a[2]) ?? 0
-    if ticks == 0 || ticks > 3600 { return "{\"error\":\"invalid duration\"}" }
-    let .Some(j) = m.order(m.seat, a[3], a[4], a[5]) else { return "{\"error\":\"invalid jade order\"}" }
-    let .Some(c) = m.order(4, a[6], a[7], a[8]) else { return "{\"error\":\"invalid cinder order\"}" }
-    if m.w.winner is .Some(_) || m.w.tick >= LIMIT { return m.state() }
-    m.prepare(m.seat, mut j)
-    m.prepare(4, mut c)
-    for _ in 0..ticks {
-        if m.w.winner is .Some(_) || m.w.tick >= LIMIT { break }
-        m.w.heroes[m.seat].orders = j
-        m.w.heroes[4].orders = c
-        m.w.step()
-        j = held(j)
-        c = held(c)
+/// The last line of a record.
+fn Duel.ending(d: Duel) -> str { "end ${d.w.tick} ${match d.w.winner { .Some(t) => agent.side_name(t), .None => "nobody" }} ${d.w.digest()}" }
+
+priv fn Duel.score(d: Duel) -> str {
+    let out = "${clock(d.w.time)}  ${match d.w.winner { .Some(t) => agent.side_name(t), .None => "nobody" }} wins"
+    for h in d.w.heroes { out.push("\n  ${agent.side_name(h.team)} ${sim.hero_name(h.id.to_u64())} lv${h.level} ${h.kills}/${h.deaths}/${h.assists} gold ${h.gold.to_u64()}") }
+    out
+}
+
+/// Someone wants it to end. Returns the exit status of a program that was interrupted.
+priv fn stopped(d: Duel) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("stopped at ${clock(d.w.time)}")
+    130
+}
+
+/// Plays the match and writes its record to standard output, a line for every answer. Returns the exit status.
+fn duel(s: Setup) -> u8 needs { std.sys.Stdio, std.sys.Threads, std.sys.Process, std.sys.Clock, std.sys.Signals } fails { std.sys.IoError } {
+    let seats: Vec<u64> = []
+    if s.jade.len() > 0 { seats.push(JADE_SEAT) }
+    if s.cinder.len() > 0 { seats.push(CINDER_SEAT) }
+    let stop = std.sys.Signals.open([.Int, .Term, .Hup])?
+    defer std.sys.Signals.close(move stop)?
+    let d = Duel.new(s.seed, s.champion, seats, s.minutes * MINUTE)
+    let crew = agent.Crew.new()
+    defer agent.Crew.close(move crew)
+    for seat in seats {
+        crew.join(seat, if seat == JADE_SEAT { s.jade } else { s.cinder })
+        crew.tell(seat, std.json.encode<agent.Welcome>(agent.welcome(d.w, seat)))
     }
-    m.state()
-}
-
-priv fn duel_fixture() -> Match {
-    let (picks, seat) = sim.match_picks(4, .Jade, 5)
-    let m = Match { w: sim.World.new(5, picks, seat), seat, duel: true }
-    m.w.heroes[4].bot = false
-    move m
-}
-
-test "duel seats see their own side and move on the same tick" {
-    let m = duel_fixture()
-    let j = m.view(1)
-    let c = m.view(4)
-    assert j.side == "jade" && c.side == "cinder"
-    assert j.champion == "Han Lian" && c.champion != j.champion
-    let selves: u64 = 0
-    for u in c.units { if u.kind == "self" && u.ally && u.x > 112.0 { selves += 1 } }
-    assert selves == 1
-    let _ = m.request("turn 0 6 112 112 walk 112 112 walk")
-    assert m.w.tick == 6
-    assert m.w.heroes[1].orders.walk.x > 0.0
-    assert m.w.heroes[4].orders.walk.x < 0.0
-}
-
-test "a stale or invalid turn cannot spend gold, consume randomness or advance either side" {
-    let m = duel_fixture()
-    let clean = duel_fixture()
-    for line in ["turn 1 6 0 0 wait 0 0 wait", "turn 0 6 0 0 light 0 0 bogus", "turn 0 0 0 0 wait 0 0 wait", "auto 6"] {
-        assert m.request(line) != clean.state()
-        assert m.w.tick == 0
+    let head = "match ${s.seed} ${s.champion}"
+    for seat in seats { head.push(" $seat") }
+    std.sys.Stdio.write_out("$head\n")?
+    let began = std.sys.Clock.now()
+    while !d.over() {
+        if std.sys.Signals.try_recv(stop)? is .Some(_) { return stopped(d) }
+        for c in mut d.chairs { if c.ask(d.w) is .Some(line) { crew.tell(c.seat, line) } }
+        for c in mut d.chairs {
+            if c.asked is .None { continue }
+            let word = crew.hear(c.seat, if s.live { 0 } else { GLANCE })
+            let glances: u64 = 1
+            while !s.live && word is .Quiet && glances * GLANCE < s.patience * 1000000000 {
+                if std.sys.Signals.try_recv(stop)? is .Some(_) { return stopped(d) }
+                word = crew.hear(c.seat, GLANCE)
+                glances += 1
+            }
+            match word {
+                .Line(line) => {
+                    let said: Option<str> = try {
+                        c.hear(line, d.w)?
+                        .None
+                    } catch { agent.Unclear { why } => .Some(why) }
+                    if said is .Some(why) { std.sys.Stdio.eprintln("seat ${c.seat} at tick ${d.w.tick}: $why") } else { std.sys.Stdio.write_out("${d.w.tick} ${c.seat} $line\n")? }
+                }
+                .Quiet => if !s.live {
+                    std.sys.Stdio.eprintln("seat ${c.seat} at tick ${d.w.tick}: no answer in ${s.patience} seconds")
+                    return 1
+                }
+                .Gone(why) => {
+                    std.sys.Stdio.eprintln("seat ${c.seat} at tick ${d.w.tick}: $why")
+                    return 1
+                }
+            }
+        }
+        d.step()
+        if s.live {
+            let due = began + d.w.tick * 1000000000 / 60
+            let now = std.sys.Clock.now()
+            if due > now { std.sys.Clock.sleep(std.time.nanos(due - now)) }
+        }
     }
-    let go = "turn 0 120 100 100 walk 100 100 walk"
-    assert m.request(go) == clean.request(go)
-    assert m.w.digest() == clean.w.digest()
+    std.sys.Stdio.write_out("${d.ending()}\n")?
+    std.sys.Stdio.eprintln(d.score())
+    0
 }
 
-test "duels stop exactly at the time limit" {
-    let m = duel_fixture()
-    m.w.tick = LIMIT - 1
-    let last = m.request("turn 161999 6 0 0 wait 0 0 wait")
-    assert m.w.tick == LIMIT
-    assert m.request("turn 162000 6 0 0 wait 0 0 wait") == last
+/// Plays a record again. `.Err` tells what is wrong with it, and `.Ok` how it ended, which is as it ended before.
+fn replay(record: str) -> Result<str, str> {
+    let lines = record.lines()
+    if lines.len() < 2 { return .Err("a record has a first and a last line") }
+    let head = lines[0].split(" ")
+    if head.len() < 3 || head[0] != "match" { return .Err("a record starts with: match SEED CHAMPION SEAT...") }
+    let seats: Vec<u64> = []
+    for k in 3..head.len() {
+        let seat = std.num.parse_u64(head[k]) ?? sim.HEROES
+        if seat >= sim.HEROES { return .Err("no seat ${head[k]}") }
+        seats.push(seat)
+    }
+    let champion = std.num.parse_u64(head[2]) ?? sim.HEROES
+    if champion >= sim.HEROES { return .Err("no champion ${head[2]}") }
+    let foot = lines[lines.len() - 1].split(" ")
+    let last = if foot.len() == 4 && foot[0] == "end" { std.num.parse_u64(foot[1]) ?? 0 } else { 0 }
+    if last == 0 || last > LONGEST * MINUTE { return .Err("a record ends with: end TICK WINNER DIGEST") }
+    let d = Duel.new(std.num.parse_u64(head[1]) ?? 0, champion, seats, last)
+    let k: u64 = 1
+    while !d.over() {
+        for c in mut d.chairs { let _ = c.ask(d.w) }
+        while k < lines.len() {
+            let words = lines[k].split(" ")
+            if words.len() < 3 || (std.num.parse_u64(words[0]) ?? std.u64.MAX) != d.w.tick { break }
+            let seat = std.num.parse_u64(words[1]) ?? sim.HEROES
+            let said = lines[k][words[0].len() + words[1].len() + 2..lines[k].len()].clone()
+            for c in mut d.chairs {
+                if c.seat != seat { continue }
+                let bad: Option<str> = try {
+                    c.hear(said, d.w)?
+                    .None
+                } catch { agent.Unclear { why } => .Some(why) }
+                if bad is .Some(why) { return .Err("line ${k + 1}: $why") }
+            }
+            k += 1
+        }
+        d.step()
+    }
+    if k + 1 != lines.len() { return .Err("line ${k + 1} doesn't belong to this match") }
+    if lines[k] != d.ending() { return .Err("it ended otherwise: ${d.ending()}. Is this the same version of the game?") }
+    .Ok(d.score())
 }

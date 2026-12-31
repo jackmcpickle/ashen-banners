@@ -1,0 +1,134 @@
+/// The example player. It knows what any program at the controller knows, the lines of `agent/README.md`, and keeps to
+/// its road, strikes what comes near and goes home to heal and shop. Start from it to write a better one.
+namespace headless
+
+/// What it remembers from one sight to the next.
+struct Player {
+    hail: agent.Welcome
+    /// How much of the shopping list has been bought.
+    bought: u64 = 0
+    going_home: bool = false
+}
+
+priv fn apart(ax: f32, ay: f32, bx: f32, by: f32) -> f32 { sim.v2(ax, ay).dist(sim.v2(bx, by)) }
+
+/// The next place to walk to along the road, out or home.
+priv fn Player.along(p: Player, x: f32, y: f32) -> agent.Point {
+    let road = p.hail.roads[p.hail.road]
+    let end = if p.going_home { p.hail.fountain } else { p.hail.enemy_citadel }
+    // The stretch it stands on is the one it is least far beside.
+    let best: f32 = 1.0e9
+    let at: u64 = 1
+    for k in 1..road.len() {
+        let d = sim.seg_dist(sim.v2(x, y), sim.v2(road[k - 1].x, road[k - 1].y), sim.v2(road[k].x, road[k].y))
+        if d < best {
+            best = d
+            at = k
+        }
+    }
+    if p.going_home {
+        let k = at - 1
+        if apart(x, y, road[k].x, road[k].y) > 3.0 { return road[k] }
+        return if k == 0 { end } else { road[k - 1] }
+    }
+    if apart(x, y, road[at].x, road[at].y) > 3.0 { return road[at] }
+    if at + 1 == road.len() { end } else { road[at + 1] }
+}
+
+priv fn spot(p: agent.Point) -> str { "look ${p.x} ${p.y}" }
+
+/// Its answer to a sight, without the tick.
+fn Player.answer(mut p: Player, s: agent.Sight) -> str {
+    let me = s.me
+    // What the last levels brought. The fury art first.
+    if me.can_learn.len() > 0 { return if me.can_learn.contains(3) { "learn 3" } else { "learn ${me.can_learn[0]}" } }
+    if me.can_trade {
+        let list = sim.build_of(s.scores[p.hail.seat].name_id())
+        while p.bought < sim.BUILD {
+            let id = list[p.bought].to_u64()
+            if !me.can_buy.contains(id) { break }
+            p.bought += 1
+            return "buy $id"
+        }
+    }
+    if !me.alive { return "" }
+    if me.hp < me.max_hp * 0.3 { p.going_home = true } else if me.hp > me.max_hp * 0.95 { p.going_home = false }
+
+    let reach: f32 = if p.hail.ranged { 13.0 } else { 2.6 }
+    let mark: Option<u64> = .None
+    let best: f32 = 1.0e9
+    let friends: u64 = 0
+    let tower: Option<u64> = .None
+    for k in 0..s.near.len() {
+        let b = s.near[k]
+        let d = apart(me.x, me.y, b.x, b.y)
+        if b.side == p.hail.side {
+            if b.seat < 0 && b.kind != "tower" && b.kind != "citadel" && d < 14.0 { friends += 1 }
+            continue
+        }
+        if b.side == "wild" || !b.open { continue }
+        let fixed = b.kind == "tower" || b.kind == "citadel"
+        if fixed && d < 17.0 { tower = .Some(k) }
+        // A champion counts as nearer than they are, and a building has a wide foot.
+        let score = d - (if b.kind == "champion" { 3.0 } else if fixed { 1.7 } else { 0.0 })
+        if score < best {
+            best = score
+            mark = .Some(k)
+        }
+    }
+    // No place to be without soldiers to share the fire.
+    let danger = tower is .Some(_) && friends < 3
+    if p.going_home || danger {
+        let was = p.going_home
+        p.going_home = true
+        let to = p.along(me.x, me.y)
+        p.going_home = was
+        return "${spot(to)} go${if best < 6.0 && me.dash <= 0.0 { " dash" } else { "" }}"
+    }
+    if mark is .Some(k) {
+        let b = s.near[k]
+        let at = "look ${b.x} ${b.y}"
+        if best <= reach {
+            let press = if me.fury >= 100.0 && b.life < 0.9 { "f" } else if me.cooldowns[0] <= 0.0 { "q" } else if me.cooldowns[3] <= 0.0 { "r" } else if s.tick % 5 == 0 { "heavy" } else { "light" }
+            return "$at $press"
+        }
+        if best < 12.0 + reach { return "$at go" }
+    }
+    "${spot(p.along(me.x, me.y))} go"
+}
+
+/// The number of the champion a line of the scores is about.
+priv fn agent.Score.name_id(s: agent.Score) -> u64 {
+    for id in 0..sim.HEROES { if sim.hero_name(id) == s.name { return id } }
+    0
+}
+
+/// Plays until the match hangs up.
+fn play_along() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let text = std.bytes.Bytes.new()
+    // Empty until it has been greeted.
+    let hall: Vec<Player> = []
+    let start: u64 = 0
+    while std.sys.Stdio.read_in(mut text)? > 0 {
+        let begin: u64 = 0
+        for k in start..text.len() {
+            if text.view_of()[k] != 10 { continue }
+            let line = std.text.from_utf8_slice(text.view_of()[begin..k]) ?? ""
+            begin = k + 1
+            if hall.len() > 0 {
+                let said: Option<str> = try {
+                    let s = std.json.decode<agent.Sight>(line)?
+                    if s.winner.len() > 0 { .None } else { .Some("${s.tick} ${hall[0].answer(s)}\n") }
+                } catch { std.json.Bad { .. } => .None }
+                if said is .Some(out) { std.sys.Stdio.write_out(out)? }
+            } else {
+                let hail: Option<agent.Welcome> = try { .Some(std.json.decode<agent.Welcome>(line)?) } catch { std.json.Bad { .. } => .None }
+                if move hail is .Some(h) { hall.push(Player { hail: move h }) }
+            }
+        }
+        let rest = text.view_of()[begin..text.len()].to_vec()
+        text.clear()
+        text.push_bytes(rest)
+        start = text.len()
+    }
+}

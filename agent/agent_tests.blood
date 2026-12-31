@@ -1,0 +1,127 @@
+/// A program sees what a person sees, and is held to the same controller.
+namespace agent
+
+priv fn bots() -> sim.World { sim.World.new(5, [0, 4, 2, 3, 5, 1], sim.HEROES) }
+
+/// Reads a line for a champion at (10, 10) who looks east. `.None` when it is refused.
+priv fn read(line: str) -> Option<sim.Pad> { try { .Some(parse(line, sim.v2(10.0, 10.0), 0.0)?.1) } catch { Unclear { .. } => .None } }
+
+test "a line says where to look, what to hold and one thing to press" {
+    let .Some(p) = read("12 look 10 20 go left guard q") else { assert false; return }
+    assert sim.fabs(p.yaw - sim.PI / 2.0) < 0.001 && p.ahead == 1.0 && p.right == -1.0 && p.guard && p.skill == 1
+    let .Some(r) = read("12 r") else { assert false; return }
+    assert r.skill == sim.QUICK && r.yaw == 0.0 && r.ahead == 0.0
+    let .Some(b) = read("12 back buy 0") else { assert false; return }
+    assert b.buy == 1 && b.ahead == -1.0
+    let .Some(n) = read(" 12 \r") else { assert false; return }
+    assert !n.presses()
+}
+
+test "a line that can't be followed is refused" {
+    for line in ["", "x", "-1 go", "12 jump", "12 light heavy", "12 q e", "12 learn 1 light", "12 look 10", "12 look 10 nan", "12 look 500 10", "12 look -1 10", "12 learn 0", "12 learn 8", "12 buy 22", "12 buy", "12 sell 6", "12 portal 5", "12 portal"] {
+        assert read(line) is .None
+    }
+    let long = "12"
+    for _ in 0..LINE { long.push(" go") }
+    assert read(long) is .None
+}
+
+test "a program sees everyone on the map once, and of the far ones only where they are" {
+    let w = bots()
+    for _ in 0..1200u64 { w.step() }
+    for seat in [1u64, 4] {
+        let s = look(w, seat)
+        let shown: u64 = 0
+        for u in w.units { if w.on_map(w.heroes[seat].team, u) { shown += 1 } }
+        // Everyone but the champion, who is in `me`.
+        assert s.near.len() + s.map.len() + 1 == shown
+        for b in s.near { assert sim.v2(b.x, b.y).dist(sim.v2(s.me.x, s.me.y)) <= FAR_SIGHT + 0.2 }
+        for d in s.map { assert d.kind != "wall" && d.kind != "sleeper" && d.kind != "serpent" }
+        assert s.scores.len() == 6 && s.tick == 1200
+    }
+}
+
+priv fn ground_at(h: Welcome, p: sim.V2) -> u8 { h.terrain[sim.coord(p.y)].byte(sim.coord(p.x)) }
+
+test "the map a program is given keeps the secrets that the one on the screen keeps" {
+    let w = bots()
+    let hail = welcome(w, 1)
+    assert hail.terrain.len() == sim.SIZE && hail.side == "jade" && hail.champion == "Han Lian"
+    for p in [sim.CRACK, sim.MOONWELL, sim.PASSAGE] { assert ground_at(hail, p) == ',' }
+    assert ground_at(hail, sim.FOUNTAIN) == '.' && hail.roads[1][0].x == 22.0
+    let other = welcome(w, 4)
+    assert other.side == "cinder" && other.roads[1][0].x == 202.0
+}
+
+test "a sight survives the way to a program and back" {
+    let w = bots()
+    let s = try { std.json.decode<Sight>(std.json.encode<Sight>(look(w, 1)))? } catch { std.json.Bad { .. } => { assert false; return } }
+    assert s.me.can_trade && s.me.can_buy.len() > 0 && s.scores[1].name == "Han Lian"
+    let hail = try { std.json.decode<Welcome>(std.json.encode<Welcome>(welcome(w, 1)))? } catch { std.json.Bad { .. } => { assert false; return } }
+    assert hail.shop.len() == sim.ITEMS
+}
+
+test "a program gets one sight at a time, and its answer waits as long as a person's would" {
+    let w = bots()
+    let c = Chair.new(mut w, 1)
+    assert !w.heroes[1].bot && c.ask(w) is .Some(_) && c.ask(w) is .None
+    assert (c.hear("7 go", w) ?? ()) == () && c.asked is .None
+    // It answered another tick, so nothing was meant.
+    c.next = 0
+    assert c.ask(w) is .Some(_)
+    let ok = try {
+        c.hear("0 look 112 112 go light", w)?
+        true
+    } catch { Unclear { .. } => false }
+    assert ok
+    let first: u64 = 0
+    for _ in 0..60u64 {
+        c.play(mut w)
+        if first == 0 && w.heroes[1].orders.walk.len2() > 0.0 { first = w.tick }
+        w.step()
+    }
+    assert first == sim.REACT
+    // Whoever says nothing more walks on.
+    assert w.heroes[1].orders.walk.x > 0.0
+}
+
+/// Hears what `seat` says until it says something, for ten seconds at most.
+priv fn await(c: Crew, seat: u64) -> Word {
+    for _ in 0..100u64 {
+        let w = c.hear(seat, 100000000)
+        if !(w is .Quiet) { return w }
+    }
+    .Quiet
+}
+
+test "lines go to a program and come back, and one that ends or never was is told apart" {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        let c = Crew.new()
+        c.join(1, "/bin/cat")
+        c.join(4, "/usr/bin/true")
+        c.join(5, "/no/such/program")
+        c.tell(1, "one")
+        c.tell(1, "two")
+        let (a, b) = (await(c, 1), await(c, 1))
+        let (gone, never) = (await(c, 4), await(c, 5))
+        let quiet = c.hear(1, 0)
+        Crew.close(move c)
+        assert a is .Line(x) && b is .Line(y)
+        if a is .Line(x) { assert x == "one" }
+        if b is .Line(y) { assert y == "two" }
+        assert gone is .Gone(_) && never is .Gone(_) && quiet is .Quiet
+    }
+}
+
+test "a program that never reads can't hold up the match or its end" {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        let c = Crew.new()
+        c.join(1, "/bin/sleep 600")
+        let long = ""
+        for _ in 0..200000u64 { long.push("x") }
+        c.tell(1, long)
+        assert c.hear(1, 50000000) is .Quiet
+        // Hangs if the thread is stuck in the pipe.
+        Crew.close(move c)
+    }
+}

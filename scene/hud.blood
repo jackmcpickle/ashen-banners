@@ -353,11 +353,7 @@ pub fn draw_minimap(mut fr: Frame, w: sim.World, seat: u64, sw: f32, sh: f32, k:
     let team = w.heroes[seat].team
     fr.map_ways(w, team, x, y, s, k)
     for u in w.units {
-        if !u.alive || u.act is .Dead { continue }
-        let secret = w.map.secret[sim.cell_of(u.pos)].to_u32()
-        if u.kind.boss() || u.kind is .Seal | .Wall {
-            if !(u.kind is .Seal) && w.found[team.ix()] & (1u32 << secret) == 0 { continue }
-        }
+        if !w.on_map(team, u) { continue }
         let r: f32 = match u.kind { .Citadel => 6.0, .Tower => 3.6, .Hero => 4.6, .Captain => 1.9, .Sleeper | .Serpent => 4.5, .Seal => 3.0, .Wall => 0.0, .Clay => 2.0, _ => 1.4 }
         let px = x + u.pos.x / sim.SIZEF * s
         let py = y + (1.0 - u.pos.y / sim.SIZEF) * s

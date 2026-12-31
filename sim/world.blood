@@ -447,6 +447,14 @@ pub fn World.hostile(w: World, team: Team, i: u64) -> bool {
     u.alive && !(u.act is .Dead) && u.team != team && w.exposed(i)
 }
 
+/// Whether the map of a side shows unit `u`. There is no fog: everyone is on it, but for what lives or lies in a
+/// place that the side hasn't found. A seal always shows.
+pub fn World.on_map(w: World, team: Team, u: Unit) -> bool {
+    if !u.alive || u.act is .Dead { return false }
+    if !u.kind.boss() && !(u.kind is .Wall) { return true }
+    w.found[team.ix()] & (1u32 << w.map.secret[cell_of(u.pos)].to_u32()) != 0
+}
+
 /// Digest of everything that matters, for checking that two runs agree.
 @overflow(wrap)
 pub fn World.digest(w: World) -> u64 {

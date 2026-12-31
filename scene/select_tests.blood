@@ -4,7 +4,7 @@
 namespace scene
 
 priv fn select_spots(sw: f32, sh: f32, k: f32) -> Vec<Rect> {
-    let out: Vec<Rect> = [select_right(sw, k), select_march(sw, k), select_side(sw, k)]
+    let out: Vec<Rect> = [select_right(sw, k), select_march(sw, k), select_side(sw, k), select_mine(sw, k), select_rival(sw, k)]
     for at in 0..sim.SKILLS { out.push(select_skill(at, k)) }
     for id in 0..sim.HEROES { out.push(select_champion(id, sw, sh, k)) }
     out
@@ -31,7 +31,7 @@ test "no line on the title screen runs into another or off its panel" {
     for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
     for id in 0..sim.HEROES {
         let fr = Frame.new()
-        draw_select(mut fr, f, id, .Cinder, SelectView { asked: 2 }, 1.0, SW, SH, 1.0)
+        draw_select(mut fr, f, id, .Cinder, Seats { mine: .Agent, rival: .Agent }, SelectView { asked: 2 }, 1.0, SW, SH, 1.0)
         let words: Vec<Rect> = []
         for q in fr.quads {
             let r = Rect { x: q.rect[0], y: q.rect[1], w: q.rect[2], h: q.rect[3] }
@@ -74,6 +74,8 @@ test "a click marches only on the button, and chooses a champion, a side or a sk
     }
     for id in 0..sim.HEROES { assert poke(mut v, SelectInput { click: true, ..point_at(select_champion(id, SW, SH, 1.0)) }, 0.01) == .Champion { id } }
     assert poke(mut v, SelectInput { click: true, ..point_at(select_side(SW, 1.0)) }, 0.01) is .Side
+    assert poke(mut v, SelectInput { click: true, ..point_at(select_mine(SW, 1.0)) }, 0.01) is .Mine
+    assert poke(mut v, SelectInput { click: true, ..point_at(select_rival(SW, 1.0)) }, 0.01) is .Rival
     assert poke(mut v, SelectInput { click: true, x: 660.0, y: 300.0 }, 0.01) is .None
     assert poke(mut v, point_at(select_march(SW, 1.0)), 0.01) is .None
     assert poke(mut v, SelectInput { click: true, ..point_at(select_march(SW, 1.0)) }, 0.01) is .March
@@ -246,4 +248,23 @@ test "another champion or side ends what was on show, and the match hears nothin
     // Nothing of it is in the stage or the match.
     assert s.fx.sparks.is_empty() && s.fx.popups.is_empty() && s.notes.is_empty()
     assert w.tick == tick && w.rng.next() == thrown && w.shots.is_empty() && w.zones.is_empty()
+}
+
+test "only one person plays, and programs are offered only where there are any" {
+    let s = Seats {}
+    s.turn_mine(false)
+    assert s.mine is .Bot
+    s.turn_mine(false)
+    assert s.mine is .You
+    s.turn_rival(false)
+    assert s.rival is .Bot
+    s.turn_mine(true)
+    s.turn_mine(true)
+    assert s.mine is .Agent
+    s.turn_rival(true)
+    assert s.rival is .Agent
+    for _ in 0..4u64 {
+        s.turn_rival(true)
+        assert !(s.rival is .You)
+    }
 }

@@ -1,7 +1,7 @@
-/// `headless`: plays whole matches with six bots and no window, to test and balance the backend.
+/// `headless`: plays whole matches without a window: bots, to test and balance the backend, and programs against each other.
 Package {
     name: "headless"
     entry: "headless.main"
-    caps: [.Stdio, .Env]
-    deps: [Dep { name: "sim" }]
+    caps: [.Stdio, .Env, .Process, .Clock, .Scheduler]
+    deps: [Dep { name: "sim" }, Dep { name: "agent", caps: [.Process, .Clock, .Scheduler] }]
 }

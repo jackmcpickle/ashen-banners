@@ -334,7 +334,7 @@ test "every champion can be shown, and every screen laid out" {
         d.reset(id, team)
         d.settle(s.ground)
         s.showcase(w, d)
-        draw_select(mut s.frame, s.fonts, id, team, SelectView {}, 1.0, SW, SH, 1.0)
+        draw_select(mut s.frame, s.fonts, id, team, Seats {}, SelectView {}, 1.0, SW, SH, 1.0)
         s.frame.seal()
         assert drawable(s.frame) && s.frame.quads.len() > 50
     }

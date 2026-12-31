@@ -1,0 +1,48 @@
+/// Matches between programs, without the programs.
+namespace headless
+
+/// Plays `ticks` of a match in which the example player has both middle seats, and writes the record.
+priv fn sparring(ticks: u64) -> (Duel, str) {
+    let d = Duel.new(5, 4, [JADE_SEAT, CINDER_SEAT], ticks)
+    let minds = [Player { hail: agent.welcome(d.w, JADE_SEAT) }, Player { hail: agent.welcome(d.w, CINDER_SEAT) }]
+    let record = "match 5 4 1 4\n"
+    while !d.over() {
+        for k in 0..2u64 {
+            if d.chairs[k].ask(d.w) is .Some(_) {
+                let said = "${d.w.tick} ${minds[k].answer(agent.look(d.w, d.chairs[k].seat))}"
+                let ok = try {
+                    d.chairs[k].hear(said, d.w)?
+                    true
+                } catch { agent.Unclear { .. } => false }
+                assert ok
+                record.push("${d.w.tick} ${d.chairs[k].seat} $said\n")
+            }
+        }
+        d.step()
+    }
+    record.push("${d.ending()}\n")
+    (move d, record)
+}
+
+test "the example player shops, learns, leaves home and fights on both sides" {
+    let (d, _) = sparring(9000)
+    for seat in [JADE_SEAT, CINDER_SEAT] {
+        let h = d.w.heroes[seat]
+        assert !h.bot && h.items[0] != sim.NO_ITEM && h.level > 1 && h.kos > 0
+    }
+}
+
+test "a record says what was played, and nothing else will do" {
+    assert replay("") is .Err(_) && replay("match 5 4 1 4\nend") is .Err(_) && replay("match 5 9 1\nend 0 nobody 0") is .Err(_)
+    let (_, record) = sparring(1200)
+    assert replay(record) is .Ok(_)
+    // One answer that was never given, or one left out, and it is another match.
+    assert replay(record.replace("6 1 6 look", "6 1 6 guard look")) is .Err(_)
+    assert replay(record.replace("\n6 1 6 look 44.0 40.6 go", "")) is .Err(_)
+}
+
+test "the arguments say who plays" {
+    let .Some(s) = read_setup(["match", "bot", "./me --deep", "--seed", "7", "--live", "--champion", "2", "--minutes", "3"]) else { assert false; return }
+    assert s.jade == "" && s.cinder == "./me --deep" && s.seed == 7 && s.live && s.champion == 2 && s.minutes == 3
+    for bad in ["match bot", "match bot bot --seed", "match bot bot --champion 6", "match bot bot --what 1", "match bot bot --minutes 0"] { assert read_setup(bad.split(" ")) is .None }
+}

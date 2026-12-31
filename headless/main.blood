@@ -1,4 +1,5 @@
-/// `blood run --release headless.main -- [matches] [first-seed]`, or `-- march` to time the roads.
+/// `blood run --release headless.main -- [matches] [first-seed]`, `-- march` to time the roads, or `-- match` to have
+/// programs play: see `USAGE`.
 namespace headless
 
 pub fn clock(t: f32) -> str {
@@ -7,13 +8,43 @@ pub fn clock(t: f32) -> str {
     if sec < 10 { "${s / 60}:0$sec" } else { "${s / 60}:$sec" }
 }
 
-pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Threads, std.sys.Process, std.sys.Clock, std.sys.Signals } fails { std.sys.IoError } {
     let args = std.os.args()
-    if args.len() > 0 && args[0] == "march" { return march()? }
-    if args.len() > 0 && (args[0] == "auto" || args[0] == "agent" || args[0] == "duel") { return han(args)? }
+    let what: str = if args.len() > 0 { args[0].clone() } else { "1" }
+    match what {
+        "march" => { march()? }
+        "player" => { play_along()? }
+        "match" => {
+            let .Some(s) = read_setup(args) else {
+                std.sys.Stdio.eprintln(USAGE)
+                return 2
+            }
+            return duel(s)?
+        }
+        "replay" => {
+            match replay(std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str() ?? "") {
+                .Ok(score) => std.sys.Stdio.write_out("$score\n")?
+                .Err(why) => {
+                    std.sys.Stdio.eprintln(why)
+                    return 1
+                }
+            }
+        }
+        _ => {
+            let games = std.num.parse_u64(what) ?? 0
+            if games == 0 {
+                std.sys.Stdio.eprintln(USAGE)
+                return 2
+            }
+            bots(games, if args.len() > 1 { std.num.parse_u64(args[1]) ?? 1 } else { 1 })?
+        }
+    }
+    0
+}
+
+/// Plays `games` matches of six bots and counts.
+priv fn bots(games: u64, seed: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let watch = Watch.new()
-    let games: u64 = if args.len() > 0 { std.num.parse_u64(args[0]) ?? 1 } else { 1 }
-    let seed: u64 = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 1 } else { 1 }
     let jade: u64 = 0
     let kills: Vec<u32> = Vec.filled<u32>(sim.HEROES, 0)
     let deaths: Vec<u32> = Vec.filled<u32>(sim.HEROES, 0)

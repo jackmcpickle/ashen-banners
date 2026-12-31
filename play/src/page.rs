@@ -386,7 +386,7 @@ pub async fn run() -> Result<(), JsValue> {
     page.bytes(place, size).copy_from(&files);
     drop(files);
     let query = window().location().search()?;
-    let watch = query.strip_prefix("?han=").or(option_env!("ASHEN_HAN")).and_then(|s| s.parse::<u32>().ok());
+    let watch = query.strip_prefix("?watch=").and_then(|s| s.parse::<u32>().ok());
     let seed = watch.unwrap_or_else(random);
     let handle = page.call("play_open", &[at.clone(), size.into(), seed.into(), watch.is_some().into()])?;
     page.call("blood_free", &[at, size.into()])?;

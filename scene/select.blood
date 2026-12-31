@@ -10,8 +10,28 @@ pub enum SelectSpot {
     Skill { n: u8 }
     Champion { id: u64 }
     Side
+    /// Who plays the chosen champion, and who plays the one across the middle road.
+    Mine
+    Rival
     March
 }
+
+/// Who holds a champion's controller. A bot has none: it is part of the rules.
+@derive(Copy, Eq)
+pub enum Player { You, Bot, Agent }
+
+/// Who plays the two middle seats.
+@derive(Copy)
+pub struct Seats { mine: Player = Player.You, rival: Player = Player.Bot }
+
+/// The next choice for your own champion, and for the rival. Programs can only be chosen where there are any, and
+/// only one person can play.
+pub fn Seats.turn_mine(mut s: Seats, agents: bool) {
+    s.mine = match s.mine { .You => .Bot, .Bot => if agents { .Agent } else { .You }, .Agent => .You }
+}
+pub fn Seats.turn_rival(mut s: Seats, agents: bool) { s.rival = if agents && s.rival is .Bot { .Agent } else { .Bot } }
+
+fn player_name(p: Player) -> str { match p { .You => "You", .Bot => "A bot", .Agent => "An agent" } }
 
 /// What the player did this frame, in this screen's own terms.
 @derive(Copy)
@@ -68,10 +88,16 @@ pub fn select_side(sw: f32, k: f32) -> Rect {
     Rect { x: p.x, y: 34.0 * k, w: p.w, h: 88.0 * k }
 }
 
+/// Beside the side, from the middle outwards.
+pub fn select_mine(sw: f32, k: f32) -> Rect { Rect { x: select_side(sw, k).x - 344.0 * k, y: 34.0 * k, w: 164.0 * k, h: 88.0 * k } }
+pub fn select_rival(sw: f32, k: f32) -> Rect { Rect { x: select_side(sw, k).x - 172.0 * k, y: 34.0 * k, w: 164.0 * k, h: 88.0 * k } }
+
 pub fn select_spot(x: f32, y: f32, sw: f32, sh: f32, k: f32) -> SelectSpot {
     for at in 0..sim.SKILLS { if select_skill(at, k).holds(x, y) { return .Skill { n: SKILL_ORDER[at].to_u8() + 1 } } }
     for id in 0..sim.HEROES { if select_champion(id, sw, sh, k).holds(x, y) { return .Champion { id } } }
     if select_side(sw, k).holds(x, y) { return .Side }
+    if select_mine(sw, k).holds(x, y) { return .Mine }
+    if select_rival(sw, k).holds(x, y) { return .Rival }
     if select_march(sw, k).holds(x, y) { return .March }
     .None
 }
@@ -131,7 +157,7 @@ pub fn branch_blurb(id: u64, branch: u64) -> str {
 }
 
 /// `open` is how much of the talents to show: they make room for a skill on show.
-pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, v: SelectView, open: f32, sw: f32, sh: f32, k: f32) {
+pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, who: Seats, v: SelectView, open: f32, sw: f32, sh: f32, k: f32) {
     let glow = hero_glow(id)
     let p = select_left(k)
     let x = p.x + 18.0 * k
@@ -189,8 +215,14 @@ pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, v: SelectVi
         if on || near { fr.panel(r.x, r.y, r.w, r.h, hero_glow(n), if on { 1.0 } else { 0.5 }, 6.0 * k, 1.6 * k, 0.0) }
         fr.text_mid(f, TITLE, sim.hero_name(n), r.x + r.w * 0.5, r.y + 8.0 * k, 21.0 * k, paint(if on || near { BONE } else { DIM.mul(1.5) }, 1.0))
     }
-    fr.text_mid(f, BODY, "A and D choose a champion     T changes side     Return marches", sw * 0.5, sh - 52.0 * k, 21.0 * k, paint(BONE, 0.9))
+    fr.text_mid(f, BODY, "A and D choose a champion     T changes side     1 and 2 choose who plays     Return marches", sw * 0.5, sh - 52.0 * k, 21.0 * k, paint(BONE, 0.9))
 
+    for (r, over, says, name) in [(select_mine(sw, k), v.over is .Mine, "Played by", player_name(who.mine)), (select_rival(sw, k), v.over is .Rival, "Against", player_name(who.rival))] {
+        // Behind these hang the lanterns.
+        fr.panel(r.x, r.y, r.w, r.h, NIGHT, if over { 0.80 } else { 0.55 }, 8.0 * k, 0.0, 0.0)
+        fr.text_right(f, BODY, says, r.x + r.w - 14.0 * k, r.y + 10.0 * k, 18.0 * k, paint(DIM.mul(1.8), 1.0))
+        fr.text_right(f, TITLE, name, r.x + r.w - 14.0 * k, r.y + 34.0 * k, 27.0 * k, paint(BONE, 1.0))
+    }
     let s = select_side(sw, k)
     if v.over is .Side { fr.panel(s.x, s.y, s.w, s.h, NIGHT, 0.55, 8.0 * k, 0.0, 0.0) }
     fr.text_right(f, BODY, "Fighting for", s.x + s.w - 18.0 * k, s.y + 10.0 * k, 18.0 * k, paint(DIM.mul(1.8), 1.0))

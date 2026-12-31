@@ -1,0 +1,84 @@
+/// A program at the controller has a person's hands. `arena`, `put_hero` and `put_spear` live in combat_tests.blood.
+namespace sim
+
+test "a champion faces the way they walk, whoever holds the controller" {
+    let back = Pad { yaw: 0.0, ahead: -1.0, light: true }.orders()
+    assert back.light && fabs(fabs(back.aim) - PI) < 0.001 && back.walk.x < -0.99
+    assert Pad { yaw: 1.0, light: true }.orders().aim == 1.0
+    // The right hand of someone who looks east points south.
+    assert Pad { yaw: 0.0, right: 1.0 }.orders().walk.y < -0.99
+}
+
+test "nothing a program does comes sooner than a person could" {
+    let h = Hands.new(0.0)
+    h.mean(100, Pad { ahead: 1.0, light: true })
+    for now in 100..100 + REACT {
+        let o = h.next(now)
+        assert !o.light && o.walk.len2() == 0.0
+    }
+    let o = h.next(100 + REACT)
+    assert o.light && o.walk.x > 0.99
+    // The press is over, and the walk goes on.
+    let after = h.next(101 + REACT)
+    assert !after.light && after.walk.x > 0.99
+}
+
+test "however much a program asks for, its presses keep their distance" {
+    let h = Hands.new(0.0)
+    let last: u64 = 0
+    let n: u64 = 0
+    for now in 0..600u64 {
+        h.mean(now, Pad { light: true })
+        if h.next(now).light {
+            assert n == 0 || now - last >= PRESS_GAP
+            last = now
+            n += 1
+        }
+    }
+    assert n > 60 && n <= 600 / PRESS_GAP
+}
+
+test "a look takes time, and a press waits until it has arrived" {
+    let h = Hands.new(0.0)
+    h.mean(0, Pad { yaw: 3.0, light: true })
+    let was: f32 = 0.0
+    let struck: u64 = 0
+    for now in 0..60u64 {
+        let o = h.next(now)
+        assert fabs(wrap_angle(o.aim - was)) <= LOOK_TURN * DT + 0.0001
+        was = o.aim
+        if o.light {
+            struck = now
+            assert fabs(o.aim - 3.0) < 0.05
+        }
+    }
+    assert struck > REACT + 10
+}
+
+test "an answer that comes late counts at once, and one that never comes changes nothing" {
+    let h = Hands.new(0.0)
+    h.mean(0, Pad { ahead: 1.0 })
+    assert h.next(500).walk.x > 0.99
+    assert h.next(5000).walk.x > 0.99
+}
+
+test "presses wait for the next step, and only what is held outlives it" {
+    let o = Orders { light: true, skill: 2 }.join(Orders { heavy: true, guard: true, aim: 1.0 })
+    assert o.light && o.heavy && o.skill == 2 && o.guard && o.aim == 1.0
+    let left = o.held()
+    assert !left.light && !left.heavy && left.skill == 0 && left.guard && left.aim == 1.0
+}
+
+test "a side sees everyone on the map but what it hasn't found" {
+    let w = arena(0)
+    let _ = put_spear(mut w, v2(115.0, 112.0))
+    for u in w.units {
+        if !u.alive { continue }
+        let seen = w.on_map(.Jade, u)
+        if u.kind is .Wall { assert !seen } else if !u.kind.boss() { assert seen }
+    }
+    let boss = Unit { alive: true, ..beast(.Serpent, SERPENT_CAMP.to_u8(), POOL, 0.0) }
+    assert !w.on_map(.Jade, boss)
+    w.found[0] = 1u32 << SECRET_POOL.to_u32()
+    assert w.on_map(.Jade, boss) && !w.on_map(.Cinder, boss)
+}

@@ -41,6 +41,12 @@ pub struct Map {
     room: Vec<u8>
 }
 
+/// Whether cell `c` gives away a place that isn't among those `found`. Maps show it as woods.
+pub fn Map.hides(m: Map, c: u64, found: u32) -> bool {
+    let s = m.secret[c].to_u32()
+    if s > 0 { found & (1u32 << s) == 0 } else { m.tiles[c] is .Cave | .Thicket | .Cracked | .Sealed }
+}
+
 pub fn cell(x: u64, y: u64) -> u64 { y * SIZE + x }
 
 pub fn coord(v: f32) -> u64 { clampf(v, 0.0, SIZEF - 1.0).to_u64() }

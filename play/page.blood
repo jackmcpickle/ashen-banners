@@ -26,8 +26,8 @@ pub fn open(files: [u8], seed: u32, watch: bool) -> u64 {
                 std.sys.Fs.write(name, files[at..at + size].to_vec())?
                 at += size
             }
-            let g = game.Game.load(if watch { 4 } else { 0 }, .Jade, seed.to_u64(), "matches.txt")?
-            if watch { g.watch_han() } else { g.begin(false) }
+            let g = game.Game.load(0, .Jade, seed.to_u64(), "matches.txt")?
+            provide { std.sys.Clock.Fixed } { if watch { g.watch(seed.to_u64()) } else { g.begin(false) } }
             std.hot.box_new<Page>(Page { game: move g, desk: sound.Desk.new(sound.Bank.new(), 11) })
         } catch {
             std.sys.IoError { .. } => 0

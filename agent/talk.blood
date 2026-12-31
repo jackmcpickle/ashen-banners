@@ -1,0 +1,128 @@
+/// What a program answers: one line for each sight, of what it would hold and press.
+///
+///     TICK [look X Y] [go] [back] [left] [right] [guard] [PRESS]
+namespace agent
+
+/// The longest line that is read.
+pub const LINE: u64 = 200
+
+/// Why a line can't be followed.
+pub struct Unclear { why: str }
+
+priv fn whole(s: str) -> Option<u64> { try { .Some(std.num.parse_u64(s)?) } catch { std.Malformed { .. } | std.Overflow { .. } => .None } }
+
+/// A place on the map. Refuses what isn't a number, too.
+priv fn metres(s: str) -> Option<f32> {
+    let v = std.num.parse_f64(s) ?? -1.0
+    if v >= 0.0 && v <= sim.SIZEF.to_f64() { .Some(v.to_f32()) } else { .None }
+}
+
+/// The number after a word, from `lo` to `hi`.
+priv fn pick(words: Vec<str>, at: u64, lo: u64, hi: u64) -> u64 fails { Unclear } {
+    if at < words.len() { if whole(words[at]) is .Some(n) { if n >= lo && n <= hi { return n } } }
+    fail Unclear { why: "${words[at - 1]} takes a number from $lo to $hi" }
+}
+
+/// Reads an answer: the tick of the sight it answers, and the controller. `here` is where the champion stands. A
+/// line that says nothing about the look leaves it at `yaw`.
+pub fn parse(line: str, here: sim.V2, yaw: f32) -> (u64, sim.Pad) fails { Unclear } {
+    if line.len() > LINE { fail Unclear { why: "a line has at most $LINE letters" } }
+    let words: Vec<str> = []
+    for w in line.trim().split(" ") { if w.len() > 0 { words.push(w.clone()) } }
+    if words.len() == 0 { fail Unclear { why: "an empty line" } }
+    let .Some(seen) = whole(words[0]) else { fail Unclear { why: "a line starts with the tick of the sight it answers" } }
+    let p = sim.Pad { yaw }
+    let k: u64 = 1
+    while k < words.len() {
+        // A finger on each hand holds; one more presses.
+        let pressed = p.presses()
+        match words[k] {
+            "look" => {
+                let x: Option<f32> = if k + 2 < words.len() { metres(words[k + 1]) } else { .None }
+                let y: Option<f32> = if k + 2 < words.len() { metres(words[k + 2]) } else { .None }
+                let .Some(px) = x else { fail Unclear { why: "look takes a place on the map: X Y" } }
+                let .Some(py) = y else { fail Unclear { why: "look takes a place on the map: X Y" } }
+                let to = sim.v2(px, py).sub(here)
+                if to.len2() > 0.0001 { p.yaw = to.angle() }
+                k += 3
+                continue
+            }
+            "go" => { p.ahead = 1.0 }
+            "back" => { p.ahead = -1.0 }
+            "right" => { p.right = 1.0 }
+            "left" => { p.right = -1.0 }
+            "guard" => { p.guard = true }
+            "light" => { p.light = true }
+            "heavy" => { p.heavy = true }
+            "dash" => { p.dash = true }
+            "q" => { p.skill = 1 }
+            "e" => { p.skill = 2 }
+            "f" => { p.skill = 3 }
+            "r" => { p.skill = sim.QUICK }
+            "item" => { p.use_item = true }
+            "call" => { p.call = true }
+            "buyback" => { p.buyback = true }
+            "learn" => {
+                p.learn = pick(words, k + 1, 1, sim.learn_branch(sim.BRANCHES - 1).to_u64())?.to_u8()
+                k += 1
+            }
+            "buy" => {
+                p.buy = pick(words, k + 1, 0, sim.ITEMS - 1)?.to_u8() + 1
+                k += 1
+            }
+            "sell" => {
+                p.sell = pick(words, k + 1, 0, sim.SLOTS - 1)?.to_u8() + 1
+                k += 1
+            }
+            "portal" => {
+                p.portal = pick(words, k + 1, 1, sim.PORTAL_HOME.to_u64())?.to_u8()
+                k += 1
+            }
+            other => { fail Unclear { why: "\"$other\" is no word of this game" } }
+        }
+        let holds = match words[k] { "go" | "back" | "left" | "right" | "guard" => true, _ => false }
+        if pressed && !holds { fail Unclear { why: "one press to a line" } }
+        k += 1
+    }
+    (seen, p)
+}
+
+/// A program's place in a match: what it was last shown, and its hands.
+pub struct Chair {
+    seat: u64
+    hands: sim.Hands
+    /// The look it last asked for.
+    yaw: f32
+    /// The sight it hasn't answered yet.
+    asked: Option<u64> = Option.None
+    next: u64 = 0
+}
+
+/// Seats a program. The bot there gets up.
+pub fn Chair.new(mut w: sim.World, seat: u64) -> Chair {
+    w.heroes[seat].bot = false
+    let yaw = w.units[w.heroes[seat].unit.ix.to_u64()].facing
+    Chair { seat, hands: sim.Hands.new(yaw), yaw }
+}
+
+/// The next sight, once it's time and the last one has been answered. A program that thinks for long misses what
+/// passes meanwhile, as anyone would.
+pub fn Chair.ask(mut c: Chair, w: sim.World) -> Option<str> {
+    if c.asked is .Some(_) || w.tick < c.next { return .None }
+    c.asked = .Some(w.tick)
+    c.next = w.tick + sim.LOOK_GAP
+    .Some(std.json.encode<Sight>(look(w, c.seat)))
+}
+
+/// Takes the answer to the last sight. An unclear one changes nothing, and the next sight comes all the same.
+pub fn Chair.hear(mut c: Chair, line: str, w: sim.World) fails { Unclear } {
+    let .Some(asked) = c.asked else { fail Unclear { why: "one line to a sight" } }
+    c.asked = .None
+    let (seen, pad) = parse(line, w.units[w.heroes[c.seat].unit.ix.to_u64()].pos, c.yaw)?
+    if seen != asked { fail Unclear { why: "that answers tick $seen, not $asked" } }
+    c.yaw = pad.yaw
+    c.hands.mean(seen, pad)
+}
+
+/// Gives the champion their orders for the coming step.
+pub fn Chair.play(mut c: Chair, mut w: sim.World) { w.heroes[c.seat].orders = c.hands.next(w.tick) }

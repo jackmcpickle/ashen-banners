@@ -1,0 +1,7 @@
+/// `agent`: lets a program play a champion. It is told what the screen shows, answers with what it would press, and has
+/// a person's hands. `agent/README.md` describes the lines that go back and forth.
+Package {
+    name: "agent"
+    caps: [.Process, .Clock, .Scheduler]
+    deps: [Dep { name: "sim" }]
+}

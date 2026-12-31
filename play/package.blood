@@ -1,8 +1,8 @@
 /// `play`: the whole game as a WebAssembly module. `play/src` is its host in the browser, in Rust.
 Package {
     name: "play"
-    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler]
-    deps: [Dep { name: "sim" }, Dep { name: "scene" }, Dep { name: "sound" }, Dep { name: "game", caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler], allow_ffi: true }]
+    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler, .Process]
+    deps: [Dep { name: "sim" }, Dep { name: "scene" }, Dep { name: "sound" }, Dep { name: "game", caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler, .Process], allow_ffi: true }]
     ffi: Ffi {
         symbols: ["play_*"]
         common: Link { ld_flags: ["--allow-undefined"] }

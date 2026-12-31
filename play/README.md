@@ -18,7 +18,7 @@ rustup target add wasm32-unknown-unknown
 sh play/run.sh
 ```
 
-Then open [localhost:8128](http://localhost:8128/). `mise run site` builds this page and the [Jade Ford scene](../web/README.md) into `build/site`, as they are published on GitHub Pages.
+Then open [localhost:8128](http://localhost:8128/). Add `?watch=5` to the address to look on at match 5 between bots. `mise run site` builds this page and the [Jade Ford scene](../web/README.md) into `build/site`, as they are published on GitHub Pages.
 
 A change to `metal_host.m`, `metal.inc`, `common.h` or `host.h` usually needs its twin here. Changes to `shade.inc` and `effects.inc` carry over by themselves, as long as they keep to what C, Metal and GLSL share.
 
