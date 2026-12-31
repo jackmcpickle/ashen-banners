@@ -13,7 +13,7 @@ priv fn stance(t: f32) -> scene.Stance {
         chest: scene.v3(0.07, 0.042, 0.0), look: scene.v3(0.0, 0.055, 0.0)
         foot_r: scene.v3(-0.13, 0.10, 0.30), foot_l: scene.v3(0.15, 0.10, -0.25)
         step_r: sim.v2(-0.60, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.59, 0.32)
-        arms: scene.v3(0.37, 1.19, 0.10), aim: scene.v3(-1.64, 0.68, 0.25), hold: HOLD, elbows: sim.v2(0.89, 0.72)
+        arms: scene.v3(0.34, 1.255, 0.075), aim: scene.v3(-1.49, 0.94, 0.20), hold: HOLD, elbows: sim.v2(0.89, 0.72)
     }
     let high = scene.Stance {
         hips: scene.v3(-0.054, 0.89, 0.065), turn: scene.v3(-0.32, 0.05, -0.04)

@@ -1,5 +1,30 @@
 use glam::Vec3;
 use std::collections::HashSet;
+
+pub(super) const BODY_RADIUS: [f32; 6] = [2.05, 1.8, 2., 1.85, 1.8, 1.85];
+pub(super) const HAIR_RADIUS: [f32; 6] = [1.45, 1.55, 1., 1.45, 1.4, 1.];
+
+pub(super) fn middle(id: usize) -> Vec3 {
+    let x = (id / 2) as f32 * 5. - 5.;
+    let deck = 0.045 + 0.51 * (1. + (x * std::f32::consts::PI / 10.6).cos());
+    Vec3::new(
+        x,
+        deck + 1.12,
+        if id.is_multiple_of(2) { -1.54 } else { 1.54 },
+    )
+}
+
+/// Test a bounding sphere against the four sides and near plane of the camera.
+/// Keep anything touching the view, even with its centre behind the eye.
+pub(super) fn in_view(vp: glam::Mat4, centre: Vec3, radius: f32) -> bool {
+    let w = vp.row(3);
+    let x = vp.row(0);
+    let y = vp.row(1);
+    [w + x, w - x, w + y, w - y, w + vp.row(2)]
+        .into_iter()
+        .all(|plane| plane.dot(centre.extend(1.)) >= -radius * plane.truncate().length())
+}
+
 pub(super) struct Camera {
     x: f32,
     z: f32,
@@ -42,11 +67,20 @@ impl Camera {
         // Luo Qing is seen from her other side, or Wei Shan's glaive would swing through the picture, and
         // Han Lian from the side away from her bow.
         let round = match hero {
-            1 => -0.62,
-            4 => -0.38,
+            1 => -0.50,
+            4 => -0.76,
+            3 => -0.70,
+            5 => 0.65,
             _ => 0.72,
         };
-        self.x = target.x + side * gap * if gap > 2. { round } else { 0.27 };
+        self.x = target.x
+            + side
+                * gap
+                * if gap > 2. {
+                    round
+                } else {
+                    [0.14, 0.035, 0.12, 0.075, -0.075, 0.035][hero]
+                };
         self.z = (target.z + side * gap).clamp(-2.87, 2.87);
         self.fov = fov;
         // A face is met at its own height, as in a portrait.
@@ -69,6 +103,13 @@ impl Camera {
     }
     pub(super) fn focus(&mut self, i: usize) {
         self.fov = 1.03;
+        if i == 7 {
+            self.x = 0.;
+            self.z = -2.84;
+            self.pitch = -0.135;
+            self.yaw = -0.08;
+            return;
+        }
         if i == 6 {
             self.x = -8.4;
             self.z = 0.2;
@@ -127,6 +168,33 @@ impl Camera {
 mod tests {
     use super::*;
 
+    #[test]
+    fn walking_out_of_a_paused_full_view_preserves_the_pause() {
+        let mut cam = Camera {
+            paused: true,
+            ..Camera::default()
+        };
+        for hero in 0..6 {
+            cam.frame(hero, middle(hero), 2.15, 1.08);
+            assert!(!cam.moving());
+            let (eye, _) = cam.step(0.);
+            cam.keys.insert("KeyA".into());
+            assert!(cam.moving());
+            let (next, _) = cam.step(0.03);
+            assert!(eye.distance(next) > 0.05);
+            assert!(cam.paused);
+            cam.keys.clear();
+        }
+    }
+
+    #[test]
+    fn culling_keeps_partial_silhouettes_and_rejects_those_behind_the_eye() {
+        let vp = glam::Mat4::perspective_rh_gl(std::f32::consts::FRAC_PI_2, 1., 0.03, 240.);
+        assert!(in_view(vp, Vec3::new(2.2, 0., -2.), 0.2));
+        assert!(!in_view(vp, Vec3::new(2.4, 0., -2.), 0.2));
+        assert!(!in_view(vp, Vec3::Z, 0.5));
+        assert!(in_view(vp, Vec3::Z, 1.5));
+    }
     #[test]
     fn portraits_look_straight_at_the_face_and_leaving_restores_the_lens() {
         let mut cam = Camera::default();

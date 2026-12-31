@@ -18,6 +18,7 @@ float noise(vec2 q){
 }
 float field(vec2 q){return .5*noise(q)+.3*noise(q*2.1+7.)+.2*noise(q*4.3+3.);}
 float line(float x,float w){return exp(-x*x/(w*w));}
+float fadeOut(float high,float low,float x){return 1.-smoothstep(low,high,x);}
 void main(){
     int k=int(kind.x+.5);
     float show=tint.a,seed=kind.y,cover=0.;
@@ -35,25 +36,25 @@ void main(){
         // Fire along a ribbon: hot at the leading edge, torn at the trailing one.
         float a=abs(uv.y);
         float tear=field(vec2(uv.x*5.-beat*5.,uv.y*2.2+seed*9.));
-        float body=smoothstep(1.,.15,a+.75*(tear-.35));
-        c=mix(tint.rgb*1.5,vec3(3.2,1.5,.45),body*body*smoothstep(.45,0.,a))*body;
+        float body=fadeOut(1.,.15,a+.75*(tear-.35));
+        c=mix(tint.rgb*1.5,vec3(3.2,1.5,.45),body*body*fadeOut(.45,0.,a))*body;
         cover=.40*body;
     }else if(k==2){
         // Water: clear and blue in the middle, with white threads and foam at its edges.
         float a=abs(uv.y);
-        float run=field(vec2(uv.x*1.6-beat*3.2,uv.y*1.7+seed*5.));
-        float edge=smoothstep(1.,.80,a+.35*(run-.4));
+        float run=field(vec2(uv.x*1.6-beat*3.2,uv.y*2.7+seed*5.));
+        float edge=1.-smoothstep(.69,1.,a+.61*(run-.4));
         float threads=pow(1.-abs(2.*noise(vec2(uv.x*1.3-beat*2.6,uv.y*3.+run*2.+seed))-1.),7.);
         float foam=smoothstep(.45,.95,a+.55*(noise(vec2(uv.x*9.-beat*7.,uv.y*6.))-.35))*edge;
         vec3 N=normalize(V+.7*uv.y*cross(n,V)+.5*(run-.5));
         float glint=pow(max(0.,dot(N,normalize(V+L))),60.);
-        c=mix(vec3(.02,.20,.30),tint.rgb*.95,.35+.65*run)+threads*vec3(.55,.80,.90)+foam*vec3(.85,.98,1.02)+glint*vec3(3.);
-        cover=edge*clamp(.40+.55*foam+.4*threads,0.,1.);
+        c=mix(vec3(.002,.025,.080),tint.rgb*.42,.35+.65*run)+threads*vec3(.32,.58,.89)+foam*vec3(.85,.98,1.02)+glint*vec3(3.);
+        cover=edge*clamp(.65+.35*foam+.4*threads,0.,1.);
         c*=cover;
-        c+=edge*tint.rgb*.22;
+        c+=edge*tint.rgb*.055;
     }else if(k==3){
         float a=abs(uv.y);
-        c=line(a,.10)*vec3(5.,4.6,7.)+line(a,.40)*tint.rgb*3.2*(1.-a);
+        c=line(a,.11)*vec3(6.,5.6,9.)+line(a,.54)*tint.rgb*3.8*(1.-a);
         cover=.55*line(a,.5)*(1.-a);
     }else if(k==4){
         // A quill, and barbs that slant off it and part here and there.
@@ -61,8 +62,8 @@ void main(){
         float wide=pow(max(0.,4.*u*(1.-u)),.55)*mix(.55,1.,smoothstep(.0,.45,u))*(1.-.35*smoothstep(.75,1.,u));
         float slant=u*26.-a*7.+seed;
         float gap=smoothstep(.80,.98,noise(vec2(slant*.55,seed)))*smoothstep(.25,.8,a);
-        float vane=smoothstep(wide,wide-.10,a+gap*.5)*smoothstep(.10,.16,u);
-        float quill=smoothstep(.055,.025,a)*smoothstep(.0,.02,u);
+        float vane=fadeOut(wide,wide-.10,a+gap*.5)*smoothstep(.10,.16,u);
+        float quill=fadeOut(.055,.025,a)*smoothstep(.0,.02,u);
         cover=max(vane,quill)*show;
         if(cover<.02) discard;
         float barbs=.86+.14*sin(slant*6.3);
@@ -71,14 +72,14 @@ void main(){
         bool lit=tint.r>1.2;
         vec3 body=min(tint.rgb,vec3(1.))*barbs*mix(1.,.82,quill);
         c=body*(vec3(1.35,1.18,.98)*day+vec3(.18,.22,.28));
-        if(lit) c=vec3(1.15,.035,.03)*barbs+vec3(1.5,.32,.12)*line(a,.12);
+        if(lit) c=vec3(.78,.012,.017)*barbs*(1.-.40*a)+vec3(1.6,.35,.10)*line(a,.12);
         frag=vec4(c*cover,cover);
         return;
     }else if(k==5){
         // Amber: light gathers at its edges and in the flaws within.
         vec3 N=normalize(n);
         float nv=abs(dot(N,V));
-        float fresnel=pow(1.-nv,3.);
+        float fresnel=pow(max(0.,1.-nv),3.);
         vec3 bar=vec3(uv,1.-uv.x-uv.y);
         float rim=min(tint.r>.5?bar.x:1.,min(bar.y,bar.z));
         vec3 q=p*7.+refract(-V,N,.65)*1.6;
@@ -88,46 +89,49 @@ void main(){
         // Each facet takes the light its own way.
         float facet=.55+.75*max(0.,dot(N,L))+.25*N.y;
         c=mix(vec3(.26,.070,.004),vec3(1.05,.38,.030),.15+.85*flaw)*(.55+.65*through)*facet;
-        c+=vein*vec3(.75,.33,.05)+smoothstep(.030,.004,rim)*vec3(1.15,.62,.16);
-        c+=pow(max(0.,dot(reflect(-V,N),L)),70.)*vec3(6.,5.,3.4)+fresnel*vec3(.75,.78,.80);
-        cover=clamp(.52+.30*fresnel+.25*flaw,0.,.92)*show;
+        c+=vein*vec3(.54,.24,.02)+(1.-smoothstep(.001,.018,rim))*vec3(1.38,.58,.065);
+        c+=pow(max(0.,dot(reflect(-V,N),L)),70.)*vec3(6.,5.,3.4)+fresnel*vec3(1.6,.74,.085);
+        cover=clamp(.45+.38*fresnel+.25*flaw,0.,.92)*show;
         frag=vec4(c*cover,cover);
         return;
     }else if(k==6){
-        // The static field: rings, and marks that turn between them.
-        float r=length(uv),a=atan(uv.y,uv.x);
-        float rings=line(r-.97,.012)+line(r-.90,.006)+line(r-.62,.010)+line(r-.36,.008);
-        float turn=a+beat*.5,back=a-beat*.7;
-        float cell=fract(turn*12./6.28318),mark=hash(vec2(floor(turn*12./6.28318),3.));
-        float runes=smoothstep(.72,.75,r)*smoothstep(.87,.84,r)*step(.18,cell)*step(cell,.82)
-                   *step(.45,noise(vec2(cell*6.+mark*40.,r*46.)));
-        float spokes=line(sin(back*4.),.05)*smoothstep(.36,.38,r)*smoothstep(.62,.60,r);
-        float web=pow(1.-abs(2.*noise(uv*6.+vec2(beat*1.7,-beat))-1.),14.)*smoothstep(1.,.5,r);
-        float glow=rings+.8*runes+.6*spokes+1.1*web;
-        c=vec3(.62,.30,2.0)*min(glow,1.3)*1.25+vec3(.035,.012,.12)*smoothstep(1.,.2,r);
-        cover=smoothstep(1.,.9,r)*(.42+.3*min(1.,glow));
+        // Eight petals loop back through two interlaced bands. The arcs run
+        // continuously across atan's seam, even while the charge turns.
+        float r=length(uv),a=atan(uv.y,uv.x+1e-7);
+        float pulse=.5+.5*sin(beat*9.+a*8.);
+        float bend=.018*(field(uv*6.+beat*1.4)-.5);
+        float turn=a+beat*.34,back=a-beat*.51;
+        float rose=.56+.245*cos(4.*turn);
+        float lace=line(r-rose+bend,.011)+line(r-1.12+rose-bend,.009);
+        float rings=line(r-.968+bend,.009)+line(r-.906-bend,.005)+line(r-.252,.009);
+        float runes=line(sin(32.*back),.34)*smoothstep(.82,.84,r)*(1.-smoothstep(.86,.89,r));
+        float web=pow(1.-abs(2.*noise(uv*7.+vec2(beat*1.7,-beat))-1.),16.)*(1.-smoothstep(.5,1.,r));
+        float glow=(rings+lace)*(.74+.50*pulse)+.75*runes+web;
+        float halo=line(r-rose,.052)+line(r-.958,.046)+line(r,.19);
+        c=vec3(.44,.105,1.75)*(min(glow,1.5)+.32*halo)+vec3(1.45,1.15,2.)*glow*glow*.40;
+        cover=(1.-smoothstep(.88,1.,r))*.24+.44*min(glow,1.);
     }else if(k==7){
         // The pyre: cracks in crusted ash, and rings of fire that crawl round.
-        float r=length(uv),a=atan(uv.y,uv.x);
+        float r=length(uv);
         float warp=field(uv*4.+beat*.3)-.5;
         float crack=pow(1.-abs(2.*noise(uv*5.5+warp*2.)-1.),7.)+.7*pow(1.-abs(2.*noise(uv*11.+warp*3.+4.)-1.),9.);
-        float tongues=field(vec2(a*3.2+beat*.9,r*7.-beat*1.6));
+        float tongues=field(uv*6.+vec2(beat*.9,-beat*1.6));
         float rings=line(r-.93-.05*(tongues-.5),.035)+line(r-.70-.06*(tongues-.5),.022)+.7*line(r-.44,.02+.03*tongues);
-        float heat=crack*smoothstep(1.,.55,r)+rings*(.5+tongues);
-        c=mix(vec3(1.5,.20,.010),vec3(2.9,.95,.13),smoothstep(.55,1.3,heat))*min(heat,1.4);
-        cover=smoothstep(1.,.88,r)*.86;
+        float heat=crack*fadeOut(1.,.55,r)+rings*(.5+tongues);
+        c=mix(vec3(.90,.043,.002),vec3(2.65,.48,.028),smoothstep(.55,1.3,heat))*min(heat,1.4);
+        cover=fadeOut(1.,.88,r)*.86;
         c+=vec3(.010,.007,.006)*cover;
     }else if(k==8){
         // One of the dead: a hood with a hollow face in it, arms that reach out of the sleeves, and a robe of
         // smoke in threads that streams away behind.
         vec2 q=uv;
-        float low=smoothstep(.45,-1.,q.y);
+        float low=fadeOut(.45,-1.,q.y);
         float drift=field(q*vec2(2.2,1.5)+vec2(seed*3.,-beat*1.9));
         q.x+=low*(.20*sin(q.y*2.6+beat*3.1+seed*2.)+.28*(drift-.5));
         // The hood comes to a soft peak and leans the way it flies.
         vec2 h=q-vec2(.03+.10*max(0.,q.y-.62),.60);
         float hood=length(h*vec2(1.22,mix(.86,1.05,step(h.y,0.))))-.190;
-        float slope=mix(.06,.30,smoothstep(.50,.12,q.y))*mix(.34,1.,smoothstep(-1.05,.05,q.y));
+        float slope=mix(.06,.30,fadeOut(.50,.12,q.y))*mix(.34,1.,smoothstep(-1.05,.05,q.y));
         float body=max(abs(q.x)-slope,q.y-.50);
         float d=-.05*log(exp(-hood/.05)+exp(-body/.05));
         for(int i=0;i<2;i++){
@@ -145,25 +149,25 @@ void main(){
         float threads=field(vec2(q.x*13.+seed*5.+drift*2.,q.y*1.1-beat*1.4));
         float wisp=field(q*vec2(5.,2.4)+vec2(seed,-beat*2.6));
         float torn=d+.20*(mix(wisp,threads,.5)-.42)*(.25+1.1*low);
-        float inside=smoothstep(.07,-.10,torn);
-        float rim=line(torn,.034)*(.45+.75*wisp);
+        float inside=fadeOut(.07,-.10,torn);
+        float rim=line(torn,.026)*(.25+1.45*wisp)+.14*line(torn,.095);
         // The face: a skull's sockets and an open mouth, dark in the glow under the hood.
         vec2 f=h+vec2(.005,.030);
-        float face=smoothstep(.02,-.03,length(f*vec2(1.35,1.))-.135);
-        float eyes=smoothstep(.040,.018,length((vec2(abs(f.x)-.046,f.y-.022)+vec2(0.,.25*(abs(f.x)-.046)))*vec2(1.,1.25)));
-        float mouth=smoothstep(.036,.014,length((f+vec2(0.,.068))*vec2(1.35,.62)));
+        float face=fadeOut(.02,-.03,length(f*vec2(1.35,1.))-.135);
+        float eyes=fadeOut(.040,.018,length((vec2(abs(f.x)-.046,f.y-.022)+vec2(0.,.25*(abs(f.x)-.046)))*vec2(1.,1.25)));
+        float mouth=fadeOut(.036,.014,length((f+vec2(0.,.068))*vec2(1.35,.62)));
         float spark=line(length(vec2(abs(f.x)-.046,f.y-.020)),.010);
         float fade=smoothstep(-1.,-.25,q.y);
-        vec3 smoke=mix(vec3(.26,.045,.004),vec3(1.25,.40,.045),pow(mix(wisp,threads,.65),2.2)*2.3)*mix(.75,1.15,smoothstep(-.6,.5,q.y));
-        c=(inside*smoke+rim*vec3(1.35,.50,.08))*fade;
-        c=mix(c,vec3(1.45,.80,.26),.55*face);
+        vec3 smoke=mix(vec3(.11,.014,.004),vec3(.75,.17,.018),pow(mix(wisp,threads,.65),2.2)*2.3)*mix(.75,1.15,smoothstep(-.6,.5,q.y));
+        c=(inside*smoke*(.34+.76*threads)+rim*vec3(1.55,.44,.034))*fade;
+        c=mix(c,vec3(1.45,.68,.15),.19*face);
         c=mix(c,vec3(.050,.012,.004),clamp(eyes+mouth,0.,1.)*face);
         c+=spark*face*vec3(3.,1.1,.20);
-        cover=clamp(.34*inside*fade*(.5+threads)+.42*face,0.,.8);
+        cover=clamp(.54*inside*fade*(.5+threads)+.78*face,0.,.8);
     }else{
         // An arrow of light.
         float a=abs(uv.y);
-        c=line(a,.30)*vec3(2.8,4.6,3.6)+line(a,.75)*tint.rgb*2.2*(1.-a*a);
+        c=line(a,.30)*vec3(1.5,3.4,2.6)+line(a,.75)*tint.rgb*1.45*(1.-a*a);
         cover=.5*line(a,.5);
     }
     frag=vec4(c*show,clamp(cover*show,0.,1.));

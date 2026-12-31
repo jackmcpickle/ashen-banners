@@ -2,7 +2,7 @@
 /// bound in gold, a black girdle, two tiers over the hips, and a broad wine red panel with a phoenix on it.
 namespace tools.sculpt
 
-const HAN_SILK: scene.V3 = scene.V3 { x: 0.0085, y: 0.0310, z: 0.0255 }
+const HAN_SILK: scene.V3 = scene.V3 { x: 0.0090, y: 0.0410, z: 0.0340 }
 const HAN_INKY: scene.V3 = scene.V3 { x: 0.0145, y: 0.0120, z: 0.0150 }
 priv fn han_sewn() -> Paint { Paint { col: GOLD.mul(0.95), mat: scene.PLAIN, gloss: 0.34 } }
 /// Heavy green silk, with clouds that show only by their sheen.
@@ -26,13 +26,13 @@ fn han_quill(a: scene.V3, b: scene.V3, up: scene.V3, wide: f32, bow: f32) -> Raw
         k.push(Knot { p: a.mix(b, t).add(up.mul(lift)), r: hi(r, 0.0005), q: hi(lo(0.0042 * (1.0 - 0.6 * t), r), 0.0004), up })
     }
     let m = han_sweep(k, 10)
-    let tone = 0.88 + 0.20 * luck
+    let tone = 0.79 + 0.30 * luck
     m.paint({ s =>
         let across = ab(s.u)
         let barb = noise(v(s.v * 70.0 - across * 13.0, luck * 40.0, if s.u > 0.0 { 1.0 } else { 7.0 }))
         // Splits where the barbs have parted.
         let split = step(0.80, 0.90, noise(v(s.v * 17.0 - across * 3.4, luck * 91.0, if s.u > 0.0 { 3.0 } else { 9.0 }))) * step(0.35, 0.9, across)
-        let c = HAN_WHITE.mul(tone * (0.60 + 0.46 * step(0.0, 0.55, s.v)) * (0.80 + 0.30 * barb) * (1.0 - 0.45 * split))
+        let c = HAN_WHITE.mul(tone * (0.42 + 0.57 * step(0.0, 0.55, s.v)) * (0.72 + 0.45 * barb) * (1.0 - 0.66 * split))
         c = c.mix(v(0.560, 0.500, 0.410), 0.55 * step(0.32, 0.02, across))
         Paint { col: c.mix(v(0.230, 0.170, 0.120), 0.42 * step(0.30, 0.0, s.v)), mat: scene.PLAIN, gloss: 0.12 }
     })
@@ -47,7 +47,7 @@ fn han_wing(long: bool) -> Raw {
     let rows: [[f32; 5]; 9] = [[0.170, 0.084, 0.390, 0.0300, 10.0], [0.125, 0.090, 0.350, 0.0300, 12.0], [0.082, 0.095, 0.305, 0.0290, 13.0], [0.040, 0.098, 0.255, 0.0280, 13.0], [0.000, 0.099, 0.215, 0.0265, 13.0], [-0.036, 0.097, 0.180, 0.0250, 13.0], [-0.070, 0.091, 0.150, 0.0235, 12.0], [-0.102, 0.080, 0.122, 0.0210, 10.0], [-0.130, 0.066, 0.098, 0.0180, 8.0]]
     let pad = scene.B_PAD_R.to_u8()
     for n in 0..9u64 {
-        if !long && n < 3 { continue }
+        if !long && n < 4 { continue }
         let w = rows[n]
         let count = w[4].to_u64()
         for i in 0..count {
@@ -56,14 +56,14 @@ fn han_wing(long: bool) -> Raw {
             let (s, c) = std.f32.sin_cos(a)
             // The outer ones lie along the arm; those before and behind hang longer.
             let hang = step(0.45, 1.6, ab(a))
-            let size = w[2] * (1.0 + 0.30 * hang + 0.30 * luck) * (if long { 1.02 } else { 0.84 })
+            let size = w[2] * (1.0 + 0.30 * hang + 0.30 * luck) * (if long { 0.92 } else { 0.74 })
             let from = at.point(v(s * w[1], 0.0 - w[0], c * w[1]))
             // They stand off at the tips, the short upper ones most.
-            let splay = 0.20 + 0.16 * step(3.0, 8.0, n.to_f32())
+            let splay = 0.23 + 0.68 * step(3.0, 8.0, n.to_f32())
             let along = at.dir(v(s * splay, -1.0, c * splay)).norm().mix(v(0.0, -1.0, 0.20), 0.24).mix(v(s * 0.16, -1.0, 0.16), hang * 0.55).norm()
             let out = at.dir(v(s, 0.12, c)).norm()
             let up = out.sub(along.mul(out.dot(along))).norm()
-            let one = han_quill(from, from.add(along.mul(size)), up, w[3] * 1.24 * (1.0 + 0.30 * luck), 0.014)
+            let one = han_quill(from, from.add(along.mul(size)), up, w[3] * 1.11 * (1.0 + 0.30 * luck), 0.019)
             // What lies on the arm goes with it.
             let arm = 0.22 * (1.0 - hang) * step(-0.05, 0.08, w[0])
             one.weigh({ _ => Skin { bone: [pad, scene.B_ARM_R.to_u8() + 1, scene.B_CHEST.to_u8(), 0], pull: [(1.0 - arm) * 0.80, arm, (1.0 - arm) * 0.20, 0.0] } })

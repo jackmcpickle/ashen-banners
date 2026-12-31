@@ -1,7 +1,9 @@
 #version 300 es
 precision highp float;
 in vec2 uv;
-uniform mat4 inverseVP;
+uniform mat4 inverseVP,light;
+uniform highp sampler2D sunDepth,riverMirror;
+uniform float bankView;
 uniform vec3 eye;
 uniform float time;
 out vec4 frag;
@@ -32,9 +34,9 @@ vec2 stones(vec2 p){
 }
 vec3 sky(vec3 ray){
     float sun=max(dot(ray,normalize(vec3(-.68,.62,.52))),0.);
-    vec3 c=mix(vec3(.77,.91,1.06),vec3(.10,.32,.68),smoothstep(0.,.86,ray.y));
+    vec3 c=mix(vec3(.73,.89,1.13),vec3(.086,.255,.61),smoothstep(0.,.63,ray.y));
     float cloud=field(ray.xz*2.3/(.16+abs(ray.y))+time*.002);
-    c=mix(c,vec3(1.65,1.63,1.59),smoothstep(.46,.76,cloud)*smoothstep(.0,.25,ray.y));
+    c=mix(c,vec3(1.58,1.35,1.19),smoothstep(.48,.81,cloud)*smoothstep(.0,.25,ray.y));
     return c+vec3(1.,.72,.42)*(.8*pow(sun,9.)+5.*pow(sun,300.)+150.*smoothstep(.99994,.99998,sun));
 }
 void main(){
@@ -50,12 +52,16 @@ void main(){
         vec3 N=normalize(vec3((.10*ripple+.07*chop)*calm,1.,(.20*ripple+.09*chop)*calm));
         // Look through the surface to the pebbles. The bed falls away from both banks.
         vec3 bent=refract(ray,N,.75);
-        float deep=mix(.55,2.1,smoothstep(11.5,5.,abs(p.x)+.8*(noise(p*.45)-.5)));
+        float deep=mix(.43,2.15,1.-smoothstep(3.5,10.,abs(p.x)+1.8*(noise(p*.45)-.5)));
         float under=deep/max(.25,-bent.y);
         vec2 bed=p+bent.xz*under;
         // Cobbles with gravel between them, softened where the water is deep or far off.
-        vec2 cobble=stones(bed*4.2+.35*noise(bed*3.)),gravel=stones(bed*13.);
-        float fade=exp(-dist*.07);
+        float fade=exp(-dist*.07)*(1.-smoothstep(15.,26.,dist));
+        vec2 cobble=vec2(.15,.5),gravel=vec2(.15,.5);
+        if(fade>0.){
+            cobble=stones(bed*4.2+.35*noise(bed*3.));
+            gravel=stones(bed*13.);
+        }
         float gap=smoothstep(.0,.30,cobble.x);
         vec3 bank=mix(vec3(.17,.165,.13),vec3(.36,.33,.26),mix(.5,cobble.y,fade));
         bank=mix(bank,vec3(.13,.17,.075),.55*smoothstep(.45,.75,noise(bed*.9)));
@@ -63,16 +69,34 @@ void main(){
         vec3 pebble=mix(grit*.75,bank,mix(.75,gap,fade))*(.82+.36*noise(bed*21.)*fade);
         float caustic=pow(1.-abs(2.*noise(bed*2.1+time*.35)-1.),5.)+pow(1.-abs(2.*noise(bed*3.3-time*.28)-1.),6.);
         pebble*=1.15+.9*caustic*fade;
-        c=pebble*exp(-under*vec3(1.5,.34,.38))+vec3(.014,.150,.148)*(1.-exp(-under*.85));
+        c=pebble*exp(-under*vec3(1.8,.66,.68))+vec3(.002,.108,.118)*(1.-exp(-under*.85));
+        // Reuse the static sunlight map. Nearby objects both shade the
+        // river bed and scatter highlights along their waterline.
+        vec3 q=(light*vec4(p.x,-.5,p.y,1.)).xyz*.5+.5;
+        float shoal=0.;
+        if(all(lessThan(abs(q-.5),vec3(.495)))){
+            vec2 drift=vec2(chop,ripple)*.005;
+            float h=(q.z-texelFetch(sunDepth,ivec2((q.xy+drift)*vec2(textureSize(sunDepth,0))),0).r)*60.;
+            shoal=1.-smoothstep(.04,.55,abs(h));
+            c*=1.-.46*smoothstep(.0,.18,h);
+        }
         // White lines where the current breaks.
         float run=field(p*vec2(.9,.42)+vec2(0.,time*.16));
         float foam=pow(1.-abs(2.*run-1.),18.)*smoothstep(.42,.62,noise(p*1.7+time*.2));
-        c+=vec3(.62,.72,.74)*foam*calm*.8;
+        c+=vec3(.62,.72,.74)*(foam*(.35+shoal)+shoal*smoothstep(.46,.69,chop+.5))*calm;
         float fresnel=.02+.98*pow(1.-clamp(-dot(ray,N),0.,1.),5.);
         vec3 up=reflect(ray,N);
         up.y=abs(up.y);
-        c=mix(c,sky(up),fresnel*.82);
-        c=mix(c,vec3(.43,.59,.77),1.-exp(-dist*.014));
+        vec3 reflected=sky(up);
+        if(bankView>0.){
+            vec2 offset=vec2(ripple*.036,chop*.065+ripple*.032)*calm;
+            vec4 shore=texture(riverMirror,uv+offset);
+            reflected=mix(reflected,shore.rgb,shore.a*bankView);
+            fresnel+=.15*bankView*shore.a*(1.-fresnel);
+        }
+        float glitter=pow(max(0.,dot(up,normalize(vec3(-.68,.62,.52)))),220.);
+        c=mix(c,reflected,fresnel*.64)+glitter*vec3(2.6,2.,1.3);
+        c=mix(c,vec3(.54,.72,.85),1.-exp(-dist*(.004+.012*smoothstep(27.,65.,dist))));
     }else c=sky(ray);
     frag=vec4(c,1.);
 }

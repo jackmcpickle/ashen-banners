@@ -14,7 +14,7 @@ priv fn luo_reddened(move m: Raw) -> Raw {
         let c = m.coat[i].col
         if c.x > c.y * 4.0 {
             let p = m.spot[i].p
-            m.coat[i].col = luo_twill(c.mul(1.35), if ab(m.spot[i].n.x) > 0.6 { p.z } else { p.x + p.z }, p.y)
+            m.coat[i].col = luo_twill(c.mul(1.78), if ab(m.spot[i].n.x) > 0.6 { p.z } else { p.x + p.z }, p.y)
         }
     }
     move m
@@ -174,24 +174,24 @@ priv fn luo_flight(size: f32, turn: f32) -> Vec<Vec<Knot>> {
 priv fn luo_fall_at(u: f32, w: f32, k: u64) -> scene.V3 {
     if k == 0 {
         let q = w * (1.0 - 0.26 * u * w)
-        let wide = 0.018 + 0.022 * step(0.0, 0.7, w)
-        return v(0.146 + 0.085 * q - 0.017 * q * q + 0.007 * std.f32.sin(u * 8.0 + q * 5.0), 1.070 - 0.50 * q, 0.008 + 0.016 * q + (u - 0.5) * 2.0 * wide)
+        let wide = 0.016 + 0.012 * step(0.0, 0.7, w)
+        return v(0.146 + 0.085 * q - 0.017 * q * q + 0.007 * std.f32.sin(u * 8.0 + q * 5.0), 1.070 - 0.245 * q, 0.008 + 0.016 * q + (u - 0.5) * 2.0 * wide)
     }
     let q = w * (1.0 - 0.27 * u * w)
     let x = (u - 0.5) * 2.0
-    let wide = 0.026 + 0.054 * step(0.0, 0.72, q)
+    let wide = 0.032 + 0.060 * step(0.0, 0.72, q)
     let fold = 0.011 * gathers(x * 4.0, 1.7) * (1.0 - 0.35 * q) + 0.007 * std.f32.sin(q * 7.0 + u * 2.0) * q
-    v(0.140 + 0.108 * q - 0.034 * q * q + fold - 0.020 * x * x * q, 1.072 - 0.74 * q, -0.024 - 0.104 * q + x * wide)
+    v(0.145 + 0.164 * q - 0.042 * q * q + fold - 0.020 * x * x * q, 1.072 - 0.74 * q, -0.040 - 0.162 * q + x * wide)
 }
 fn luo_fall(k: u64) -> Raw {
-    let (wide, long): (f32, f32) = if k == 0 { (0.076, 0.50) } else { (0.150, 0.74) }
+    let (wide, long): (f32, f32) = if k == 0 { (0.056, 0.245) } else { (0.18, 0.74) }
     let m = cloth(steps(if k == 0 { 14 } else { 36 }, [0.06, 0.94]), steps(64, [0.972]), 0.0045, { u, w => luo_fall_at(u, w, k) })
     m.paint({ s =>
         let hem = s.u < 0.06 || s.u > 0.94 || s.v > 0.972 || s.face == 0.0
         let deep = if k == 0 { 0.4f32 } else { 0.5 - 0.5 * gathers((s.u - 0.5) * 8.0, 1.7) }
-        Paint { col: luo_twill(LUO_RED.mul(1.35), s.u * wide, s.v * long).mul((if hem { 0.66 } else { 1.05 - 0.40 * deep }) * (if s.face < 0.0 { 0.7 } else { 1.0 })), mat: scene.PLAIN, gloss: 0.04 }
+        Paint { col: luo_twill(LUO_RED.mul(1.75), s.u * wide, s.v * long).mul((if hem { 0.66 } else { 1.05 - 0.40 * deep }) * (if s.face < 0.0 { 0.7 } else { 1.0 })), mat: scene.PLAIN, gloss: 0.04 }
     })
-    if k == 1 { m.sew(luo_flight(0.058, -0.42), Paint { col: GOLD.mul(1.35), mat: scene.PLAIN, gloss: 0.38 }, 0.0036, { x, y => (0.50 + x / wide, 0.70 - y / long) }, { u, w => luo_fall_at(u, w, k) }) }
+    if k == 1 { m.sew(luo_flight(0.070, -0.42), Paint { col: GOLD.mul(1.35), mat: scene.PLAIN, gloss: 0.38 }, 0.0036, { x, y => (0.50 + x / wide, 0.72 - y / long) }, { u, w => luo_fall_at(u, w, k) }) }
     let b = (scene.LUO_ENDS + k * 2).to_u8()
     m.weigh({ s =>
         let low = step(0.25, 0.60, s.v)

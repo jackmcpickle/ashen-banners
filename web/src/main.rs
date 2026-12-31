@@ -13,3 +13,5 @@ fn main() {
 mod motion;
 #[cfg(any(target_arch = "wasm32", test))]
 mod spells;
+#[cfg(test)]
+mod validation;

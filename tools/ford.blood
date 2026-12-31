@@ -81,13 +81,34 @@ fn own_dye(id: u64) -> scene.V3 {
 
 priv fn channel(a: u8, b: u8) -> f32 { (a.to_f32() + 256.0 * b.to_f32()) / 65535.0 }
 
+/// A collapsed edge in the rock mesh can leave a vertex without a normal.
+/// Sum the incident face normals weighted by area before applying the scale.
+priv fn surface_normal(l: scene.Level, vertex: u64) -> scene.V3 {
+    let p = l.verts[vertex]
+    let centre = scene.v3(p.x, p.y, p.z)
+    let sum = scene.v3(0.0, 0.0, 0.0)
+    for i in 0..l.idx.len() {
+        if l.idx[i].to_u64() != vertex { continue }
+        let start = i - i % 3
+        let a = l.verts[l.idx[start + (i + 1) % 3].to_u64()]
+        let b = l.verts[l.idx[start + (i + 2) % 3].to_u64()]
+        sum = sum.add(scene.v3(a.x, a.y, a.z).sub(centre).cross(scene.v3(b.x, b.y, b.z).sub(centre)))
+    }
+    if sum.length() > 0.000001 { sum.norm() } else { scene.v3(0.0, 1.0, 0.0) }
+}
+
 priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, painted: bool, flag: scene.V3) {
+    // The river rocks and distant cliffs are stretched independently along
+    // each axis. Transform normals by the inverse transpose of that scale.
+    let normals = m.scale(1.0 / m.x.dot(m.x), 1.0 / m.y.dot(m.y), 1.0 / m.z.dot(m.z))
     for x in [material, l.verts.len().to_u32(), l.idx.len().to_u32()] { out.push_u32_le(x) }
-    for v in l.verts {
+    for vertex in 0..l.verts.len() {
+        let v = l.verts[vertex]
         let pos = scene.v3(v.x, v.y, v.z)
         let normal = scene.v3(v.normal[0].to_f32(), v.normal[1].to_f32(), v.normal[2].to_f32())
+        if material >= 6 && normal.dot(normal) == 0.0 { normal = surface_normal(l, vertex) }
         let p = m.point(pos)
-        let n = m.dir(normal)
+        let n = normals.dir(normal)
         let a = v.color
         let col = scene.v3(a[0].to_f32(), a[1].to_f32(), a[2].to_f32()).mul(1.0 / 255.0)
         col = scene.v3(col.x * col.x, col.y * col.y, col.z * col.z)
@@ -115,7 +136,7 @@ priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, pain
         // Sails, roofs and foliage that a match would dye.
         if material == 8 && v.surface[1] > 0 { col = scene.v3(col.x * flag.x, col.y * flag.y, col.z * flag.z) }
         else if material == 8 && v.surface[0] == 8 { col = scene.v3(col.x * 0.16, col.y * 0.31, col.z * 0.06) }
-        if material == 7 && v.surface[0] == 8 { col = scene.v3(col.x * 0.09, col.y * 0.20, col.z * 0.08) }
+        if material == 7 && v.surface[0] == 8 { col = scene.v3(col.x * flag.x, col.y * flag.y, col.z * flag.z) }
         n = n.norm()
         for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0 + (if material < 6 && v.surface[3] > 5 && v.surface[0] != 4 { 1.0 + v.surface[3].to_f32() / 255.0 } else { 0.0 })] { out.push_u32_le(x.to_bits()) }
         if material < 6 { weights(mut out, v) }
@@ -138,7 +159,11 @@ priv fn tiles(mut out: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError, st
 }
 
 priv fn kit(k: u64) -> scene.Level {
-    let (verts, idx) = scene.to_model(scene.kit_part(k, 0))
+    kit_at(k, 0)
+}
+
+priv fn kit_at(k: u64, detail: u64) -> scene.Level {
+    let (verts, idx) = scene.to_model(scene.kit_part(k, detail))
     scene.Level { verts: move verts, idx: move idx }
 }
 
@@ -146,6 +171,7 @@ priv fn kit(k: u64) -> scene.Level {
 /// bridge, and plume grass in the shallows.
 priv fn river(mut out: Vec<u8>) {
     let (rig, hull) = (kit(scene.K_JUNK), kit(scene.K_HULL))
+    let distant = kit_at(scene.K_JUNK, 1)
     // The match lays planks over the hull. Here it is stained as if they were there. Colours are stored as roots.
     for v in mut hull.verts {
         let plank = 0.86 + 0.14 * std.f32.sin(v.y * 46.0)
@@ -153,14 +179,15 @@ priv fn river(mut out: Vec<u8>) {
         v.color[1] = (v.color[1].to_f32() * 0.44 * plank).to_u8()
         v.color[2] = (v.color[2].to_f32() * 0.32 * plank).to_u8()
     }
-    for (x, z, turn, size) in [(-3.4f32, -15.5f32, 0.42f32, 1.12f32), (9.5, -33.0, 2.70, 1.05), (4.2, 19.0, 2.86, 1.12), (-12.0, 40.0, 0.30, 1.0)] {
+    for (x, z, turn, size) in [(-5.6f32, -17.5f32, 0.32f32, 1.02f32), (5.5, -36.0, 2.70, 0.86), (4.2, 19.0, 2.86, 1.12), (-9.0, 40.0, 0.30, 0.92)] {
         let m = scene.Mat.at(scene.v3(x, scene.RIVER + 0.02, z)).rot_y(turn).scale(size, size, size)
-        emit(mut out, rig, m, 8, false, JADE)
+        if sim.fabs(z) > 30.0 { emit(mut out, distant, m, 8, false, JADE) }
+        else { emit(mut out, rig, m, 8, false, JADE) }
         emit(mut out, hull, m, 8, false, JADE)
     }
     let dock = kit(scene.K_DOCK)
     for (x, z) in [(-9.4f32, -10.4f32), (-9.4, -14.4), (9.8, 12.0)] { emit(mut out, dock, scene.Mat.at(scene.v3(x, 0.10, z)).rot_y(1.571), 8, false, PLAIN) }
-    let cane = kit(scene.K_BAMBOO)
+    let cane = kit_at(scene.K_BAMBOO, 1)
     let green = scene.v3(0.150, 0.300, 0.045)
     for i in 0..18u64 {
         let end: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
@@ -169,12 +196,6 @@ priv fn river(mut out: Vec<u8>) {
         let m = scene.Mat.at(scene.v3(end * (11.6 + 1.7 * (i % 5).to_f32()), -0.2, side * (4.6 + 1.15 * (i / 4).to_f32()))).rot_y(k * 2.1)
         let s = 0.92 + 0.07 * (i % 4).to_f32()
         emit(mut out, cane, m.scale(s, s, s), 8, false, green)
-    }
-    let plumes = kit(scene.K_PLUMES)
-    for i in 0..22u64 {
-        let s: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
-        let m = scene.Mat.at(scene.v3((i / 2).to_f32() * 2.0 - 10.0 + 0.7 * s, scene.RIVER - 0.05, s * (5.6 + (i * 5 % 7).to_f32() * 0.9))).rot_y(i.to_f32())
-        emit(mut out, plumes, m, 8, false, scene.v3(0.17, 0.25, 0.06))
     }
 }
 
@@ -233,21 +254,53 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(k)}.abm")?)?
         emit(mut out, a.levels[0], m, 8, a.maps.len() > 0, PLAIN)
     }
-    // River islets.
+    // Keep a navigable channel through the middle. Reeds grow together
+    // on the gravel shelves at the waterline beside each outcrop.
     let pine = scene.grown(scene.K_CLOUD_PINE, 0)
+    let maple = scene.grown(scene.K_RED_MAPLE, 1)
+    let plumes = kit(scene.K_PLUMES)
+    let grass = kit_at(scene.K_PLUMES, 1)
     for i in 0..20u64 {
         let s: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
-        let x = (i / 2).to_f32() * 4.0 - 18.0
-        let z = s * (10.0 + (i * 7 % 9).to_f32())
+        let bank: f32 = if i / 2 % 2 == 0 { -1.0 } else { 1.0 }
+        let x = bank * (if i < 4 { 5.35 } else { 10.5 + (i * 5 % 8).to_f32() })
+        let z = s * (6.8 + (i / 4).to_f32() * 5.7 + bank * 1.2)
         let scale = 1.2 + (i % 4).to_f32() * 0.42
         let m = scene.Mat.at(scene.v3(x, -0.94, z)).rot_y(i.to_f32() * 1.7)
         let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(scene.K_BOULDER + i % 3)}.abm")?)?
-        emit(mut out, a.levels[1], m.scale(scale * 1.6, scale, scale), 9, a.maps.len() > 0, PLAIN)
-        if i % 3 != 0 {
-            let h = scale * 0.75
-            emit(mut out, pine, m.move_by(0.0, scale * 0.7, 0.0).scale(h, h, h), 7, true, PLAIN)
+        emit(mut out, a.levels[if i < 4 { 0u64 } else { 1 }], m.scale(scale * 1.6, scale, scale), 9, a.maps.len() > 0, PLAIN)
+        let shore = scene.Mat.at(scene.v3(x - bank * scale * 0.62, scene.RIVER - 0.22, z + s * 0.44))
+        emit(mut out, a.levels[1], shore.scale(1.38, 0.55, 1.15), 9, a.maps.len() > 0, PLAIN)
+        let reeds = shore.move_by(-bank * 0.72, 0.32, 0.0).rot_y(i.to_f32())
+        let stem = scene.v3(0.17, 0.25, 0.06)
+        if i < 4 {
+            emit(mut out, plumes, reeds, 8, false, stem)
+            for j in 0..5u64 {
+                let r = 0.38 + (j * 3 % 5).to_f32() * 0.095
+                let at = shore.move_by(-bank * (0.9 + 0.48 * (j % 2).to_f32()), -r * 0.15, j.to_f32() * 0.64 - 1.1)
+                emit(mut out, a.levels[2], at.rot_y(j.to_f32() * 1.7).scale(r, r, r), 9, a.maps.len() > 0, PLAIN)
+            }
+        } else {
+            emit(mut out, grass, reeds, 8, false, stem)
+            let h = scale * 0.68
+            let root = m.move_by(0.0, scale * 0.68, 0.0).scale(h, h, h)
+            if i % 5 == 1 {
+                emit(mut out, maple, root, 7, true, scene.v3(0.74, 0.185, 0.24))
+            } else {
+                emit(mut out, pine, root, 7, true, scene.v3(0.095, 0.235, 0.054))
+            }
         }
     }
+    // A high landing in front of the falls, across the channel from the dock.
+    let landing = scene.Mat.at(scene.v3(11.8, -1.1, -40.0)).rot_y(-0.36)
+    let rock = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(scene.K_BOULDER)}.abm")?)?
+    for (x, z, r, h) in [(0.0f32, 0.0f32, 6.8f32, 6.1f32), (-4.6, 0.0, 3.6, 3.8), (4.1, 2.4, 4.0, 3.2), (0.0, 3.6, 4.0, 2.1)] {
+        emit(mut out, rock.levels[0], landing.move_by(x, 0.0, z).rot_y(x).scale(r, h, r * 0.76), 9, rock.maps.len() > 0, PLAIN)
+    }
+    let shrine = landing.move_by(0.0, 4.7, 0.0).scale(0.76, 0.76, 0.76)
+    for k in [scene.K_DAIS, scene.K_PAVILION] { emit(mut out, kit_at(k, 1), shrine, 8, false, JADE) }
+    emit(mut out, maple, landing.move_by(-4.6, 3.3, 0.0), 7, true, scene.v3(0.86, 0.215, 0.29))
+    emit(mut out, pine, landing.move_by(4.5, 2.9, 2.4), 7, true, scene.v3(0.095, 0.235, 0.054))
     let water = kit(scene.K_FALLS)
     for i in 0..26u64 {
         // Slender karst near the river, and broader mountains behind it.
@@ -255,13 +308,13 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         let which = (i / 2) % 3
         let k = (if near { scene.K_SPIRE } else { scene.K_PEAK }) + which
         let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(k)}.abm")?)?
-        let angle = i.to_f32() * 2.4
+        let angle = if i == 2 { 1.42 } else { i.to_f32() * 2.4 }
         let r = (if near { 48.0 } else { 78.0f32 }) + (i % 5).to_f32() * 9.0
-        let high = if near { 0.30 + (i % 7).to_f32() * 0.035 } else { r * 0.0036 }
-        let wide = if near { 0.34 } else { 0.50f32 }
+        let high = if near { 0.24 + (i % 7).to_f32() * 0.032 } else { r * 0.0036 }
+        let wide = if near { 0.55 } else { 0.67f32 }
         // The gully of the second spire looks back at the bridge.
         let m = scene.Mat.id().rot_y(angle).move_by(r, -2.0, 0.0).rot_y(if near && which == 1 { sim.PI } else { angle }).scale(wide, high, wide)
-        emit(mut out, a.levels[1], m, 9, a.maps.len() > 0, PLAIN)
+        emit(mut out, a.levels[if near { 0u64 } else { 1 }], m, 9, a.maps.len() > 0, PLAIN)
         if near && which == 1 { emit(mut out, water, m, 8, false, PLAIN) }
     }
     std.sys.Fs.write("build/ford.bin", out)?

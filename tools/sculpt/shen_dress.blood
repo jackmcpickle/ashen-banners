@@ -180,7 +180,7 @@ fn shen_brooch() -> Raw {
 
 /// The great open bag of his right sleeve. `u` goes round it from the top, `w` from the elbow (0) to its mouth (1), and
 /// `inside` is how far within the outer face. Its mouth hangs from the wrist nearly to his knee.
-fn shen_bag(u: f32, w: f32, inside: f32) -> scene.V3 {
+fn shen_bag(u: f32, w: f32, inside: f32, fullness: f32) -> scene.V3 {
     let t = mix(0.200, 0.535, w)
     let mid = scene.SHEN.place(scene.B_ARM_R + 1).point(v(0.0, 0.0 - t, 0.0))
     let turn = (u - 0.5) * sim.TAU * 0.995
@@ -190,7 +190,7 @@ fn shen_bag(u: f32, w: f32, inside: f32) -> scene.V3 {
     let deep = 0.120 + (scene.SHEN_BAG - 0.090) * std.f32.pow(sat(w), 1.15)
     let fall = if cs > 0.0 { std.f32.pow(cs, 0.72) * deep } else { cs * 0.070 }
     let low = sat(fall / scene.SHEN_BAG)
-    let wide = 0.082 + 0.036 * w + 0.170 * w * w * bump(0.60, 0.70, low) - inside
+    let wide = 0.082 + 0.036 * w + fullness * w * w * bump(0.60, 0.70, low) - inside
     // Folds run down it and swing from side to side, more toward the foot.
     let fold = (0.034 * std.f32.sin(fall * 10.5 + w * 2.4) + 0.013 * std.f32.sin(fall * 23.0 + sn * 2.0 + w * 5.0)) * step(0.05, 0.45, low)
     let back = scene.shen_sleeve(low).x - scene.shen_sleeve(0.0).x
@@ -199,13 +199,13 @@ fn shen_bag(u: f32, w: f32, inside: f32) -> scene.V3 {
 /// Two sheets, since both faces of one share their colour: indigo outside, and pale silk within, which shows in the
 /// mouth and turns out round it in a narrow edge. It starts well past the elbow, where nobody can see so far in.
 const SHEN_TURN: f32 = 0.86
-priv fn shen_silk_at(u: f32, w: f32) -> scene.V3 {
-    if w < SHEN_TURN { return shen_bag(1.0 - u, 0.36 + 0.64 * w / SHEN_TURN, 0.0300) }
+priv fn shen_silk_at(u: f32, w: f32, fullness: f32) -> scene.V3 {
+    if w < SHEN_TURN { return shen_bag(1.0 - u, 0.36 + 0.64 * w / SHEN_TURN, 0.0300, fullness) }
     let q = (w - SHEN_TURN) / (1.0 - SHEN_TURN)
-    shen_bag(1.0 - u, 1.0 + 0.012 * std.f32.sin(q * sim.PI) - 0.085 * q, 0.0300 - 0.0480 * step(0.0, 0.22, q))
+    shen_bag(1.0 - u, 1.0 + 0.012 * std.f32.sin(q * sim.PI) - 0.085 * q, 0.0300 - 0.0480 * step(0.0, 0.22, q), fullness)
 }
-fn shen_sleeve_part(lining: bool) -> Raw {
-    let m = if lining { cloth(steps(64, []), steps(44, [0.940]), 0.0040, { u, w => shen_silk_at(u, w) }) } else { cloth(steps(64, []), steps(26, []), 0.0040, { u, w => shen_bag(u, w * 0.985, 0.0) }) }
+fn shen_sleeve_part(lining: bool, fullness: f32) -> Raw {
+    let m = if lining { cloth(steps(64, []), steps(44, [0.940]), 0.0040, { u, w => shen_silk_at(u, w, fullness) }) } else { cloth(steps(64, []), steps(26, []), 0.0040, { u, w => shen_bag(u, w * 0.985, 0.0, fullness) }) }
     m.paint({ s =>
         let shade = 0.86 + 0.20 * std.f32.sin(s.u * 34.0 + s.v * 5.0)
         // Gold binds the turned edge.
@@ -392,7 +392,7 @@ fn shen_wrap(k: u64, b: u8, s: Spot) -> Skin {
     let rest = 1.0 - pull
     Skin { bone: [b, b + 1, leg.to_u8(), leg.to_u8() + 1], pull: [(o.pull[0] + o.pull[1]) * rest, o.pull[2] * rest, pull * (1.0 - low), pull * low] }
 }
-priv fn shen_skirt_skin(b: u8, w: f32) -> Skin {
+fn shen_skirt_skin(b: u8, w: f32) -> Skin {
     let low = step(0.32, 0.68, w)
     let top = step(0.10, 0.0, w)
     Skin { bone: [scene.B_HIPS.to_u8(), b, b + 1, 0], pull: [top, (1.0 - top) * (1.0 - low), low, 0.0] }

@@ -20,11 +20,14 @@ out vec4 frag;
 const vec4 HEAD[10]=vec4[10](vec4(.024,1.772,0.,1.16),vec4(.018,1.768,0.,1.16),vec4(.085,1.822,0.,1.13),
     vec4(.026,1.818,0.,1.13),vec4(.018,1.772,0.,1.13),vec4(.018,1.79,0.,1.06),vec4(1.),vec4(1.),vec4(1.),vec4(1.));
 // Lines of age, colour in the cheeks, how dry the skin is, and how strong the roots of the brows show.
-const vec4 FLESH[6]=vec4[6](vec4(1.,.35,1.,.93),vec4(0.,.60,.55,.62),vec4(.8,.55,1.1,.9),
-    vec4(1.15,.15,1.05,.25),vec4(0.,.45,.5,.6),vec4(.22,.05,.8,.8));
+const vec4 FLESH[6]=vec4[6](vec4(.72,.34,1.,.93),vec4(0.,.60,.55,.62),vec4(.8,.55,1.1,.9),
+    vec4(.9,.17,1.05,.46),vec4(0.,.45,.5,.6),vec4(.22,.05,.8,.8));
 // The brows, as in tools/sculpt/visage.blood: inner height, arch, climb and half width.
-const vec4 BROW[6]=vec4[6](vec4(.0092,.0006,.017,.0062),vec4(.0118,.0036,.0112,.0031),vec4(.0118,.001,.0165,.008),
-    vec4(.0066,-.0004,.0195,.0042),vec4(.0128,.0034,.0112,.0031),vec4(.01,.003,.0125,.0036));
+const vec4 BROW[6]=vec4[6](vec4(.007,-.0006,.019,.0058),vec4(.0085,.0027,.014,.0029),vec4(.0088,0.,.0225,.0075),
+    vec4(.0066,-.0014,.022,.0036),vec4(.0102,.0022,.0124,.0032),vec4(.0072,.0008,.0152,.0032));
+// Nose base, half width and lip line in head space, from Visage.
+const vec3 PROFILE[6]=vec3[6](vec3(-.0405,.0184,-.059),vec3(-.0395,.0126,-.057),vec3(-.0284,.0214,-.0477),
+    vec3(-.046,.0148,-.0599),vec3(-.038,.0124,-.0554),vec3(-.042,.0146,-.062));
 const float WATER=-.5;
 const vec3 L=normalize(vec3(-.68,.62,.52));
 // Trace the reflection through the sun-visible surfaces. Reject large depth
@@ -102,6 +105,35 @@ void complexion(int hero,vec3 q,float footprint,inout vec3 base,inout vec3 N,ino
     // Blood near the surface: the apples of the cheeks and the end of the nose.
     float warm=ridge(length(vec2(q.y+.024,cheek-.045)),.022)+.7*ridge(length(vec2(q.y+.027,q.z)),.013);
     base*=mix(vec3(1.),vec3(1.05,.80,.80),flesh.y*warm*faceMask*(.8+.6*flushNoise));
+    // The recess below the brow stays cooler than the cheek. Its shadow
+    // follows the orbital ridge even when an eyelid closes.
+    float socket=ridge(cheek-.031,.020)*ridge(y-.005-(cheek-.031)*.18,.010)*faceMask;
+    float temple=ridge(cheek-.058,.012)*ridge(y+.010,.029)*faceMask;
+    vec3 profile=PROFILE[hero];
+    float nose=ridge(cheek-profile.y*.8,.005)*ridge(y-profile.x*.5,.022)*faceMask;
+    base*=1.-socket*vec3(.39,.50,.46)-temple*.16-nose*.29;
+    // Keep these millimetre-scale accents on the front of the head. The
+    // socket turns up at the outer corner and softens under the lower lid.
+    if(faceMask>.01 && footprint<.003){
+        float across=cheek-.032;
+        float lid=y-.002-across*((hero==1 || hero==3 || hero==4)?.26:.15);
+        float orbit=ridge(across,.019);
+        float fold=ridge(lid-.007+12.*across*across,.0016)*orbit;
+        float lower=ridge(lid+.005-9.*across*across,.0024)*orbit;
+        float bridge=ridge(cheek,.005)*ridge(y+.016,.019);
+        float hollow=ridge(cheek-.05-.49*(y+.042),.013)*ridge(y+.042,.023);
+        float weight=faceMask*(1.-smoothstep(.001,.003,footprint));
+        float stern=hero==3 || hero==5 ? .27 : .14;
+        // Contact shade under the wings of the nose and the lower lip.
+        float wing=cheek/profile.y;
+        float under=ridge(y-profile.x-.004*wing,.0036)*ridge(wing-.47,.57);
+        float chin=ridge(y-profile.z+.012,.004)*ridge(cheek,.013);
+        base*=1.+weight*(.20*bridge-stern*hollow-.31*fold-.25*lower-.49*under-.31*chin);
+    }
+    // Preserve the colour of the lips when the sun is high.
+    float lip=faceMask*smoothstep(.57,.69,coat.z);
+    base*=mix(vec3(1.),vec3(.96,.82,.88),lip);
+    if(hero==5) base*=vec3(.79,.84,.97);
     // Tint the skin under the roots with the same arch as brow_density.
     vec4 brow=BROW[hero];
     float t=clamp((cheek-.009)/.05,0.,1.);
@@ -110,6 +142,7 @@ void complexion(int hero,vec3 q,float footprint,inout vec3 base,inout vec3 N,ino
     roots*=smoothstep(.007,.014,cheek)*(1.-smoothstep(.049,.060,cheek))*faceMask;
     base=mix(base,hero==3?vec3(.24,.23,.27):vec3(.014,.011,.01),flesh.w*roots);
     rough=clamp(.60*mix(.88,1.,min(1.,flesh.z))+.03-.13*oil+.15*uneven*flushNoise+.1*uneven*fleck+.12*pits,.40,.81);
+    rough=mix(rough,.36,lip);
     N=relief(N,.000068*uneven*fleck-.000061*pits-.00015*line);
 }
 void forged(float footprint,inout vec3 base,inout vec3 N,inout float rough){
@@ -203,6 +236,9 @@ vec3 mapped(vec3 N){
     return normalize(N*sqrt(max(.08,1.-dot(slope,slope)))+(T*slope.x+B*slope.y)*strength);
 }
 void main(){
+    // Leave submerged fragments clear for the river pass, including the
+    // parts of the hull and dock piles that extend below the waterline.
+    if(material>=6 && material<10 && p.y<WATER) discard;
     vec3 N=normalize(n),V=normalize(eye-p);
     bool woven=material<6 && abs(coat.y-14.)<.4;
     vec3 base=woven?vec3(1.):max(tint,0.);
@@ -230,7 +266,16 @@ void main(){
             base=mix(base,vec3(.062,.082,.022)*(.7+.7*pit),.72*moss);
             N=relief(N,near*(.0035*grain+.0011*(1.-pit)+.004*moss));
             stoneRough=.10;
-        } else base*=stone*3.3;
+        } else {
+            // Rain streaks run down limestone. Moss gathers on the shelves.
+            float cut=mottling(p*vec3(2.4,.26,2.4));
+            float ledge=smoothstep(.24,.79,N.y+.54*(cut-.5));
+            float wet=1.-smoothstep(.02,.36,p.y-WATER);
+            base*=stone*(1.55+1.34*cut);
+            base=mix(base,vec3(.066,.148,.028)*(.42+cut),.78*ledge);
+            base*=1.-.52*wet;
+            stoneRough=-.28*wet;
+        }
     }
     if(material<7){
         base*=texture(paint,uv).rgb;
@@ -247,7 +292,6 @@ void main(){
         rough+=visible*grain*(.09+metal*.10);
         base*=1.+visible*grain*(.08+.08*metal);
     }
-    vec3 H=normalize(V+L);
     int hero=material%10;
     vec3 q=(rest-HEAD[hero].xyz)/HEAD[hero].w;
     float footprint=max(length(dFdx(rest)),length(dFdy(rest)));
@@ -268,80 +312,102 @@ void main(){
         iris=false;
         rough=.72;
     }
-    if(iris) rough=.20;
-    if(hair) rough=.79;
+    if(iris){
+        rough=.20;
+        base*=1.-.52*smoothstep(.0005,.007,q.y);
+    }
     float nv=max(dot(N,V),.001),nl=max(dot(N,L),0.);
-    float nh=max(dot(N,H),0.);
-    float a2=pow(rough,4.);
-    float d=nh*nh*(a2-1.)+1.;
-    float D=a2/(3.14159*d*d);
-    float k=(rough+1.)*(rough+1.)*.125;
-    vec3 f0=mix(vec3(material<6 && skin>.5 ? .023 : .037),base,metal*.87);
-    vec3 F=f0+(1.-f0)*pow(1.-max(dot(H,V),0.),5.);
-    vec3 spec=D*F/(4.*mix(nv,1.,k)*mix(nl,1.,k));
     // Skin that starts under a cuff is baked black there. It must not smear down the wrist.
     float ao=clamp(coat.x,skin>.5 && !iris && material<6 ? .40 : .04,1.);
     vec3 diffuse=base*(1.-.84*metal);
-    float sun=min(visibility(normalize(n)),movingShadow(normalize(n)));
+    float sun=visibility(normalize(n));
+    if(sun>0.) sun=min(sun,movingShadow(normalize(n)));
     vec3 direct=vec3(5.8,4.34,2.88)*sun;
-    vec3 wrap=mix(vec3(nl),max(vec3(0.),(dot(N,L)+vec3(.35,.17,.11))/vec3(1.35,1.17,1.11)),skin);
-    vec3 color=direct*(diffuse*wrap/3.14159+spec*nl)*mix(.45,1.,ao);
     vec3 ambient=vec3(.29,.40,.56)*(.64+.36*N.y)+skin*vec3(.105,.075,.058);
-    color+=diffuse*(ambient+indirect(N))*ao;
-    vec3 R=reflect(-V,N);
-    vec3 env=mix(vec3(.14,.108,.08),vec3(.6,.83,1.18),smoothstep(-.22,.38,R.y));
-    if(metal>.5) env=mix(env,reflection(R,env),material<6?.4:1.);
+    vec3 bounceLight=indirect(N);
+    vec3 color;
+    if(!hair){
+        vec3 H=normalize(V+L);
+        float nh=max(dot(N,H),0.);
+        float a2=pow(rough,4.);
+        float d=nh*nh*(a2-1.)+1.;
+        float D=a2/(3.14159*d*d);
+        float k=(rough+1.)*(rough+1.)*.125;
+        vec3 f0=mix(vec3(material<6 && skin>.5 ? .023 : .037),base,metal*.87);
+        vec3 F=f0+(1.-f0)*pow(1.-max(dot(H,V),0.),5.);
+        vec3 spec=D*F/(4.*mix(nv,1.,k)*mix(nl,1.,k));
+        vec3 wrap=mix(vec3(nl),max(vec3(0.),(dot(N,L)+vec3(.35,.17,.11))/vec3(1.35,1.17,1.11)),skin);
+        color=direct*(diffuse*wrap/3.14159+spec*nl)*mix(.45,1.,ao);
+        color+=diffuse*(ambient+bounceLight)*ao;
+        vec3 R=reflect(-V,N);
+        vec3 env=mix(vec3(.14,.108,.08),vec3(.6,.83,1.18),smoothstep(-.22,.38,R.y));
+        if(metal>.5) env=mix(env,reflection(R,env),material<6?.4:1.);
         // An eye under a brow sees little of the sky.
-    if(iris) env*=.30;
-    float cloth=float(abs(coat.y-3.)<.4);
-    color+=cloth*smoothstep(-.02,.10,dot(N,V))*pow(1.-nv,4.)*sqrt(base)*(.10+.26*sun)*ao;
-    // At a tight lid fold the perturbed normal can turn away from the
-    // camera. Limit the grazing sky contribution to exposed skin.
-    float skyWeight=material<6 && skin>.5 && !iris ? smoothstep(.025,.36,nv)*ao : 1.;
-    // A rough surface spreads its grazing reflection, and a face turned from the
-    // viewer at the rim of a mesh has none.
-    vec3 graze=max(vec3(1.-rough),f0)-f0;
-    float seen=smoothstep(-.02,.10,dot(N,V));
-    color+=env*skyWeight*(f0+graze*seen*pow(1.-nv,5.))*(1.-rough*.55)*ao;
-    if(hair){
+        if(iris) env*=.30;
+        float cloth=float(abs(coat.y-3.)<.4);
+        color+=cloth*smoothstep(-.02,.10,dot(N,V))*pow(1.-nv,4.)*sqrt(base)*(.10+.26*sun)*ao;
+        // At a tight lid fold the perturbed normal can turn away from the
+        // camera. Limit the grazing sky contribution to exposed skin.
+        float skyWeight=material<6 && skin>.5 && !iris ? smoothstep(.025,.36,nv)*ao : 1.;
+        // A rough surface spreads its grazing reflection, and a face turned from the
+        // viewer at the rim of a mesh has none.
+        vec3 graze=max(vec3(1.-rough),f0)-f0;
+        float seen=smoothstep(-.02,.10,dot(N,V));
+        color+=env*skyWeight*(f0+graze*seen*pow(1.-nv,5.))*(1.-rough*.55)*ao;
+        // The sky fills the shadow side of faces and catches the raised nap of
+        // silk. Plain woven panels and their embroidery share the same atlas.
+        if(material<6){
+            float edge=pow(1.-min(nv,1.),3.)*smoothstep(-.06,.12,dot(n,V));
+            float sky=.38+.62*max(N.y,0.);
+            if(skin>.5 && !iris){
+                float face=smoothstep(.015,.065,q.x)*(1.-smoothstep(.075,.14,abs(q.y)));
+                color+=base*ao*(vec3(.15,.12,.11)*face*(1.-.6*sun)+vec3(.37,.17,.11)*edge);
+            }else if(abs(coat.y-11.)<.4 || cloth>.5){
+                vec3 silk=sqrt(max(base,vec3(0.)));
+                color+=silk*ao*(.028+.39*edge*sky)*vec3(.86,.89,1.08);
+            }else if(metal>.5){
+                color+=sqrt(base)*ao*.22*edge*sky;
+            }
+        }
+        if(iris){
+            // Small corneal reflections of sky and sun above the shaded iris.
+            color+=vec3(.07,.085,.11)*smoothstep(.3,.67,R.y)*ao;
+            color+=vec3(1.24,1.21,1.16)*pow(max(0.,dot(R,normalize(V+vec3(-.32,.44,0.)))),380.);
+        }
+    }else{
         // A strand reflects in a cone around its axis: a clear sheen off its surface, shifted toward the root, and
         // a broader one that has been through it and taken its colour.
         vec3 T=material>=10?rest:tint-N*dot(tint,N);
         T/=max(length(T),1e-6);
-        float jitter=material>=10?.09*(fract(base.r*3571.+base.g*911.)-.5):.10*locks(q,footprint);
+        float variation=material<6 ? locks(q,footprint) : 0.;
+        float jitter=material>=10?.09*(fract(base.r*3571.+base.g*911.)-.5):.10*variation;
         vec3 deep=sqrt(max(base,0.))*.55+base;
         float far=1.-ao;
         vec3 sheen=vec3(0.);
         for(int i=0;i<2;i++){
             // The sun, then the sky from over the shoulder.
             vec3 from=i==0?L:normalize(vec3(.10,1.,.0)+.55*V);
-            vec3 light=i==0?direct:vec3(.52,.66,.98)*(.35+.65*ao);
+            vec3 light=i==0?direct*(hero==3 ? vec3(.91,.96,1.) : vec3(.52,.58,.69)):vec3(.52,.66,.98)*(.35+.65*ao);
             vec3 h=normalize(V+from);
             float th=dot(T,h)+jitter;
             float tl=dot(T,from);
             float facing=i==0?smoothstep(-.25,.55,dot(N,from)):1.;
-            float first=ridge(th+.055,.105);
+            float first=ridge(th+.055,.125);
             float second=ridge(th-.10,.24);
             sheen+=light*facing*sqrt(max(0.,1.-tl*tl*.8))*(first*.034+second*deep*.115);
         }
         float rim=pow(1.-nv,3.);
-        float variation=material<6 ? locks(q,footprint) : 0.;
-        color=base*(ambient+direct*(.10+.20*nl)+indirect(N))*ao;
+        color=base*(ambient+direct*(.10+.20*nl)+bounceLight)*ao;
         color*=max(.2,1.+variation*1.2);
         // Where the solid shows between the long hairs it shines less than they do, or it would look like bark.
         color+=sheen*(1.-.85*far)*(material>=10?1.:.62*max(.25,.62+variation*.7));
         color+=vec3(.030,.034,.052)*rim*ao*(material>=10?1.:.5);
     }
-    if(iris){
-        // Small corneal reflections of sky and sun above the shaded iris.
-        color+=vec3(.07,.085,.11)*smoothstep(.3,.67,R.y)*ao;
-        color+=vec3(.56,.55,.52)*pow(max(0.,dot(R,normalize(vec3(-.51,.42,.73)))),260.);
-    }
     // The lantern burns, and lights whatever is near it.
     float flame=.90+.07*sin(time*11.3)+.05*sin(time*17.9+1.);
     vec3 toLamp=lamp-p;
     float away=dot(toLamp,toLamp);
-    if(glow<=0.) color+=diffuse*vec3(1.,.36,.075)*flame*ao*.55*(.25+.75*max(0.,dot(N,toLamp)/sqrt(away+1e-4)))/(away+.05)*smoothstep(9.,2.,away);
+    if(glow<=0. && away<9.) color+=diffuse*vec3(1.,.36,.075)*flame*ao*.55*(.25+.75*max(0.,dot(N,toLamp)/sqrt(away+1e-4)))/(away+.05)*smoothstep(9.,2.,away);
     for(int i=0;i<6;i++){
         if(spellGlow[i].r+spellGlow[i].g+spellGlow[i].b<=0.) continue;
         vec3 to=spellAt[i]-p;
@@ -356,19 +422,20 @@ void main(){
         float spray=mottling(vec3(p.x*6.+p.z*6.,p.y*.9+time*4.6,9.));
         color=vec3(.62,.80,.86)*(.75+.7*threads+.5*spray*spray);
     }
-    if(material>=6 && material<10 && p.y<WATER+.03){
-        // Below the surface the river takes the red out first. Lace the edge with foam.
+    if(material>=6 && material<10 && p.y<WATER+.09){
         float edge=p.y-WATER-.02*sin(p.x*3.1+time*1.1)*sin(p.z*2.7-time*.8);
-        vec3 ray=(p-eye)/max(length(p-eye),1e-4);
-        float under=max(0.,-edge)/max(.12,-ray.y);
-        vec3 seen=color*exp(-under*vec3(3.4,1.7,1.7))+vec3(.055,.265,.250)*(1.-exp(-under*2.6));
-        color=mix(color,seen,step(edge,0.));
         float lace=smoothstep(.45,.75,mottling(vec3(p.xz*9.,time*.6)));
         color+=vec3(.75,.82,.84)*ridge(edge,.022+.018*lace)*(.35+.65*lace);
     }
     float distanceToEye=length(p-eye);
-    float mist=1.-exp(-max(0.,distanceToEye-5.)*.014);
-    vec3 air=mix(vec3(.43,.59,.77),vec3(1.44,1.16,.85),pow(max(0.,dot(-V,L)),4.));
+    float mist=1.-exp(-max(0.,distanceToEye-5.)*.008);
+    vec3 air=mix(vec3(.30,.49,.71),vec3(1.08,.89,.68),pow(max(0.,dot(-V,L)),4.));
+    if(distanceToEye>21.){
+        float bank=mottling(p*vec3(.072,.24,.072)+time*.013);
+        float vapour=smoothstep(21.,63.,distanceToEye)*(1.-smoothstep(2.,12.,p.y+bank*6.-3.));
+        mist+=.74*vapour*(1.-mist);
+        air=mix(air,vec3(.74,.88,1.03),vapour*.72);
+    }
     float coverage=material>=10?.9*coat.z*(1.-uv.x*uv.x)*(1.-.75*uv.y*uv.y):1.;
     color=mix(color,air,mist);
     // A pixel at a mesh's rim can fall outside its triangle. The lens would spread a bad one.

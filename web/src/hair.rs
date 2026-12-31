@@ -25,6 +25,18 @@ pub fn scattered(records: &[u8], stride: usize) -> Vec<u8> {
     out
 }
 
+/// A long hair already has fourteen separately bent lengths. Away from the
+/// portrait camera the bow within a length needs at most its midpoint.
+pub fn segments(distance: f32, lengths: i32) -> i32 {
+    if distance < 1.4 {
+        4
+    } else if lengths > 1 && distance > 3.2 {
+        1
+    } else {
+        2
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,6 +64,10 @@ mod tests {
 
     #[test]
     fn hair_is_whole_up_close_and_sparse_across_the_bridge() {
+        assert_eq!(segments(1., 14), 4);
+        assert_eq!(segments(2., 14), 2);
+        assert_eq!(segments(5., 14), 1);
+        assert_eq!(segments(5., 1), 2);
         assert_eq!(share(1.), 1.);
         assert!(share(3.) < 0.35);
         assert!(share(12.) < 0.04);

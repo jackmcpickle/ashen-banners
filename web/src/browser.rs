@@ -57,7 +57,12 @@ pub fn start() {
     );
     let magic = program(&g, include_str!("spells.vert"), include_str!("spells.frag"));
     let air = Air::new(&g);
+    let mut spells = crate::spells::Spells::default();
     let sky = program(&g, QUAD, include_str!("sky.frag"));
+    let mirror = program(&g, mesh, include_str!("river.frag"));
+    let reflection = Target::new(&g, 512, 320, Surface::Hdr);
+    bind(&g, 9, reflection.color.unwrap());
+    let mut reflected = None;
     let finish = program(&g, QUAD, include_str!("film.frag"));
     let sun = Target::new(&g, 3072, 3072, Surface::Sun);
     let moving = Target::new(&g, SHADOW * 3, SHADOW * 2, Surface::Depth);
@@ -92,6 +97,8 @@ pub fn start() {
         matrix(&g, gather, "inverseLight", light.inverse());
         g.draw_arrays(glow::TRIANGLES, 0, 3);
         bind(&g, 5, probes.color.unwrap());
+        g.use_program(Some(sky));
+        matrix(&g, sky, "light", light);
         for p in [lit, hair] {
             g.use_program(Some(p));
             matrix(&g, p, "light", light);
@@ -114,7 +121,9 @@ pub fn start() {
             )
         });
     input.borrow_mut().paused = instant.is_some();
-    let names = ["#wei", "#luo", "#bao", "#shen", "#han", "#gu", "#bridge"];
+    let names = [
+        "#wei", "#luo", "#bao", "#shen", "#han", "#gu", "#bridge", "#river",
+    ];
     let (name, close) = match hash {
         "#portrait" => ("#wei", Some(View::Face)),
         "#drill" => ("#wei", Some(View::Full)),
@@ -151,6 +160,10 @@ pub fn start() {
             }
             if key == "Space" {
                 cam.paused = !cam.paused;
+            }
+            if key == "Digit0" {
+                wanted.set(None);
+                cam.focus(7);
             }
             if key == "KeyH" {
                 let _ = help.class_list().toggle("hidden");
@@ -203,9 +216,12 @@ pub fn start() {
     });
     canvas.set_onmousemove(Some(motion.as_ref().unchecked_ref()));
     motion.forget();
-    status.set_text_content(Some("Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  8 face  ·  9 full figure  ·  Space pause  ·  C crouch  ·  G bounce light  ·  H hide  ·  Esc release"));
+    status.set_text_content(Some("Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  0 river  ·  8 face  ·  9 full figure  ·  Space pause  ·  C crouch  ·  G bounce light  ·  H hide  ·  Esc release"));
     let mut hdr = None::<Target>;
     let mut prev = 0.;
+    let measure = win.location().search().unwrap_or_default() == "?fps";
+    let mut start_ms = None;
+    let mut frames = 0;
     let mut seconds = instant.unwrap_or(0.);
     let mut dirty = true;
     // Frames in which something moved.
@@ -218,6 +234,17 @@ pub fn start() {
         let dt = ((ms - prev) as f32 * 0.001).clamp(0., 0.05);
         prev = ms;
         let mut cam = input.borrow_mut();
+        if !cam.paused {
+            seconds = (seconds + dt) % stage.motion[0].duration();
+            dirty = true;
+        }
+        // Frame the same pose that will be drawn, including on the first
+        // paused frame. A one-frame delay shows up in tight portraits.
+        if dirty {
+            for id in 0..HEROES {
+                stage.poses[id] = stage.motion[id].sample(seconds);
+            }
+        }
         // Follow the champion until the visitor walks or looks away.
         if cam.moving() {
             wanted.set(None);
@@ -226,7 +253,19 @@ pub fn start() {
             let hero = cam.hero;
             let (target, gap, fov) = match view {
                 View::Face => (stage.face(hero), 0.98, 0.48),
-                View::Full => (stage.middle(hero), 2.05, 1.08),
+                View::Full => {
+                    let cast = crate::spells::smooth(1.15, 2.30, seconds)
+                        * (1. - crate::spells::smooth(3.90, 5.30, seconds));
+                    let mut at = crate::camera::middle(hero);
+                    // Follow the low stance and leave room for spells at the feet.
+                    at.y -= cast * [0.03, 0.15, 0.03, 0.22, 0.09, 0.18][hero];
+                    let (rest, retreat) = match hero {
+                        3 => (2.24, 0.72),
+                        5 => (2.15, 0.47),
+                        _ => (2.15, 0.22),
+                    };
+                    (at, rest + cast * retreat, 1.08)
+                }
             };
             cam.frame(hero, target, gap, fov);
         }
@@ -245,14 +284,20 @@ pub fn start() {
             hdr = Some(Target::new(&g, w, h, Surface::Screen));
         }
         let target = hdr.as_ref().unwrap();
-        if !cam.paused {
-            seconds = (seconds + dt) % stage.motion[0].duration();
-            dirty = true;
+        if measure {
+            let elapsed = ms - *start_ms.get_or_insert(ms);
+            if elapsed >= 6000. {
+                win.document().unwrap().set_title(&format!(
+                    "{w}×{h} · {:.1} fps · {:.1} ms/frame",
+                    frames as f64 * 1000. / elapsed,
+                    elapsed / frames as f64
+                ));
+                frames = 0;
+                start_ms = Some(ms);
+            }
+            frames += 1;
         }
         if dirty {
-            for id in 0..HEROES {
-                stage.poses[id] = stage.motion[id].sample(seconds);
-            }
             g.enable(glow::DEPTH_TEST);
             g.use_program(Some(shadow));
             g.uniform_1_f32(g.get_uniform_location(shadow, "beat").as_ref(), seconds);
@@ -270,13 +315,28 @@ pub fn start() {
             shown += 1;
             dirty = false;
         }
-        target.begin(&g);
         let vp = Mat4::perspective_rh_gl(cam.fov, w as f32 / h as f32, 0.032, 240.)
             * Mat4::look_to_rh(eye, look, Vec3::Y);
-        let (spells, lights) = stage.spells(seconds, eye);
-        let places: Vec<f32> = lights.iter().flat_map(|l| l.0.to_array()).collect();
-        let glows: Vec<f32> = lights.iter().flat_map(|l| l.1.to_array()).collect();
-        for p in [sky, lit, hair] {
+        // At the rail the visitor can see whole boats in the water. Reflect
+        // only the static scenery, reusing it until the viewpoint changes.
+        let bank = crate::spells::smooth(1.35, 2.75, eye.z.abs())
+            * crate::spells::smooth(-0.25, 0.45, eye.z.signum() * look.z);
+        if bank > 0. && reflected != Some(vp) {
+            let flip = Mat4::from_translation(-Vec3::Y) * Mat4::from_scale(Vec3::new(1., -1., 1.));
+            let view = vp * flip;
+            reflection.begin(&g);
+            g.enable(glow::DEPTH_TEST);
+            g.use_program(Some(mirror));
+            matrix(&g, mirror, "vp", view);
+            stage.render(&g, mirror, Pass::Reflection(view));
+            g.disable(glow::DEPTH_TEST);
+            reflected = Some(vp);
+        }
+        target.begin(&g);
+        let lights = stage.spells(&mut spells, seconds, eye, wanted.get().map(|_| cam.hero));
+        let places = std::array::from_fn::<_, HEROES, _>(|i| lights[i].0.to_array());
+        let glows = std::array::from_fn::<_, HEROES, _>(|i| lights[i].1.to_array());
+        for p in [lit, sky, hair] {
             g.use_program(Some(p));
             g.uniform_3_f32_slice(g.get_uniform_location(p, "eye").as_ref(), &eye.to_array());
             g.uniform_1_f32(
@@ -284,8 +344,13 @@ pub fn start() {
                 ms as f32 * 0.001,
             );
             if p == sky {
+                g.uniform_1_f32(g.get_uniform_location(p, "bankView").as_ref(), bank);
                 matrix(&g, p, "inverseVP", vp.inverse());
+                // Sky and river are expensive. Shade only samples left clear by the solids.
+                g.enable(glow::DEPTH_TEST);
+                g.depth_func(glow::LEQUAL);
                 g.draw_arrays(glow::TRIANGLES, 0, 3);
+                g.depth_func(glow::LESS);
             } else {
                 matrix(&g, p, "vp", vp);
                 g.uniform_1_f32(g.get_uniform_location(p, "beat").as_ref(), seconds);
@@ -293,8 +358,14 @@ pub fn start() {
                     g.get_uniform_location(p, "gi").as_ref(),
                     if cam.gi { 1. } else { 0. },
                 );
-                g.uniform_3_f32_slice(g.get_uniform_location(p, "spellAt").as_ref(), &places);
-                g.uniform_3_f32_slice(g.get_uniform_location(p, "spellGlow").as_ref(), &glows);
+                g.uniform_3_f32_slice(
+                    g.get_uniform_location(p, "spellAt").as_ref(),
+                    places.as_flattened(),
+                );
+                g.uniform_3_f32_slice(
+                    g.get_uniform_location(p, "spellGlow").as_ref(),
+                    glows.as_flattened(),
+                );
                 g.enable(glow::DEPTH_TEST);
                 let pixel = 2. * (cam.fov * 0.5).tan() / h as f32;
                 g.uniform_3_f32_slice(
@@ -306,9 +377,9 @@ pub fn start() {
                     &g,
                     p,
                     if p == hair {
-                        Pass::Hair(eye)
+                        Pass::Hair(eye, vp)
                     } else {
-                        Pass::Lit
+                        Pass::Lit(vp)
                     },
                 );
                 g.disable(glow::DEPTH_TEST);

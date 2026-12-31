@@ -55,7 +55,7 @@ priv fn unseen(id: u64, k: u64) -> bool {
     match id {
         0 => k == 2 || k == 3
         2 => k == 2 || k == 3 || bao_unworn(k)
-        3 => k == 2 || k == 3 || k == 34 || k == 36
+        3 => k == 2 || k == 3 || k == 33 || k == 34 || k == 36
         5 => k == 2 || gu_unworn(k)
         _ => k == 2
     }

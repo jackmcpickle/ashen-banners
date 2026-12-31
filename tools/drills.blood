@@ -27,27 +27,42 @@ priv fn breath(id: u64, t: f32) -> f32 {
 
 priv fn rest(id: u64, t: f32) -> scene.Stance {
     if id == 2 {
-        let s = scene.bao_stonehide()
+        // Rest the striking block on the stone, with his fist at the butt of the haft.
         let b = std.f32.sin(t * sim.TAU * 2.0 / LOOP)
-        s.hips.y += 0.004 * b
-        s.chest.y += 0.016 * b
-        s.look.y += 0.008 * b
-        return s
+        return scene.Stance {
+            hips: scene.v3(-0.02, 0.955 + b * 0.004, 0.0), chest: scene.v3(-0.035, 0.016 * b, 0.0), look: scene.v3(0.0, 0.008 * b, 0.0)
+            foot_r: scene.v3(-0.04, 0.10, 0.315), foot_l: scene.v3(0.04, 0.10, -0.315), step_r: sim.v2(-0.42, 0.0), step_l: sim.v2(0.42, 0.0), knees: sim.v2(0.40, 0.40)
+            arms: scene.v3(0.24, 0.997, 0.72), aim: scene.v3(-1.45, -1.571, -1.571), hold: sim.v2(-0.225, 0.20), elbows: sim.v2(0.98, 1.0)
+            free: 1.0, palm: scene.v3(0.13, 1.06, -0.62), roll_l: -1.0
+        }
     }
-        if id == 1 {
+    if id == 1 {
         // At ease with a sabre in each hand: arms down and a little out, the points low and turned away.
         let s = scene.luo_idle(breath(1, t) / 2.1)
         return scene.Stance {
-            arms: scene.v3(0.09, 0.905 + s.arms.y - 0.93, 0.375), aim: scene.v3(-0.50, -0.88, 0.0), palm: scene.v3(0.15, 0.925 + s.palm.y - 1.02, -0.365), aim_l: sim.v2(0.42, -0.82), elbows: sim.v2(0.72, 0.72), ..s
+            turn: scene.v3(-0.08, 0.0, -0.01), chest: scene.v3(0.055, 0.012, 0.01)
+            foot_r: scene.v3(-0.04, 0.10, 0.205), foot_l: scene.v3(0.03, 0.10, -0.19)
+            arms: scene.v3(0.09, 0.905 + s.arms.y - 0.93, 0.375), aim: scene.v3(-1.21, -1.04, 0.0), palm: scene.v3(0.15, 0.925 + s.palm.y - 1.02, -0.365), aim_l: sim.v2(1.22, -1.04), elbows: sim.v2(0.72, 0.72), ..s
         }
     }
-    scene.hero_stance(id, sim.Unit { act_t: 9.0 }, sim.Move {}, scene.Stance {}, breath(id, t))
+    let s = scene.hero_stance(id, sim.Unit { act_t: 9.0 }, sim.Move {}, scene.Stance {}, breath(id, t))
+    if id == 3 {
+        // Staff upright beside the shoulder, the open hand clear of the hanging silk.
+        return scene.Stance { arms: scene.v3(0.17, 1.055, 0.40), hold: sim.v2(0.265, 0.30), palm: scene.v3(0.16, 1.005, -0.385), ..s }
+    }
+    if id == 4 {
+        return scene.Stance { turn: scene.v3(-0.115, 0.0, 0.01), arms: scene.v3(0.16, s.arms.y, -0.51), aim: scene.v3(0.08, 1.43, 0.0), ..s }
+    }
+    if id == 5 {
+        return scene.Stance { arms: scene.v3(0.13, 1.170, 0.48), hold: sim.v2(0.235, -0.3), aim: scene.v3(1.52, 1.51, 0.0), palm: scene.v3(0.10, 0.99, -0.385), ..s }
+    }
+    s
 }
 
 /// The pose from the sheet that keeps their feet on the ground.
 priv fn shown(id: u64) -> scene.Stance {
     match id {
-                1 => {
+        1 => {
             // After her sheet: a long low lunge to her left with the chest upright, elbows out level with the
             // shoulders, fists ahead of them, and the blades crossed before her waist.
             let s = scene.luo_feathers()
@@ -67,7 +82,7 @@ priv fn shown(id: u64) -> scene.Stance {
         _ => {
             // Just off upright. The lantern takes its bearing from the shaft, which has none when it is plumb.
             let s = scene.gu_grave()
-            scene.Stance { aim: scene.v3(s.aim.x, 1.50, s.aim.z), ..s }
+            scene.Stance { arms: scene.v3(s.arms.x, 1.170, s.arms.z), aim: scene.v3(s.aim.x, 1.50, s.aim.z), ..s }
         }
     }
 }
@@ -104,7 +119,18 @@ priv fn drilled(id: u64, t: f32) -> scene.Stance {
     s.hips.y += 0.004 * hold
     let sway = std.f32.sin(t * sim.TAU / LOOP)
     s.look.x += 0.07 * sway
+    if id == 3 {
+        // Lead the free cuff out over the knee before the hips drop.
+        let open = std.f32.sin(much * sim.PI)
+        s.palm.z -= 0.24 * open + 0.18 + 0.295 * much
+        s.palm.y += 0.25 * open + 0.110 * much
+        s.palm.x += 0.11 * open + 0.12 + 0.075 * much
+    }
     if id == 2 {
+        // Lift out to his right before rolling the maul back over the shoulder.
+        s.aim.x = -1.45 + 3.65 * std.f32.smoothstep(0.42, 1.0, much)
+        s.arms.z += 0.21 * std.f32.sin(much * sim.PI)
+        s.arms.y += 0.15 * std.f32.sin(much * sim.PI)
         s.foot_r.z += 0.105
         s.foot_l.z -= 0.105
     }
@@ -134,10 +160,28 @@ priv fn han_loose() -> Vec<scene.Strand> {
     move out
 }
 
-/// Shen Yu's own, with a right sleeve that hangs outside his skirts instead of through them.
+/// Keep the loose ends close to the back until the gust of the cast.
+priv fn luo_loose() -> Vec<scene.Strand> {
+    let out = scene.luo_strands()
+    for s in mut out {
+        if s.bone >= scene.LUO_TAIL && s.bone < scene.LUO_SASH {
+            s.air *= 0.56
+            s.hang = 0.90
+        }
+    }
+    move out
+}
+
+/// Keep both sleeves clear of the coat and let the side panels settle closer to his legs.
 priv fn shen_loose() -> Vec<scene.Strand> {
     let out = scene.shen_strands()
-    for s in mut out { if s.bone >= scene.SHEN_SLEEVE && s.bone < scene.SHEN_SLEEVE + 4 { s.clear = 0.190 } }
+    for s in mut out {
+        if s.bone >= scene.SHEN_SLEEVE && s.bone < scene.SHEN_SLEEVE + 8 { s.clear = 0.035 }
+        if s.bone >= scene.SHEN_SKIRT && s.bone < scene.SHEN_SKIRT + 8 {
+            s.air *= 0.54
+            s.wide *= 0.65
+        }
+    }
     move out
 }
 
@@ -151,8 +195,49 @@ priv fn gu_loose() -> Vec<scene.Strand> {
 /// One champion's loop and what swings from them.
 pub struct Show { id: u64, swing: scene.Swing, strands: Vec<scene.Strand> }
 
+/// Keep a bell sleeve outside the moving skirt. The springs supply the trailing
+/// direction. Limit the inward swing in the hips' frame, then rebuild each link
+/// at its original length so the two faces of the silk stay together.
+priv fn shen_folds(mut bones: [scene.Mat; 60]) {
+    let hips = bones[scene.B_HIPS]
+    let mid = hips.point(scene.v3(0.0, 1.0, 0.0))
+    for hand in 0..2u64 {
+        let side: f32 = if hand == 0 { 1.0 } else { -1.0 }
+        let out = hips.z.mix(scene.v3(0.0, 0.0, 1.0), 0.75).norm().mul(side)
+        let start = scene.shen_sleeve(0.0)
+        start.z *= side
+        let first = scene.SHEN_SLEEVE + hand * 4
+        let root = bones[first].point(start)
+        for k in 0..4u64 {
+            let next = scene.shen_sleeve((k + 1).to_f32() * 0.25)
+            next.z *= side
+            let rest = next.sub(start)
+            let spring = bones[first + k].dir(rest)
+            let edge = 0.55 + 0.34 * std.f32.smoothstep(1.08, 0.54, root.y) * std.f32.smoothstep(0.98, 0.78, mid.y)
+            let room = root.sub(mid).dot(out)
+            let reach = sim.clampf((edge - room) / rest.length(), -0.25, 0.90)
+            let way = spring.norm().mix(scene.v3(0.10, -0.98, 0.0), 0.60).norm()
+            let across = sim.fmax(way.dot(out), reach)
+            let along = way.sub(out.mul(way.dot(out)))
+            along.y = sim.fmax(along.y, (0.12 - root.y) / rest.length())
+            let down = along.norm().mul(std.f32.sqrt(sim.fmax(0.0, 1.0 - across * across))).add(out.mul(across))
+            let from = fold_frame(rest, scene.v3(1.0, 0.0, 0.0), start)
+            let to = fold_frame(down, hips.x, root)
+            bones[first + k] = to.after(from.back())
+            root = bones[first + k].point(next)
+            start = next
+        }
+    }
+}
+
+priv fn fold_frame(down: scene.V3, ahead: scene.V3, at: scene.V3) -> scene.Mat {
+    let y = down.norm().mul(-1.0)
+    let z = ahead.cross(y).norm()
+    scene.Mat { x: y.cross(z), y, z, t: at }
+}
+
 pub fn Show.new(id: u64) -> Show {
-    let strands = match id { 1 => scene.luo_strands(), 2 => scene.bao_strands(), 3 => shen_loose(), 4 => han_loose(), _ => gu_loose() }
+    let strands = match id { 1 => luo_loose(), 2 => scene.bao_strands(), 3 => shen_loose(), 4 => han_loose(), _ => gu_loose() }
     let d = Show { id, swing: scene.Swing.new(), strands: move strands }
     for i in 0..FRAMES * 3 { let _ = d.frame(i % FRAMES) }
     move d
@@ -174,6 +259,7 @@ pub fn Show.frame(mut d: Show, i: u64) -> [scene.Mat; 60] {
     let cast = std.f32.smoothstep(1.5, 2.6, t) * (1.0 - std.f32.smoothstep(3.8, 5.0, t)) * (1.0 + 0.16 * std.f32.sin(t * sim.TAU * 1.5))
     let gust = match id { 1 => scene.v3(-1.10, 1.10, 3.60), 3 => scene.v3(-2.40, 0.90, 0.80), 5 => scene.v3(-1.60, 0.60, 1.20), _ => scene.v3(0.0, 0.0, 0.0) }
     d.swing.step(d.strands, mut bones, build, scene.v3(-0.80 - 0.50 * breeze, 0.0, 0.42 + 0.20 * breeze).add(gust.mul(cast)), 0.0, sim.DT)
+    if id == 3 { shen_folds(mut bones) }
     let blink = 1.0 - std.f32.smoothstep(0.0, 0.105, sim.fabs(t - (0.6 + 0.8 * id.to_f32())))
     let eyes = [scene.WEI_EYES, scene.LUO_EYES, scene.BAO_EYES, scene.SHEN_EYES, scene.HAN_EYES, scene.GU_EYES][id]
     eyes.set(mut bones, blink, sim.v2(breeze * 0.2, 0.0))
@@ -229,3 +315,16 @@ test "Bao Tie keeps hold of the weapon and the loop closes" { assert holds(2) }
 test "Shen Yu keeps hold of the weapon and the loop closes" { assert holds(3) }
 test "Han Lian keeps hold of the weapon and the loop closes" { assert holds(4) }
 test "Gu Moran keeps hold of the weapon and the loop closes" { assert holds(5) }
+
+test "the bell staff and scythe stay planted and the lantern hangs below its hook" {
+    for id in [3u64, 5] {
+        let d = Show.new(id)
+        for i in 0..FRAMES {
+            let b = d.frame(i)
+            let tool = b[scene.B_WEAPON].after(scene.first_place(scene.B_WEAPON))
+            let tip = tool.point(scene.v3(if id == 3 { -1.052 } else { -1.168 }, 0.0, 0.0))
+            assert sim.fabs(tip.y) < 0.010
+            if id == 5 { assert b[scene.GU_LANTERN].y.y > 0.85 }
+        }
+    }
+}

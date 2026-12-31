@@ -44,52 +44,52 @@ pub struct Visage {
 pub fn visage(id: u64) -> Visage {
     match id {
         0 => Visage {
-            eye: v(0.0615, 0.0030, 0.0318), ball: 0.0165, slit: [-0.0007, 0.0038, 0.0050]
+            eye: v(0.0615, 0.0030, 0.0318), ball: 0.0165, slit: [-0.0007, 0.0038, 0.0042]
             tip: -0.0280, foot: -0.0405, mouth: -0.0590, chin: -0.1040, wing: 0.0184, lip: 0.0270, full: [0.0054, 0.0085]
-            hair: 0.068, brow: [0.0092, 0.0006, 0.0170, 0.0062]
+            hair: 0.068, brow: [0.0070, -0.0006, 0.0190, 0.0058]
             skin: v(0.345, 0.178, 0.106), red: v(0.270, 0.105, 0.078), iris: v(0.050, 0.023, 0.011), ink: v(0.0092, 0.0084, 0.0098), rouge: 0.25, liner: 0.10
             size: WEI_SIZE, at: WEI_HEAD, age: 0.36, carved: 0.20
         }
         2 => Visage {
-            eye: v(0.0615, 0.0030, 0.0318), ball: 0.0165, slit: [0.0002, 0.0039, 0.0052]
+            eye: v(0.0615, 0.0030, 0.0318), ball: 0.0165, slit: [0.0002, 0.0039, 0.0038]
             tip: -0.0140, foot: -0.0284, mouth: -0.0477, chin: -0.0940, wing: 0.0214, lip: 0.0305, full: [0.0058, 0.0086]
-            hair: 0.500, brow: [0.0118, 0.0010, 0.0165, 0.0080]
+            hair: 0.500, brow: [0.0088, 0.0000, 0.0225, 0.0075]
             skin: v(0.375, 0.186, 0.114), red: v(0.300, 0.118, 0.086), iris: v(0.052, 0.025, 0.012), ink: v(0.0085, 0.0078, 0.0092), rouge: 0.45, liner: 0.10
             size: BAO_SIZE, at: BAO_HEAD, age: 0.42, carved: 0.20
         }
         3 => Visage {
-            eye: v(0.0615, 0.0030, 0.0318), ball: 0.0165, slit: [-0.0018, 0.0064, 0.0048]
+            eye: v(0.0615, 0.0030, 0.0318), ball: 0.0165, slit: [-0.0018, 0.0064, 0.0033]
             tip: -0.0360, foot: -0.0460, mouth: -0.0599, chin: -0.1000, wing: 0.0148, lip: 0.0240, full: [0.0042, 0.0068]
-            hair: 0.052, brow: [0.0066, -0.0004, 0.0195, 0.0042]
-            skin: v(0.430, 0.250, 0.178), red: v(0.300, 0.140, 0.112), iris: v(0.070, 0.052, 0.050), ink: v(0.400, 0.385, 0.450), rouge: 0.10, liner: 0.55
+            hair: 0.052, brow: [0.0066, -0.0014, 0.0220, 0.0036]
+            skin: v(0.430, 0.250, 0.178), red: v(0.300, 0.140, 0.112), iris: v(0.145, 0.109, 0.090), ink: v(0.400, 0.385, 0.450), rouge: 0.10, liner: 0.55
             size: SHEN_SIZE, at: SHEN_HEAD, age: 0.30, carved: 0.24, peaked: true
         }
         1 => Visage {
-            eye: v(0.0585, 0.0020, 0.0320), ball: 0.0170, slit: [-0.0018, 0.0054, 0.0064]
+            eye: v(0.0585, 0.0020, 0.0320), ball: 0.0170, slit: [-0.0018, 0.0054, 0.0047]
             tip: -0.0310, foot: -0.0395, mouth: -0.0570, chin: -0.0875, wing: 0.0126, lip: 0.0190, full: [0.0062, 0.0088]
-            hair: 0.054, brow: [0.0118, 0.0036, 0.0112, 0.0031]
-            skin: LUO_SKIN, red: v(0.400, 0.085, 0.070), iris: v(0.066, 0.021, 0.011), ink: LUO_INK, rouge: 0.35, liner: 0.6
+            hair: 0.054, brow: [0.0085, 0.0027, 0.0140, 0.0029]
+            skin: LUO_SKIN, red: v(0.328, 0.090, 0.074), iris: v(0.066, 0.021, 0.011), ink: LUO_INK, rouge: 0.39, liner: 1.0
             size: 1.16, at: LUO_HEAD
         }
         4 => Visage {
-            eye: v(0.0580, 0.0020, 0.0316), ball: 0.0170, slit: [-0.0016, 0.0062, 0.0050]
+            eye: v(0.0580, 0.0020, 0.0316), ball: 0.0170, slit: [-0.0016, 0.0062, 0.0040]
             tip: -0.0305, foot: -0.0380, mouth: -0.0554, chin: -0.0890, wing: 0.0124, lip: 0.0186, full: [0.0068, 0.0096]
-            hair: 0.056, brow: [0.0128, 0.0034, 0.0112, 0.0031]
-            skin: HAN_SKIN, red: v(0.370, 0.062, 0.052), iris: v(0.052, 0.023, 0.013), ink: HAN_INK, rouge: 0.42, liner: 1.0
+            hair: 0.056, brow: [0.0102, 0.0022, 0.0124, 0.0032]
+            skin: HAN_SKIN, red: v(0.355, 0.074, 0.061), iris: v(0.052, 0.023, 0.013), ink: HAN_INK, rouge: 0.42, liner: 1.0
             size: 1.13, at: v(0.018, 1.772, 0.0)
         }
         _ => Visage {
-            eye: v(0.0615, 0.0030, 0.0318), ball: 0.0165, slit: [0.0004, 0.0048, 0.0044]
+            eye: v(0.0615, 0.0030, 0.0318), ball: 0.0165, slit: [0.0004, 0.0048, 0.0031]
             tip: -0.0330, foot: -0.0420, mouth: -0.0620, chin: -0.1015, wing: 0.0146, lip: 0.0218, full: [0.0056, 0.0088]
-            hair: 0.057, brow: [0.0100, 0.0030, 0.0125, 0.0036]
-            skin: gu_face().skin, red: v(0.330, 0.140, 0.115), iris: v(0.058, 0.018, 0.010), ink: v(0.0058, 0.0052, 0.0066), rouge: 0.10, liner: 0.15
+            hair: 0.057, brow: [0.0072, 0.0008, 0.0152, 0.0032]
+            skin: gu_face().skin, red: v(0.330, 0.140, 0.115), iris: v(0.116, 0.032, 0.015), ink: v(0.0058, 0.0052, 0.0066), rouge: 0.14, liner: 0.50
             size: 1.06, at: GU_HEAD
         }
     }
 }
 
 pub fn Visage.place(k: Visage) -> scene.Mat { scene.Mat.at(k.at).scale(k.size, k.size, k.size) }
-fn Visage.socket(k: Visage) -> Socket { Socket { eye: k.eye, r: k.ball, iris: 0.0070, rest: 0.40, tilt: 0.30, lift: k.slit[2] - 0.0056 } }
+fn Visage.socket(k: Visage) -> Socket { Socket { eye: k.eye, r: k.ball, iris: 0.0058, rest: 0.40, tilt: 0.30, lift: k.slit[2] - 0.0056 } }
 
 /// The line that the slit of the eye lies along, at `z` to the side.
 priv fn Visage.lid_axis(k: Visage, z: f32) -> f32 { mix(k.slit[0], k.slit[1], sat((z - k.eye.z + 0.0140) / 0.0290)) }
@@ -136,13 +136,13 @@ fn Bust.face(b: Bust, drawn: bool) -> Raw {
         let above = q.y > k.lid_axis(q.z)
         let at_eye = step(0.044, 0.050, q.x)
         let shade = step(0.0170, 0.0010, seg(v(0.0, q.y, q.z), v(0.0, 0.0085, 0.0400), v(0.0, 0.0125, 0.0540), 0.0, 0.0)) * step(0.030, 0.040, q.x)
-        c = c.mix(v(0.330, 0.085, 0.065), 0.30 * k.liner * shade)
+        c = c.mix(v(0.132, 0.032, 0.033), 0.44 * k.liner * shade)
         c = shaded(c, 0.16 * (if above { bump(0.0050, 0.0020, s.u) } else { 0.0 }) * at_eye)
         let lash = step(if above { 0.0034 } else { 0.0018 }, if above { 0.0022 } else { 0.0010 }, s.u) * step(0.036, 0.044, q.x)
         c = c.mix(k.lash, lash * (if above { 0.95 } else { 0.40 * step(0.030, 0.044, q.z) }))
         c = c.mix(v(0.330, 0.110, 0.090), 0.5 * step(0.0024, 0.0014, s.u) * (if above { 0.0 } else { 1.0 }) * step(0.030, 0.022, q.z) * at_eye)
         let end = v(0.0, k.slit[1], k.eye.z + 0.0140)
-        let tail = seg(v(0.0, q.y, q.z), end, end.add(v(0.0, 0.0042, 0.0085)), 0.0013, 0.0002)
+        let tail = seg(v(0.0, q.y, q.z), end, end.add(v(0.0, 0.0042, 0.0085)), 0.0017, 0.0002)
         c = c.mix(k.lash, 0.80 * k.liner * step(0.0007, -0.0001, tail) * step(0.026, 0.034, q.x))
         if drawn {
             let line = k.brow

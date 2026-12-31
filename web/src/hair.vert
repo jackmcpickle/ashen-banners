@@ -1,5 +1,5 @@
 #version 300 es
-// Grows one hair per instance: a ribbon of five rows that faces the camera and
+// Grows one hair per instance: a ribbon of two to five rows that faces the camera and
 // narrows to its tip, curling away from the skin as it goes. A negative half width marks one length of a longer
 // hair, which keeps its width and bows between its two ends.
 layout(location=0) in vec3 root;
@@ -13,14 +13,14 @@ uniform mat4 bones[60];
 uniform mat4 vp;
 uniform vec3 eye;
 uniform vec2 pixel;
-uniform float thick;
+uniform float thick,segmentStep;
 uniform int material;
 out vec2 uv;
 out vec3 p,n,tint,coat,rest;
 out float glow;
 FLUTTER
 void main(){
-    float f=float(gl_VertexID/2)*.25;
+    float f=float(gl_VertexID/2)*segmentStep;
     float side=float(gl_VertexID%2)*2.-1.;
     vec3 across=cross(normal,along);
     across/=max(length(across),1e-6);

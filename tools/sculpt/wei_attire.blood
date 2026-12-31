@@ -3,6 +3,20 @@
 namespace tools.sculpt
 
 const JADE_PALE: scene.V3 = scene.V3 { x: 0.300, y: 0.430, z: 0.320 }
+/// Blue lacquer between the brass bindings, lighter at the rolled edges.
+priv fn wei_lacquer(k: u64) -> Raw {
+    let m = wei_raw(k, true)
+    for i in 0..m.coat.len() {
+        let p = m.coat[i]
+        if p.col.z < 1.45 * p.col.x || p.col.z < 1.30 * p.col.y { continue }
+        let s = m.spot[i]
+        let sheen = sat(0.45 + 0.7 * s.edge - 0.55 * s.dent)
+        let col = p.col.mul(1.12 + 0.55 * sheen).mix(v(0.042, 0.067, 0.120), 0.18 * sheen)
+        m.coat[i] = Paint { col, gloss: mix(p.gloss, 0.58, sheen * 0.55), ..p }
+    }
+    move m
+}
+
 
 /// The disc: a carved ring of waves round a small hole, in a thin gold rim.
 priv fn wei_jade() -> Raw {
@@ -98,6 +112,7 @@ priv fn wei_medal() -> Raw {
 /// The parts that he has instead of the match's, and those from 36 on that are the close camera's alone.
 fn wei_attire(k: u64) -> Option<Raw> {
     .Some(match k {
+        11 | 13 | 14 | 15 | 20 | 28 | 29 => wei_lacquer(k)
         18 => wei_jade()
         36 => wei_medal()
         37 => wei_brush()
