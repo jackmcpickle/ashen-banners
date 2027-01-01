@@ -1,62 +1,128 @@
-/// The ford stream starts with a loop of 60-bone poses, then a series of draws.
+/// The ford stream starts with six loops of 60-bone poses, one per champion, and four
+/// places for each that spells hang on, then a series of draws.
 /// Each draw has a material, two counts, 14 floats per vertex, optional weights and u32 indices.
+/// The last float is the gloss, and past 1 how brightly it glows as well.
+/// Materials 0 to 5 are the champions, 6 to 9 the kit, and 10 to 15 the champions' loose hair, which has a
+/// count of strands, how many of them make one hair, and then 64 bytes for each: see `strand`.
 namespace tools.ford
-// Only Wei carries live weights. Keep the four bone numbers and influences
+// The champions carry live weights. Keep the four bone numbers and influences
 // packed as bytes. The rest of the kit stays in world space.
 priv fn weights(mut out: Vec<u8>, v: scene.Point) {
     for b in v.bones { out.push(b) }
     for w in v.weights { out.push(w) }
 }
 
-priv fn animation(mut out: Vec<u8>, base: scene.Mat) {
-    let drill = tools.warden.Drill.new()
+priv fn poses(mut out: Vec<u8>, base: scene.Mat, bones: [scene.Mat; 60]) {
+    for b in bones {
+        let m = base.after(b)
+        for axis in [m.x, m.y, m.z, m.t] {
+            for f in [axis.x, axis.y, axis.z] { out.push_u32_le(f.to_bits()) }
+        }
+    }
+}
+
+/// No dye, and the jade of the ford's sails and pennants.
+const PLAIN: scene.V3 = scene.V3 { x: 1.0, y: 1.0, z: 1.0 }
+const JADE: scene.V3 = scene.V3 { x: 0.030, y: 0.300, z: 0.270 }
+const STEM: scene.V3 = scene.V3 { x: 0.17, y: 0.25, z: 0.06 }
+
+/// Where champion `id` stands on the bridge, and which way they face.
+priv fn stand(id: u64) -> scene.Mat {
+    let x = (id / 2).to_f32() * 5.0 - 5.0
+    let side: f32 = if id % 2 == 0 { -1.0 } else { 1.0 }
+    scene.Mat.at(scene.v3(x, scene.bridge_rise(x) + 0.045, side * 1.54)).rot_y(side * 1.57)
+}
+
+priv fn animation(mut out: Vec<u8>, id: u64) {
     out.push_u32_le(tools.warden.FRAMES.to_u32())
     out.push_u32_le(sim.DT.to_bits())
-    for i in 0..tools.warden.FRAMES {
-        let bones = drill.frame(i)
-        for b in bones {
-            let m = base.after(b)
-            for axis in [m.x, m.y, m.z, m.t] {
-                for f in [axis.x, axis.y, axis.z] { out.push_u32_le(f.to_bits()) }
-            }
+    if id == 0 {
+        let drill = tools.warden.Drill.new()
+        for i in 0..tools.warden.FRAMES { poses(mut out, stand(id), drill.frame(i)) }
+    } else {
+        let show = tools.warden.Show.new(id)
+        for i in 0..tools.warden.FRAMES { poses(mut out, stand(id), show.frame(i)) }
+    }
+}
+
+/// The four places each champion's spell hangs on, or two of them twice: a bone, and the place in the first pose that it carries. For Wei
+/// the tip and the neck of his glaive, for Luo the points of her sabres and then their guards, for Bao his chest, for Shen the bell and the
+/// foot of his staff, for Han an arrow's nock and its point, and for Gu his open palm and the foot of the scythe.
+priv fn anchors(id: u64) -> [(u64, scene.V3); 4] {
+    let tool = scene.first_place(scene.B_WEAPON)
+    let hand = scene.hero_build(id)
+    match id {
+        0 => [(scene.B_WEAPON, tool.point(scene.v3(1.120, -0.230, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(0.700, 0.0, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(1.120, -0.230, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(0.700, 0.0, 0.0)))]
+        1 => {
+            // The grip is where the close camera's smaller hand has it: see portrait_part.
+            let grip = scene.v3(0.0, -0.094, -0.014).mul(1.16 * tools.warden.hand_scale(1))
+            let (r, l) = (hand.place(scene.B_ARM_R + 3), hand.place(scene.B_ARM_L + 3))
+            // Her blades: from the guard to the point.
+            let (guard, point) = (grip.add(scene.v3(0.12, 0.0, 0.0)), grip.add(scene.v3(0.885, 0.120, 0.0)))
+            [(scene.B_ARM_R + 3, r.point(point)), (scene.B_ARM_L + 3, l.point(point)), (scene.B_ARM_R + 3, r.point(guard)), (scene.B_ARM_L + 3, l.point(guard))]
         }
+        3 => [(scene.SHEN_BELL, scene.SHEN.place(scene.B_WEAPON).point(scene.v3(0.914, 0.0, 0.0))), (scene.B_WEAPON, scene.SHEN.place(scene.B_WEAPON).point(scene.v3(-0.95, 0.0, 0.0))), (scene.SHEN_BELL, scene.SHEN.place(scene.B_WEAPON).point(scene.v3(0.914, 0.0, 0.0))), (scene.B_WEAPON, scene.SHEN.place(scene.B_WEAPON).point(scene.v3(-0.95, 0.0, 0.0)))]
+        4 => [(scene.HAN_ARROW, scene.HAN_BOW.arrow_at), (scene.HAN_ARROW, scene.HAN_BOW.arrow_at.add(scene.v3(0.80, 0.0, 0.0))), (scene.HAN_ARROW, scene.HAN_BOW.arrow_at), (scene.HAN_ARROW, scene.HAN_BOW.arrow_at.add(scene.v3(0.80, 0.0, 0.0)))]
+        5 => [(scene.B_ARM_L + 3, hand.place(scene.B_ARM_L + 3).point(scene.v3(0.0, -0.120, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(-1.0, 0.0, 0.0))), (scene.B_ARM_L + 3, hand.place(scene.B_ARM_L + 3).point(scene.v3(0.0, -0.120, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(-1.0, 0.0, 0.0)))]
+        _ => [(scene.B_CHEST, scene.v3(0.0, 1.35, 0.0)), (scene.B_HIPS, scene.v3(0.0, 1.0, 0.0)), (scene.B_CHEST, scene.v3(0.0, 1.35, 0.0)), (scene.B_HIPS, scene.v3(0.0, 1.0, 0.0))]
+    }
+}
+
+/// The cloth that a side dyes in a match wears the colour of the champion's own sheet here.
+fn own_dye(id: u64) -> scene.V3 {
+    match id {
+        0 => scene.v3(0.030, 0.250, 0.235)
+        1 => scene.v3(0.250, 0.017, 0.021)
+        2 => scene.v3(0.560, 0.290, 0.030)
+        3 => scene.v3(0.165, 0.050, 0.420)
+        4 => scene.v3(0.165, 0.011, 0.036)
+        _ => scene.v3(0.340, 0.018, 0.026)
     }
 }
 
 priv fn channel(a: u8, b: u8) -> f32 { (a.to_f32() + 256.0 * b.to_f32()) / 65535.0 }
 
-priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, bones: [scene.Mat; 60], material: u32, painted: bool) {
+/// A collapsed edge in the rock mesh can leave a vertex without a normal.
+/// Sum the incident face normals weighted by area before applying the scale.
+priv fn surface_normal(l: scene.Level, vertex: u64) -> scene.V3 {
+    let p = l.verts[vertex]
+    let centre = scene.v3(p.x, p.y, p.z)
+    let sum = scene.v3(0.0, 0.0, 0.0)
+    for i in 0..l.idx.len() {
+        if l.idx[i].to_u64() != vertex { continue }
+        let start = i - i % 3
+        let a = l.verts[l.idx[start + (i + 1) % 3].to_u64()]
+        let b = l.verts[l.idx[start + (i + 2) % 3].to_u64()]
+        sum = sum.add(scene.v3(a.x, a.y, a.z).sub(centre).cross(scene.v3(b.x, b.y, b.z).sub(centre)))
+    }
+    if sum.length() > 0.000001 { sum.norm() } else { scene.v3(0.0, 1.0, 0.0) }
+}
+
+priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, painted: bool, flag: scene.V3) {
+    // The river rocks and distant cliffs are stretched independently along
+    // each axis. Transform normals by the inverse transpose of that scale.
+    let normals = m.scale(1.0 / m.x.dot(m.x), 1.0 / m.y.dot(m.y), 1.0 / m.z.dot(m.z))
     for x in [material, l.verts.len().to_u32(), l.idx.len().to_u32()] { out.push_u32_le(x) }
-    for v in l.verts {
+    for vertex in 0..l.verts.len() {
+        let v = l.verts[vertex]
         let pos = scene.v3(v.x, v.y, v.z)
         let normal = scene.v3(v.normal[0].to_f32(), v.normal[1].to_f32(), v.normal[2].to_f32())
+        if material >= 6 && normal.dot(normal) == 0.0 { normal = surface_normal(l, vertex) }
         let p = m.point(pos)
-        let n = m.dir(normal)
+        let n = normals.dir(normal)
         let a = v.color
         let col = scene.v3(a[0].to_f32(), a[1].to_f32(), a[2].to_f32()).mul(1.0 / 255.0)
         col = scene.v3(col.x * col.x, col.y * col.y, col.z * col.z)
         let ao = a[3].to_f32() / 255.0
         let u = p.x / 5.0
         let t = p.z / 5.0
-        if material == 0 {
+        if material < 6 {
             p = pos
             n = normal
-        } else if material < 6 {
-            p = scene.v3(0.0, 0.0, 0.0)
-            n = p
-            for j in 0..4u64 {
-                let b = bones[v.bones[j].to_u64()]
-                let w = v.weights[j].to_f32() / 255.0
-                p = p.add(b.point(pos).mul(w))
-                n = n.add(b.dir(normal).mul(w))
-            }
-            // Follow the camber at each sole and blend back to the solved pose at the knees.
-            let arch = scene.bridge_rise(p.x) - scene.bridge_rise(m.t.x)
-            p.y += arch * (1.0 - std.f32.smoothstep(0.12, 0.50, p.y - m.t.y))
         }
         if material < 6 {
             let dye = v.surface[1].to_f32() / 255.0
-            let tint = if material % 2 == 0 { scene.v3(0.035, 0.31, 0.29) } else { scene.v3(0.57, 0.045, 0.024) }
+            let tint = own_dye(material.to_u64())
             col = scene.v3(1.0, 1.0, 1.0).mul(1.0 - dye).add(tint.mul(dye))
             ao = v.normal[3].to_f32() / 127.0
             u = channel(a[0], a[1])
@@ -68,11 +134,13 @@ priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, bones: [scene.Mat; 
             col = scene.v3(col.x * col.x, col.y * col.y, col.z * col.z)
             ao = v.normal[3].to_f32() / 127.0
         }
-        if material == 8 && v.surface[0] == 8 { col = scene.v3(col.x * 0.16, col.y * 0.31, col.z * 0.06) }
-        if material == 7 && v.surface[0] == 8 { col = scene.v3(col.x * 0.09, col.y * 0.20, col.z * 0.08) }
+        // Sails, roofs and foliage that a match would dye.
+        if material == 8 && v.surface[1] > 0 { col = scene.v3(col.x * flag.x, col.y * flag.y, col.z * flag.z) }
+        else if material == 8 && v.surface[0] == 8 && (flag.x == PLAIN.x || flag.x == JADE.x) { col = scene.v3(col.x * 0.16, col.y * 0.31, col.z * 0.06) }
+        if material == 7 && v.surface[0] == 8 { col = scene.v3(col.x * flag.x, col.y * flag.y, col.z * flag.z) }
         n = n.norm()
-        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0] { out.push_u32_le(x.to_bits()) }
-        if material == 0 { weights(mut out, v) }
+        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0 + (if material < 6 && v.surface[3] > 5 && v.surface[0] != 4 { 1.0 + v.surface[3].to_f32() / 255.0 } else { 0.0 })] { out.push_u32_le(x.to_bits()) }
+        if material < 6 { weights(mut out, v) }
     }
     for i in l.idx { out.push_u32_le(i) }
 }
@@ -83,69 +151,184 @@ priv fn blocks(mut out: Vec<u8>, size: u32, data: [u8]) {
     for b in data { out.push(b) }
 }
 
-pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let out: Vec<u8> = []
-    let cast = scene.Cast.new()
-    for id in 0..6u64 {
-        let a = scene.Asset.parse(std.sys.Fs.read(if id == 0 { "build/wei-portrait.abm" } else { scene.model_file(id) })?)?
-        let x = (id / 2).to_f32() * 5.0 - 5.0
-        let side: f32 = if id % 2 == 0 { -1.0 } else { 1.0 }
-        let m = scene.Mat.at(scene.v3(x, scene.bridge_rise(x) + 0.045, side * 1.54)).rot_y(side * 1.57)
-        if id == 0 {
-            animation(mut out, m)
-            emit(mut out, a.levels[0], m, [scene.Mat.id(); 60], 0, false)
-        } else {
-            for k in 0..100u64 { cast.step(id, id, sim.Unit {}, sim.Move {}, m, k.to_f32() * sim.DT, sim.DT) }
-            emit(mut out, a.levels[0], m, cast.bones(id, m, 1.0), id.to_u32(), false)
-        }
-        for pic in a.maps { blocks(mut out, pic.w, pic.blocks) }
-        if id == 0 { fibres(mut out, a.levels[0]) }
-    }
+priv fn tiles(mut out: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     for name in ["paving", "leaves", "rock"] {
         let tile = scene.Tile.parse(std.sys.Fs.read("assets/tiles/$name.abt")?)?
         blocks(mut out, tile.size, tile.colour)
         blocks(mut out, tile.size, tile.normal)
     }
-    let empty = [scene.Mat.id(); 60]
-    for k in [scene.K_ROAD, scene.K_BRIDGE, scene.K_WALLS, scene.K_PAVILION, scene.K_BAMBOO, scene.K_PENNANT] {
-        let (verts, idx) = scene.to_model(scene.kit_part(k, 0))
-        let l = scene.Level { verts: move verts, idx: move idx }
-        if k == scene.K_ROAD { emit(mut out, l, scene.Mat.id(), empty, 6, false) }
-        else if k == scene.K_PAVILION || k == scene.K_BAMBOO || k == scene.K_PENNANT {
+}
+
+priv fn kit(k: u64) -> scene.Level {
+    kit_at(k, 0)
+}
+
+priv fn kit_at(k: u64, detail: u64) -> scene.Level {
+    let (verts, idx) = scene.to_model(scene.kit_part(k, detail))
+    scene.Level { verts: move verts, idx: move idx }
+}
+
+/// The river as the ford is painted: junks at anchor and a dock upstream, bamboo over both ends of the
+/// bridge, and plume grass in the shallows.
+priv fn river(mut out: Vec<u8>) {
+    let (rig, hull) = (kit(scene.K_JUNK), kit(scene.K_HULL))
+    let distant = kit_at(scene.K_JUNK, 1)
+    // The match lays planks over the hull. Here it is stained as if they were there. Colours are stored as roots.
+    for v in mut hull.verts {
+        let plank = 0.86 + 0.14 * std.f32.sin(v.y * 46.0)
+        v.color[0] = (v.color[0].to_f32() * 0.60 * plank).to_u8()
+        v.color[1] = (v.color[1].to_f32() * 0.44 * plank).to_u8()
+        v.color[2] = (v.color[2].to_f32() * 0.32 * plank).to_u8()
+    }
+    for (x, z, turn, size) in [(-5.6f32, -17.5f32, 0.32f32, 1.02f32), (5.5, -36.0, 2.70, 0.86), (4.2, 19.0, 2.86, 1.12), (-9.0, 40.0, 0.30, 0.92)] {
+        let m = scene.Mat.at(scene.v3(x, scene.RIVER + 0.02, z)).rot_y(turn).scale(size, size, size)
+        if sim.fabs(z) > 30.0 { emit(mut out, distant, m, 8, false, JADE) }
+        else { emit(mut out, rig, m, 8, false, JADE) }
+        emit(mut out, hull, m, 8, false, JADE)
+    }
+    let dock = kit(scene.K_DOCK)
+    for (x, z) in [(-9.4f32, -10.4f32), (-9.4, -14.4), (9.8, 12.0)] { emit(mut out, dock, scene.Mat.at(scene.v3(x, 0.10, z)).rot_y(1.571), 8, false, PLAIN) }
+    let cane = kit_at(scene.K_BAMBOO, 1)
+    let green = scene.v3(0.150, 0.300, 0.045)
+    for i in 0..18u64 {
+        let end: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        let side: f32 = if i / 2 % 2 == 0 { -1.0 } else { 1.0 }
+        let k = i.to_f32()
+        let m = scene.Mat.at(scene.v3(end * (11.6 + 1.7 * (i % 5).to_f32()), -0.2, side * (4.6 + 1.15 * (i / 4).to_f32()))).rot_y(k * 2.1)
+        let s = 0.92 + 0.07 * (i % 4).to_f32()
+        emit(mut out, cane, m.scale(s, s, s), 8, false, green)
+    }
+}
+
+/// Turns the colour of a champion's hair, which nothing dyes, into the way it runs.
+priv fn combed(mut out: Vec<u8>, from: u64, l: scene.Level, id: u64, locks: [tools.sculpt.Tress]) {
+    let falls = falls(id)
+    for i in 0..l.verts.len() {
+        let v = l.verts[i]
+        if v.surface[0] != 14 { continue }
+        let way = grain(id, scene.v3(v.x, v.y, v.z), v.bones[0].to_u64(), falls, locks)
+        let at = from + 12 + i * 64 + 32
+        for x in [way.x, way.y, way.z] {
+            let b = x.to_bits()
+            for k in 0..4u32 { out[at + k.to_u64()] = ((b >> (k * 8)) & 255).to_u8() }
+            at += 4
+        }
+    }
+}
+
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out: Vec<u8> = []
+    for id in 0..6u64 { animation(mut out, id) }
+    for id in 0..6u64 {
+        for (bone, at) in anchors(id) {
+            out.push_u32_le(bone.to_u32())
+            for x in [at.x, at.y, at.z] { out.push_u32_le(x.to_bits()) }
+        }
+    }
+    for id in 0..6u64 {
+        let a = scene.Asset.parse(std.sys.Fs.read("build/hero-$id.abm")?)?
+        let head = tools.sculpt.bust(id)?
+        let locks = head.locks(id)
+        let from = out.len()
+        emit(mut out, a.levels[0], scene.Mat.id(), id.to_u32(), false, PLAIN)
+        combed(mut out, from, a.levels[0], id, locks)
+        for pic in a.maps { blocks(mut out, pic.w, pic.blocks) }
+        // The renderer reads the kit's three tiles straight after the last champion's own maps.
+        if id == 5 { tiles(mut out)? }
+        fibres(mut out, a.levels[0], id, locks, head)
+        long_hairs(mut out, id, locks, head)
+    }
+    for k in [scene.K_ROAD, scene.K_BRIDGE, scene.K_WALLS, scene.K_PAVILION, scene.K_PENNANT] {
+        let l = kit(k)
+        if k == scene.K_ROAD { emit(mut out, l, scene.Mat.id(), 6, false, PLAIN) }
+        else if k == scene.K_PAVILION || k == scene.K_PENNANT {
             for s in [-1.0f32, 1.0] {
-                if k == scene.K_PAVILION { emit(mut out, l, scene.Mat.at(scene.v3(14.0 * s, -1.0, 0.0)), empty, 8, false) }
+                if k == scene.K_PAVILION { emit(mut out, l, scene.Mat.at(scene.v3(14.0 * s, -1.0, 0.0)), 8, false, JADE) }
                 else {
-                    for z in [-1.0f32, 1.0] { emit(mut out, l, scene.Mat.at(scene.v3(s * 10.6, 0.0, z * 3.5)), empty, 8, false) }
+                    for z in [-1.0f32, 1.0] { emit(mut out, l, scene.Mat.at(scene.v3(s * 10.6, 0.0, z * 3.5)), 8, false, JADE) }
                 }
             }
-        } else { emit(mut out, l, scene.Mat.id(), empty, 8, false) }
+        } else { emit(mut out, l, scene.Mat.id(), 8, false, PLAIN) }
     }
+    river(mut out)
     for (k, m) in scene.bridge_stones() {
         let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(k)}.abm")?)?
-        emit(mut out, a.levels[0], m, empty, 8, a.maps.len() > 0)
+        emit(mut out, a.levels[0], m, 8, a.maps.len() > 0, PLAIN)
     }
-    // River islets.
+    // Keep a navigable channel through the middle. Reeds grow together
+    // on the gravel shelves at the waterline beside each outcrop.
     let pine = scene.grown(scene.K_CLOUD_PINE, 0)
+    let maple = scene.grown(scene.K_RED_MAPLE, 1)
+    let foam: Vec<u8> = Vec.filled(BANK_SIZE * BANK_SIZE, 255)
+    let plumes = kit(scene.K_PLUMES)
+    let grass = kit_at(scene.K_PLUMES, 1)
+    let sedge = kit(scene.K_SEDGE)
     for i in 0..20u64 {
         let s: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
-        let x = (i / 2).to_f32() * 4.0 - 18.0
-        let z = s * (10.0 + (i * 7 % 9).to_f32())
+        let bank: f32 = if i / 2 % 2 == 0 { -1.0 } else { 1.0 }
+        let x = bank * (if i < 4 { 5.35 } else { 10.5 + (i * 5 % 8).to_f32() })
+        let z = s * (6.8 + (i / 4).to_f32() * 5.7 + bank * 1.2)
         let scale = 1.2 + (i % 4).to_f32() * 0.42
         let m = scene.Mat.at(scene.v3(x, -0.94, z)).rot_y(i.to_f32() * 1.7)
         let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(scene.K_BOULDER + i % 3)}.abm")?)?
-        emit(mut out, a.levels[1], m.scale(scale * 1.6, scale, scale), empty, 9, a.maps.len() > 0)
-        if i % 3 != 0 {
-            let h = scale * 0.75
-            emit(mut out, pine, m.move_by(0.0, scale * 0.7, 0.0).scale(h, h, h), empty, 7, true)
+        bank_rock(mut foam, a.levels[if i < 4 { 0u64 } else { 1 }], m.scale(scale * 1.6, scale, scale))
+        emit(mut out, a.levels[if i < 4 { 0u64 } else { 1 }], m.scale(scale * 1.6, scale, scale), 9, a.maps.len() > 0, PLAIN)
+        let shore = scene.Mat.at(scene.v3(x - bank * scale * 0.62, scene.RIVER - 0.22, z + s * 0.44))
+        bank_rock(mut foam, a.levels[1], shore.scale(1.38, 0.55, 1.15))
+        emit(mut out, a.levels[1], shore.scale(1.38, 0.55, 1.15), 9, a.maps.len() > 0, PLAIN)
+        let reeds = shore.move_by(-bank * 0.72, 0.32, 0.0).rot_y(i.to_f32())
+        if i < 4 {
+            emit(mut out, plumes, reeds, 8, false, STEM)
+            for j in 0..4u64 {
+                let h = 1.05 + (j * 3 % 4).to_f32() * 0.25
+                let tuft = shore.move_by(-bank * (1.03 + 0.28 * (j % 2).to_f32()), 0.26, j.to_f32() * 0.41 - 0.65)
+                emit(mut out, sedge, tuft.rot_y(j.to_f32()).scale(h, h, h), 8, false, scene.v3(0.26, 0.38, 0.055))
+            }
+            for j in 0..5u64 {
+                let r = 0.38 + (j * 3 % 5).to_f32() * 0.095
+                let at = shore.move_by(-bank * (0.9 + 0.48 * (j % 2).to_f32()), -r * 0.15, j.to_f32() * 0.64 - 1.1)
+                bank_rock(mut foam, a.levels[2], at.rot_y(j.to_f32() * 1.7).scale(r, r, r))
+                emit(mut out, a.levels[2], at.rot_y(j.to_f32() * 1.7).scale(r, r, r), 9, a.maps.len() > 0, PLAIN)
+            }
+        } else {
+            emit(mut out, grass, reeds, 8, false, STEM)
+            let h = scale * 0.68
+            let root = m.move_by(0.0, scale * 0.68, 0.0).scale(h, h, h)
+            if i % 5 == 1 {
+                emit(mut out, maple, root, 7, true, scene.v3(0.74, 0.185, 0.24))
+            } else {
+                emit(mut out, pine, root, 7, true, scene.v3(0.095, 0.235, 0.054))
+            }
         }
     }
-    for i in 0..24u64 {
-        let k = scene.K_PEAK + i % 3
+    std.sys.Fs.write("build/bank.r8", foam)?
+    // A high landing in front of the falls, across the channel from the dock.
+    let landing = scene.Mat.at(scene.v3(11.8, -1.1, -40.0)).rot_y(-0.36)
+    let rock = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(scene.K_BOULDER)}.abm")?)?
+    for (x, z, r, h) in [(0.0f32, 0.0f32, 6.8f32, 6.1f32), (-4.6, 0.0, 3.6, 3.8), (4.1, 2.4, 4.0, 3.2), (0.0, 3.6, 4.0, 2.1)] {
+        emit(mut out, rock.levels[0], landing.move_by(x, 0.0, z).rot_y(x).scale(r, h, r * 0.76), 9, rock.maps.len() > 0, PLAIN)
+    }
+    let shrine = landing.move_by(0.0, 4.7, 0.0).scale(0.76, 0.76, 0.76)
+    for k in [scene.K_DAIS, scene.K_PAVILION] { emit(mut out, kit_at(k, 1), shrine, 8, false, JADE) }
+    emit(mut out, maple, landing.move_by(-4.6, 3.3, 0.0), 7, true, scene.v3(0.86, 0.215, 0.29))
+    emit(mut out, pine, landing.move_by(4.5, 2.9, 2.4), 7, true, scene.v3(0.095, 0.235, 0.054))
+    let water = kit(scene.K_FALLS)
+    let bush = scene.grown(scene.K_BUSH, 2)
+    for i in 0..26u64 {
+        // Slender karst near the river, and broader mountains behind it.
+        let near = i % 2 == 0
+        let which = (i / 2) % 3
+        let k = (if near { scene.K_SPIRE } else { scene.K_PEAK }) + which
         let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(k)}.abm")?)?
-        let angle = i.to_f32() * 2.4
-        let r = 46.0 + (i % 5).to_f32() * 12.0
-        let m = scene.Mat.id().rot_y(angle).move_by(r, -2.0, 0.0).rot_y(angle).scale(0.42, r * 0.0033, 0.42)
-        emit(mut out, a.levels[1], m, empty, 9, a.maps.len() > 0)
+        let angle = if i == 2 { 1.42 } else { i.to_f32() * 2.4 }
+        let r = (if near { 48.0 } else { 78.0f32 }) + (i % 5).to_f32() * 9.0
+        let high = if near { 0.24 + (i % 7).to_f32() * 0.032 } else { r * 0.0036 }
+        let wide = if near { 0.47 + (i % 7).to_f32() * 0.024 } else { 0.67f32 }
+        // The gully of the second spire looks back at the bridge.
+        let m = scene.Mat.id().rot_y(angle).move_by(r, -2.0, 0.0).rot_y(if near && which == 1 { sim.PI } else { angle }).scale(wide, high, wide)
+        emit(mut out, a.levels[if near { 0u64 } else { 1 }], m, 9, a.maps.len() > 0, PLAIN)
+        if near { ledges(mut out, a.levels[0], m, bush, i, which == 1) }
+        if near && which == 1 { emit(mut out, water, m, 8, false, PLAIN) }
     }
     std.sys.Fs.write("build/ford.bin", out)?
 }

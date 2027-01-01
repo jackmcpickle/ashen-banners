@@ -4,7 +4,7 @@ namespace tools.sculpt
 const SHEN_PARTS: u64 = 38
 
 /// The head's parts are sculpted round its own centre.
-priv fn shen_on_head(move m: Raw) -> Raw {
+fn shen_on_head(move m: Raw) -> Raw {
     m.place(scene.Mat.at(SHEN_HEAD).scale(SHEN_SIZE, SHEN_SIZE, SHEN_SIZE))
     m.weigh({ s =>
         let q = s.p.sub(SHEN_HEAD).mul(1.0 / SHEN_SIZE)
@@ -15,7 +15,7 @@ priv fn shen_on_head(move m: Raw) -> Raw {
     })
     move m
 }
-priv fn shen_half(move m: Raw, cell: f32) -> Raw {
+fn shen_half(move m: Raw, cell: f32) -> Raw {
     m.halve(cell)
     move m
 }
@@ -27,7 +27,7 @@ priv fn shen_held(move m: Raw) -> Raw {
 fn shen_raw(k: u64) -> Raw {
     let f = shen_face()
     match k {
-        0 => shen_half(shen_on_head(shen_visage()), 0.0020)
+        0 => shen_half(shen_on_head(shen_visage(f)), 0.0020)
         1 => shen_on_head(whites(SOCKET))
         37 | 38 => {
             let m = shen_on_head(if k == 37 { irises(SOCKET, f.iris) } else { lid_caps(SOCKET, f.skin, v(0.060, 0.050, 0.080)) })
@@ -45,17 +45,17 @@ fn shen_raw(k: u64) -> Raw {
         12 => shen_half(shen_robe(), 0.0044)
         13 => shen_cape()
         14 => shen_brooch()
-        15 => shen_sleeve_part(false)
-        16 => shen_sleeve_part(true)
+        15 => shen_sleeve_part(false, 0.170)
+        16 => shen_sleeve_part(true, 0.170)
         17 => shen_hand(0)
         18 => shen_hand(1)
         19 => shen_belt()
         20 => shen_buckle()
         21 => shen_cord_part()
         22 => shen_ribbon_part()
-        23 => shen_skirt_part(0)
-        24 => shen_skirt_part(1)
-        25 => shen_skirt_part(3)
+        23 => shen_skirt_part(0, true)
+        24 => shen_skirt_part(1, true)
+        25 => shen_skirt_part(3, true)
         26 => shen_under(1)
         27 => shen_half(shen_trousers(), 0.0050)
         28 => shen_boot()

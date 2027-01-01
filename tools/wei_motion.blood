@@ -13,7 +13,7 @@ priv fn stance(t: f32) -> scene.Stance {
         chest: scene.v3(0.07, 0.042, 0.0), look: scene.v3(0.0, 0.055, 0.0)
         foot_r: scene.v3(-0.13, 0.10, 0.30), foot_l: scene.v3(0.15, 0.10, -0.25)
         step_r: sim.v2(-0.60, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.59, 0.32)
-        arms: scene.v3(0.37, 1.19, 0.10), aim: scene.v3(-1.64, 0.68, 0.25), hold: HOLD, elbows: sim.v2(0.89, 0.72)
+        arms: scene.v3(0.34, 1.255, 0.075), aim: scene.v3(-1.49, 0.94, 0.20), hold: HOLD, elbows: sim.v2(0.89, 0.72)
     }
     let high = scene.Stance {
         hips: scene.v3(-0.054, 0.89, 0.065), turn: scene.v3(-0.32, 0.05, -0.04)
@@ -44,8 +44,8 @@ pub fn Drill.new() -> Drill {
 
 pub fn Drill.frame(mut d: Drill, i: u64) -> [scene.Mat; 60] {
     let t = i.to_f32() * sim.DT
-    let build = scene.Build { hand: SCALE / 1.42 }
-    let bones = stance(t).solve_as(build)
+    let build = drill_build(0)
+    let bones = stance(t).solve_grip(build, 1.0)
     let breeze = std.f32.sin(t * sim.TAU / 6.0)
     let wind = scene.v3(-0.95 - 0.65 * breeze, 0.0, 0.48 + 0.22 * breeze)
     d.swing.t = t
@@ -60,7 +60,7 @@ pub fn poses() -> Vec<Vec<scene.Mat>> {
     let out: Vec<Vec<scene.Mat>> = []
     for i in 0..FRAMES {
         let b = d.frame(i)
-        if i == 0 || i == 140 || i == 207 || i == 267 {
+        if i == 0 || i == 70 || i == 140 || i == 207 || i == 267 || i == 320 {
             let pose: Vec<scene.Mat> = []
             for m in b { pose.push(m) }
             out.push(move pose)
@@ -79,7 +79,7 @@ test "both palms stay on the shaft and the tassel stays on the socket" {
             let hand = arm + 3
             let side: f32 = if arm == scene.B_ARM_R { 1.0 } else { -1.0 }
             let at = if arm == scene.B_ARM_R { HOLD.x } else { HOLD.y }
-            let palm = scene.first_place(hand).point(scene.v3(0.0, -0.094, -0.014 * side).mul(SCALE))
+            let palm = scene.first_place(hand).point(scene.v3(0.0, -0.094, -0.014 * side).mul(SCALE * hand_scale(0)))
             let miss = b[hand].point(palm).sub(tool.point(scene.v3(at, 0.0, 0.0)))
             assert miss.length() < 0.001
         }

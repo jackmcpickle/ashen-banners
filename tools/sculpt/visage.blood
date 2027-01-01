@@ -1,0 +1,223 @@
+/// The champions' faces for the close camera: what their portraits measure, and the paint on
+/// the heads that `bust` reads. The unit is the head's own frame, in which the eyes are 62 mm apart. The measures of
+/// the features repeat those in tools/blender/heads.py: change both together.
+namespace tools.sculpt
+
+@derive(Copy)
+pub struct Visage {
+    /// The middle of the +Z eye, and its radius.
+    eye: scene.V3
+    ball: f32
+    /// How high the slit between the lids is at its inner and outer ends, and how far the upper lid opens above that.
+    slit: [f32; 3]
+    /// The heights of the nose's tip and foot, of the line between the lips and of the chin's underside.
+    tip: f32
+    foot: f32
+    mouth: f32
+    chin: f32
+    /// Half the width of the nose and of the mouth, and how tall each lip is.
+    wing: f32
+    lip: f32
+    full: [f32; 2]
+    /// Where the hair starts over the middle of the forehead.
+    hair: f32
+    /// See `tools.ford.brow_line`.
+    brow: [f32; 4]
+    skin: scene.V3
+    red: scene.V3
+    iris: scene.V3
+    ink: scene.V3
+    rouge: f32
+    /// Paint round the eyes and drawn out from their outer corners.
+    liner: f32
+    size: f32
+    at: scene.V3
+    /// Lines of age, from 0 to 1, and how much of the face's form is painted in.
+    age: f32 = 0.0
+    carved: f32 = 0.0
+    /// Whether the hair starts in a deep peak between bare temples.
+    peaked: bool = false
+    /// The colour of the lashes.
+    lash: scene.V3 = scene.V3 { x: 0.0060, y: 0.0050, z: 0.0055 }
+}
+
+pub fn visage(id: u64) -> Visage {
+    match id {
+        0 => Visage {
+            eye: v(0.0615, 0.0030, 0.0318), ball: 0.0165, slit: [-0.0007, 0.0038, 0.0042]
+            tip: -0.0280, foot: -0.0405, mouth: -0.0590, chin: -0.1040, wing: 0.0184, lip: 0.0270, full: [0.0054, 0.0085]
+            hair: 0.068, brow: [0.0070, -0.0006, 0.0190, 0.0058]
+            skin: v(0.345, 0.178, 0.106), red: v(0.270, 0.105, 0.078), iris: v(0.050, 0.023, 0.011), ink: v(0.0092, 0.0084, 0.0098), rouge: 0.25, liner: 0.10
+            size: WEI_SIZE, at: WEI_HEAD, age: 0.36, carved: 0.20
+        }
+        2 => Visage {
+            eye: v(0.0615, 0.0030, 0.0318), ball: 0.0165, slit: [0.0002, 0.0039, 0.0038]
+            tip: -0.0140, foot: -0.0284, mouth: -0.0477, chin: -0.0940, wing: 0.0214, lip: 0.0305, full: [0.0058, 0.0086]
+            hair: 0.500, brow: [0.0088, 0.0000, 0.0225, 0.0075]
+            skin: v(0.375, 0.186, 0.114), red: v(0.300, 0.118, 0.086), iris: v(0.052, 0.025, 0.012), ink: v(0.0085, 0.0078, 0.0092), rouge: 0.45, liner: 0.10
+            size: BAO_SIZE, at: BAO_HEAD, age: 0.42, carved: 0.20
+        }
+        3 => Visage {
+            eye: v(0.0615, 0.0030, 0.0318), ball: 0.0165, slit: [-0.0018, 0.0064, 0.0033]
+            tip: -0.0360, foot: -0.0460, mouth: -0.0599, chin: -0.1000, wing: 0.0148, lip: 0.0240, full: [0.0042, 0.0068]
+            hair: 0.052, brow: [0.0066, -0.0014, 0.0220, 0.0036]
+            skin: v(0.430, 0.250, 0.178), red: v(0.300, 0.140, 0.112), iris: v(0.145, 0.109, 0.090), ink: v(0.400, 0.385, 0.450), rouge: 0.10, liner: 0.55
+            size: SHEN_SIZE, at: SHEN_HEAD, age: 0.30, carved: 0.24, peaked: true
+        }
+        1 => Visage {
+            eye: v(0.0585, 0.0020, 0.0320), ball: 0.0170, slit: [-0.0018, 0.0054, 0.0047]
+            tip: -0.0310, foot: -0.0395, mouth: -0.0570, chin: -0.0875, wing: 0.0126, lip: 0.0190, full: [0.0062, 0.0088]
+            hair: 0.054, brow: [0.0085, 0.0027, 0.0140, 0.0029]
+            skin: LUO_SKIN, red: v(0.328, 0.090, 0.074), iris: v(0.066, 0.021, 0.011), ink: LUO_INK, rouge: 0.39, liner: 1.0
+            size: 1.16, at: LUO_HEAD
+        }
+        4 => Visage {
+            eye: v(0.0580, 0.0020, 0.0316), ball: 0.0170, slit: [-0.0016, 0.0062, 0.0040]
+            tip: -0.0305, foot: -0.0380, mouth: -0.0554, chin: -0.0890, wing: 0.0124, lip: 0.0186, full: [0.0068, 0.0096]
+            hair: 0.056, brow: [0.0102, 0.0022, 0.0124, 0.0032]
+            skin: HAN_SKIN, red: v(0.355, 0.074, 0.061), iris: v(0.052, 0.023, 0.013), ink: HAN_INK, rouge: 0.42, liner: 1.0
+            size: 1.13, at: v(0.018, 1.772, 0.0)
+        }
+        _ => Visage {
+            eye: v(0.0615, 0.0030, 0.0318), ball: 0.0165, slit: [0.0004, 0.0048, 0.0031]
+            tip: -0.0330, foot: -0.0420, mouth: -0.0620, chin: -0.1015, wing: 0.0146, lip: 0.0218, full: [0.0056, 0.0088]
+            hair: 0.057, brow: [0.0072, 0.0008, 0.0152, 0.0032]
+            skin: gu_face().skin, red: v(0.330, 0.140, 0.115), iris: v(0.116, 0.032, 0.015), ink: v(0.0058, 0.0052, 0.0066), rouge: 0.14, liner: 0.50
+            size: 1.06, at: GU_HEAD
+        }
+    }
+}
+
+pub fn Visage.place(k: Visage) -> scene.Mat { scene.Mat.at(k.at).scale(k.size, k.size, k.size) }
+fn Visage.socket(k: Visage) -> Socket { Socket { eye: k.eye, r: k.ball, iris: 0.0058, rest: 0.40, tilt: 0.30, lift: k.slit[2] - 0.0056 } }
+
+/// The line that the slit of the eye lies along, at `z` to the side.
+priv fn Visage.lid_axis(k: Visage, z: f32) -> f32 { mix(k.slit[0], k.slit[1], sat((z - k.eye.z + 0.0140) / 0.0290)) }
+/// The line between the lips, which lifts a little toward the corners.
+priv fn Visage.line(k: Visage, z: f32) -> f32 { k.mouth + 2.2 * z * z }
+
+/// Below 0 where hair grows: a peak over the forehead, round the temple, down before the ear, and behind it to the nape.
+fn Visage.hairline(k: Visage, q: scene.V3) -> f32 {
+    // Over 0.3 there is none.
+    if k.hair > 0.30 { return 1.0 }
+    if k.peaked { return shen_peak(q) }
+    let peak = k.hair + 0.0065 * step(0.0, 0.020, q.z)
+    let front = peak - 0.95 * hi(0.066 - q.x, 0.0) - 0.030 * step(0.047, 0.020, q.x)
+    let line = mix(front, 0.010, step(0.012, 0.000, q.x))
+    line = mix(line, -0.090 - 0.5 * lo(q.x + 0.06, 0.0), step(-0.024, -0.040, q.x))
+    (line - q.y) * 0.55
+}
+
+priv fn shen_peak(q: scene.V3) -> f32 {
+    let front = 0.052 + 0.020 * step(0.0, 0.034, q.z) - 0.75 * hi(0.060 - q.x, 0.0)
+    let line = mix(front, 0.012, step(0.024, 0.010, q.x))
+    (mix(line, -0.105, step(-0.016, -0.034, q.x)) - q.y) * 0.55
+}
+
+/// The skin in the head's own frame. `drawn` paints the brows that the browser grows as hairs, to judge a face by.
+fn Bust.face(b: Bust, drawn: bool) -> Raw {
+    let k = b.k
+    let marks = Marks {
+        eye: k.eye, mouth: k.mouth, tip: v(0.0985, k.tip, 0.0), wing: v(0.0800, k.tip - 0.0030, k.wing)
+        ear: v(-0.008, -0.016, 0.078), cheek: v(0.0600, -0.0230, 0.0420), chin: k.chin, jaw: 0.40
+    }
+    let m = b.skin.finer()
+    m.paint({ s =>
+        let q = half(s.p)
+        let c = Flesh { skin: k.skin, age: k.age, rouge: k.rouge, carved: k.carved, throat: 0.05 }.on_face(q, s, marks)
+        let h = q.y - k.line(q.z)
+        let ends = sat(1.0 - (q.z / k.lip) * (q.z / k.lip))
+        // The upper lip dips in the middle to its bow.
+        let tall = if h > 0.0 { (k.full[0] - 0.0012 * step(0.0045, 0.0, q.z)) * std.f32.pow(ends, 0.70) } else { k.full[1] * std.f32.pow(ends, 0.55) }
+        let red = step(0.0006, -0.0010, ab(h) - tall) * step(0.066, 0.072, q.x) * step(k.lip, k.lip - 0.002, q.z)
+        c = c.mix(k.red.mul(if h > 0.0 { 0.80 } else { 1.0 }), red * 0.86)
+        c = c.mix(v(0.085, 0.016, 0.015), 0.85 * step(0.0011, 0.0002, ab(h)) * step(k.lip + 0.001, k.lip - 0.004, q.z) * step(0.066, 0.072, q.x))
+        // `s.u` is how far the place is from the ball of the eye: the rims of the lids are nearest.
+        let above = q.y > k.lid_axis(q.z)
+        let at_eye = step(0.044, 0.050, q.x)
+        let shade = step(0.0170, 0.0010, seg(v(0.0, q.y, q.z), v(0.0, 0.0085, 0.0400), v(0.0, 0.0125, 0.0540), 0.0, 0.0)) * step(0.030, 0.040, q.x)
+        c = c.mix(v(0.132, 0.032, 0.033), 0.44 * k.liner * shade)
+        c = shaded(c, 0.16 * (if above { bump(0.0050, 0.0020, s.u) } else { 0.0 }) * at_eye)
+        let lash = step(if above { 0.0034 } else { 0.0018 }, if above { 0.0022 } else { 0.0010 }, s.u) * step(0.036, 0.044, q.x)
+        c = c.mix(k.lash, lash * (if above { 0.95 } else { 0.40 * step(0.030, 0.044, q.z) }))
+        c = c.mix(v(0.330, 0.110, 0.090), 0.5 * step(0.0024, 0.0014, s.u) * (if above { 0.0 } else { 1.0 }) * step(0.030, 0.022, q.z) * at_eye)
+        let end = v(0.0, k.slit[1], k.eye.z + 0.0140)
+        let tail = seg(v(0.0, q.y, q.z), end, end.add(v(0.0, 0.0042, 0.0085)), 0.0017, 0.0002)
+        c = c.mix(k.lash, 0.80 * k.liner * step(0.0007, -0.0001, tail) * step(0.026, 0.034, q.x))
+        if drawn {
+            let line = k.brow
+            let w = sat((q.z - 0.009) / 0.050)
+            let high = line[0] + line[1] * std.f32.sin(w * 2.65) + line[2] * w
+            c = c.mix(k.ink, step(1.2, 0.8, ab(q.y - high) / (line[3] * (1.0 - 0.60 * w * w))) * step(0.007, 0.011, q.z) * step(0.060, 0.052, q.z) * step(0.040, 0.045, q.x))
+        }
+        Paint { col: c, mat: scene.SKIN, gloss: 0.48 + 0.25 * red }
+    })
+    m.rooted(k.ink, { q => lo(k.hairline(q), k.beardline(b.id, q)) })
+    m.care = 3.0
+    m.fine = 5.0
+    move m
+}
+
+/// Sets a part of the head in its place. The lips stay shut, so the jaw takes only what lies well below them.
+fn Visage.on_head(k: Visage, move m: Raw) -> Raw {
+    m.place(k.place())
+    m.weigh({ s =>
+        let q = s.p.sub(k.at).mul(1.0 / k.size)
+        let j = step(k.mouth - 0.012, k.mouth - 0.024, q.y) * step(-0.020, 0.045, q.x) * step(k.chin - 0.055, k.chin - 0.028, q.y + 0.35 * hi(q.x, 0.0) - 0.02) * step(0.074, 0.060, ab(q.z)) * 0.6
+        let n = step(k.chin - 0.008, k.chin - 0.080, q.y + 0.35 * hi(q.x - 0.02, 0.0)) * step(-0.115, -0.080, q.x)
+        let c = step(-0.155, -0.200, q.y)
+        Skin { bone: [scene.B_HEAD.to_u8(), scene.B_JAW.to_u8(), scene.B_NECK.to_u8(), scene.B_CHEST.to_u8()], pull: [(1.0 - j) * (1.0 - n), j * (1.0 - n), n * (1.0 - c), n * c] }
+    })
+    move m
+}
+
+/// The eyes: 0 the whites, 1 the irises and 2 the lids that close.
+fn Visage.eyes(k: Visage, part: u64) -> Raw {
+    let s = k.socket()
+    let m = match part { 0 => whites(s), 1 => irises(s, k.iris), _ => k.shutters() }
+    m.place(k.place())
+    m.bind(match part { 0 => scene.B_HEAD, 1 => scene.B_IRIS, _ => scene.B_LIDS })
+    move m
+}
+/// How far up the ball the edge of the waiting lid is, in radians, `q` metres from its middle.
+priv fn Visage.shut_from(k: Visage, q: scene.V3) -> f32 { std.f32.asin(sat((k.lid_axis(q.z + k.eye.z) - k.eye.y + k.slit[2] * 0.80) / k.ball)) + 0.10 }
+/// Upper lids thin enough to wait between the eye and the skin over it.
+priv fn Visage.shutters(k: Visage) -> Raw {
+    let s = k.socket()
+    let m = solid(Room { lo: v(k.eye.x - 0.004, k.eye.y - 0.002, -0.054), hi: v(k.eye.x + 0.021, k.eye.y + 0.022, 0.054), cell: 0.0008 }, { p =>
+        let q = half(p).sub(s.eye)
+        let d = q.length() - s.r - 0.0006
+        let a = std.f32.atan2(q.y, q.x)
+        // At the corners the skin lies so close on the eye that a wider lid would come through.
+        hi(hi(hi(d, -d - 0.0010), ab(q.z + 0.0004) - 0.0128), hi(k.shut_from(q) - a, a - 1.30) * 0.016)
+    })
+    m.paint({ p =>
+        let q = half(p.p).sub(s.eye)
+        Paint { col: shaded(k.skin, 0.20).mix(k.lash, 0.95 * step(0.22, 0.12, std.f32.atan2(q.y, q.x) - k.shut_from(q))), mat: scene.SKIN }
+    })
+    m.care = 5.0
+    m.fine = 1.5
+    move m
+}
+
+/// Draws a head alone from the front, from one side and between, in seconds rather than minutes.
+fn look_at_head(id: u64, path: str, hair: bool) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, image.Error } {
+    let b = bust(id)?
+    let k = b.k
+    let which: Vec<u64> = [n for n in 0..(if !hair { 3u64 } else if id == 0 || id == 2 || id == 3 { 6u64 } else { 5u64 }) if (id != 2 || (n != 3 && n != 4))]
+    let parts = std.tasks.par_map_dynamic(which, 1, { n => if n == 0 { k.on_head(b.face(true)) } else if n < 3 { k.eyes(n - 1) } else if n == 3 { b.tresses(id) } else if n == 5 { b.beard(id) } else { match id { 0 => b.band(), 1 => luo_crown(luo_clasp()), 3 => shen_on_head(shen_pin()), 4 => ornaments(han_plumes()), _ => gu_crown() } } })
+    let l = draft(parts, 24)
+    let at = k.at.add(v(0.02, if hair { 0.035 } else { -0.010 }, 0.0))
+    let pics: Vec<image.Image> = []
+    for a in [0.0f32, 0.62, -1.45] {
+        let (s, c) = std.f32.sin_cos(a)
+        pics.push(picture(l, [], [], View { eye: at.add(v(c, 0.0, s).mul(2.1)), at, fov: if hair { 0.24 } else { 0.135 }, w: 620, h: 620, floor: false, sun: a }))
+    }
+    std.sys.Fs.write(path, image.png_encode(strip(pics, 3))?)?
+}
+priv fn ornaments(move m: Raw) -> Raw {
+    let ring = han_jade_ring()
+    m.add(ring.mirrored({ b => b }))
+    m.add(move ring)
+    move m
+}

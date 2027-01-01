@@ -66,7 +66,8 @@ fn crescent() -> Outline {
     ], 6)
 }
 
-fn glaive_blade() -> Raw {
+/// `close` is for the close camera: a finer grid, and an edge just thick enough for it to hold.
+fn glaive_blade(close: bool) -> Raw {
     let o = crescent()
     // Engraved scrolls that follow the waves of its back.
     let cuts: Vec<Curve> = []
@@ -74,13 +75,13 @@ fn glaive_blade() -> Raw {
         let at = sim.v2(w[0], w[1])
         cuts.push(raised(crest(at, w[2], w[3], 0.45, w[4], 1.0), 0.0))
     }
-    let m = solid(Room { lo: v(0.680, -0.350, -0.030), hi: v(1.460, 0.310, 0.030), cell: 0.0026 }, { p =>
+    let m = solid(Room { lo: v(0.680, -0.350, -0.030), hi: v(1.460, 0.310, 0.030), cell: if close { 0.0017 } else { 0.0026 } }, { p =>
         let q = v(p.x, p.y, ab(p.z))
         let e = o.edge(p.x, p.y)
         // Thick along the back, ground thin toward the edge, with a step where the grinding starts.
         let belly = step(-0.03, 0.04, hi(0.0 - p.y - 0.02, p.x - 1.28))
         let ground = 0.0055 + 0.0085 * step(0.0, mix(0.022, 0.056, belly), 0.0 - e)
-        let thin = hi(0.0 - e, 0.0) * 0.34 + 0.0006
+        let thin = hi(0.0 - e, 0.0) * 0.34 + (if close { 0.0018 } else { 0.0006 })
         let d = hi(e, (q.z - lo(ground, thin)) * 0.92)
         for c in cuts { d = carve(d, c.oval(v(q.x, q.y, (q.z - 0.0140) * 1.4)), 0.0020) }
         d

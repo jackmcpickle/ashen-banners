@@ -31,7 +31,7 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 | `web/` | the Jade Ford scene, a page of its own |
 | `agent/` | programs that play: sights, answers and pipes. `agent/README.md` is their protocol |
 | `headless/` | matches without graphics: bots, and programs against each other |
-| `tools/` | picture gate, contact sheets, font baker, sound check; `tools/sculpt` makes every model |
+| `tools/` | picture gate, contact sheets, font baker, sound check; `tools/sculpt` makes every model, and `tools/blender` the heads that the browser demo wears |
 | `assets/` | what those tools made; the game only loads it |
 
 Every player but the bots goes through `sim.Pad`, and programs through `sim.Hands` too, which gives them a person's reactions. A program is shown only what the screen shows: a new sign on the HUD or the map belongs in `agent/sight.blood` as well. `game/play.blood` knows seats, not processes: `game/main.blood` carries the lines, as a network host would.
@@ -61,7 +61,7 @@ Never edit a file in `assets/` by hand. Change its sculpture in `tools/sculpt` a
 
 ## Languages
 
-Blood first. Rust where Blood can't do the job. Swift only if macOS requires it. No Python, TypeScript or JavaScript.
+Blood first. Rust where Blood can't do the job. Swift only if macOS requires it. No TypeScript or JavaScript, and no Python outside `tools/blender`, where Blender allows nothing else.
 
 ## Commits
 

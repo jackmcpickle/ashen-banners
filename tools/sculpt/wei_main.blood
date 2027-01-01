@@ -46,8 +46,6 @@ priv fn both(move m: Raw) -> Raw {
 
 fn wei_part(k: u64, portrait: bool) -> Raw {
     let f = wei_face()
-    // At eye level let the real shadows describe his brow and eye sockets.
-    if portrait { f = Face { portrait: true, carved: 0.36, scowl: 0.005, lips: v(0.20, 0.075, 0.055), open: 0.99, age: 0.46, rouge: 0.39, ..f } }
     match k {
         0 => half_of(on_head(wei_visage(f)), 0.0020)
         1 => on_head(whites(SOCKET))
@@ -71,7 +69,7 @@ fn wei_part(k: u64, portrait: bool) -> Raw {
         19 => half_of(wei_trousers(), 0.0044)
         20 => both(wei_boot())
         21 => glaive_shaft(if portrait { tools.warden.SCALE } else { HAND })
-        22 => glaive_blade()
+        22 => glaive_blade(portrait)
         23 => glaive_socket()
         24 => near_only(glaive_tassel())
         34 | 35 => {
@@ -101,10 +99,12 @@ fn wei_part(k: u64, portrait: bool) -> Raw {
 /// The glaive's parts lie in its own frame; in the first pose that frame is wherever its bone is.
 fn wei_raw(k: u64, portrait: bool) -> Raw {
     let m = wei_part(k, portrait)
-    if portrait && k < 6 { m.care *= 1.8 }
+    if portrait && k == 22 {
+        m.care = 2.8
+        m.fine = 2.2
+    }
     if portrait && k == 16 {
-        m.care = 3.2
-        m.fine = 3.5
+        portrait_hand(mut m, 0, false)
     }
     if k >= 21 && k <= 24 { m.place(scene.first_place(scene.B_WEAPON)) }
     move m
@@ -155,18 +155,13 @@ fn wei_check(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
 }
 
 
-@derive(Copy)
-pub enum WeiBake { Game, Quick, Portrait }
-
 /// Bakes the file the game loads. A `quick` one looks for hidden faces only in the first pose, so bending
 /// him may open gaps: it is for trying things out.
-fn wei_bake(path: str, texels: u64, mode: WeiBake) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    let portrait = mode is .Portrait
-    let which: Vec<u64> = [k for k in 0..WEI_PARTS + 1 if !portrait || k != 3]
-    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(wei_raw(k, portrait), 1.0) })
-    let poses = if portrait { tools.warden.poses() } else if mode is .Quick { eye_poses(scene.WEI_EYES) } else { wei_poses() }
-    let counts: [u64; 4] = if portrait { [130000, 0, 0, 0] } else { [45000, 12000, 4200, 0] }
-    let a = dress("wei", pieces, poses, Plan { counts }, texels)?
+fn wei_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let which: Vec<u64> = [k for k in 0..WEI_PARTS + 1]
+    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(wei_raw(k, false), 1.0) })
+    let poses = if quick { eye_poses(scene.WEI_EYES) } else { wei_poses() }
+    let a = dress("wei", pieces, poses, Plan { counts: [45000, 12000, 4200, 0] }, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
     std.sys.Fs.write(path, bytes)?
@@ -265,8 +260,7 @@ namespace tools.sculpt.wei
 pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if args[0] == "bake" { tools.sculpt.wei_bake(args[1], std.num.parse_u64(args[2])?, if args.len() > 3 { .Quick } else { .Game })? }
-        if args[0] == "portrait" { tools.sculpt.wei_bake(args[1], 2048, .Portrait)? }
+        if args[0] == "bake" { tools.sculpt.wei_bake(args[1], std.num.parse_u64(args[2])?, args.len() > 3)? }
         if args[0] == "check" { tools.sculpt.wei_check(args[1])? }
         if args[0] == "strip" { for k in 3..args.len() { tools.sculpt.hero_strip(0, args[1], "${args[2]}/${args[k]}.png", args[k], 1.0)? } }
         if args[0] == "cost" { tools.sculpt.cast_cost()? }

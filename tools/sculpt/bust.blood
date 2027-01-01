@@ -1,0 +1,223 @@
+/// Heads modelled in Blender for the close camera: see tools/blender/README.md. Each file holds a mesh in the head's
+/// own frame, and for every place how far it is from the eye.
+namespace tools.sculpt
+
+/// A head: its measures, its skin, and how far any place near it is from the skin.
+pub struct Bust { id: u64, k: Visage, skin: Raw, mould: Mould }
+
+pub fn bust(id: u64) -> Bust needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = match id { 0 => "wei", 1 => "luo", 2 => "bao", 3 => "shen", 4 => "han", _ => "gu" }
+    let m = head_mesh(std.sys.Fs.read("tools/blender/heads/$name.head")?)?
+    let mould = Mould.new(m)
+    Bust { id, k: visage(id), skin: move m, mould: move mould }
+}
+
+priv fn half_word(d: [u8], i: u64) -> u64 { d[i].to_u64() + 256 * d[i + 1].to_u64() }
+priv fn head_mesh(d: [u8]) -> Raw fails { std.Malformed } {
+    if d.len() < 8 { fail std.Malformed { at: 0 } }
+    let nv = half_word(d, 0) + 65536 * half_word(d, 2)
+    let nf = half_word(d, 4) + 65536 * half_word(d, 6)
+    if d.len() != 8 + (nv + nf) * 8 { fail std.Malformed { at: d.len() } }
+    let m = Raw.new()
+    for i in 0..nv {
+        let at = 8 + i * 8
+        let c: [f32; 3] = [0.0; 3]
+        for j in 0..3u64 {
+            let w = half_word(d, at + j * 2)
+            c[j] = (if w > 32767 { w.to_f32() - 65536.0 } else { w.to_f32() }) * 0.00001
+        }
+        // How far it is from the eye goes in `u`.
+        m.spot.push(Spot { p: v(c[0], c[1], c[2]), n: v(0.0, 0.0, 0.0), u: half_word(d, at + 6).to_f32() * 0.00001 })
+    }
+    for i in 0..nf {
+        let at = 8 + (nv + i) * 8
+        let q = [half_word(d, at), half_word(d, at + 2), half_word(d, at + 4), half_word(d, at + 6)]
+        for k in q { if k >= nv { fail std.Malformed { at } } }
+        for k in [q[0], q[1], q[2]] { m.tri.push(k.to_u32()) }
+        if q[3] != q[2] { for k in [q[0], q[2], q[3]] { m.tri.push(k.to_u32()) } }
+    }
+    m.shaped()
+    move m
+}
+
+/// Works out the normals of a mesh from its triangles.
+priv fn Raw.shaped(mut m: Raw) {
+    m.norm.clear()
+    for s in mut m.spot { s.n = v(0.0, 0.0, 0.0) }
+    for t in 0..m.tri.len() / 3 {
+        let (a, b, c) = (m.tri[t * 3].to_u64(), m.tri[t * 3 + 1].to_u64(), m.tri[t * 3 + 2].to_u64())
+        let n = m.spot[b].p.sub(m.spot[a].p).cross(m.spot[c].p.sub(m.spot[a].p))
+        for i in [a, b, c] { m.spot[i].n = m.spot[i].n.add(n) }
+        m.norm.push(n.norm())
+    }
+    for s in mut m.spot { s.n = s.n.norm() }
+}
+
+/// Four triangles for each, with the new places drawn out to where the surface bends.
+fn Raw.finer(m: Raw) -> Raw {
+    let o = Raw.new()
+    for s in m.spot { o.spot.push(s) }
+    let made: Map<u64, u32> = Map.new()
+    for t in 0..m.tri.len() / 3 {
+        let c = [m.tri[t * 3], m.tri[t * 3 + 1], m.tri[t * 3 + 2]]
+        let mid: [u32; 3] = [0; 3]
+        for e in 0..3u64 {
+            let (a, b) = (std.num.min(c[e], c[(e + 1) % 3]).to_u64(), std.num.max(c[e], c[(e + 1) % 3]).to_u64())
+            let key = a << 32 | b
+            if made.lookup(key) is .Some(k) { mid[e] = k } else {
+                let (p, q) = (m.spot[a], m.spot[b])
+                let x = p.p.mix(q.p, 0.5)
+                // Halfway between the planes that touch the surface at its two ends.
+                let up = p.n.mul(p.p.sub(x).dot(p.n)).add(q.n.mul(q.p.sub(x).dot(q.n))).mul(0.5)
+                mid[e] = o.spot.len().to_u32()
+                made.insert(key, mid[e])
+                o.spot.push(Spot { p: x.add(up.mul(0.75)), n: p.n.add(q.n).norm(), u: (p.u + q.u) * 0.5 })
+            }
+        }
+        for k in [c[0], mid[0], mid[2], mid[0], c[1], mid[1], mid[2], mid[1], c[2], mid[0], mid[1], mid[2]] { o.tri.push(k) }
+    }
+    o.shaped()
+    move o
+}
+
+/// The distance from a head's skin, negative inside, kept on a grid and true within `BAND` of it.
+pub struct Mould { far: Vec<f32> }
+const BAND: f32 = 0.020
+const PITCH: f32 = 0.0035
+const MOULD_LO: scene.V3 = scene.V3 { x: -0.145, y: -0.195, z: -0.115 }
+const MOULD_N: [u64; 3] = [80, 94, 66]
+
+fn Mould.new(m: Raw) -> Mould {
+    let (nx, ny, nz) = (MOULD_N[0], MOULD_N[1], MOULD_N[2])
+    let far = Vec.filled<f32>(nx * ny * nz, 9.0)
+    let side = Vec.filled<f32>(nx * ny * nz, 1.0)
+    for t in 0..m.tri.len() / 3 {
+        let (a, b, c) = (m.spot[m.tri[t * 3].to_u64()], m.spot[m.tri[t * 3 + 1].to_u64()], m.spot[m.tri[t * 3 + 2].to_u64()])
+        let from: [u64; 3] = [0; 3]
+        let to: [u64; 3] = [0; 3]
+        let (pa, pb, pc) = ([a.p.x, a.p.y, a.p.z], [b.p.x, b.p.y, b.p.z], [c.p.x, c.p.y, c.p.z])
+        let low = [MOULD_LO.x, MOULD_LO.y, MOULD_LO.z]
+        for k in 0..3u64 {
+            from[k] = hi((lo(pa[k], lo(pb[k], pc[k])) - BAND - low[k]) / PITCH, 0.0).to_u64()
+            to[k] = std.num.min(hi((hi(pa[k], hi(pb[k], pc[k])) + BAND - low[k]) / PITCH + 1.0, 0.0).to_u64(), MOULD_N[k])
+        }
+        let mid = a.p.add(b.p).add(c.p).mul(1.0 / 3.0)
+        let reach = hi(a.p.sub(mid).length(), hi(b.p.sub(mid).length(), c.p.sub(mid).length()))
+        for y in from[1]..to[1] { for z in from[2]..to[2] {
+            let (dy, dz) = (MOULD_LO.y + y.to_f32() * PITCH - mid.y, MOULD_LO.z + z.to_f32() * PITCH - mid.z)
+            let span = (BAND + reach) * (BAND + reach) - dy * dy - dz * dz
+            if span <= 0.0 { continue }
+            let (at, wide) = ((mid.x - MOULD_LO.x) / PITCH, std.f32.sqrt(span) / PITCH)
+            for x in std.num.max(from[0], hi(at - wide, 0.0).to_u64())..std.num.min(to[0], hi(at + wide + 1.0, 0.0).to_u64()) {
+            let p = MOULD_LO.add(v(x.to_f32(), y.to_f32(), z.to_f32()).mul(PITCH))
+            let i = (y * nz + z) * nx + x
+            // Most are too far off to be the nearest, which is quicker to see than how far.
+            let most = lo(far[i], BAND) + reach
+            let away = p.sub(mid)
+            if away.dot(away) >= most * most { continue }
+            let (u, w) = nearest_on(p, a.p, b.p, c.p)
+            let q = a.p.mul(1.0 - u - w).add(b.p.mul(u)).add(c.p.mul(w))
+            let d = p.sub(q)
+            if d.length() < far[i] {
+                far[i] = d.length()
+                side[i] = if d.dot(a.n.mul(1.0 - u - w).add(b.n.mul(u)).add(c.n.mul(w))) < 0.0 { -1.0 } else { 1.0 }
+            }
+        } } }
+    }
+    // Beyond the band a place is on the side of its nearest neighbour toward the back of the row.
+    for y in 0..ny { for z in 0..nz {
+        let last: f32 = 1.0
+        for x in 0..nx {
+            let i = (y * nz + z) * nx + x
+            if far[i] < BAND { last = side[i] } else { side[i] = last }
+            far[i] = lo(far[i], BAND) * side[i]
+        }
+    } }
+    Mould { far: move far }
+}
+/// The weights of the second and third corner at the place on a triangle that is nearest to `p`.
+priv fn nearest_on(p: scene.V3, a: scene.V3, b: scene.V3, c: scene.V3) -> (f32, f32) {
+    let (ab_, ac, ap) = (b.sub(a), c.sub(a), p.sub(a))
+    let (d1, d2) = (ab_.dot(ap), ac.dot(ap))
+    if d1 <= 0.0 && d2 <= 0.0 { return (0.0, 0.0) }
+    let bp = p.sub(b)
+    let (d3, d4) = (ab_.dot(bp), ac.dot(bp))
+    if d3 >= 0.0 && d4 <= d3 { return (1.0, 0.0) }
+    let vc = d1 * d4 - d3 * d2
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 { return (d1 / hi(d1 - d3, 1.0e-12), 0.0) }
+    let cp = p.sub(c)
+    let (d5, d6) = (ab_.dot(cp), ac.dot(cp))
+    if d6 >= 0.0 && d5 <= d6 { return (0.0, 1.0) }
+    let vb = d5 * d2 - d1 * d6
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 { return (0.0, d2 / hi(d2 - d6, 1.0e-12)) }
+    let va = d3 * d6 - d5 * d4
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        let w = (d4 - d3) / hi(d4 - d3 + d5 - d6, 1.0e-12)
+        return (1.0 - w, w)
+    }
+    let sum = hi(va + vb + vc, 1.0e-20)
+    (vb / sum, vc / sum)
+}
+
+pub fn Mould.at(m: Mould, p: scene.V3) -> f32 {
+    let q = p.sub(MOULD_LO).mul(1.0 / PITCH)
+    if q.x < 0.0 || q.y < 0.0 || q.z < 0.0 { return BAND }
+    let (x, y, z) = (q.x.to_u64(), q.y.to_u64(), q.z.to_u64())
+    if x + 1 >= MOULD_N[0] || y + 1 >= MOULD_N[1] || z + 1 >= MOULD_N[2] { return BAND }
+    let (fx, fy, fz) = (q.x - x.to_f32(), q.y - y.to_f32(), q.z - z.to_f32())
+    let row: [f32; 4] = [0.0; 4]
+    for n in 0..4u64 {
+        let i = ((y + n / 2) * MOULD_N[2] + z + n % 2) * MOULD_N[0] + x
+        row[n] = mix(m.far[i], m.far[i + 1], fx)
+    }
+    mix(mix(row[0], row[1], fz), mix(row[2], row[3], fz), fy)
+}
+
+/// Counts the places of a scalp and forehead that the mould has wrong, of how many, and its worst miss there.
+priv fn misplaced(b: Bust) -> (u64, u64, f32) {
+    let (wrong, seen, worst) = (0u64, 0u64, 0.0f32)
+    for s in b.skin.spot {
+        // Lower down the mouth, the nostrils, the eyes and the ears have hollows close behind the skin.
+        if s.p.y < 0.025 { continue }
+        seen += 1
+        worst = hi(worst, ab(b.mould.at(s.p)))
+        if b.mould.at(s.p.add(s.n.mul(0.010))) < 0.0 || b.mould.at(s.p.sub(s.n.mul(0.010))) > 0.0 { wrong += 1 }
+    }
+    (wrong, seen, worst)
+}
+test "Wei Shan's mould has air before the scalp and flesh behind it" {
+    provide { std.sys.Host } {
+        let (wrong, seen, worst) = misplaced(bust(0)?)
+        assert wrong == 0 && seen > 1000 && worst < 0.003
+    }
+}
+test "Bao Tie's mould has air before the scalp and flesh behind it" {
+    provide { std.sys.Host } {
+        let (wrong, seen, worst) = misplaced(bust(2)?)
+        assert wrong == 0 && seen > 1000 && worst < 0.003
+    }
+}
+test "Shen Yu's mould has air before the scalp and flesh behind it" {
+    provide { std.sys.Host } {
+        let (wrong, seen, worst) = misplaced(bust(3)?)
+        assert wrong == 0 && seen > 1000 && worst < 0.003
+    }
+}
+test "Luo Qing's mould has air before the scalp and flesh behind it" {
+    provide { std.sys.Host } {
+        let (wrong, seen, worst) = misplaced(bust(1)?)
+        assert wrong == 0 && seen > 1000 && worst < 0.003
+    }
+}
+test "Han Lian's mould has air before the scalp and flesh behind it" {
+    provide { std.sys.Host } {
+        let (wrong, seen, worst) = misplaced(bust(4)?)
+        assert wrong == 0 && seen > 1000 && worst < 0.003
+    }
+}
+test "Gu Moran's mould has air before the scalp and flesh behind it" {
+    provide { std.sys.Host } {
+        let (wrong, seen, worst) = misplaced(bust(5)?)
+        assert wrong == 0 && seen > 1000 && worst < 0.003
+    }
+}

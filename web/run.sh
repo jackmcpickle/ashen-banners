@@ -1,13 +1,9 @@
 #!/bin/sh
-# run.sh: serves the scene on localhost:8127. run.sh build: makes the static site in web/dist instead.
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build
-# Reuse the portrait until a sculpture, rig or bake setting changes.
-if [ ! -s build/wei-portrait.abm ] || [ -n "$(find tools/sculpt scene tools/wei_motion.blood -name '*.blood' -newer build/wei-portrait.abm -print -quit)" ]; then
-    BLOOD_THREADS="${BLOOD_THREADS:-4}" mise x -- blood run --release tools.sculpt.wei.main -- portrait build/wei-fine.abm
-    mv build/wei-fine.abm build/wei-portrait.abm
-fi
+# Each champion is sculpted again only when their own files change. Two at a time leave the Mac usable.
+printf '%s\n' 0 1 2 3 4 5 | xargs -P 2 -n 1 sh web/bake.sh
 mise x -- blood run --release tools.ford.main
 cd web
 # Prefer the toolchain that rustup installed the wasm target into.
