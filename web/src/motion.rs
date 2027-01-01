@@ -61,6 +61,26 @@ impl Motion {
         }
         palette
     }
+    /// Settle back into the first idle pose before the six-second loop repeats.
+    pub fn jungle_pose(&self, seconds: f32) -> [f32; BONES * 16] {
+        let t = crate::spells::smooth(self.duration() - 0.65, self.duration() - self.dt, seconds);
+        if t == 0. {
+            return self.sample(seconds);
+        }
+        let mut pose = [0.; BONES * 16];
+        for (bone, out) in pose.as_chunks_mut::<16>().0.iter_mut().enumerate() {
+            let (scale, rotation, position) =
+                self.bone(seconds, bone).to_scale_rotation_translation();
+            let first = &self.frames[0][bone];
+            *out = Mat4::from_scale_rotation_translation(
+                scale.lerp(first.scale, t),
+                rotation.slerp(first.rotation, t),
+                position.lerp(first.position, t),
+            )
+            .to_cols_array();
+        }
+        pose
+    }
     /// How a bone has moved from the first pose at a second of the loop.
     pub fn bone(&self, seconds: f32, bone: usize) -> Mat4 {
         let phase = seconds / self.dt;

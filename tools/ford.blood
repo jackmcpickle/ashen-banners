@@ -1,11 +1,12 @@
-/// The ford stream starts with six loops of 60-bone poses, one per champion, and four
-/// places for each that spells hang on, then a series of draws.
+/// The ford stream starts with 60-bone loops for six champions and five jungle inhabitants, and four
+/// places for each champion that spells hang on, then a series of draws.
 /// Each draw has a material, two counts, 14 floats per vertex, optional weights and u32 indices.
 /// The last float is the gloss, and past 1 how brightly it glows as well.
+/// Materials 16 to 20 use the compact 32-byte scene.Point layout instead.
 /// Materials 0 to 5 are the champions, 6 to 9 the kit, and 10 to 15 the champions' loose hair, which has a
 /// count of strands, how many of them make one hair, and then 64 bytes for each: see `strand`.
 namespace tools.ford
-// The champions carry live weights. Keep the four bone numbers and influences
+// Champions and jungle inhabitants carry live weights. Keep the four bone numbers and influences
 // packed as bytes. The rest of the kit stays in world space.
 priv fn weights(mut out: Vec<u8>, v: scene.Point) {
     for b in v.bones { out.push(b) }
@@ -219,6 +220,7 @@ priv fn combed(mut out: Vec<u8>, from: u64, l: scene.Level, id: u64, locks: [too
 pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out: Vec<u8> = []
     for id in 0..6u64 { animation(mut out, id) }
+    for id in 0..scene.BEASTS { jungle_motion(mut out, id) }
     for id in 0..6u64 {
         for (bone, at) in anchors(id) {
             out.push_u32_le(bone.to_u32())
@@ -238,6 +240,7 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         fibres(mut out, a.levels[0], id, locks, head)
         long_hairs(mut out, id, locks, head)
     }
+    jungle_meshes(mut out)?
     for k in [scene.K_ROAD, scene.K_BRIDGE, scene.K_WALLS, scene.K_PAVILION, scene.K_PENNANT] {
         let l = kit(k)
         if k == scene.K_ROAD { emit(mut out, l, scene.Mat.id(), 6, false, PLAIN) }

@@ -140,7 +140,7 @@ pub fn wolf_ready(luck: f32, time: f32) -> WolfPose {
     let look = std.f32.sin(time * 0.55 + luck * 23.0)
     let low = 0.05 + 0.05 * luck
     let p = WolfPose {
-        at: v3(-0.02, 0.0 - low + 0.006 * b, 0.02 * look), pitch: -0.05 - 0.05 * luck, arch: 0.05, bend: 0.08 * look, neck: -0.12 + 0.015 * b, turn: 0.38 * look, nod: 0.16, gape: 0.07 + 0.03 * b
+        at: v3(-0.02, 0.0 - low + 0.006 * b, 0.02 * look), pitch: -0.05 - 0.05 * luck, arch: 0.05, bend: 0.08 * look, neck: -0.12 + 0.015 * b, turn: 0.38 * look, nod: 0.16, gape: 0.025 + 0.012 * b
         tail: -0.05 + 0.06 * b, wag: 0.14 * std.f32.sin(time * 1.4 + luck * 17.0)
     }
     p.paws[0].x = 0.10 - 0.16 * luck

@@ -1,0 +1,59 @@
+/// The five jungle inhabitants take turns at the centre of the bridge.
+/// Sample the same rigs and transitions as a match, at 30 poses per second.
+/// The browser interpolates them at its own frame rate.
+namespace tools.ford
+
+const JUNGLE: u32 = 16
+
+fn jungle_motion(mut out: Vec<u8>, id: u64) {
+    let size = scene.beast_scale(id)
+    let base = scene.Mat.at(scene.v3(0.0, scene.bridge_rise(0.0) + 0.045, 0.0)).rot_y(sim.PI).scale(size, size, size)
+    let sequence = jungle_drill(id)
+    out.push_u32_le(sequence.len().to_u32())
+    out.push_u32_le((sim.DT * 2.0).to_bits())
+    for bones in sequence { poses(mut out, base, bones) }
+}
+
+/// The sculptor tests visibility in the same drill the browser plays.
+pub fn jungle_drill(id: u64) -> Vec<[scene.Mat; 60]> {
+    let frames: Vec<[scene.Mat; 60]> = []
+    let kind = [sim.Kind.Wolf, .Bandit, .Clay, .Sleeper, .Serpent][id]
+    let u = sim.Unit { kind, gen: 0 }
+    // Start on the bridge after the bosses have emerged from their lairs.
+    let mark = scene.TroopMark { gen: u.gen, age: 20.0, since: 1.0 }
+    let track = scene.SerpentTrack {}
+    for frame in 0..tools.warden.FRAMES {
+        let t = frame.to_f32() * sim.DT
+        let heavy = id == scene.BEAST_SLEEPER || id == scene.BEAST_SERPENT
+        let duration: f32 = if heavy { 1.9 } else if id == scene.BEAST_CLAY { 1.6 } else { 1.1 }
+        let start: f32 = if !heavy && t >= 3.4 { 3.4 } else { 1.0 }
+        let strike = t >= start && t < start + duration
+        u.act = if !strike { sim.Act.Idle } else if heavy { sim.Act.Heavy } else { sim.Act.Light }
+        u.act_dur = if strike { duration } else { 0.0 }
+        u.act_t = if strike { t - start } else if t < start { t + 1.0 } else { t - start - duration }
+        track.step(u)
+        mark.step(u, sim.DT)
+        if frame % 2 == 0 {
+            frames.push(scene.beast_bones(id, mark, track, u, 3, t, 1.0))
+        }
+    }
+    move frames
+}
+
+fn jungle_meshes(mut out: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    for id in 0..scene.BEASTS {
+        let a = scene.Asset.parse(std.sys.Fs.read("build/jungle-$id.abm")?)?
+        let mesh = a.levels[0]
+        for x in [JUNGLE + id.to_u32(), mesh.verts.len().to_u32(), mesh.idx.len().to_u32()] { out.push_u32_le(x) }
+        // Keep the native packed attributes. WebGL can normalise them at vertex fetch.
+        for v in mesh.verts {
+            for x in [v.x, v.y, v.z] { out.push_u32_le(x.to_bits()) }
+            for n in v.normal { out.push((n.to_i32() & 255).to_u8()) }
+            for b in v.color { out.push(b) }
+            for b in v.surface { out.push(b) }
+            weights(mut out, v)
+        }
+        for i in mesh.idx { out.push_u32_le(i) }
+        for pic in a.maps { blocks(mut out, pic.w, pic.blocks) }
+    }
+}

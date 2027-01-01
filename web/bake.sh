@@ -12,7 +12,7 @@ of_theirs() {
         case "$(basename "$f")" in
             "$name"* | portraits.blood) echo "$f" ;;
             luo*) if [ "$name" = han ]; then echo "$f"; fi ;;
-            wei* | bao* | shen* | han* | gu* | troop* | beast* | wolf* | serpent* | sleeper* | bandit* | temple* | pass* | ford* | *_tests*) ;;
+            wei* | bao* | shen* | han* | gu* | troop* | beast* | wolf* | clay* | serpent* | sleeper* | bandit* | temple* | pass* | ford* | *_tests*) ;;
             *) echo "$f" ;;
         esac
     done
