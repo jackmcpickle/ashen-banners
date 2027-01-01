@@ -24,6 +24,8 @@ fn exported_champions_fit_the_view_bounds_throughout_the_drill() {
     let file = std::fs::read("../build/ford.bin").unwrap();
     let mut data = &file[..];
     let motions: [Motion; 6] = std::array::from_fn(|_| Motion::read(&mut data));
+    let beasts: [Motion; crate::camera::BEASTS.len()] =
+        std::array::from_fn(|_| Motion::read(&mut data));
     let mut spells = Spells::default();
     for (id, motion) in motions.iter().enumerate() {
         let anchors = std::array::from_fn::<_, 4, _>(|_| {
@@ -122,6 +124,49 @@ fn exported_champions_fit_the_view_bounds_throughout_the_drill() {
         }
         println!("champion {id}, {total} vertices and hair lengths, body and hair reach {reach:?}");
         assert!(reach[0] <= BODY_RADIUS[id] && reach[1] <= HAIR_RADIUS[id]);
+    }
+    for (id, motion) in beasts.iter().enumerate() {
+        assert_eq!(word(&mut data), 16 + id);
+        assert!((motion.duration() - motions[0].duration()).abs() < 0.001);
+        let count = word(&mut data);
+        let indices = word(&mut data);
+        assert!(count > 0 && indices > 0 && indices.is_multiple_of(3));
+        let verts = data.split_off(..count * 64).unwrap();
+        let rest = motion.jungle_pose(0.);
+        let end = motion.jungle_pose(motion.duration() - 0.001);
+        assert!(rest.iter().zip(end).all(|(a, b)| (a - b).abs() < 1e-4));
+        let mut bottom = f32::INFINITY;
+        let mut top = f32::NEG_INFINITY;
+        for v in verts.chunks_exact(64) {
+            assert!(v[56..60].iter().all(|&bone| bone < 60));
+            assert_eq!(v[60..].iter().map(|&b| b as u32).sum::<u32>(), 255);
+            assert!((0..56).step_by(4).all(|i| scalar(v, i).is_finite()));
+            let p = Vec3::new(scalar(v, 0), scalar(v, 4), scalar(v, 8));
+            let mut y = 0.;
+            for i in 0..4 {
+                let bone = Mat4::from_cols_slice(&rest[v[56 + i] as usize * 16..]);
+                y += bone.transform_point3(p).y * (v[60 + i] as f32 / 255.);
+            }
+            bottom = bottom.min(y);
+            top = top.max(y);
+        }
+        // The deck is at 1.065 m. Boss emergence must have finished by frame zero.
+        println!("creature {id} spans {bottom} to {top}");
+        assert!((0.75..1.3).contains(&bottom) && top > [2., 2.5, 3., 5., 4.][id]);
+        for frame in 0..360 {
+            let pose = motion.jungle_pose(frame as f32 / 60.);
+            assert!(pose.iter().all(|v| v.is_finite()));
+        }
+        assert_ne!(motion.sample(0.), motion.sample(1.65));
+        for _ in 0..indices {
+            assert!(word(&mut data) < count);
+        }
+        for _ in 0..2 {
+            let side = word(&mut data);
+            let bytes = word(&mut data);
+            assert!(side.is_power_of_two() && bytes > 0);
+            data = &data[bytes..];
+        }
     }
     let mut triangles = [0usize; 4];
     while !data.is_empty() {

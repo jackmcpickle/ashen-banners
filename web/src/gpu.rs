@@ -3,6 +3,7 @@ use glam::{Mat4, Vec3};
 use glow::*;
 /// Materials 0 to 5 are the champions and this many more is their loose hair.
 const FIBRES: i32 = 10;
+const JUNGLE: i32 = 16;
 pub const HEROES: usize = 6;
 const HEAD: usize = 4;
 /// The scenery is exported in world space. Enclose each draw once when it
@@ -32,7 +33,7 @@ pub struct Draw {
 impl Draw {
     /// Which champion this belongs to.
     fn hero(&self) -> Option<usize> {
-        (self.material < 6 || self.material >= FIBRES).then_some((self.material % FIBRES) as usize)
+        (self.material < 6 || self.strands > 0).then_some((self.material % FIBRES) as usize)
     }
 }
 pub enum Pass {
@@ -44,6 +45,7 @@ pub enum Pass {
     Hair(Vec3, Mat4),
 }
 pub struct Stage {
+    pub jungle: Option<usize>,
     pub motion: Vec<crate::motion::Motion>,
     /// The bones of each champion at the moment shown.
     pub poses: Vec<[f32; 960]>,
@@ -160,7 +162,7 @@ impl Stage {
     pub fn load(g: &Context) -> Self {
         unsafe {
             let mut data = &include_bytes!("../../build/ford.bin")[..];
-            let motion: Vec<_> = (0..HEROES)
+            let motion: Vec<_> = (0..HEROES + crate::camera::BEASTS.len())
                 .map(|_| crate::motion::Motion::read(&mut data))
                 .collect();
             let anchors = (0..HEROES)
@@ -178,7 +180,11 @@ impl Stage {
             while !data.is_empty() {
                 let material = word(&mut data);
                 let vertices = word(&mut data);
-                let stride = if material < 6 { 64 } else { 56 };
+                let stride = if !(6..JUNGLE).contains(&material) {
+                    64
+                } else {
+                    56
+                };
                 let count = word(&mut data);
                 let scenery = (6..FIBRES)
                     .contains(&material)
@@ -186,7 +192,7 @@ impl Stage {
                 if material == 5 {
                     lamp = glowing_middle(&data[..(vertices * stride) as usize], stride as usize);
                 }
-                if material >= FIBRES {
+                if (FIBRES..JUNGLE).contains(&material) {
                     draws.push(hair(g, &mut data, material, vertices, count));
                     continue;
                 }
@@ -228,7 +234,7 @@ impl Stage {
                     strands: 0,
                     lengths: 1,
                 });
-                if material < 6 {
+                if stride == 64 {
                     for _ in 0..if material == 5 { 4 } else { 1 } {
                         maps.push(map(g, &mut data, false));
                         maps.push(map(g, &mut data, true));
@@ -241,6 +247,7 @@ impl Stage {
             draws.sort_by_key(|draw| draw.material.min(FIBRES));
             let poses = motion.iter().map(|m| m.sample(0.)).collect();
             Self {
+                jungle: None,
                 maps,
                 draws,
                 motion,
@@ -258,6 +265,10 @@ impl Stage {
         eye: Vec3,
         focus: Option<usize>,
     ) -> [Light; HEROES] {
+        if self.jungle.is_some() {
+            spells.corners.clear();
+            return [(Vec3::ZERO, Vec3::ZERO); HEROES];
+        }
         let places = std::array::from_fn::<_, HEROES, _>(|id| {
             move |t: f32| {
                 self.anchors[id]
@@ -301,7 +312,20 @@ impl Stage {
     /// The middle of Gu Moran's lantern.
     pub fn lamp(&self) -> Vec3 {
         const LANTERN: usize = 53;
+        if self.jungle.is_some() {
+            return Vec3::splat(-100.);
+        }
         self.carried(5, LANTERN, self.lamp)
+    }
+    pub fn beast_face(&self, id: usize) -> Vec3 {
+        let (bone, x, y) = [
+            (4, 0.98, 0.82),
+            (4, 0.11, 1.76),
+            (4, 0.15, 1.85),
+            (4, 0.14, 1.81),
+            (26, 19.26, 0.19),
+        ][id];
+        self.carried(HEROES + id, bone, Vec3::new(x, y, 0.))
     }
     pub fn render(&self, g: &Context, p: Program, pass: Pass) {
         unsafe {
@@ -310,12 +334,24 @@ impl Stage {
             let thick = g.get_uniform_location(p, "thick");
             let mut previous = None;
             for d in &self.draws {
+                let beast = (d.material >= JUNGLE).then(|| (d.material - JUNGLE) as usize);
+                if beast.is_some() && beast != self.jungle
+                    || self.jungle.is_some() && d.hero().is_some()
+                {
+                    continue;
+                }
                 if match pass {
-                    Pass::Static => d.hero().is_some(),
+                    Pass::Static => d.scenery.is_none(),
                     Pass::Reflection(vp) => d
                         .scenery
                         .is_none_or(|(at, r)| !crate::camera::in_view(vp, at, r)),
-                    Pass::Moving(id) => d.material != id as i32,
+                    Pass::Moving(id) => {
+                        if self.jungle.is_some() {
+                            beast.is_none() || id != 0
+                        } else {
+                            d.material != id as i32
+                        }
+                    }
                     Pass::Lit(vp) => {
                         d.strands > 0
                             || d.scenery
@@ -341,13 +377,13 @@ impl Stage {
                 } {
                     continue;
                 }
-                if let Some(id) = d.hero() {
+                if let Some(id) = beast.map(|i| HEROES + i).or_else(|| d.hero()) {
                     g.uniform_matrix_4_f32_slice(bones.as_ref(), false, &self.poses[id]);
                 }
                 if previous != Some(d.material) {
-                    if d.material < FIBRES && !matches!(pass, Pass::Moving(_)) {
+                    if d.strands == 0 && !matches!(pass, Pass::Moving(_)) {
                         // The kit and the rocks share one stone.
-                        let atlas = d.material.min(8);
+                        let atlas = beast.map_or(d.material.min(8), |i| 9 + i as i32);
                         for i in 0..2 {
                             bind(g, i, self.maps[(atlas * 2 + i as i32) as usize]);
                         }
@@ -355,7 +391,7 @@ impl Stage {
                     g.uniform_1_i32(loc.as_ref(), d.material);
                     previous = Some(d.material);
                 }
-                if d.material >= FIBRES {
+                if d.strands > 0 {
                     g.enable(BLEND);
                     g.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
                     g.depth_mask(false);
@@ -376,7 +412,7 @@ impl Stage {
                 } else {
                     // As in the game, the backs of a champion's surfaces are left out: what is hidden was cut away, so that
                     // some cloth has only its outside left.
-                    let worn = matches!(pass, Pass::Lit(_)) && d.hero().is_some();
+                    let worn = matches!(pass, Pass::Lit(_)) && d.scenery.is_none();
                     if worn {
                         g.enable(CULL_FACE);
                     }
@@ -385,7 +421,7 @@ impl Stage {
                         g.disable(CULL_FACE);
                     }
                 }
-                if d.material >= FIBRES {
+                if d.strands > 0 {
                     g.disable(BLEND);
                     g.depth_mask(true);
                 }

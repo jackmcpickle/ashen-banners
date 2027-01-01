@@ -1,11 +1,11 @@
-/// The ford stream starts with six loops of 60-bone poses, one per champion, and four
-/// places for each that spells hang on, then a series of draws.
+/// The ford stream starts with 60-bone loops for six champions and five jungle inhabitants, and four
+/// places for each champion that spells hang on, then a series of draws.
 /// Each draw has a material, two counts, 14 floats per vertex, optional weights and u32 indices.
 /// The last float is the gloss, and past 1 how brightly it glows as well.
-/// Materials 0 to 5 are the champions, 6 to 9 the kit, and 10 to 15 the champions' loose hair, which has a
+/// Materials 0 to 5 are the champions, 6 to 9 the kit, 16 to 20 the jungle inhabitants, and 10 to 15 the champions' loose hair, which has a
 /// count of strands, how many of them make one hair, and then 64 bytes for each: see `strand`.
 namespace tools.ford
-// The champions carry live weights. Keep the four bone numbers and influences
+// Champions and jungle inhabitants carry live weights. Keep the four bone numbers and influences
 // packed as bytes. The rest of the kit stays in world space.
 priv fn weights(mut out: Vec<u8>, v: scene.Point) {
     for b in v.bones { out.push(b) }
@@ -101,13 +101,14 @@ priv fn surface_normal(l: scene.Level, vertex: u64) -> scene.V3 {
 priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, painted: bool, flag: scene.V3) {
     // The river rocks and distant cliffs are stretched independently along
     // each axis. Transform normals by the inverse transpose of that scale.
+    let skinned = material < 6 || material >= JUNGLE
     let normals = m.scale(1.0 / m.x.dot(m.x), 1.0 / m.y.dot(m.y), 1.0 / m.z.dot(m.z))
     for x in [material, l.verts.len().to_u32(), l.idx.len().to_u32()] { out.push_u32_le(x) }
     for vertex in 0..l.verts.len() {
         let v = l.verts[vertex]
         let pos = scene.v3(v.x, v.y, v.z)
         let normal = scene.v3(v.normal[0].to_f32(), v.normal[1].to_f32(), v.normal[2].to_f32())
-        if material >= 6 && normal.dot(normal) == 0.0 { normal = surface_normal(l, vertex) }
+        if !skinned && normal.dot(normal) == 0.0 { normal = surface_normal(l, vertex) }
         let p = m.point(pos)
         let n = normals.dir(normal)
         let a = v.color
@@ -116,13 +117,11 @@ priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, pain
         let ao = a[3].to_f32() / 255.0
         let u = p.x / 5.0
         let t = p.z / 5.0
-        if material < 6 {
+        if skinned {
             p = pos
             n = normal
-        }
-        if material < 6 {
             let dye = v.surface[1].to_f32() / 255.0
-            let tint = own_dye(material.to_u64())
+            let tint = if material >= JUNGLE { flag } else { own_dye(material.to_u64()) }
             col = scene.v3(1.0, 1.0, 1.0).mul(1.0 - dye).add(tint.mul(dye))
             ao = v.normal[3].to_f32() / 127.0
             u = channel(a[0], a[1])
@@ -139,8 +138,8 @@ priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, pain
         else if material == 8 && v.surface[0] == 8 && (flag.x == PLAIN.x || flag.x == JADE.x) { col = scene.v3(col.x * 0.16, col.y * 0.31, col.z * 0.06) }
         if material == 7 && v.surface[0] == 8 { col = scene.v3(col.x * flag.x, col.y * flag.y, col.z * flag.z) }
         n = n.norm()
-        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0 + (if material < 6 && v.surface[3] > 5 && v.surface[0] != 4 { 1.0 + v.surface[3].to_f32() / 255.0 } else { 0.0 })] { out.push_u32_le(x.to_bits()) }
-        if material < 6 { weights(mut out, v) }
+        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0 + (if skinned && v.surface[3] > 5 && v.surface[0] != 4 { 1.0 + v.surface[3].to_f32() / 255.0 } else { 0.0 })] { out.push_u32_le(x.to_bits()) }
+        if skinned { weights(mut out, v) }
     }
     for i in l.idx { out.push_u32_le(i) }
 }
@@ -219,6 +218,7 @@ priv fn combed(mut out: Vec<u8>, from: u64, l: scene.Level, id: u64, locks: [too
 pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out: Vec<u8> = []
     for id in 0..6u64 { animation(mut out, id) }
+    for id in 0..scene.BEASTS { jungle_motion(mut out, id) }
     for id in 0..6u64 {
         for (bone, at) in anchors(id) {
             out.push_u32_le(bone.to_u32())
@@ -238,6 +238,7 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         fibres(mut out, a.levels[0], id, locks, head)
         long_hairs(mut out, id, locks, head)
     }
+    jungle_meshes(mut out)?
     for k in [scene.K_ROAD, scene.K_BRIDGE, scene.K_WALLS, scene.K_PAVILION, scene.K_PENNANT] {
         let l = kit(k)
         if k == scene.K_ROAD { emit(mut out, l, scene.Mat.id(), 6, false, PLAIN) }

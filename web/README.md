@@ -1,6 +1,6 @@
 # Jade Ford in first person
 
-A walkable study of the six champions at Jade Ford. The camera stays on the bridge. Combat, the other lanes and the match simulation belong to the native game.
+A walkable study of the six champions and five jungle creatures at Jade Ford. The camera stays on the bridge. Combat, the other lanes and the match simulation belong to the native game.
 
 From the repository root, after the normal Blood setup, install Rust via rustup and run
 
@@ -9,11 +9,13 @@ rustup target add wasm32-unknown-unknown
 sh web/run.sh
 ```
 
-Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 190 MB. Run `mise run web` for a static build in web/dist. Merging to main publishes it on [GitHub Pages](https://jackmcpickle.github.io/ashen-banners/ford/).
+Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 195 MB. Run `mise run web` for a static build in web/dist. Merging to main publishes it on [GitHub Pages](https://jackmcpickle.github.io/ashen-banners/ford/).
 
 The first launch sculpts all six champions for the close camera. That takes four to eight minutes each, two at a time. After that a champion is sculpted again only when their own files change: see `bake.sh`. BLOOD_THREADS sets the cores for each, three unless you say otherwise.
 
 Choose Jade Court or Cinder Host to start at opposite ends of the bridge. Press T to return to the title. The links #jade and #cinder open the two title screens directly. Their backgrounds are WebP conversions of the supplied Twilight Temple and Sunset Siege at Iron Pass artwork.
+
+Choose **Jungle Bestiary** or press J to study one creature at a time on the bridge. Click a name or press J again to cycle. Keys 1 to 7 and 0 return to the champion scene. Direct links work for [wolf](http://localhost:8127/#wolf), [bandit](http://localhost:8127/#bandit), [clay guardian](http://localhost:8127/#clay), [Sleeper](http://localhost:8127/#sleeper) and [serpent](http://localhost:8127/#serpent). Add `-face` for a portrait or `@2.05` to pause at a specific second. Use H to reveal the controls on a direct link. [Art prompts](../docs/jungle-art.md) describe the next reference pass.
 
 The Blood exporter also writes build/bank.r8, a 640 × 640 distance map of the rocks crossing the river surface. The water shader uses it for shallows and moving foam.
 
@@ -24,7 +26,7 @@ Click for mouse look and press Escape to release it. Arrow keys also turn the ca
 | 1 to 6 | Wei, Luo, Bao, Shen, Han, Gu |
 | 7 | Down the bridge |
 | 0 | [Upstream from the rail](http://localhost:8127/#river) |
-| 8 | The face of the champion last looked at, followed until you move |
+| 8 | The face of the current champion or creature, followed until you move |
 | 9 | Their whole figure, from the side |
 | Space | Stops and starts everyone while you walk round them |
 

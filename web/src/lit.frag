@@ -283,7 +283,7 @@ void main(){
             stoneRough=-.28*wet;
         }
     }
-    if(material<7){
+    if(material<7 || material>=16){
         base*=texture(paint,uv).rgb;
         N=mapped(N);
     }
@@ -298,11 +298,12 @@ void main(){
         rough+=visible*grain*(.09+metal*.10);
         base*=1.+visible*grain*(.08+.08*metal);
     }
-    int hero=material%10;
+    int hero=min(material%10,5);
+    bool strand=material>=10 && material<16;
     vec3 q=(rest-HEAD[hero].xyz)/HEAD[hero].w;
     float footprint=max(length(dFdx(rest)),length(dFdy(rest)));
     bool iris=material<6 && skin>.5 && coat.z>.88;
-    bool hair=material>=10 || (material<6 && abs(coat.y-14.)<.4);
+    bool hair=strand || (material<6 && abs(coat.y-14.)<.4);
     if(material<6){
         if(skin>.5 && !iris) complexion(hero,q,footprint,base,N,rough);
         if(metal>.5) forged(footprint,base,N,rough);
@@ -383,10 +384,10 @@ void main(){
     }else{
         // A strand reflects in a cone around its axis: a clear sheen off its surface, shifted toward the root, and
         // a broader one that has been through it and taken its colour.
-        vec3 T=material>=10?rest:tint-N*dot(tint,N);
+        vec3 T=strand?rest:tint-N*dot(tint,N);
         T/=max(length(T),1e-6);
         float variation=material<6 ? locks(q,footprint) : 0.;
-        float jitter=material>=10?.09*(fract(base.r*3571.+base.g*911.)-.5):.10*variation;
+        float jitter=strand?.09*(fract(base.r*3571.+base.g*911.)-.5):.10*variation;
         vec3 deep=sqrt(max(base,0.))*.55+base;
         float far=1.-ao;
         vec3 sheen=vec3(0.);
@@ -406,8 +407,8 @@ void main(){
         color=base*(ambient+direct*(.10+.20*nl)+bounceLight)*ao;
         color*=max(.2,1.+variation*1.2);
         // Where the solid shows between the long hairs it shines less than they do, or it would look like bark.
-        color+=sheen*(1.-.85*far)*(material>=10?1.:.62*max(.25,.62+variation*.7));
-        color+=vec3(.030,.034,.052)*rim*ao*(material>=10?1.:.5);
+        color+=sheen*(1.-.85*far)*(strand?1.:.62*max(.25,.62+variation*.7));
+        color+=vec3(.030,.034,.052)*rim*ao*(strand?1.:.5);
     }
     // The lantern burns, and lights whatever is near it.
     float flame=.90+.07*sin(time*11.3)+.05*sin(time*17.9+1.);
@@ -420,6 +421,19 @@ void main(){
         float d2=dot(to,to);
         if(d2>12.) continue;
         color+=diffuse*spellGlow[i]*ao*1.7*(.22+.78*max(0.,dot(N,to)/sqrt(d2+1e-4)))/(d2+.16)*smoothstep(12.,4.,d2);
+    }
+    if(material>=16) color+=glow*base*2.;
+    // The irises are smaller than the painted atlas can resolve at bridge distance.
+    if((material==16 || material==20) && glow>.05){
+        bool wolf=material==16;
+        vec3 centre=wolf?vec3(.9773,.866,.06615):vec3(19.26,.193,.225);
+        vec3 eyeLocal=(vec3(rest.xy,abs(rest.z))-centre)/(wolf?.01449:.082);
+        vec2 irisUV=vec2(dot(eyeLocal.xz,vec2(-.55,.835)),eyeLocal.y);
+        float radius=length(irisUV);
+        float pupil=length(irisUV*(wolf?vec2(1.):vec2(2.5,.64)));
+        vec3 amber=mix(vec3(.30,.048,.006),vec3(1.38,.52,.046),smoothstep(.15,.65,radius));
+        color=mix(vec3(.012,.008,.004),amber,smoothstep(.30,.42,pupil))*(1.-.78*smoothstep(.72,1.,radius));
+        color+=vec3(2.,1.85,1.63)*(1.-smoothstep(.035,.155,length(irisUV-vec2(.12,.23))));
     }
     if(material==5) color+=glow*base*vec3(9.,5.2,2.6)*flame;
     if(material==8 && abs(coat.y-13.)<.4){
@@ -442,7 +456,7 @@ void main(){
         mist+=.54*vapour*(1.-mist);
         air=mix(air,vec3(.74,.88,1.03),vapour*.72);
     }
-    float coverage=material>=10?.9*coat.z*(1.-uv.x*uv.x)*(1.-.75*uv.y*uv.y):1.;
+    float coverage=strand?.9*coat.z*(1.-uv.x*uv.x)*(1.-.75*uv.y*uv.y):1.;
     color=mix(color,air,mist);
     // A pixel at a mesh's rim can fall outside its triangle. The lens would spread a bad one.
     if(any(isnan(color))||any(isinf(color))) color=air*.3;

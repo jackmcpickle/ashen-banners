@@ -1,4 +1,4 @@
-use crate::camera::Camera;
+use crate::camera::{BEASTS, Camera};
 use crate::gpu;
 use glam::{Mat4, Vec3};
 use glow::{Context, HasContext};
@@ -155,6 +155,20 @@ pub fn start() {
             .class_list()
             .add_1("hidden");
     }
+    if let Some(id) = BEASTS
+        .iter()
+        .position(|n| Some(*n) == name.strip_prefix('#'))
+    {
+        input.borrow_mut().jungle = Some(id);
+        wanted = Some(close.unwrap_or(View::Full));
+        menu.set(false);
+        title.set_attribute("hidden", "").unwrap();
+        doc.get_element_by_id("help")
+            .unwrap()
+            .class_list()
+            .add_1("hidden")
+            .unwrap();
+    }
     let wanted = Rc::new(std::cell::Cell::new(wanted));
     enter.remove_attribute("disabled").unwrap();
     enter.set_text_content(Some("Enter Jade Ford"));
@@ -183,6 +197,26 @@ pub fn start() {
             .unwrap();
         begin.forget();
     }
+    {
+        let (menu, input, title, wanted) =
+            (menu.clone(), input.clone(), title.clone(), wanted.clone());
+        let jungle = doc.get_element_by_id("jungle").unwrap();
+        let guide = doc.get_element_by_id("help").unwrap();
+        jungle.remove_attribute("disabled").unwrap();
+        let show = Closure::<dyn Fn()>::new(move || {
+            let mut cam = input.borrow_mut();
+            *cam = Camera::default();
+            cam.jungle = Some(0);
+            wanted.set(Some(View::Full));
+            title.set_attribute("hidden", "").unwrap();
+            guide.class_list().remove_1("hidden").unwrap();
+            menu.set(false);
+        });
+        jungle
+            .add_event_listener_with_callback("click", show.as_ref().unchecked_ref())
+            .unwrap();
+        show.forget();
+    }
     for name in ["keydown", "keyup"] {
         let (menu, title, doc) = (menu.clone(), title.clone(), doc.clone());
         let input = input.clone();
@@ -209,11 +243,16 @@ pub fn start() {
                 return;
             }
             if key == "Space" {
+                e.prevent_default();
                 cam.paused = !cam.paused;
             }
             if key == "Digit0" {
                 wanted.set(None);
                 cam.focus(7);
+            }
+            if key == "KeyJ" {
+                cam.jungle = Some(cam.jungle.map_or(0, |i| (i + 1) % BEASTS.len()));
+                wanted.set(Some(View::Full));
             }
             if key == "KeyH" {
                 let _ = help.class_list().toggle("hidden");
@@ -241,6 +280,21 @@ pub fn start() {
             .unwrap();
         cb.forget();
     }
+    let roster = doc.get_element_by_id("roster").unwrap();
+    let mut buttons = Vec::new();
+    for (id, key) in BEASTS.iter().enumerate() {
+        let button = doc.get_element_by_id(key).unwrap();
+        let (input, wanted) = (input.clone(), wanted.clone());
+        let pick = Closure::<dyn Fn()>::new(move || {
+            input.borrow_mut().jungle = Some(id);
+            wanted.set(Some(View::Full));
+        });
+        button
+            .add_event_listener_with_callback("click", pick.as_ref().unchecked_ref())
+            .unwrap();
+        pick.forget();
+        buttons.push(button);
+    }
     let reset = input.clone();
     let blur = Closure::<dyn Fn()>::new(move || reset.borrow_mut().keys.clear());
     win.add_event_listener_with_callback("blur", blur.as_ref().unchecked_ref())
@@ -254,6 +308,7 @@ pub fn start() {
     });
     canvas.set_onclick(Some(click.as_ref().unchecked_ref()));
     click.forget();
+    let heading = doc.query_selector("#help strong").unwrap().unwrap();
     let mouse = input.clone();
     let following = wanted.clone();
     let motion = Closure::<dyn Fn(MouseEvent)>::new(move |e: MouseEvent| {
@@ -266,7 +321,7 @@ pub fn start() {
     });
     canvas.set_onmousemove(Some(motion.as_ref().unchecked_ref()));
     motion.forget();
-    status.set_text_content(Some("Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  0 river  ·  8 face  ·  9 full figure  ·  Space pause  ·  C crouch  ·  G bounce light  ·  H hide  ·  T title  ·  Esc release"));
+    status.set_text_content(Some("J next creature  ·  Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  0 river  ·  8 face  ·  9 full figure  ·  Space pause  ·  C crouch  ·  G bounce light  ·  H hide  ·  T title  ·  Esc release"));
     web_sys::console::info_1(&"Jade Ford is ready".into());
     let mut hdr = None::<Target>;
     let mut prev = 0.;
@@ -276,6 +331,7 @@ pub fn start() {
     let mut seconds = instant.unwrap_or(0.);
     let mut dirty = true;
     // Frames in which something moved.
+    let mut beast_light = Mat4::IDENTITY;
     let mut shown = 0_usize;
     let mut exposure = 1.;
     let frame = Rc::new(RefCell::new(None::<Closure<dyn FnMut(f64)>>));
@@ -293,6 +349,53 @@ pub fn start() {
         let dt = ((ms - prev) as f32 * 0.001).clamp(0., 0.05);
         prev = ms;
         let mut cam = input.borrow_mut();
+        if stage.jungle != cam.jungle {
+            stage.jungle = cam.jungle;
+            if cam.jungle.is_some() {
+                roster.remove_attribute("hidden").unwrap();
+                for (i, b) in buttons.iter().enumerate() {
+                    b.set_attribute(
+                        "aria-pressed",
+                        if Some(i) == cam.jungle {
+                            "true"
+                        } else {
+                            "false"
+                        },
+                    )
+                    .unwrap();
+                }
+            } else {
+                roster.set_attribute("hidden", "").unwrap();
+            }
+            dirty = true;
+            shown = 0;
+            if let Some(id) = cam.jungle {
+                let centre = Vec3::new(0., 1.065 + [0.65, 1., 1.4, 2.75, 2.1][id], 0.);
+                let r = [2.5, 2.7, 3.2, 5.65, 6.][id];
+                let m = Mat4::orthographic_rh_gl(-r, r, -r, r, 0.1, 18.1)
+                    * Mat4::look_at_rh(centre + dir * 9., centre, Vec3::Y);
+                beast_light = m;
+                for p in [lit, hair] {
+                    g.use_program(Some(p));
+                    matrix(&g, p, "movingLight[0]", m);
+                }
+                heading.set_text_content(Some(
+                    [
+                        "Wolf",
+                        "Bandit",
+                        "Clay Guardian",
+                        "The Sleeper",
+                        "River Serpent",
+                    ][id],
+                ));
+            } else {
+                for p in [lit, hair] {
+                    g.use_program(Some(p));
+                    matrix(&g, p, "movingLight[0]", moving_light[0]);
+                }
+                heading.set_text_content(Some("Jade Ford"));
+            }
+        }
         if !cam.paused {
             seconds = (seconds + dt) % stage.motion[0].duration();
             dirty = true;
@@ -300,15 +403,26 @@ pub fn start() {
         // Frame the same pose that will be drawn, including on the first
         // paused frame. A one-frame delay shows up in tight portraits.
         if dirty {
-            for id in 0..HEROES {
-                stage.poses[id] = stage.motion[id].sample(seconds);
+            let active = cam.jungle.map_or(0..HEROES, |i| HEROES + i..HEROES + i + 1);
+            for id in active {
+                stage.poses[id] = if id >= HEROES {
+                    stage.motion[id].jungle_pose(seconds)
+                } else {
+                    stage.motion[id].sample(seconds)
+                };
             }
         }
         // Follow the champion until the visitor walks or looks away.
         if cam.moving() {
             wanted.set(None);
         }
-        if let Some(view) = wanted.get() {
+        if let (Some(id), Some(view)) = (cam.jungle, wanted.get()) {
+            cam.study(
+                id,
+                matches!(view, View::Face).then(|| stage.beast_face(id)),
+                seconds,
+            );
+        } else if let Some(view) = wanted.get() {
             let hero = cam.hero;
             let (target, gap, fov) = match view {
                 View::Face => (stage.face(hero), 0.98, 0.48),
@@ -328,7 +442,11 @@ pub fn start() {
             };
             cam.frame(hero, target, gap, fov);
         }
-        let (eye, look) = cam.step(dt);
+        let (eye, look) = cam.step(if wanted.get().is_some() && stage.jungle.is_some() {
+            0.
+        } else {
+            dt
+        });
         let scale = win
             .device_pixel_ratio()
             .min(1920. / canvas.client_width().max(1) as f64);
@@ -361,6 +479,16 @@ pub fn start() {
             g.use_program(Some(shadow));
             g.uniform_1_f32(g.get_uniform_location(shadow, "beat").as_ref(), seconds);
             for (id, m) in moving_light.iter().enumerate() {
+                if stage.jungle.is_some() {
+                    if id == 0 || shown == 0 {
+                        moving.tile(&g, id as i32, SHADOW);
+                    }
+                    if id == 0 {
+                        matrix(&g, shadow, "vp", beast_light);
+                        stage.render(&g, shadow, Pass::Moving(0));
+                    }
+                    continue;
+                }
                 // Far off, a shadow a few frames old looks the same. Two of those are drawn in each frame at most.
                 let far = eye.distance(stage.crown(id)) > 4.5;
                 if far && !cam.paused && shown > 4 && !(shown + id).is_multiple_of(3) {

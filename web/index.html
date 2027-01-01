@@ -20,7 +20,10 @@ span{color:#f3cc89;letter-spacing:.24em;font-size:11px}
 </style></head>
 <body>
 <canvas id="view"></canvas>
-<aside id="help"><span>ASHEN BANNERS</span><strong>Jade Ford</strong><div id="status"></div></aside>
+<aside id="help"><span>ASHEN BANNERS</span><strong>Jade Ford</strong>
+<nav id="roster" aria-label="Jungle bestiary" hidden>
+  <button id="wolf">Wolf</button><button id="bandit">Bandit</button><button id="clay">Clay Guardian</button><button id="sleeper">The Sleeper</button><button id="serpent">River Serpent</button>
+</nav><div id="status"></div></aside>
 <main id="title">
   <div class="menu">
     <svg viewBox="0 0 240 40" aria-hidden="true">
@@ -33,7 +36,8 @@ span{color:#f3cc89;letter-spacing:.24em;font-size:11px}
       <input id="cinder" type="radio" name="side"><label for="cinder">Cinder Host</label>
     </fieldset>
     <button id="enter" disabled>Preparing Jade Ford</button>
-    <p id="late">Loading the scene (190 MB)…</p>
+    <button id="jungle" disabled>Jungle Bestiary</button>
+    <p id="late">Loading the scene (195 MB)…</p>
   </div>
   <footer><span class="jade">Temple of the Last Bell</span><span class="cinder">Iron Pass</span></footer>
 </main>
