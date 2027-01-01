@@ -1,0 +1,7 @@
+/// `net`: a match between people who are far apart. One `Match` decides, and everyone else plays the same steps after it.
+/// Pure: whoever carries the bytes and keeps the time is somewhere else.
+Package {
+    name: "net"
+    caps: []
+    deps: [Dep { name: "sim" }]
+}

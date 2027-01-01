@@ -1,0 +1,116 @@
+/// What a slow line does to a match: whether an arrow can still be dodged.
+namespace headless
+
+/// Arrows for each number.
+const TRIES: u64 = 24
+
+/// How a player far away is shown the match: as it was told, or ahead of that.
+@derive(Copy, Eq)
+enum View { Told, Ahead }
+
+const ARCHER: u64 = 4
+const MARK: u64 = 1
+
+priv fn stand_at(mut w: sim.World, seat: u64, p: sim.V2, facing: f32) {
+    let i = w.heroes[seat].unit.ix.to_u64()
+    w.units[i].pos = p
+    w.units[i].prev = p
+    w.units[i].facing = facing
+}
+
+/// Han Lian shoots from `far` metres. The other sees the arrow on their screen, takes `react` steps and dashes aside.
+/// Whether it missed them.
+fn dodged(far: f32, react: u64, view: View, weather: net.Weather, wait: u64) -> bool fails { net.Garbled } {
+    let grips: [net.Grip; 6] = [.Person, .Person, .Person, .Person, .Person, .Person]
+    let r = net.Rig.new(net.Deal { seed: 5 + wait, picks: [3, 0, 2, 1, 4, 5], grips })
+    r.join(MARK, weather)
+    let (a, b) = (sim.v2(112.0 - far * 0.5, 112.0), sim.v2(112.0 + far * 0.5, 112.0))
+    stand_at(mut r.m.w, ARCHER, b, sim.PI)
+    stand_at(mut r.m.w, MARK, a, 0.0)
+    for w in [0u64, 1] {
+        if w == 0 { stand_at(mut r.seats[0].guest.w, ARCHER, b, sim.PI) } else { stand_at(mut r.seats[0].guest.shown, ARCHER, b, sim.PI) }
+        if w == 0 { stand_at(mut r.seats[0].guest.w, MARK, a, 0.0) } else { stand_at(mut r.seats[0].guest.shown, MARK, a, 0.0) }
+    }
+    let mark = r.m.w.heroes[MARK].unit.ix.to_u64()
+    let full = r.m.w.units[mark].hp
+    // Long enough to have settled how far to run ahead.
+    let shoot = 150 + wait
+    let saw: Option<u64> = .None
+    for t in 0..shoot + 150 {
+        if t == shoot {
+            let _ = r.m.take(1u8 << ARCHER.to_u8(), net.pack_said(net.Said { seat: ARCHER.to_u8(), at: t.to_u32(), pad: sim.Pad { yaw: sim.PI, skill: sim.QUICK } }))
+        }
+        let g = r.seats[0].guest
+        let there = if view is .Ahead { g.shown.shots.any(|s| s.hero.to_u64() == ARCHER) } else { g.w.shots.any(|s| s.hero.to_u64() == ARCHER) }
+        if there && saw is .None { saw = .Some(t) }
+        let now = saw is .Some(at) && t == at + react
+        // A key to the side and the dash, in the same moment.
+        let pad = sim.Pad { right: if now { 1.0 } else { 0.0 }, dash: now }
+        if view is .Ahead { r.step([pad])? } else {
+            // Without running ahead, a press is for the moment it gets there.
+            r.step([sim.Pad {}])?
+            if now { r.seats[0].up.send(t, net.pack_said(net.Said { seat: MARK.to_u8(), at: (r.m.w.tick + weather.way).to_u32(), pad })) }
+        }
+        if r.m.w.units[mark].hp < full - 1.0 { return false }
+    }
+    true
+}
+
+fn lag() needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Wrong } {
+    std.sys.Stdio.write_out("How many of $TRIES arrows are dodged by someone who takes 250 ms to react, by ping and distance\n")?
+    for view in [View.Told, View.Ahead] {
+        std.sys.Stdio.write_out(if view is .Told { "shown as told\n" } else { "shown ahead\n" })?
+        for ping in [0u64, 50, 100, 150, 200, 300] {
+            let line = "  $ping ms:"
+            for far in [9.0f32, 12.0, 15.0, 18.0, 21.0, 24.0] {
+                let way = (ping * 60 + 1000) / 2000
+                let weather = net.Weather { way, uneven: if ping == 0 { 0 } else { 1 } }
+                let tries: Vec<u64> = []
+                for n in 0..TRIES { tries.push(n) }
+                let got = std.tasks.par_map_dynamic(tries, 1, { n => try dodged(far, 15, view, weather, n) })
+                let n: u64 = 0
+                for g in got { match g { .Ok(yes) => { if yes { n += 1 } }, .Err(_) => fail Wrong { why: "a message made no sense" } } }
+                line.push("  ${far.to_u64()} m $n")
+            }
+            std.sys.Stdio.write_out("$line\n")?
+        }
+    }
+}
+
+/// What it costs: three people who never rest and three bots, for two minutes of a match.
+fn toll() needs { std.sys.Stdio } fails { std.sys.IoError, Wrong } {
+    let r = net.Rig.new(net.Deal { seed: 5, picks: [0, 4, 2, 3, 5, 1], grips: [.Person, .Person, .Bot, .Person, .Bot, .Bot] })
+    for s in [0u64, 1, 3] { r.join(s, net.Weather { way: 5, uneven: 2, lost: 5 }) }
+    let g = sim.Rng.new(4)
+    let (up, said) = (0u64, 0u64)
+    let (serve, guest, worst) = (0u64, 0u64, 0u64)
+    let steps: u64 = 7200
+    for t in 0..steps {
+        let a = std.perf.now_ns()
+        r.m.step()
+        serve += std.perf.now_ns() - a
+        if t % net.POST == 0 {
+            let news = r.m.news()
+            for n in 0..3u64 { r.seats[n].down.send(t, r.m.letter(r.seats[n].seat, news)) }
+        }
+        for n in 0..3u64 {
+            let b = std.perf.now_ns()
+            for bytes in r.seats[n].down.take(t) { r.seats[n].guest.hear(bytes) ?? fail Wrong { why: "a message made no sense" } }
+            // They look round all the time, as with a mouse.
+            let told = r.seats[n].guest.steer(sim.Pad { yaw: (t / 2 % 628).to_f32() * 0.01, ahead: if g.next() % 20 < 18 { 1.0 } else { 0.0 }, light: g.next() % 30 == 0 })
+            let took = std.perf.now_ns() - b
+            guest += took
+            worst = std.num.max(worst, took)
+            if told is .Some(out) {
+                up += out.len()
+                said += 1
+                r.seats[n].up.send(t, out)
+            }
+            for bytes in r.seats[n].up.take(t) { let _ = r.m.take(1u8 << r.seats[n].seat.to_u8(), bytes) }
+        }
+        r.now += 1
+    }
+    let secs = steps / 60
+    std.sys.Stdio.write_out("the match: ${serve / steps / 1000} us a step. A player: ${guest / steps / 3000} us a step, ${worst / 1000} at worst\n")?
+    std.sys.Stdio.write_out("a second, to each player: ${r.m.log.len() / secs} bytes in ${60 / net.POST} messages; from each: ${up / secs / 3} bytes in ${said / secs / 3}\n")?
+}

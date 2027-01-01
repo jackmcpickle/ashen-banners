@@ -128,6 +128,7 @@ harder with every shot in a row, so go in with your troops, and leave its reach 
 | Folder | What |
 |---|---|
 | `sim/` | the game itself: map, pathing, damage, AI. Pure and deterministic; same seed, same match |
+| `net/` | a match between people far apart, and the table where they meet. Nothing uses it yet |
 | `agent/` | lets a program play a champion: what it is shown, what it can answer, and the pipes to it |
 | `headless/` | matches without graphics: bots for balance, and programs against each other |
 | `scene/` | turns a match into meshes, animation, effects and HUD |

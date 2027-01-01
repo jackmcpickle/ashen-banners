@@ -308,6 +308,35 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
     move w
 }
 
+/// Becomes the same match as `o`, which began as this one did. Cheaper than a clone: what never changes stays.
+pub fn World.become(mut w: World, o: World) {
+    w.map = o.map.clone()
+    w.units = o.units.clone()
+    w.heroes = o.heroes.clone()
+    w.shots = o.shots.clone()
+    w.zones = o.zones.clone()
+    w.events = o.events.clone()
+    w.camps = o.camps.clone()
+    w.rng = Rng { s: o.rng.s }
+    w.time = o.time
+    w.tick = o.tick
+    w.wave = o.wave
+    w.next_wave = o.next_wave
+    w.found = o.found
+    w.shrine = o.shrine
+    w.warp_cool = o.warp_cool
+    w.seals_left = o.seals_left
+    w.tomb_open = o.tomb_open
+    w.winner = o.winner
+    w.towers = o.towers
+    w.warpath = o.warpath
+    w.calls = o.calls
+    w.start = o.start.clone()
+    w.order = o.order.clone()
+    w.spot = o.spot.clone()
+    w.free_from = o.free_from
+}
+
 /// Has two seats trade champions, before the first step: it's as if they had been dealt that way.
 pub fn World.trade(mut w: World, a: u64, b: u64) {
     let id = w.heroes[a].id

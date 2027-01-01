@@ -1,0 +1,43 @@
+/// Six tiles fill up, and a match begins.
+namespace net
+
+priv fn does(mut t: Table, id: u64, line: str) -> str {
+    try {
+        t.ask(id, line)?
+        ""
+    } catch { Refused { why } => why }
+}
+
+test "a person and their agent sit down against another and theirs" {
+    let t = Table.new()
+    t.enter(7, "Mad T")
+    t.enter(9, "Old Reed")
+    for (id, line) in [(7u64, "sit 1"), (7, "agent 0 Crane"), (7, "champion 1 Wei Shan"), (7, "champion 0 Shen Yu"), (9, "sit 4"), (9, "agent 3"), (9, "champion 4 luo qing")] { assert does(mut t, id, line) == "" }
+    let s = t.shown(9)
+    assert s.host == "Mad T" && !s.you_host && s.tiles[0].who == "agent" && s.tiles[0].owner == "Mad T" && s.tiles[0].name == "Crane" && s.tiles[4].yours && !s.tiles[1].yours && s.tiles[2].who == "nobody" && !s.can_start
+    assert t.seats(7) == 3 && t.seats(9) == 24 && t.seats(0) == 0
+    // Not before all are ready, and only for the host.
+    assert does(mut t, 7, "ready") == "" && (try t.start(7, 5)) is .Err(_)
+    assert does(mut t, 9, "ready") == "" && (try t.start(9, 5)) is .Err(_)
+    let d = t.start(7, 5)?
+    assert d.grips == [Grip.Program, Grip.Person, Grip.Bot, Grip.Program, Grip.Person, Grip.Bot] && d.picks[0] == 3 && d.picks[1] == 0 && d.picks[4] == 1
+    // Everyone is somebody else.
+    for c in 0..sim.HEROES.to_u8() { assert d.picks.any(|p| p == c) }
+}
+
+test "nobody takes what another has, and the host keeps order" {
+    let t = Table.new()
+    t.enter(7, "Mad T")
+    t.enter(9, "Old Reed")
+    assert does(mut t, 7, "sit 1") == "" && does(mut t, 9, "sit 1").contains("Mad T has that tile") && does(mut t, 9, "sit 2") == ""
+    assert does(mut t, 7, "champion 1 Han Lian") == "" && does(mut t, 9, "champion 2 Han Lian").contains("taken") && does(mut t, 9, "champion 1 Shen Yu").contains("isn't yours") && does(mut t, 9, "champion 2 Nobody").contains("no champion")
+    // Moving keeps the champion and leaves the old tile empty. Whoever changes something isn't ready any more.
+    assert does(mut t, 7, "ready") == "" && does(mut t, 7, "sit 5") == "" && t.tiles[1].who is .Nobody && t.tiles[5].champion == 4 && !t.visitors[0].ready
+    assert does(mut t, 9, "bot 0").contains("only the host") && does(mut t, 7, "bot 0") == "" && does(mut t, 7, "champion 0 Bao Tie") == "" && does(mut t, 7, "bot 2").contains("Old Reed")
+    assert does(mut t, 9, "clear 5").contains("isn't yours") && does(mut t, 7, "clear 2") == "" && t.seats(9) == 0 && does(mut t, 9, "ready").contains("take a tile")
+    for bad in ["", "sit", "sit 6", "sit x", "jump 1", "champion 5"] { assert does(mut t, 7, bad) != "" }
+    assert does(mut t, 8, "sit 0").contains("aren't at this table")
+    // The next in line has the say once the host is gone.
+    t.leave(7)
+    assert t.host() == 9 && t.tiles[5].who is .Nobody && t.tiles[0].who is .Bot && does(mut t, 9, "bot 1") == ""
+}

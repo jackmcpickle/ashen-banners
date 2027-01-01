@@ -1,0 +1,176 @@
+/// The table where a match is made up: six tiles, three a side, that fill as people come. A person takes one for
+/// themselves and as many as they like for their programs. What is still empty when it begins goes to bots.
+namespace net
+
+/// Why something can't be done, for whoever asked.
+pub struct Refused { why: str }
+priv fn no(why: str) -> Refused { Refused { why: why.clone() } }
+
+@derive(Copy, Eq)
+pub enum Sitter { Nobody, Bot, Person, Program }
+
+pub const ANYONE: u8 = 255
+
+pub struct Tile {
+    who: Sitter = Sitter.Nobody
+    /// Whose it is: the number of a guest, or 0.
+    owner: u64 = 0
+    name: str = ""
+    /// The champion that was chosen, or `ANYONE`.
+    champion: u8 = 255
+}
+
+pub struct Visitor { id: u64, name: str, ready: bool = false }
+
+pub struct Table {
+    tiles: Vec<Tile>
+    /// In the order they came. The first has the say.
+    visitors: Vec<Visitor> = []
+}
+
+/// What everyone is shown of the table.
+@derive(std.Json)
+pub struct TileShown { who: str, name: str, owner: str, yours: bool, champion: str, ready: bool }
+@derive(std.Json)
+pub struct TableShown { host: str, you_host: bool, tiles: Vec<TileShown>, visitors: Vec<str>, can_start: bool }
+
+pub fn Table.new() -> Table { Table { tiles: Vec.from_fn(sim.HEROES, |_| Tile {}) } }
+
+priv fn Table.find(t: Table, id: u64) -> Option<u64> {
+    for n in 0..t.visitors.len() { if t.visitors[n].id == id { return .Some(n) } }
+    .None
+}
+
+pub fn Table.host(t: Table) -> u64 { if t.visitors.is_empty() { 0 } else { t.visitors[0].id } }
+
+/// Someone comes in, or comes back.
+pub fn Table.enter(mut t: Table, id: u64, name: str) {
+    if t.find(id) is .Some(n) { t.visitors[n].name = sim.clean_name(name) } else { t.visitors.push(Visitor { id, name: sim.clean_name(name) }) }
+}
+
+/// Someone leaves, and their tiles are empty again.
+pub fn Table.leave(mut t: Table, id: u64) {
+    t.visitors.retain(|v| v.id != id)
+    for k in 0..sim.HEROES { if t.tiles[k].owner == id { t.tiles[k] = Tile {} } }
+}
+
+/// The number of a tile, from 0 to 5: Jade's by road, then Cinder's.
+priv fn tile_in(words: Vec<str>) -> u64 fails { Refused } {
+    let n = if words.len() > 1 { std.num.parse_u64(words[1]) ?? sim.HEROES } else { sim.HEROES }
+    if n >= sim.HEROES { fail no("\"${words[0]}\" takes a tile from 0 to ${sim.HEROES - 1}") }
+    n
+}
+
+/// Does what a visitor asks for, in words:
+///
+///     sit N            takes a tile for themselves, and gives up the one they had
+///     agent N [NAME]   takes one for a program of theirs
+///     champion N NAME  chooses a champion for a tile of theirs, or "anyone"
+///     clear N          empties a tile of theirs. The host can empty any
+///     bot N            the host gives a tile to a bot
+///     ready, wait      says that they have all they want, or not yet
+pub fn Table.ask(mut t: Table, id: u64, line: str) fails { Refused } {
+    let .Some(me) = t.find(id) else { fail no("you aren't at this table") }
+    let hosts = t.host() == id
+    let words: Vec<str> = []
+    for w in line.trim().split(" ") { if w.len() > 0 { words.push(w.clone()) } }
+    if words.is_empty() { fail no("an empty line") }
+    let rest = if words.len() > 2 { std.text.join(words.slice(2, words.len()), " ") } else { "" }
+    match words[0] {
+        "ready" => {
+            if !t.tiles.any(|k| k.owner == id) { fail no("take a tile first") }
+            t.visitors[me].ready = true
+            return
+        }
+        "wait" => {
+            t.visitors[me].ready = false
+            return
+        }
+        "sit" | "agent" => {
+            let n = tile_in(words)?
+            let person = words[0] == "sit"
+            if t.tiles[n].owner != 0 && t.tiles[n].owner != id { fail no("${t.tiles[n].name} has that tile") }
+            let had = t.tiles[n].champion
+            if person { for k in 0..sim.HEROES { if t.tiles[k].owner == id && t.tiles[k].who is .Person {
+                had = t.tiles[k].champion
+                t.tiles[k] = Tile {}
+            } } }
+            let name = if person { t.visitors[me].name.clone() } else { sim.clean_name(rest) }
+            t.tiles[n] = Tile { who: if person { .Person } else { .Program }, owner: id, name, champion: had }
+        }
+        "champion" => {
+            let n = tile_in(words)?
+            if t.tiles[n].owner != id && !(hosts && t.tiles[n].who is .Bot) { fail no("that tile isn't yours") }
+            let to = ANYONE
+            for k in 0..sim.HEROES { if sim.hero_name(k).lower() == rest.lower() { to = k.to_u8() } }
+            if to == ANYONE && rest.lower() != "anyone" { fail no("no champion is called \"$rest\"") }
+            if to != ANYONE { for k in 0..sim.HEROES { if k != n && t.tiles[k].champion == to { fail no("${sim.hero_name(to.to_u64())} is taken") } } }
+            t.tiles[n].champion = to
+        }
+        "clear" => {
+            let n = tile_in(words)?
+            if t.tiles[n].owner != id && !hosts { fail no("that tile isn't yours") }
+            t.tiles[n] = Tile {}
+        }
+        "bot" => {
+            let n = tile_in(words)?
+            if !hosts { fail no("only the host places bots") }
+            if t.tiles[n].owner != 0 { fail no("${t.tiles[n].name} has that tile") }
+            t.tiles[n] = Tile { who: .Bot }
+        }
+        other => { fail no("\"$other\" means nothing here") }
+    }
+    // Whoever changes their mind isn't ready any more.
+    t.visitors[me].ready = false
+}
+
+/// Whether everyone who plays is ready, and anyone does.
+pub fn Table.can_start(t: Table) -> bool {
+    t.tiles.any(|k| k.owner != 0) && !t.tiles.any(|k| k.owner != 0 && !t.visitors.any(|v| v.id == k.owner && v.ready))
+}
+
+/// Begins the match, if `id` may and all are ready. Whoever chose nobody is dealt one of the champions that are left.
+pub fn Table.start(t: Table, id: u64, seed: u64) -> Deal fails { Refused } {
+    if t.host() != id { fail no("only the host begins the match") }
+    if !t.can_start() { fail no("not everyone is ready") }
+    let left: Vec<u8> = []
+    for c in 0..sim.HEROES { if !t.tiles.any(|k| k.champion == c.to_u8()) { left.push(c.to_u8()) } }
+    let r = sim.Rng.new(seed)
+    let d = Deal { seed, picks: [0, 0, 0, 0, 0, 0], grips: [.Bot, .Bot, .Bot, .Bot, .Bot, .Bot] }
+    for n in 0..sim.HEROES {
+        let k = t.tiles[n]
+        d.picks[n] = if k.champion != ANYONE { k.champion } else {
+            let at = r.next() % left.len()
+            let c = left[at]
+            left[at] = left[left.len() - 1]
+            left.truncate(left.len() - 1)
+            c
+        }
+        d.grips[n] = match k.who { .Person => .Person, .Program => .Program, _ => .Bot }
+    }
+    d
+}
+
+/// The seats of a visitor, a bit for each.
+pub fn Table.seats(t: Table, id: u64) -> u8 {
+    let out: u8 = 0
+    for k in 0..sim.HEROES { if id != 0 && t.tiles[k].owner == id { out = out | (1u8 << k.to_u8()) } }
+    out
+}
+
+/// The table as `id` sees it. Nobody is told the numbers of others.
+pub fn Table.shown(t: Table, id: u64) -> TableShown {
+    let tiles: Vec<TileShown> = []
+    for k in t.tiles {
+        let (owner, ready) = ("", false)
+        for v in t.visitors { if v.id == k.owner {
+            owner = v.name.clone()
+            ready = v.ready
+        } }
+        tiles.push(TileShown {
+            who: match k.who { .Nobody => "nobody", .Bot => "bot", .Person => "person", .Program => "agent" }, name: k.name.clone(), owner, yours: k.owner != 0 && k.owner == id,
+            champion: if k.champion == ANYONE { "" } else { sim.hero_name(k.champion.to_u64()) }, ready: ready || k.who is .Bot,
+        })
+    }
+    TableShown { host: if t.visitors.is_empty() { "" } else { t.visitors[0].name.clone() }, you_host: t.host() == id && id != 0, tiles: move tiles, visitors: t.visitors.map(|v| v.name.clone()), can_start: t.can_start() }
+}

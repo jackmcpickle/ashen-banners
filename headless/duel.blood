@@ -54,6 +54,7 @@ Usage: headless [MATCHES [SEED]]                plays bots against each other an
        headless order DESK stop [--seat N]      back to the script before that
        headless champion                        presents all six champions with their skills, to choose from
        headless champion 0-5                    presents one, by number or name, and tells what the shop sells
+       headless lag                             what a slow line costs a player: dodged arrows by ping, bytes and time
        headless practice FILE [FILE FILE] [OPTIONS]  plays a script against bots, as fast as it goes, and tells how its
                                                 rules did. Three files play a whole side, by road from the top
            --against FILE [FILE FILE]  other scripts take the place of the bots, and every second match swaps the sides

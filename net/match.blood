@@ -1,0 +1,169 @@
+/// The match that counts. It runs by its own clock and waits for nobody: what a player did is asked of it, and what
+/// came of it is told to all. Everyone else works out the same match from the orders of each step.
+namespace net
+
+/// Steps ahead of the match that a person's controller may be meant for, and how old a press may be that still counts.
+const EARLY: u64 = 60
+const STALE: u64 = 30
+/// Controllers that wait for their step at most. Nobody at the keys comes near it.
+const WAITING: u64 = 120
+/// After this many steps without a word a champion stands still, and after these a bot takes them over until their
+/// player is heard of again.
+pub const QUIET: u64 = 30
+pub const AWAY: u64 = 600
+/// Steps between two checks that everyone still has the same match.
+pub const CHECK: u64 = 300
+
+/// Who holds the controller of a seat: nobody, a person, or a program, which gets a person's hands.
+@derive(Copy, Eq)
+pub enum Grip { Bot, Person, Program }
+
+struct Hold {
+    grip: Grip
+    /// A bot plays for now, as the player isn't heard of.
+    away: bool = false
+    heard: u64 = 0
+    /// A person's controller, by the step it is meant for.
+    meant: Vec<Said> = []
+    held: sim.Orders = sim.Orders {}
+    hands: sim.Hands
+    /// The sight a program answered last.
+    seen: Option<u64> = Option.None
+    /// What was heard last, and how many steps early it came.
+    last: u32 = 0
+    slack: i64 = 0
+}
+
+/// How a match begins. With the same of it everyone begins the same one.
+@derive(Copy)
+pub struct Deal { seed: u64, picks: [u8; 6], grips: [Grip; 6] }
+
+fn Deal.bots(d: Deal) -> u8 {
+    let out: u8 = 0
+    for s in 0..sim.HEROES { if d.grips[s] is .Bot { out = out | (1u8 << s.to_u8()) } }
+    out
+}
+
+/// Makes the match that a deal begins.
+pub fn Deal.world(d: Deal) -> sim.World {
+    let w = sim.World.new(d.seed, d.picks, sim.HEROES)
+    for s in 0..sim.HEROES { w.heroes[s].bot = d.grips[s] is .Bot }
+    w
+}
+
+fn Deal.first(d: Deal) -> Beat { Beat { bots: d.bots(), orders: [sim.Orders {}, sim.Orders {}, sim.Orders {}, sim.Orders {}, sim.Orders {}, sim.Orders {}] } }
+
+/// Has a match make one more step.
+fn play(mut w: sim.World, b: Beat) {
+    for s in 0..sim.HEROES {
+        w.heroes[s].bot = b.bots >> s.to_u8() & 1 == 1
+        if !w.heroes[s].bot { w.heroes[s].orders = b.orders[s] }
+    }
+    w.step()
+}
+
+pub struct Match {
+    deal: Deal
+    w: sim.World
+    holds: Vec<Hold>
+    was: Beat
+    /// Every step so far, for whoever comes later or comes back.
+    log: std.bytes.Bytes
+    told: u64 = 0
+}
+
+pub fn Match.new(deal: Deal) -> Match {
+    let w = deal.world()
+    let holds: Vec<Hold> = []
+    for s in 0..sim.HEROES { holds.push(Hold { grip: deal.grips[s], hands: sim.Hands.new(w.units[w.heroes[s].unit.ix.to_u64()].facing) }) }
+    Match { deal, was: deal.first(), w: move w, holds: move holds, log: std.bytes.Bytes.new() }
+}
+
+/// Takes a controller from whoever has `seats`, a bit for each. What comes from elsewhere, makes no sense or answers
+/// something that hasn't happened yet is left out. Returns whether it was taken.
+pub fn Match.take(mut m: Match, seats: u8, bytes: [u8]) -> bool {
+    let said = try { read_said(bytes)? } catch { Garbled {} => return false }
+    let s = said.seat.to_u64()
+    let (at, now) = (said.at.to_u64(), m.w.tick)
+    if seats >> said.seat & 1 == 0 || m.holds[s].grip is .Bot { return false }
+    if m.holds[s].grip is .Program {
+        // Nobody answers a sight before it's there, or looks more often than they can.
+        if at > now { return false }
+        if m.holds[s].seen is .Some(last) { if at < last + sim.LOOK_GAP { return false } }
+    } else if at > now + EARLY || at < m.holds[s].last.to_u64() || m.holds[s].meant.len() >= WAITING { return false }
+    if m.holds[s].away {
+        m.holds[s].away = false
+        m.holds[s].hands = sim.Hands.new(m.w.units[m.w.heroes[s].unit.ix.to_u64()].facing)
+        m.holds[s].held = sim.Orders {}
+    }
+    m.holds[s].heard = now
+    m.holds[s].last = said.at
+    m.holds[s].slack = at.to_i64() - now.to_i64()
+    if m.holds[s].grip is .Program {
+        m.holds[s].seen = .Some(at)
+        m.holds[s].hands.mean(at, said.pad)
+    } else { m.holds[s].meant.push(said) }
+    true
+}
+
+/// A person's orders for step `now`.
+priv fn Hold.next(mut h: Hold, now: u64) -> sim.Orders {
+    let o = h.held
+    let due: u64 = 0
+    while due < h.meant.len() && h.meant[due].at.to_u64() <= now {
+        let said = h.meant[due]
+        let orders = said.pad.orders()
+        // A press from long ago is no longer meant.
+        o = o.join(if said.at.to_u64() + STALE < now { orders.held() } else { orders })
+        due += 1
+    }
+    h.meant.drop_front(due)
+    h.held = o.held()
+    o
+}
+
+/// Makes the next step, with what has been heard by now.
+pub fn Match.step(mut m: Match) {
+    let now = m.w.tick
+    let b = Beat { bots: 0, orders: m.was.orders }
+    for s in 0..sim.HEROES {
+        let quiet = now - m.holds[s].heard
+        if !(m.holds[s].grip is .Bot) && quiet > AWAY { m.holds[s].away = true }
+        if m.holds[s].grip is .Bot || m.holds[s].away {
+            b.bots = b.bots | (1u8 << s.to_u8())
+            b.orders[s] = sim.Orders {}
+            continue
+        }
+        let o = if m.holds[s].grip is .Program { m.holds[s].hands.next(now) } else { m.holds[s].next(now) }
+        if quiet > QUIET {
+            o = sim.Orders { aim: o.aim }
+            m.holds[s].held = o
+        }
+        b.orders[s] = o
+    }
+    pack_beat(mut m.log, m.was, b)
+    m.was = b
+    play(mut m.w, b)
+    if m.w.tick % CHECK == 0 { m.log.push_u64_le(m.w.digest()) }
+}
+
+/// The steps since this was last asked, for everyone who is up to date.
+pub fn Match.news(mut m: Match) -> Vec<u8> {
+    let out = m.log.view_of()[m.told..m.log.len()].to_vec()
+    m.told = m.log.len()
+    out
+}
+
+/// Every step that `news` has told of, for someone who has none of them.
+pub fn Match.story(m: Match) -> Vec<u8> { m.log.view_of()[0..m.told].to_vec() }
+
+/// A message with steps in it, for the player of `seat`, or for `sim.HEROES` who only looks on. Before the steps it says
+/// what was heard last from there, and how many steps before its time.
+pub fn Match.letter(m: Match, seat: u64, steps: [u8]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    let (of, slack) = if seat < sim.HEROES { (m.holds[seat].last, m.holds[seat].slack) } else { (0u32, 0i64) }
+    b.push_u32_le(of)
+    b.push_u16_le((std.num.clamp(slack, -30000, 30000) + 32768).to_u16())
+    b.push_bytes(steps)
+    std.bytes.Bytes.into_vec(move b)
+}
