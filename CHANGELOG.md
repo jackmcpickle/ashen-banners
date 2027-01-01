@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.14.0](https://github.com/jackmcpickle/ashen-banners/compare/3db04c7c894113c14ddfa6a1dc11be218cd39aa7..v0.14.0) - 2027-01-01
+#### Features
+- let an AI model coach a champion by script (#17) - ([853842d](https://github.com/jackmcpickle/ashen-banners/commit/853842d893a3a968c543eb211cd2cc80028cd414)) - Jack McNicol, Claude Opus 5.6
+- play under your own name, with agents and bots in any seat (#14) - ([ff0216f](https://github.com/jackmcpickle/ashen-banners/commit/ff0216fc9db8f53009b8b8a0848d5bcaae41c208)) - Jack McNicol, Claude Opus 5.6
+- round the cliffs of Jade Ford and redraw the five jungle creatures (#16) - ([5529284](https://github.com/jackmcpickle/ashen-banners/commit/5529284f5739ff21a1dedf4c8269b7e5055b07cd)) - Jack McNicol
+- choose a side and meet all six champions in first-person Jade Ford (#15) - ([3db04c7](https://github.com/jackmcpickle/ashen-banners/commit/3db04c7c894113c14ddfa6a1dc11be218cd39aa7)) - Jack McNicol
+
+- - -
+
 ## [v0.13.0](https://github.com/jackmcpickle/ashen-banners/compare/d61b8638cb24fea82dfc815d8f92f4c9712870ea..v0.13.0) - 2026-12-31
 #### Features
 - watch Han Lian play or compete against local agents (#13) - ([d61b863](https://github.com/jackmcpickle/ashen-banners/commit/d61b8638cb24fea82dfc815d8f92f4c9712870ea)) - adnankassem, PropelX (Adnan Kassem)
