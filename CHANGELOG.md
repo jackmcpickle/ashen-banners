@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.17.0](https://github.com/jackmcpickle/ashen-banners/compare/f72ff62e83c166ae1daa0f6301fccce89c1ca50c..v0.17.0) - 2027-01-01
+#### Features
+- a side of agents beats the bots (#21) - ([f72ff62](https://github.com/jackmcpickle/ashen-banners/commit/f72ff62e83c166ae1daa0f6301fccce89c1ca50c)) - Jack McNicol, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6
+
+- - -
+
 ## [v0.16.0](https://github.com/jackmcpickle/ashen-banners/compare/bcadfc0c0c6ac1328f9a7202704857abf7d9fcbd..v0.16.0) - 2027-01-01
 #### Features
 - agents start from a skilled player, and a coach adds the strategy (#20) - ([6ace6ab](https://github.com/jackmcpickle/ashen-banners/commit/6ace6ab2bb727a4360e95a668c189910527821f3)) - Jack McNicol, Claude Opus 5.6
