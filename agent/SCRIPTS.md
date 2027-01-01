@@ -28,8 +28,8 @@ Without `--live`, `match` goes as fast as it can, too fast to coach. The path of
 
 ## Coach
 
-1. **Pick a champion**, and write the script for that one. `headless champion "Han Lian"` tells how far blows and skills reach, and
-   what the shop sells. Put `champion Han Lian` at the top of the script and the pilot asks for them when a match begins.
+1. **Pick a champion**, and write the script for that one. `headless champion` presents all six with their skills and talents, and
+   `headless champion "Han Lian"` one of them with what the shop sells. Put `champion Han Lian` at the top of the script and the pilot asks for them when a match begins.
 2. **Practise.** `headless practice my-script.txt` plays six matches against bots as that champion, and tells for every rule
    how much of the time it had, how often the champion fell while doing it, and why it was passed over. A script that names
    nobody plays as each champion in turn, and the result says how each of them did: a way to find the one that suits it.

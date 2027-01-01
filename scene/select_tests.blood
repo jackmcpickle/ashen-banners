@@ -124,7 +124,7 @@ test "every skill has an icon of its own, which keeps to its round tile" {
 
 test "what is said of a branch is what its talents give" {
     for id in 0..sim.HEROES { for b in 0..sim.BRANCHES {
-        let says = branch_blurb(id, b).lower()
+        let says = sim.branch_blurb(id, b).lower()
         let sum = sim.ItemDef { price: 0.0 }
         let has: Vec<sim.Effect> = []
         for d in 0..sim.DEPTH {

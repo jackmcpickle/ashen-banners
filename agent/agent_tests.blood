@@ -59,6 +59,16 @@ test "a sight survives the way to a program and back" {
     assert s.me.can_trade && s.me.can_buy.len() > 0 && s.scores[1].champion == "Han Lian" && s.scores[1].player == "Bot 2" && s.scores[1].played_by == "bot"
     let hail = try { std.json.decode<Welcome>(std.json.encode<Welcome>(welcome(w, 1)))? } catch { std.json.Bad { .. } => { assert false; return } }
     assert hail.shop.len() == sim.ITEMS
+    // All six are there to choose from, as on the champion screen, and a person's is marked.
+    assert hail.champions.len() == sim.HEROES && !hail.champions.any(|c| c.taken)
+    for id in 0..sim.HEROES {
+        let c = hail.champions[id]
+        assert c.name == sim.hero_name(id) && c.about == sim.hero_blurb(id) && c.skills.len() == sim.SKILLS && c.branches.len() == sim.BRANCHES
+        for n in 0..sim.SKILLS { assert c.skills[n].name == sim.skill_name(id, n + 1) && c.skills[n].about == sim.skill_blurb(id, n + 1) && (c.skills[n].strikes > 0.0 || c.skills[n].name == "Stonehide") }
+    }
+    w.cast.give(0, .Human, "Mad")
+    let met = welcome(w, 1)
+    for id in 0..sim.HEROES { assert met.champions[id].taken == (id == w.heroes[0].id.to_u64()) }
 }
 
 test "a program gets one sight at a time, and its answer waits as long as a person's would" {

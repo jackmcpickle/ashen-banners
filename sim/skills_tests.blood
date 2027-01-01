@@ -346,3 +346,22 @@ test "a shield denies leech to Hungry Ghosts" {
     assert w.units[t].shield < 10000.0 && !hurt(w, 0)
     assert w.units[me].hp == air.units[me].hp
 }
+
+test "a skill carries its champion as far as is said of it" {
+    for id in 0..HEROES {
+        for n in 1..SKILLS.to_u8() + 1 {
+            let w = arena(id.to_u8())
+            let i = put_hero(mut w, v2(96.0, 96.0))
+            w.units[i].facing = 0.785
+            let at = w.units[i].pos
+            w.heroes[0].fury = 100.0
+            w.heroes[0].orders = Orders { skill: n, aim: 0.785 }
+            w.step()
+            w.heroes[0].orders = Orders { aim: 0.785 }
+            let m = skill_move(id, n)
+            while w.units[i].act is .Skill { w.step() }
+            let went = w.units[i].pos.sub(at).dot(from_angle(0.785))
+            assert "${skill_name(id, n.to_u64())}: $went, said ${m.carries()}" == "" || fabs(went - m.carries()) < 1.5
+        }
+    }
+}

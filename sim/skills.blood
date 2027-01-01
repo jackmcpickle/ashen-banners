@@ -66,6 +66,18 @@ pub fn branch_name(id: u64, branch: u64) -> str {
     }
 }
 
+/// What the talents of a branch are good for.
+pub fn branch_blurb(id: u64, branch: u64) -> str {
+    match id * BRANCHES + branch {
+        0 => "Reach, attack and critical blows", 1 => "Health, armour and thorns", 2 => "Quicker skills and dashes, and healing"
+        3 => "Attack and critical blows", 4 => "Speed, reach and quicker skills", 5 => "Life from blows, health and armour"
+        6 => "Attack and reach", 7 => "Armour, thorns and health", 8 => "Speed, healing and quicker skills"
+        9 => "Spirit, burns and critical blows", 10 => "Quicker skills, reach and speed", 11 => "Healing for allies, ward and health"
+        12 => "Attack and critical blows", 13 => "Reach and quicker skills", 14 => "Quicker dashes, armour and healing"
+        15 => "Life from blows, reach, quicker skills", 16 => "Healing for allies, burns and spirit", _ => "Health, armour and thorns"
+    }
+}
+
 /// Talent `t` of a champion: `DEPTH` for each branch, one after another. It is worn like an item with no price. The last of
 /// each branch gives nothing to wear: see `mastered`.
 pub fn talent_def(id: u64, t: u64) -> ItemDef {

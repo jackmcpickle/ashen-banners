@@ -180,30 +180,6 @@ pub fn SelectView.skill(v: SelectView) -> u8 {
     if v.over is .Skill { n } && v.held >= DWELL { n } else { 0 }
 }
 
-/// How a champion fights, for someone who has never played them.
-pub fn hero_blurb(id: u64) -> str {
-    match id {
-        0 => "Holds the ground that others fight over: pulls a crowd in, then throws it back with a long glaive."
-        1 => "The fastest on the field. Darts in, cuts many times, and is gone before the answer comes."
-        2 => "Slow and very hard to move. Breaks the ground under whole crowds and stands behind a shield of stone."
-        3 => "Fights from afar with lightning that passes through many at once. In trouble when caught up close."
-        4 => "Shoots further than anyone and keeps stepping back. Little armour, so distance is the best defence."
-        _ => "Lives on the life of others: drinks it from a crowd, shares it with friends, and burns what is left."
-    }
-}
-
-/// What the talents of a branch are good for.
-pub fn branch_blurb(id: u64, branch: u64) -> str {
-    match id * sim.BRANCHES + branch {
-        0 => "Reach, attack and critical blows", 1 => "Health, armour and thorns", 2 => "Quicker skills and dashes, and healing"
-        3 => "Attack and critical blows", 4 => "Speed, reach and quicker skills", 5 => "Life from blows, health and armour"
-        6 => "Attack and reach", 7 => "Armour, thorns and health", 8 => "Speed, healing and quicker skills"
-        9 => "Spirit, burns and critical blows", 10 => "Quicker skills, reach and speed", 11 => "Healing for allies, ward and health"
-        12 => "Attack and critical blows", 13 => "Reach and quicker skills", 14 => "Quicker dashes, armour and healing"
-        15 => "Life from blows, reach, quicker skills", 16 => "Healing for allies, burns and spirit", _ => "Health, armour and thorns"
-    }
-}
-
 /// `open` is how much of the talents to show: they make room for a skill on show.
 pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, who: Seats, name: NameBox, v: SelectView, open: f32, sw: f32, sh: f32, k: f32) {
     let glow = hero_glow(id)
@@ -215,7 +191,7 @@ pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, who: Seats,
     fr.panel(p.x, p.y, p.w, p.h, NIGHT, 0.70, 9.0 * k, 0.0, 0.0)
     let _ = fr.text(f, TITLE, sim.hero_name(id), x, p.y + 8.0 * k, 44.0 * k, paint(glow.mix(BONE, 0.45), 1.0))
     let _ = fr.text(f, BODY, "${sim.hero_title(id)}  -  ${sim.hero_weapon(id)}", x + 2.0 * k, p.y + 58.0 * k, 20.0 * k, paint(GOLD.mul(1.3), 1.0))
-    let _ = fr.text_wrap(f, hero_blurb(id), x + 2.0 * k, p.y + 86.0 * k, 18.0 * k, p.w - 36.0 * k, paint(BONE, 0.92))
+    let _ = fr.text_wrap(f, sim.hero_blurb(id), x + 2.0 * k, p.y + 86.0 * k, 18.0 * k, p.w - 36.0 * k, paint(BONE, 0.92))
     let showing = v.skill()
     for at in 0..sim.SKILLS {
         let n = SKILL_ORDER[at]
@@ -230,7 +206,7 @@ pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, who: Seats,
         fr.skill_icon(id, n + 1, cx, cy, 24.0 * k, 1.0)
         fr.key_badge(f, SKILL_KEYS[n], cx + 19.0 * k, cy + 17.0 * k, k)
         let _ = fr.text(f, BODY, sim.skill_name(id, n + 1), r.x + 74.0 * k, r.y + 9.0 * k, 21.0 * k, paint(BONE, 1.0))
-        fr.text_fit(f, BODY, skill_blurb(id, n + 1), r.x + 74.0 * k, r.y + 32.0 * k, 17.0 * k, r.w - 82.0 * k, paint(DIM.mul(2.2), 1.0))
+        fr.text_fit(f, BODY, sim.skill_blurb(id, n + 1), r.x + 74.0 * k, r.y + 32.0 * k, 17.0 * k, r.w - 82.0 * k, paint(DIM.mul(2.2), 1.0))
     }
     let _ = fr.text(f, BODY, "Point at a skill, or press its key, to see it", x + 2.0 * k, p.y + p.h - 32.0 * k, 17.0 * k, paint(DIM.mul(1.9), 1.0))
 
@@ -242,7 +218,7 @@ pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, who: Seats,
         let y = q.y + (48.0 + b.to_f32() * 106.0) * k
         fr.panel(q.x + 8.0 * k, y, q.w - 16.0 * k, 99.0 * k, v3(0.046, 0.041, 0.040), 0.75, 6.0 * k, 0.0, 0.0)
         let _ = fr.text(f, TITLE, sim.branch_name(id, b), q.x + 18.0 * k, y + 5.0 * k, 22.0 * k, paint(glow.mix(BONE, 0.55), 1.0))
-        fr.text_fit(f, BODY, branch_blurb(id, b), q.x + 18.0 * k, y + 32.0 * k, 17.0 * k, q.w - 36.0 * k, paint(BONE, 0.92))
+        fr.text_fit(f, BODY, sim.branch_blurb(id, b), q.x + 18.0 * k, y + 32.0 * k, 17.0 * k, q.w - 36.0 * k, paint(BONE, 0.92))
         let n = sim.mastered(id, b).to_u64()
         fr.skill_icon(id, n, q.x + 32.0 * k, y + 74.0 * k, 15.0 * k, 1.0)
         fr.text_fit(f, BODY, "Masters ${sim.skill_name(id, n)}", q.x + 54.0 * k, y + 64.0 * k, 17.0 * k, q.w - 72.0 * k, paint(DIM.mul(2.2), 1.0))
