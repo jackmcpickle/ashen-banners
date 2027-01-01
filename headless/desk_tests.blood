@@ -34,8 +34,8 @@ test "what the coach leaves is taken, a bad script isn't, and an order is heard 
 
 test "practice plays a whole side the same way every time" {
     let plan: Vec<str> = ["when health < 50%: go home\notherwise: go front", "otherwise: play", "otherwise: go road"]
-    let a = bout(plan, 3, 2, CINDER_SEAT, MINUTE) ?? { assert false; return }
-    let b = bout(plan, 3, 2, CINDER_SEAT, MINUTE) ?? { assert false; return }
+    let a = bout(plan, [], 3, 2, CINDER_SEAT, MINUTE) ?? { assert false; return }
+    let b = bout(plan, [], 3, 2, CINDER_SEAT, MINUTE) ?? { assert false; return }
     assert a.line == b.line && a.line.contains("nobody won") && a.fates.len() == 3 && a.fates[1].len() == 1 && a.fates[1][0].done > 100
     for p in 0..3u64 { assert a.fates[p][0].done == b.fates[p][0].done }
 }
@@ -67,4 +67,13 @@ test "programs with a whole side to themselves share out the work, unless someon
         h.check(agent.look(d.w, 0))
         assert h.script == "otherwise: guard"
     } }
+}
+
+test "scripts play against scripts, and nobody is counted twice" {
+    let (a, b): (Vec<str>, Vec<str>) = (["otherwise: play", "otherwise: stay", "otherwise: stay"], ["otherwise: stay", "otherwise: go road", "otherwise: stay"])
+    let one = bout(a, b, 3, 2, JADE_SEAT, 30 * 60) ?? { assert false; return }
+    let other = bout(b, a, 3, 2, CINDER_SEAT, 30 * 60) ?? { assert false; return }
+    assert one.fates.len() == 3 && other.fates.len() == 3 && one.won == other.won
+    // The same match, seen from either side.
+    assert one.fates[1][0].done == 300 && other.fates[0][0].done == 300
 }

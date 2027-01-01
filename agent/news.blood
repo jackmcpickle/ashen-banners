@@ -53,6 +53,27 @@ fn front(h: Welcome, s: Sight, road: u64) -> sim.V2 {
     best
 }
 
+/// Which road each square metre belongs to, found out once for each that somebody stands on.
+pub struct Lay { roads: Vec<u8> }
+pub fn Lay.new() -> Lay { Lay { roads: Vec.filled<u8>(sim.SIZE * sim.SIZE, 255) } }
+
+fn Lay.road_of(mut l: Lay, h: Welcome, p: sim.V2) -> u64 {
+    let c = sim.cell(sim.coord(p.x), sim.coord(p.y))
+    if l.roads[c] == 255 { l.roads[c] = road_of(h, p).to_u8() }
+    l.roads[c].to_u64()
+}
+
+/// How far the foremost soldiers of both sides have come on each road: see `fronts`.
+pub fn Lay.fronts(mut l: Lay, h: Welcome, s: Sight) -> [(f32, f32); 3] {
+    let out: [(f32, f32); 3] = [(0.0, 1.0), (0.0, 1.0), (0.0, 1.0)]
+    for (side, at) in soldiers(s) {
+        let r = l.road_of(h, at)
+        let part = part_of(h.roads[r], at)
+        if side == h.side { out[r].0 = sim.fmax(out[r].0, part) } else { out[r].1 = sim.fmin(out[r].1, part) }
+    }
+    out
+}
+
 /// How far the foremost soldiers of both sides are on a road, from this side's gate at 0 to the other's at 1. Without
 /// any, they are at their own gate.
 fn fronts(h: Welcome, s: Sight, road: u64) -> (f32, f32) {

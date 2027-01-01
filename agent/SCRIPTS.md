@@ -140,11 +140,16 @@ Separate them with commas. A rule goes or looks one way, and has one press.
 - A portal takes 3 seconds to open, during which you must stand still, and 60 until the next. Don't open one where a tower reaches.
 - Gold does nothing until it's spent. `play` goes shopping by itself. Without it, `when gold >= Widow's Moon and not enemy near 25
   and portal ready until home: portal home` does, and `when home and health > 95%: portal road` comes back.
-- Three scripts that share out the work beat three of the same. `TEAM` in `script.blood` won 20 of 48 matches against bots, and the plain script
-  in all three seats 8 of the same 48. All of them use `play`: one is more careful, two go wherever `enemy front` falls under 15%, and
-  one of those joins the road that is furthest ahead after 14 minutes. `headless practice TOP MIDDLE BOTTOM` plays three together.
-  Six or eighteen matches are soon won by luck: try what looks good again with another `--seed`.
-- Three champions on one road share what they learn there, and fall behind three who keep a road each.
+- Three scripts that share out the work beat three of the same. `TEAM` in `script.blood` won 138 of 192 matches against bots, where the
+  plain script in all three seats wins about one in six. All of them use `play`. The middle one goes wherever `enemy front` says that a
+  road is in danger, as it has the shortest way, and the two beside it stay and earn. After 22 minutes those two come to the middle.
+  Two teams that never went together won only 24 and 15 of 64.
+- `headless practice TOP MIDDLE BOTTOM` plays three together, and `--against TOP MIDDLE BOTTOM` three others instead of the bots. What
+  beats bots doesn't always beat another team.
+- A steady hand does better than a busy one. So far no coach has turned a match that the same scripts would have lost by themselves, and
+  the one who gave 261 orders in a match lost it. Most of the work is done before the match, in practice.
+- Six or even 24 matches are soon won by luck. Try what looks good again with another `--seed`.
+- Three champions on one road share what they learn there, and fall behind three who keep a road each. So go together late, not early.
 - Some woods are too thick to enter, and nobody can tell them from the others. Whoever walks into them goes round after half a second.
 - A script that is changed for what just happened suits that moment. Practise it again before you start the next match with it.
 - `watch` and `practice` count what a rule was doing when the champion fell. Start there.
