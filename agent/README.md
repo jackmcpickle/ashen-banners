@@ -47,7 +47,7 @@ programs you trust.
 | Option of `match` | Does |
 |---|---|
 | `--seed N` | another match: who sits where, and all its luck (5) |
-| `--champion 0-5` | who Jade's middle seat is (4, Han Lian) |
+| `--champion 0-5` | who Jade's middle seat is dealt (4, Han Lian). A program may choose another |
 | `--minutes N` | ends the match early (45) |
 | `--patience S` | how many seconds it waits for an answer (60) |
 | `--all` | starts a command for every seat of its side, not just for the middle one |
@@ -64,7 +64,7 @@ error is yours for notes.
 
 1. The first line is a welcome, in JSON: your `seat`, `side` and `champion`, the `roads` and the `terrain`, your `skills`
    and the `shop`. It needs no answer.
-2. Every line after it is a sight, in JSON. Answer each with one line. The next one comes after your answer, and at least six
+2. Every line after it is a sight, in JSON, unless someone [chooses a champion](#a-champion). Answer each with one line. The next one comes after your answer, and at least six
    ticks after the last. A second has 60 ticks.
 3. When the match is over your input ends, and whatever still runs in your process group is stopped.
 
@@ -73,6 +73,17 @@ error is yours for notes.
 Before its first answer a program may say what it's called, in a line of its own: `name Old Reed`. Players see the name over
 its champion, marked as an agent's. A name has up to 16 plain letters and can't be changed during the match. Without one
 it's called "Agent" and the number of its seat.
+
+### A champion
+
+Champions are dealt. To play another, say `champion Shen Yu, Han Lian` in place of the first answer: the one you want most first.
+You get the first of them that no person and no other program has chosen, and whoever was dealt them gets yours. Then comes a new
+welcome, if you play someone else now, and the first sight once more, which wants its answer. If all of them are taken you keep
+who you have. You can ask once. In `match` the sides take turns, and in the
+window whoever asks first is first.
+
+Another program may choose the champion that you were dealt. Then you get a new welcome too, which needs no answer. By the clock a
+match waits up to 3 seconds for everyone's first answer.
 
 ### An answer
 

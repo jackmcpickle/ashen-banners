@@ -308,6 +308,18 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
     move w
 }
 
+/// Has two seats trade champions, before the first step: it's as if they had been dealt that way.
+pub fn World.trade(mut w: World, a: u64, b: u64) {
+    let id = w.heroes[a].id
+    w.heroes[a].id = w.heroes[b].id
+    w.heroes[b].id = id
+    for seat in [a, b] {
+        w.refresh_hero(seat)
+        let i = w.heroes[seat].unit.ix.to_u64()
+        w.units[i].hp = w.units[i].max_hp
+    }
+}
+
 /// Where champion `lane` of a side starts. Lanes 0 and 2 swap when the map turns over, as for towers.
 pub fn hero_spawn(team: Team, lane: u64) -> V2 {
     let k = if team is .Jade { lane } else { 2 - lane }

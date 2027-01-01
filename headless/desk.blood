@@ -43,6 +43,8 @@ struct Helm {
     told: u64 = 0
     /// Whether it has looked who else is playing, which decides between the plain scripts.
     settled: bool = false
+    /// Whether it has asked for the champion the script is for.
+    asked: bool = false
 }
 
 /// Sits down: takes the script of this seat, or the one for the whole desk, or the plain one.
@@ -58,6 +60,20 @@ fn Helm.new(desk: str, hail: agent.Welcome, file: str) -> Helm needs { std.sys.F
     let news = agent.News {}
     news.add(0.0, "the match begins, with a script of ${script.rules.len()} rules")
     Helm { dir, pilot: agent.Pilot.new(hail.clone(), move script), news: move news, script: text }
+}
+
+/// What to say in place of the first answer, if the script is for a certain champion.
+fn Helm.wants(mut h: Helm) -> Option<str> {
+    if h.asked || h.pilot.script.champions.is_empty() { return .None }
+    h.asked = true
+    .Some("champion ${std.text.join(h.pilot.script.champions.map(|id| sim.hero_name(id)), ", ")}")
+}
+
+/// Plays another champion than it was first told.
+fn Helm.greet(mut h: Helm, hail: agent.Welcome) needs { std.sys.Fs } fails { std.sys.IoError } {
+    put(h.dir, "welcome.json", std.json.encode<agent.Welcome>(hail))?
+    h.news.add(0.0, "you play ${hail.champion}")
+    h.pilot = agent.Pilot.new(hail.clone(), h.pilot.script.clone())
 }
 
 /// Looks whether the coach has left something.
@@ -137,8 +153,16 @@ fn pilot(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock 
                 continue
             }
             let seen: Option<agent.Sight> = try { .Some(std.json.decode<agent.Sight>(line)?) } catch { std.json.Bad { .. } => .None }
-            let .Some(s) = seen else { continue }
+            let .Some(s) = seen else {
+                let other: Option<agent.Welcome> = try { .Some(std.json.decode<agent.Welcome>(line)?) } catch { std.json.Bad { .. } => .None }
+                if other is .Some(w) { helm[0].greet(w)? }
+                continue
+            }
             helm[0].check(s)
+            if s.tick == 0 { if helm[0].wants() is .Some(ask) {
+                std.sys.Stdio.write_out("$ask\n")?
+                continue
+            } }
             // The match first, and then the paperwork.
             if s.winner.len() == 0 { std.sys.Stdio.write_out("${s.tick} ${helm[0].pilot.answer(s)}\n")? }
             let hail = helm[0].pilot.hail.clone()

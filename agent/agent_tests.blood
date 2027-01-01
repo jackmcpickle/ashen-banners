@@ -145,3 +145,53 @@ test "a program that never reads can't hold up the match or its end" {
         Crew.close(move c)
     }
 }
+
+/// Six seats at the start of a match, of which these have programs that were shown the first sight.
+priv fn table(mut w: sim.World, seats: Vec<u64>) -> Vec<Chair> {
+    let out: Vec<Chair> = []
+    for s in seats { out.push(Chair.new(mut w, s)) }
+    for c in mut out { let _ = c.ask(w) }
+    out
+}
+
+priv fn told(mut chairs: Vec<Chair>, at: u64, line: str, mut w: sim.World) -> Option<Vec<(u64, str)>> { try { .Some(hear(mut chairs, at, line, mut w)?) } catch { Unclear { .. } => .None } }
+
+test "a program chooses its champion in place of the first answer, and it's as if it had been dealt them" {
+    // Seat 1 has Han Lian, 4 Gu Moran and 5 Luo Qing.
+    let w = bots()
+    let chairs = table(mut w, [1, 4])
+    let .Some(news) = told(mut chairs, 0, "champion luo qing", mut w) else { assert false; return }
+    assert news.len() == 2 && news[0].0 == 1 && news[0].1.contains("\"champion\":\"Luo Qing\"") && news[1].0 == 1 && news[1].1.starts_with("{\"tick\":0,")
+    // The sight that came with it wants the answer.
+    assert chairs[0].asked == .Some(0) && told(mut chairs, 0, "0 go", mut w) is .Some(_)
+    let dealt = sim.World.new(5, [0, 1, 2, 3, 5, 4], sim.HEROES)
+    for k in 0..sim.HEROES { assert w.heroes[k].id == dealt.heroes[k].id }
+    for s in [1u64, 4] { dealt.heroes[s].bot = false }
+    for _ in 0..900u64 {
+        w.step()
+        dealt.step()
+    }
+    assert w.digest() == dealt.digest()
+}
+
+test "nobody loses a champion they chose, and the next on the list does instead" {
+    let w = bots()
+    w.cast.give(0, .Human, "Mad")
+    let chairs = table(mut w, [1, 4, 5])
+    // The person has Wei Shan. Gu Moran was only dealt to the program in seat 4, which is told who it is now.
+    let .Some(news) = told(mut chairs, 0, "champion Wei Shan, Gu Moran", mut w) else { assert false; return }
+    assert news.map(|n| n.0) == [1, 4, 1] && news[1].1.contains("Han Lian") && w.heroes[0].id == 0 && w.heroes[1].id == 5 && w.heroes[4].id == 4
+    // Whoever keeps what they were dealt has chosen it too.
+    let .Some(kept) = told(mut chairs, 1, "champion Han Lian", mut w) else { assert false; return }
+    assert kept.len() == 1 && kept[0].0 == 4
+    let .Some(none) = told(mut chairs, 2, "champion Gu Moran, Han Lian", mut w) else { assert false; return }
+    assert none.len() == 1 && w.heroes[5].id == 1
+    assert turns(chairs).map(|n| chairs[n].seat) == [4, 1, 5]
+    // Once, by name, and before the match begins.
+    assert told(mut chairs, 2, "champion Shen Yu", mut w) is .None && w.heroes[5].id == 1
+    let v = bots()
+    let late = table(mut v, [1])
+    assert told(mut late, 0, "champion Old Reed", mut v) is .None && told(mut late, 0, "0 go", mut v) is .Some(_)
+    v.step()
+    assert told(mut late, 0, "champion Shen Yu", mut v) is .None && v.heroes[1].id == 4
+}

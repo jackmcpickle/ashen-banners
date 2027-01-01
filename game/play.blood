@@ -36,6 +36,8 @@ pub struct Game {
     /// their answers to `answer`. Nothing here knows where they are, so they could as well be across a network.
     chairs: Vec<agent.Chair> = []
     asks: Vec<(u64, str)> = []
+    /// Seconds that the match has waited for the programs to choose their champions.
+    waited: f32 = 0.0
     /// Counts the matches, so that whoever carries the lines can tell a new one.
     matches: u64 = 0
     held: sim.Orders = sim.Orders {}
@@ -111,7 +113,7 @@ pub fn Game.begin(mut g: Game, muted: bool) {
 }
 
 /// Goes straight to a match between bots, muted, with the camera behind the chosen champion.
-pub fn Game.watch(mut g: Game, seed: u64) needs { Host, std.sys.Fs, std.sys.Clock } {
+pub fn Game.watch(mut g: Game, seed: u64) needs { Host } {
     g.begin(true)
     g.who.at[scene.MINE] = .Bot
     g.march(seed)
@@ -121,7 +123,7 @@ pub fn Game.watch(mut g: Game, seed: u64) needs { Host, std.sys.Fs, std.sys.Cloc
 priv fn Game.watching(g: Game) -> bool { !(g.who.at[scene.MINE] is .Human) }
 
 /// Begins the match that the title screen shows.
-priv fn Game.march(mut g: Game, seed: u64) needs { Host, std.sys.Fs, std.sys.Clock } {
+priv fn Game.march(mut g: Game, seed: u64) needs { Host } {
     g.demo.reset(g.id, g.side)
     g.choice = scene.SelectView {}
     g.seed = seed
@@ -140,7 +142,7 @@ priv fn Game.march(mut g: Game, seed: u64) needs { Host, std.sys.Fs, std.sys.Clo
     g.shop = scene.Shop {}
     g.asking = false
     g.held = sim.Orders {}
-    if !g.watching() { g.diary.begin(g.w, g.seat, g.seed, today()) }
+    g.waited = 0.0
     g.yaw = if g.side is .Jade { 0.785 } else { 0.785 - sim.PI }
     g.pitch = 0.40
     g.debt = 0.0
@@ -160,6 +162,15 @@ priv fn Game.sit(mut g: Game, seat: u64) {
     g.asks.push((seat, std.json.encode<agent.Welcome>(agent.welcome(g.w, seat))))
 }
 
+/// Whether the match still waits for its first step: until every program has answered the first sight, which gives it
+/// time to start and to choose a champion, but not for long.
+priv fn Game.gathers(mut g: Game, dt: f32) -> bool {
+    if g.w.tick > 0 || g.chairs.is_empty() { return false }
+    for c in mut g.chairs { if c.ask(g.w) is .Some(line) { g.asks.push((c.seat, line)) } }
+    g.waited += dt
+    g.waited < agent.GATHER && g.chairs.any(|c| c.asked is .Some(_))
+}
+
 /// Back to the title screen. The programs are done.
 priv fn Game.leave(mut g: Game) {
     g.screen = .Select
@@ -170,9 +181,9 @@ priv fn Game.leave(mut g: Game) {
 
 /// Takes a program's answer. Returns what is wrong with it, if anything is.
 pub fn Game.answer(mut g: Game, seat: u64, line: str) -> Option<str> {
-    for c in mut g.chairs {
-        if c.seat == seat { return try {
-            c.hear(line, mut g.w)?
+    for n in 0..g.chairs.len() {
+        if g.chairs[n].seat == seat { return try {
+            for ask in agent.hear(mut g.chairs, n, line, mut g.w)? { g.asks.push(ask.clone()) }
             .None
         } catch { agent.Unclear { why } => .Some(why) } }
     }
@@ -258,7 +269,9 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                 now.sell = trade.sell
             }
             g.held = g.held.join(now)
-            g.debt = sim.fmin(g.debt + dt, 0.1)
+            g.debt = if g.gathers(dt) { 0.0 } else { sim.fmin(g.debt + dt, 0.1) }
+            // Only now is it settled who plays whom.
+            if g.w.tick == 0 && g.debt >= sim.DT && !watching { g.diary.begin(g.w, g.seat, g.seed, today()) }
             while g.debt >= sim.DT {
                 g.debt -= sim.DT
                 let given = g.held

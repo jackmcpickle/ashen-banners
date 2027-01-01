@@ -58,7 +58,7 @@ Usage: headless [MATCHES [SEED]]                plays bots against each other an
            --against FILE [FILE FILE]  other scripts take the place of the bots, and every second match swaps the sides
            --matches N     how many (6)
            --seed N        the first one (1)
-           --champion 0-5  always this one, and not each in turn
+           --champion 0-5  always this one, and not the one the script is for, or each in turn
            --seat N        where it sits (1). A whole side is each side in turn without this
            --all           one script plays all three of its side
 """
@@ -163,38 +163,43 @@ fn duel(s: Setup) -> u8 needs { std.sys.Stdio, std.sys.Threads, std.sys.Process,
     std.sys.Stdio.write_out("$head\n")?
     let began = std.sys.Clock.now()
     while !d.over() {
+        // Nobody misses the start while they choose a champion.
+        let grace = if d.w.tick == 0 { (agent.GATHER * 1.0e9).to_u64() } else { 0 }
         if std.sys.Signals.try_recv(stop)? is .Some(_) { return stopped(d) }
         for c in mut d.chairs { if c.ask(d.w) is .Some(line) { crew.tell(c.seat, line) } }
-        for c in mut d.chairs {
-            // A name comes before the first answer, and isn't one.
-            while c.asked is .Some(_) {
-                let word = crew.hear(c.seat, if s.live { 0 } else { GLANCE })
+        for n in agent.turns(d.chairs) {
+            let seat = d.chairs[n].seat
+            // A name or a champion comes before the first answer, and isn't one.
+            while d.chairs[n].asked is .Some(_) {
+                let left = began + grace - std.num.min(std.sys.Clock.now(), began + grace)
+                let word = crew.hear(seat, if s.live { left } else { GLANCE })
                 let glances: u64 = 1
                 while !s.live && word is .Quiet && glances * GLANCE < s.patience * 1000000000 {
                     if std.sys.Signals.try_recv(stop)? is .Some(_) { return stopped(d) }
-                    word = crew.hear(c.seat, GLANCE)
+                    word = crew.hear(seat, GLANCE)
                     glances += 1
                 }
                 match word {
                     .Line(line) => {
                         let said: Option<str> = try {
-                            c.hear(line, mut d.w)?
+                            for (to, news) in agent.hear(mut d.chairs, n, line, mut d.w)? { crew.tell(to, news.clone()) }
                             .None
                         } catch { agent.Unclear { why } => .Some(why) }
-                        if said is .Some(why) { std.sys.Stdio.eprintln("seat ${c.seat} at tick ${d.w.tick}: $why") } else { std.sys.Stdio.write_out("${d.w.tick} ${c.seat} $line\n")? }
+                        if said is .Some(why) { std.sys.Stdio.eprintln("seat $seat at tick ${d.w.tick}: $why") } else { std.sys.Stdio.write_out("${d.w.tick} $seat $line\n")? }
                     }
                     .Quiet => {
                         if s.live { break }
-                        std.sys.Stdio.eprintln("seat ${c.seat} at tick ${d.w.tick}: no answer in ${s.patience} seconds")
+                        std.sys.Stdio.eprintln("seat $seat at tick ${d.w.tick}: no answer in ${s.patience} seconds")
                         return 1
                     }
                     .Gone(why) => {
-                        std.sys.Stdio.eprintln("seat ${c.seat} at tick ${d.w.tick}: $why")
+                        std.sys.Stdio.eprintln("seat $seat at tick ${d.w.tick}: $why")
                         return 1
                     }
                 }
             }
         }
+        if d.w.tick == 0 { began = std.sys.Clock.now() }
         d.step()
         if s.live {
             let due = began + d.w.tick * 1000000000 / 60
@@ -236,10 +241,10 @@ fn replay(record: str) -> Result<str, str> {
             if words.len() < 3 || (std.num.parse_u64(words[0]) ?? std.u64.MAX) != d.w.tick { break }
             let seat = std.num.parse_u64(words[1]) ?? sim.HEROES
             let said = lines[k][words[0].len() + words[1].len() + 2..lines[k].len()].clone()
-            for c in mut d.chairs {
-                if c.seat != seat { continue }
+            for n in 0..d.chairs.len() {
+                if d.chairs[n].seat != seat { continue }
                 let bad: Option<str> = try {
-                    c.hear(said, mut d.w)?
+                    let _ = agent.hear(mut d.chairs, n, said, mut d.w)?
                     .None
                 } catch { agent.Unclear { why } => .Some(why) }
                 if bad is .Some(why) { return .Err("line ${k + 1}: $why") }
