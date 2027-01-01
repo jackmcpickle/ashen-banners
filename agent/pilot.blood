@@ -8,8 +8,12 @@ const TRADE_SETTLE: u64 = 40
 const CALL_LASTS: u64 = 2400
 /// Answers the report looks back on: half a minute of them.
 const LOOK_BACK: u64 = 300
-priv fn learn_first() -> Vec<u8> { [3, 1, 2, 4, 5, 6, 7] }
 const KEYS: u64 = 15
+/// What a walk to the shop should be worth, and the purse that tempering takes.
+const ERRAND: u64 = 700
+const TEMPER_PURSE: u64 = 4000
+/// How far off to look when only the direction counts.
+const GAZE: f32 = 6.0
 /// Answers without getting anywhere, after which something must be in the way.
 const STUCK: u64 = 4
 
@@ -42,6 +46,12 @@ pub struct Pilot {
     pressed: Vec<u64>
     way: Option<Way> = Option.None
     step: Option<Step> = Option.None
+    /// Made when a rule first wants it.
+    instinct: Option<Instinct> = Option.None
+    /// Whether the gold is worth a walk to the shop.
+    rich: bool = false
+    /// The branch that the last talent came from, as `learn` numbers it.
+    branch: u8 = 0
     stuck: u64 = 0
 }
 
@@ -170,6 +180,10 @@ priv fn Pilot.press(p: Pilot, s: Sight, mut a: Act, key: Key, n: u64) -> Option<
 priv fn Pilot.act(mut p: Pilot, s: Sight, mut a: Act, d: Deed) -> Option<str> {
     let here = spot(s.me.x, s.me.y)
     if d is .Press { key, n } { return p.press(s, mut a, key, n) }
+    if d is .Play { n } {
+        p.play(s, mut a, if n == 0 { p.hail.road } else { n - 1 })
+        return .None
+    }
     if !s.me.alive { return if d is .Stay { .None } else { .Some("you are down") } }
     match d {
         .Stay => {}
@@ -204,9 +218,24 @@ priv fn Pilot.act(mut p: Pilot, s: Sight, mut a: Act, d: Deed) -> Option<str> {
                 if straight(p.hail, here, to) { p.walk(s, mut a, to) } else { return p.act(s, mut a, .Home) }
             }
         }
-        .Press { .. } => {}
+        .Press { .. } | .Play { .. } => {}
     }
     .None
+}
+
+/// Leaves it to practice.
+priv fn Pilot.play(mut p: Pilot, s: Sight, mut a: Act, road: u64) {
+    let n = match std.mem.replace(mut p.instinct, .None) { .Some(n) => n, .None => Instinct.new(p.hail, s) }
+    let o = n.think(p.hail, s, road, p.script.temper, p.rich)
+    p.instinct = .Some(n)
+    a.press = if o.buyback { "buyback" } else if o.dash { "dash" } else if o.skill > 0 { ["q", "e", "f", "r"][(o.skill - 1).to_u64()].clone() } else if o.use_item { "item" } else if o.portal > 0 { "portal ${o.portal}" } else if o.heavy { "heavy" } else if o.light { "light" } else { "" }
+    let acts = o.light || o.heavy || o.skill > 0 || o.dash || o.use_item
+    let walks = o.walk.len2() > 0.01
+    let dir = sim.from_angle(if walks && !acts { o.walk.angle() } else { o.aim })
+    a.look = .Some(spot(s.me.x, s.me.y).add(dir.mul(GAZE)))
+    if o.guard { a.hold.push(" guard") }
+    // A blow goes where the feet go, so nobody strikes while walking off another way.
+    if walks && o.walk.norm().dot(dir) > 0.7 { a.hold.push(" go") }
 }
 
 priv fn Pilot.try_all(mut p: Pilot, s: Sight, deeds: Vec<Deed>) -> Result<Act, str> {
@@ -215,17 +244,24 @@ priv fn Pilot.try_all(mut p: Pilot, s: Sight, deeds: Vec<Deed>) -> Result<Act, s
     .Ok(move a)
 }
 
+/// What to learn now: what the script wants first, or else one branch of talents to its end, the fury art, and whichever
+/// skill is furthest behind.
+priv fn Pilot.lesson(p: Pilot, s: Sight) -> u8 {
+    let can = s.me.can_learn
+    for n in p.script.learn { if can.contains(n) { return n } }
+    if p.branch > 0 && can.contains(p.branch) { return p.branch }
+    for n in can { if n > sim.SKILLS.to_u8() { return n } }
+    if can.contains(3) { return 3 }
+    let best = can[0]
+    for n in can { if s.me.ranks[(n - 1).to_u64()] < s.me.ranks[(best - 1).to_u64()] { best = n } }
+    best
+}
+
 /// The next thing to learn or to buy. It takes the press of an answer and leaves the walking alone.
 priv fn Pilot.chore(mut p: Pilot, s: Sight) -> Option<str> {
     if s.me.can_learn.len() > 0 && (p.learned_at == 0 || s.tick >= p.learned_at + TRADE_SETTLE) {
-        let first = s.me.can_learn[0]
-        let found = false
-        for n in if p.script.learn.is_empty() { learn_first() } else { p.script.learn.clone() } {
-            if !found && s.me.can_learn.contains(n) {
-                first = n
-                found = true
-            }
-        }
+        let first = p.lesson(s)
+        if first > sim.SKILLS.to_u8() { p.branch = first }
         p.learned_at = s.tick + 1
         return .Some("learn $first")
     }
@@ -244,15 +280,35 @@ priv fn Pilot.chore(mut p: Pilot, s: Sight) -> Option<str> {
         if second_key(p.hail, s, list[k]) { p.wish.push("  not bought: ${sim.item_name(list[k])}, because only one item with a key can be carried\n") } else { next = .Some(k) }
     }
     let .Some(k) = next else {
-        p.wish.push("  nothing left on the shopping list\n")
+        p.wish.push("  nothing left on the shopping list, so spare gold tempers what you have\n")
+        p.rich = s.me.gold >= TEMPER_PURSE
+        for id in s.scores[p.hail.seat].items { if id >= 0 { if p.hail.shop[id.to_u64()].parts.len() > 0 && s.me.can_buy.contains(id.to_u64()) {
+            p.buying = .Some(Bought { tick: s.tick, gold: s.me.gold, items: s.scores[p.hail.seat].items.clone(), entry: .None })
+            return .Some("buy $id")
+        } } }
         return .None
     }
     let (parts, price) = lacking(p.hail, s, list[k])
-    p.wish.push("  next to buy: ${sim.item_name(list[k])}, for $price gold with the parts you carry. You have ${s.me.gold}\n")
+    p.rich = s.me.gold >= std.num.max(price, ERRAND)
+    for part in parts {
+        let cost = lacking(p.hail, s, part).1
+        if cost >= ERRAND && s.me.gold >= cost { p.rich = true }
+    }
+    let again = p.hail.shop[list[k]].parts.len() > 0 && s.scores[p.hail.seat].items.any(|i| i == list[k].to_i64())
+    p.wish.push(if again { "  next to buy: ${sim.item_name(list[k])} once more, which tempers it, for 1000 gold or more. You have ${s.me.gold}\n" } else { "  next to buy: ${sim.item_name(list[k])}, for $price gold with the parts you carry. You have ${s.me.gold}\n" })
     if !s.me.can_trade { return .None }
     let (id, entry) = (list[k], Option.Some(k))
     if !s.me.can_buy.contains(id) {
-        let .Some(part) = parts.find(|n| s.me.can_buy.contains(n)) else { return .None }
+        let .Some(part) = parts.find(|n| s.me.can_buy.contains(n)) else {
+            // With the gold in hand, only room can be missing. The cheapest thing makes some.
+            let bag = s.scores[p.hail.seat].items
+            if s.me.gold < price || bag.any(|i| i < 0) || second_key(p.hail, s, id) { return .None }
+            let least = 0u64
+            for n in 1..bag.len() { if p.hail.shop[bag[n].to_u64()].price < p.hail.shop[bag[least].to_u64()].price { least = n } }
+            if p.hail.shop[bag[least].to_u64()].price >= p.hail.shop[id].price { return .None }
+            p.buying = .Some(Bought { tick: s.tick, gold: s.me.gold, items: bag.clone(), entry: .None })
+            return .Some("sell $least")
+        }
         id = part
         entry = .None
     }
@@ -316,10 +372,21 @@ pub fn Pilot.answer(mut p: Pilot, s: Sight) -> str {
         p.pressed[key_ix(key)] = s.tick + 1
         if key is .Strike { p.strikes += 1 }
     }
+    if p.instinct is .Some(_) {
+        let to = (a.look ?? spot(s.me.x, s.me.y)).sub(spot(s.me.x, s.me.y))
+        let walks = a.hold.contains(" go") && to.len2() > 0.01
+        p.remember(s.tick, if walks { to.norm() } else { sim.v2(0.0, 0.0) })
+    }
     let out = if a.look is .Some(to) { "look ${tenth(sim.clampf(to.x, 0.0, sim.SIZEF))} ${tenth(sim.clampf(to.y, 0.0, sim.SIZEF))}" } else { "" }
     out.push(a.hold)
     if press.len() > 0 { out.push(" $press") }
     out.trim().clone()
+}
+
+priv fn Pilot.remember(mut p: Pilot, tick: u64, dir: sim.V2) {
+    let .Some(n) = std.mem.replace(mut p.instinct, .None) else { return }
+    n.told(tick, dir)
+    p.instinct = .Some(n)
 }
 
 /// How the rules fare: how much of the last half minute each has had, and why one that should have been done wasn't.

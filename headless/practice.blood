@@ -27,10 +27,17 @@ fn parsed(text: str) -> agent.Script fails { Wrong } {
 }
 
 /// How one match went for the scripted seats.
-struct Bout { line: str, won: bool, kills: u32, deaths: u32, fates: Vec<agent.Fate> }
+struct Bout {
+    line: str
+    won: bool
+    kills: u32
+    deaths: u32
+    /// How the rules of each seat's script fared.
+    fates: Vec<Vec<agent.Fate>>
+}
 
-/// Plays until a side has won, or until the tick `last`.
-fn bout(text: str, seed: u64, champion: u64, seat: u64, all: bool, last: u64) -> Bout fails { Wrong } {
+/// Plays until a side has won, or until the tick `last`. One text plays `seat`, and three play that side, by road.
+fn bout(texts: Vec<str>, seed: u64, champion: u64, seat: u64, last: u64) -> Bout fails { Wrong } {
     let side: sim.Team = if seat < CINDER_FIRST { .Jade } else { .Cinder }
     let (picks, middle) = sim.match_picks(champion, side, seed)
     // The champion goes where the script sits.
@@ -42,9 +49,9 @@ fn bout(text: str, seed: u64, champion: u64, seat: u64, all: bool, last: u64) ->
     let chairs: Vec<agent.Chair> = []
     let pilots: Vec<agent.Pilot> = []
     for s in first..first + sim.LANES {
-        if s != seat && !all { continue }
+        if s != seat && texts.len() == 1 { continue }
         chairs.push(agent.Chair.new(mut w, s))
-        pilots.push(agent.Pilot.new(agent.welcome(w, s), parsed(text)?))
+        pilots.push(agent.Pilot.new(agent.welcome(w, s), parsed(texts[if texts.len() == 1 { 0 } else { s - first }])?))
     }
     while w.winner is .None && w.tick < last {
         for k in 0..chairs.len() {
@@ -56,15 +63,7 @@ fn bout(text: str, seed: u64, champion: u64, seat: u64, all: bool, last: u64) ->
         }
         w.step()
     }
-    let fates: Vec<agent.Fate> = []
-    for p in pilots { for k in 0..p.fates.len() {
-        if k == fates.len() { fates.push(agent.Fate {}) }
-        let f = p.fates[k]
-        fates[k].done += f.done
-        fates[k].blocked += f.blocked
-        fates[k].falls += f.falls
-        if f.why.len() > 0 { fates[k].why = f.why.clone() }
-    } }
+    let fates = pilots.map(|p| p.fates.clone())
     let won = w.winner is .Some(t) && t == side
     let (kills, deaths) = (0u32, 0u32)
     let who: Vec<str> = []
@@ -77,10 +76,22 @@ fn bout(text: str, seed: u64, champion: u64, seat: u64, all: bool, last: u64) ->
     Bout { line: "seed $seed: ${if won { "won " } else if w.winner is .None { "nobody won by" } else { "lost" }} ${clock(w.time)}  ${std.text.join(who, ", ")}", won, kills, deaths, fates: move fates }
 }
 
+priv fn tally(mut f: agent.Fate, g: agent.Fate) {
+    f.done += g.done
+    f.blocked += g.blocked
+    f.falls += g.falls
+    if g.why.len() > 0 { f.why = g.why.clone() }
+}
+
 fn practice(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { Wrong, std.sys.IoError } {
-    if args.len() < 2 { fail Wrong { why: USAGE.clone() } }
-    let (matches, seed, champion, seat, all) = (6u64, 1u64, sim.HEROES, JADE_SEAT, false)
-    let k: u64 = 2
+    let files: Vec<str> = []
+    let k: u64 = 1
+    while k < args.len() && !args[k].starts_with("--") {
+        files.push(args[k].clone())
+        k += 1
+    }
+    if files.len() != 1 && files.len() != sim.LANES { fail Wrong { why: "practice takes one script, or three for a whole side, by road from the top" } }
+    let (matches, seed, champion, seat, all) = (6u64, 1u64, sim.HEROES, sim.HEROES, files.len() > 1)
     while k < args.len() {
         if args[k] == "--all" {
             all = true
@@ -96,15 +107,26 @@ fn practice(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.T
         }
         k += 2
     }
-    let text = read_file(args[1])?
-    let script = parsed(text)?
+    let texts: Vec<str> = []
+    for f in files { texts.push(read_file(f)?) }
+    let scripts: Vec<agent.Script> = []
+    for n in 0..texts.len() {
+        match agent.read_script(texts[n]) {
+            .Ok(one) => scripts.push(one.clone())
+            .Err(bad) => fail Wrong { why: "${files[n]}:\n${std.text.join(bad, "\n")}" }
+        }
+    }
+    let fates: Vec<Vec<agent.Fate>> = []
+    for c in scripts { fates.push(c.rules.map(|_| agent.Fate {})) }
+    if all && texts.len() == 1 { for _ in 1..sim.LANES { texts.push(texts[0].clone()) } }
     let (won, kills, deaths) = (0u64, 0u32, 0u32)
-    let fates: Vec<agent.Fate> = []
-    for _ in script.rules { fates.push(agent.Fate {}) }
     let numbers: Vec<u64> = []
     for n in 0..matches { numbers.push(seed + n) }
-    // Each on a core of its own, for they have nothing to do with each other.
-    let bouts = std.tasks.par_map_dynamic(numbers, 1, { n => try bout(text, n, if champion < sim.HEROES { champion } else { n % sim.HEROES }, seat, all, LONGEST * MINUTE) })
+    // Each on a core of its own, for they have nothing to do with each other. A whole side is each side in turn.
+    let bouts = std.tasks.par_map_dynamic(numbers, 1, { n =>
+        let there = if seat < sim.HEROES { seat } else if all && n % 2 == 1 { CINDER_SEAT } else { JADE_SEAT }
+        try bout(texts, n, if champion < sim.HEROES { champion } else { n % sim.HEROES }, there, LONGEST * MINUTE)
+    })
     for got in bouts {
         let b = match got {
             .Ok(one) => one.clone()
@@ -114,23 +136,24 @@ fn practice(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.T
         if b.won { won += 1 }
         kills += b.kills
         deaths += b.deaths
-        for r in 0..fates.len() {
-            fates[r].done += b.fates[r].done
-            fates[r].blocked += b.fates[r].blocked
-            fates[r].falls += b.fates[r].falls
-            if b.fates[r].why.len() > 0 { fates[r].why = b.fates[r].why.clone() }
+        for p in 0..b.fates.len() {
+            let of = if scripts.len() == 1 { 0 } else { p }
+            for r in 0..b.fates[p].len() { tally(mut fates[of][r], b.fates[p][r]) }
         }
     }
     std.sys.Stdio.write_out("won $won of $matches, $kills kills, $deaths deaths\n")?
-    let done: u64 = 0
-    for f in fates { done += f.done }
-    for r in 0..fates.len() {
-        let f = fates[r]
-        let line = "  ${f.done * 100 / std.num.max(done, 1)}%  line ${script.rules[r].line}: ${script.rules[r].text}"
-        if f.done == 0 { line.push("   [never done]") }
-        if f.falls > 0 { line.push("   [fell ${f.falls} times doing this]") }
-        if f.blocked > 0 { line.push("   [passed over ${f.blocked} times, last because ${f.why}]") }
-        std.sys.Stdio.write_out("$line\n")?
+    for n in 0..scripts.len() {
+        if scripts.len() > 1 { std.sys.Stdio.write_out("${files[n]}\n")? }
+        let done: u64 = 0
+        for f in fates[n] { done += f.done }
+        for r in 0..fates[n].len() {
+            let f = fates[n][r]
+            let line = "  ${f.done * 100 / std.num.max(done, 1)}%  line ${scripts[n].rules[r].line}: ${scripts[n].rules[r].text}"
+            if f.done == 0 { line.push("   [never done]") }
+            if f.falls > 0 { line.push("   [fell ${f.falls} times doing this]") }
+            if f.blocked > 0 { line.push("   [passed over ${f.blocked} times, last because ${f.why}]") }
+            std.sys.Stdio.write_out("$line\n")?
+        }
     }
     0
 }

@@ -130,6 +130,22 @@ pub fn World.think_tower(mut w: World, i: u64, mut found: Vec<u64>) {
     }
 }
 
+/// The tower or citadel that is aiming at this champion, the most heated one if there are several.
+pub fn World.aimed_by(w: World, seat: u64) -> Option<u64> {
+    let who = w.heroes[seat].unit
+    let .Some(i) = w.live(who) else { return .None }
+    let best: Option<u64> = .None
+    for n in 0..MAX_UNITS {
+        let t = w.units[n]
+        if !t.alive || t.act is .Dead || !(t.kind is .Tower | .Citadel) || t.target != who { continue }
+        // It looks again only a few times a second; whoever is out of reach is already safe.
+        if t.pos.dist(w.units[i].pos) - t.radius - w.units[i].radius > t.reach { continue }
+        let hotter = match best { .Some(b) => t.hits > w.units[b].hits, .None => true }
+        if hotter { best = .Some(n) }
+    }
+    best
+}
+
 /// Walks a bot along its own A* route, planning again when the goal moves or time passes.
 priv fn World.route(mut w: World, h: u64, i: u64, far: V2) -> V2 {
     let pos = w.units[i].pos

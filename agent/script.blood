@@ -9,9 +9,11 @@ pub const RULES_MAX: u64 = 64
 @derive(Copy, Eq)
 pub enum Kind { Anyone, Champion, Soldier, Tower, Citadel, Building, Beast, Boss }
 
-/// Someone near, told by what they are. The nearest one that fits is meant, or the weakest.
+/// Someone near, told by what they are, or a champion by name: `hero` is who, and `ANY_HERO` whoever it is. The nearest one
+/// that fits is meant, or the weakest.
 @derive(Copy, Eq)
-pub struct Who { ally: bool = false, kind: Kind = Kind.Anyone, open: bool = false, weakest: bool = false }
+pub struct Who { ally: bool = false, kind: Kind = Kind.Anyone, open: bool = false, weakest: bool = false, hero: u8 = 255 }
+const ANY_HERO: u8 = 255
 
 @derive(Copy, Eq)
 pub enum Key { Light, Heavy, Strike, Dash, Q, E, R, F, Item, Call, Buyback, Portal, Buy, Sell, Learn }
@@ -54,6 +56,8 @@ pub enum Check {
     Attacking { who: Who }
     Home
     Alive
+    /// A tower or citadel is aiming at this champion.
+    Aimed
 }
 
 @derive(Copy)
@@ -65,6 +69,8 @@ pub enum Deed {
     Road { n: u64 }
     /// To this side's foremost soldiers on a road.
     Front { n: u64 }
+    /// Whatever a practised player would do, on a road as above.
+    Play { n: u64 }
     Home
     To { x: f32, y: f32 }
     Toward { who: Who }
@@ -85,8 +91,14 @@ pub struct Rule {
     deeds: Vec<Deed>
 }
 
+/// How careful `Deed.Play` is: under what part of their health a champion leaves a fight, and how much stronger the
+/// other champions may be before they do.
+@derive(Copy, Eq)
+pub struct Temper { retreat: f32 = 0.45, odds: f32 = 1.6 }
+
 pub struct Script {
     name: str = ""
+    temper: Temper = Temper {}
     /// What to buy, in this order, and what to learn first. Empty for the champion's usual.
     buy: Vec<u64> = []
     learn: Vec<u8> = []
@@ -96,22 +108,44 @@ pub struct Script {
 /// What plays until someone writes something better.
 pub const STARTER: str = """
 # The first rule that holds and can be done is done. See agent/SCRIPTS.md.
-when health < 50% and enemy near 9 and dash ready: go home, dash
-when health < 50% until health > 90%: go home
-when health < 85% and enemy champion near 16 and not enemy champion life < 30%: go home
-when enemy tower near 16 and ally soldier count 14 < 4: go home
-when enemy soldier count 9 >= 4 and ally soldier count 14 < 2: go home
-when enemy champion near 9 and enemy champion life < 75%: face enemy champion, f
-when enemy soldier count 6 >= 5: face enemy, f
-when enemy champion near 8: face enemy champion, q
-when enemy soldier count 5 >= 3: face enemy soldier, q
-when enemy champion near 4.5: face enemy champion, e
-when enemy champion near 3.5: face enemy champion, r
-when enemy near reach: face enemy, strike
-when enemy soldier near 10 and ally soldier count 14 >= 3: go enemy soldier
-when open enemy building near 20 and ally soldier count 14 >= 4: go open enemy building
-otherwise: go front
+# "play" does what a practised player would: lanes, fights, retreats, hunts and shops. Write rules above it for what you know better.
+retreat 45%
+odds 160%
+otherwise: play
 """
+
+/// What plays instead when programs have a whole side, by road: each then has a part of the work.
+pub const TEAM: [str; 3] = ["""
+# The top road's part: help where a road is nearly lost, and late in the match push where ours are furthest.
+when enemy front 1 < 15%: play road 1
+when enemy front 2 < 15%: play road 2
+when enemy front 3 < 15%: play road 3
+when time > 14:00 and front 2 > 70%: play road 2
+when time > 14:00 and front 1 > 70%: play road 1
+when time > 14:00 and front 3 > 70%: play road 3
+when time > 22:00: play road 2
+otherwise: play
+""", """
+# The middle road's part: stay there and fight.
+otherwise: play
+""", """
+# The bottom road's part: take care, and help where a road is nearly lost.
+retreat 50%
+odds 130%
+when enemy front 3 < 18%: play road 3
+when enemy front 2 < 15%: play road 2
+when enemy front 1 < 15%: play road 1
+otherwise: play
+"""]
+
+/// Whether nobody has written this one.
+pub fn is_plain(text: str) -> bool { text == STARTER || TEAM.any(|t| t == text) }
+
+/// The plain script for the seat that sees this.
+pub fn plain_for(h: Welcome, s: Sight) -> str {
+    let side = s.scores[h.seat].side
+    if s.scores.all(|c| c.side != side || c.played_by == "agent") { TEAM[h.road].clone() } else { STARTER.clone() }
+}
 
 /// The words of a line, in small letters, with the signs set apart.
 priv fn words_of(s: str) -> Vec<str> {
@@ -190,7 +224,17 @@ priv fn Reader.who(mut r: Reader) -> Option<Who> fails { Unclear } {
         r.at += 1
         return .Some(w)
     }
-    if side { return .Some(w) }
+    if side {
+        // A champion's name is two words.
+        for id in 0..sim.HEROES {
+            let name = sim.hero_name(id).lower().split(" ")
+            if r.at + 1 < r.words.len() && r.words[r.at] == name[0] && r.words[r.at + 1] == name[1] {
+                r.at += 2
+                return .Some(Who { kind: .Champion, hero: id.to_u8(), ..w })
+            }
+        }
+        return .Some(w)
+    }
     if r.at > start { fail no("\"${r.words[r.at - 1]}\" needs someone after it, such as \"enemy champion\"") }
     .None
 }
@@ -279,6 +323,7 @@ priv fn Reader.test(mut r: Reader) -> Test fails { Unclear } {
     if w == "front" { return Test { not, check: r.front(true)? } }
     if w == "alive" { return Test { not, check: .Alive } }
     if w == "home" { return Test { not, check: .Home } }
+    if w == "aimed" { return Test { not, check: .Aimed } }
     if key_of(w) is .Some(key) {
         if key is .Buy | .Sell | .Learn | .Light | .Heavy | .Strike { fail no("\"$w\" is never waited for") }
         if r.take("ready") { return Test { not, check: .Ready { key } } }
@@ -336,6 +381,7 @@ priv fn read_deed(text: str) -> Deed fails { Unclear } {
                 .Look { x, y }
             }
         }
+        "play" => if r.take("road") { .Play { n: r.count("play road", 1, 3)? } } else { .Play { n: 0 } }
         "stay" => .Stay, "guard" => .Guard, "left" => .Left, "right" => .Right, "back" => .Back
         "buy" => {
             let n = ware(std.text.join(r.words.slice(1, r.words.len()), " "))?
@@ -361,6 +407,7 @@ pub fn read_deeds(text: str) -> Vec<Deed> fails { Unclear } {
         if d is .Press { .. } { presses += 1 }
         out.push(d)
     }
+    if out.len() > 1 && out.any(|d| d is .Play { .. }) { fail no("\"play\" does everything at once, so it stands alone") }
     if looks > 1 { fail no("a champion faces the way they walk, so a rule goes or looks one way") }
     if presses > 1 { fail no("one press to a rule. The next rules get their turn in a tenth of a second") }
     out
@@ -407,6 +454,14 @@ priv fn read_line(mut s: Script, line: str, n: u64) fails { Unclear } {
         s.learn.clear()
         let r = Reader { words: words_of(line.replace(",", " ")), at: 1 }
         while !r.ended() { s.learn.push(r.count("learn", 1, 7)?.to_u8()) }
+        return
+    }
+    for (word, lo, hi) in [("retreat", 0u64, 100u64), ("odds", 50, 1000)] {
+        if !line.starts_with("$word ") { continue }
+        let r = Reader { words: words_of(line.replace("%", "")), at: 1 }
+        let v = r.count(word, lo, hi)?.to_f32() / 100.0
+        if !r.ended() { fail no("\"${r.peek()}\" doesn't belong after \"$word\"") }
+        if word == "odds" { s.temper.odds = v } else { s.temper.retreat = v }
         return
     }
     s.rules.push(read_rule(line, n)?)

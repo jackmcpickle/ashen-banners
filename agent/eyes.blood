@@ -14,7 +14,7 @@ pub fn gap(s: Sight, b: Body) -> f32 {
     sim.fmax(spot(s.me.x, s.me.y).dist(spot(b.x, b.y)) - foot, 0.0)
 }
 
-fn fits(h: Welcome, who: Who, b: Body) -> bool {
+fn fits(h: Welcome, s: Sight, who: Who, b: Body) -> bool {
     let troop = b.kind == "spear" || b.kind == "archer" || b.kind == "captain"
     let boss = b.kind == "sleeper" || b.kind == "serpent"
     if who.open && !b.open { return false }
@@ -22,7 +22,7 @@ fn fits(h: Welcome, who: Who, b: Body) -> bool {
     if who.kind is .Beast { return b.side == "wild" && !boss && b.kind != "wall" && b.kind != "seal" }
     if b.side == "wild" || (b.side == h.side) != who.ally { return false }
     match who.kind {
-        .Champion => b.kind == "champion", .Soldier => troop, .Tower => b.kind == "tower", .Citadel => b.kind == "citadel"
+        .Champion => b.kind == "champion" && (who.hero == ANY_HERO || s.scores[b.seat.to_u64()].champion == sim.hero_name(who.hero.to_u64())), .Soldier => troop, .Tower => b.kind == "tower", .Citadel => b.kind == "citadel"
         .Building => b.kind == "tower" || b.kind == "citadel"
         // Nobody means a tower that can't be hurt yet when they say "enemy".
         _ => b.open || who.ally
@@ -35,7 +35,7 @@ pub fn find(h: Welcome, s: Sight, who: Who) -> Option<u64> {
     let least: f32 = NOWHERE
     for k in 0..s.near.len() {
         let b = s.near[k]
-        if !fits(h, who, b) { continue }
+        if !fits(h, s, who, b) { continue }
         let d = gap(s, b)
         if who.weakest && d > WEAKEST_IN { continue }
         let score = if who.weakest { b.life } else if who.kind is .Anyone && b.kind == "champion" { d - 3.0 } else { d }
@@ -128,7 +128,7 @@ fn value_of(h: Welcome, s: Sight, v: Value) -> Option<f32> {
         .Count { who, within } => {
             let n: f32 = 0.0
             let r = size_of(h, within)
-            for b in s.near { if fits(h, who, b) && gap(s, b) <= r { n += 1.0 } }
+            for b in s.near { if fits(h, s, who, b) && gap(s, b) <= r { n += 1.0 } }
             .Some(n)
         }
     }
@@ -158,6 +158,7 @@ pub fn waits(h: Welcome, s: Sight, key: Key) -> Option<str> {
 pub fn holds(h: Welcome, s: Sight, t: Test) -> bool {
     let yes = match t.check {
         .Alive => s.me.alive
+        .Aimed => s.me.tower_aims
         .Home => s.me.alive && s.me.can_trade
         .Ready { key } => waits(h, s, key) is .None
         .Attacking { who } => if find(h, s, who) is .Some(k) { s.near[k].act == "light" || s.near[k].act == "heavy" || s.near[k].act == "skill" } else { false }

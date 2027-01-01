@@ -33,10 +33,11 @@ test "what the coach leaves is taken, a bad script isn't, and an order is heard 
 }
 
 test "practice plays a whole side the same way every time" {
-    let a = bout("when health < 50%: go home\notherwise: go front", 3, 2, CINDER_SEAT, true, 2 * MINUTE) ?? { assert false; return }
-    let b = bout("when health < 50%: go home\notherwise: go front", 3, 2, CINDER_SEAT, true, 2 * MINUTE) ?? { assert false; return }
-    assert a.line == b.line && a.line.contains("nobody won") && a.fates.len() == 2 && a.fates[1].done > 100
-    assert a.fates[0].done == b.fates[0].done && a.fates[1].done == b.fates[1].done
+    let plan: Vec<str> = ["when health < 50%: go home\notherwise: go front", "otherwise: play", "otherwise: go road"]
+    let a = bout(plan, 3, 2, CINDER_SEAT, MINUTE) ?? { assert false; return }
+    let b = bout(plan, 3, 2, CINDER_SEAT, MINUTE) ?? { assert false; return }
+    assert a.line == b.line && a.line.contains("nobody won") && a.fates.len() == 3 && a.fates[1].len() == 1 && a.fates[1][0].done > 100
+    for p in 0..3u64 { assert a.fates[p][0].done == b.fates[p][0].done }
 }
 
 test "every champion's skills and the whole shop are told, by name or number" {
@@ -46,4 +47,24 @@ test "every champion's skills and the whole shop are told, by name or number" {
         for k in 0..sim.ITEMS { assert t.contains(sim.item_name(k)) }
     }
     assert (champion_of("nobody") ?? 99) == 99
+}
+
+test "programs with a whole side to themselves share out the work, unless someone wrote them a script" {
+    provide { std.sys.Host } { provide { std.sys.MemFs } {
+        for (first, count) in [(0u64, 3u64), (0, 2), (3, 3)] {
+            let d = Duel.new(5, 4, Vec.from_fn(count, |k| first + k), 600)
+            let seat = first
+            let hail = agent.welcome(d.w, seat)
+            let h = Helm.new("desk$first$count", hail, "") ?? { assert false; return }
+            let s = agent.look(d.w, seat)
+            h.check(s)
+            assert h.pilot.script.rules.len() == parsed(if count == 3 { agent.TEAM[hail.road] } else { agent.STARTER })?.rules.len()
+        }
+        let d = Duel.new(5, 4, [0, 1, 2], 600)
+        std.sys.Fs.make_dir_all("mine")?
+        put("mine", "script.txt", "otherwise: guard")?
+        let h = Helm.new("mine", agent.welcome(d.w, 0), "") ?? { assert false; return }
+        h.check(agent.look(d.w, 0))
+        assert h.script == "otherwise: guard"
+    } }
 }

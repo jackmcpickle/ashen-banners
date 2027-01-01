@@ -41,6 +41,8 @@ struct Helm {
     /// What is wrong with the script in the file, when it isn't the one that is played.
     refused: str = ""
     told: u64 = 0
+    /// Whether it has looked who else is playing, which decides between the plain scripts.
+    settled: bool = false
 }
 
 /// Sits down: takes the script of this seat, or the one for the whole desk, or the plain one.
@@ -60,6 +62,13 @@ fn Helm.new(desk: str, hail: agent.Welcome, file: str) -> Helm needs { std.sys.F
 
 /// Looks whether the coach has left something.
 fn Helm.check(mut h: Helm, s: agent.Sight) needs { std.sys.Fs } {
+    if !h.settled {
+        h.settled = true
+        let plain = agent.plain_for(h.pilot.hail, s)
+        if agent.is_plain(h.script) && plain != h.script {
+            try { put(h.dir, "script.txt", plain)? } catch { std.sys.IoError { .. } => h.news.add(s.time, "the plain script for a whole side couldn't be written down") }
+        }
+    }
     if get(h.dir, "script.txt") is .Some(text) { if text != h.script {
         h.script = text.clone()
         match agent.read_script(text) {
