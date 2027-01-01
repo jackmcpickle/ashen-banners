@@ -9,6 +9,8 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::*;
 
 const FILES: &str = include_str!(concat!(env!("OUT_DIR"), "/files.txt"));
+/// Where the browser keeps the player's name.
+const NAME: &str = "ashen-banners-name";
 const RATE: f32 = 48000.;
 /// Frames of sound made at a time, and how many seconds are kept in hand.
 const BLOCK: u32 = 1024;
@@ -117,6 +119,12 @@ impl Page {
                     return -1;
                 }
             }
+            "ab_keep" => {
+                // A browser may refuse, in a private window for one. Then the name lasts as long as the page.
+                if let Ok(Some(s)) = window().local_storage() {
+                    let _ = s.set_item(NAME, &String::from_utf8_lossy(&self.read::<u8>(a, 0)));
+                }
+            }
             _ => {}
         }
         0
@@ -133,6 +141,14 @@ fn real(args: &Array, k: u32) -> f32 {
 /// WebAssembly hands over a u32 as if it were signed.
 fn num(args: &Array, k: u32) -> u32 {
     args.get(k).as_f64().unwrap() as i64 as u32
+}
+
+/// Adds a file to the pack that `play.open` reads.
+fn pack(out: &mut Vec<u8>, name: &str, data: &[u8]) {
+    out.extend((name.len() as u32).to_le_bytes());
+    out.extend(name.as_bytes());
+    out.extend((data.len() as u32).to_le_bytes());
+    out.extend(data);
 }
 
 /// Lets the page do other things for a while.
@@ -191,6 +207,9 @@ async fn files() -> Result<Vec<u8>, JsValue> {
         out.resize(from + data.length() as usize, 0);
         data.copy_to(&mut out[from..]);
     }
+    if let Ok(Some(name)) = window().local_storage().and_then(|s| s.map_or(Ok(None), |s| s.get_item(NAME))) {
+        pack(&mut out, "name.txt", name.as_bytes());
+    }
     Ok(out)
 }
 
@@ -209,7 +228,11 @@ fn listen(page: &Rc<Page>) {
     let p = page.clone();
     on(&window(), "keydown", move |e: KeyboardEvent| {
         let bit = keys::bit(&e.code());
-        if bit == 0 || e.meta_key() || e.ctrl_key() || e.alt_key() {
+        if e.meta_key() || e.ctrl_key() || e.alt_key() {
+            return;
+        }
+        let wrote = p.keys.borrow_mut().write(&e.key());
+        if bit == 0 && !wrote {
             return;
         }
         e.prevent_default();
@@ -386,7 +409,7 @@ pub async fn run() -> Result<(), JsValue> {
     page.bytes(place, size).copy_from(&files);
     drop(files);
     let query = window().location().search()?;
-    let watch = query.strip_prefix("?han=").or(option_env!("ASHEN_HAN")).and_then(|s| s.parse::<u32>().ok());
+    let watch = query.strip_prefix("?watch=").and_then(|s| s.parse::<u32>().ok());
     let seed = watch.unwrap_or_else(random);
     let handle = page.call("play_open", &[at.clone(), size.into(), seed.into(), watch.is_some().into()])?;
     page.call("blood_free", &[at, size.into()])?;

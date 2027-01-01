@@ -334,7 +334,7 @@ test "every champion can be shown, and every screen laid out" {
         d.reset(id, team)
         d.settle(s.ground)
         s.showcase(w, d)
-        draw_select(mut s.frame, s.fonts, id, team, SelectView {}, 1.0, SW, SH, 1.0)
+        draw_select(mut s.frame, s.fonts, id, team, Seats {}, NameBox {}, SelectView {}, 1.0, SW, SH, 1.0)
         s.frame.seal()
         assert drawable(s.frame) && s.frame.quads.len() > 50
     }
@@ -911,4 +911,40 @@ test "the serpent's body passes where its neck has been, and another serpent sta
     track.step(young)
     clean.step(young)
     for i in 0..18u64 { assert track.at[i].dist(clean.at[i]) == 0.0 }
+}
+
+test "every player is told from their champion, and a human and a named program from a bot" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 1)
+    w.cast.give(1, .Human, "Jade Fox")
+    w.cast.give(4, .Agent, "WWWWWWWWWWWWWWWW")
+    let f = plain_fonts()
+    for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
+    let fr = Frame.new()
+    draw_board(mut fr, f, w, 1, SW, SH, 1.0)
+    let words: Vec<Rect> = []
+    for q in fr.quads { if q.misc[0] == 1.0 { words.push(Rect { x: q.rect[0], y: q.rect[1], w: q.rect[2], h: q.rect[3] }) } }
+    for a in 0..words.len() { for b in 0..a { assert !(words[a].x < words[b].x + words[b].w && words[b].x < words[a].x + words[a].w && words[a].y < words[b].y + words[b].h && words[b].y < words[a].y + words[a].h) || words[a].y == words[b].y } }
+    w.events.clear()
+    w.events.push(sim.Event { what: .HeroDown, pos: sim.v2(0.0, 0.0), hero: 1, ix: 4, team: .Jade })
+    let notes: Vec<Note> = []
+    listen_news(mut notes, w, .Jade, 1)
+    assert notes[0].text == "WWWWWWWWWWWWWWWW (Han Lian) has defeated Jade Fox (Luo Qing)"
+}
+
+test "the names of champions in a crowd keep clear of each other and of your bar" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 1)
+    for n in 0..sim.HEROES { w.cast.give(n, .Agent, "Somebody $n") }
+    let f = plain_fonts()
+    for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
+    let taken: Vec<Rect> = [player_plate(f, w.cast, 1, sim.v2(640.0, 300.0), 74.0, true, 1.0)]
+    for n in [0u64, 2, 3, 4, 5] {
+        let r = player_plate(f, w.cast, n, sim.v2(620.0 + n.to_f32() * 8.0, 296.0 + n.to_f32() * 3.0), 74.0, false, 1.0)
+        let up = clear_of(taken, r)
+        assert up <= 0.0
+        let q = Rect { y: r.y + up, ..r }
+        for o in taken { assert apart(q, o) }
+        taken.push(q)
+    }
+    // Whoever stands alone keeps their place.
+    assert clear_of(taken, player_plate(f, w.cast, 0, sim.v2(200.0, 300.0), 74.0, false, 1.0)) == 0.0
 }

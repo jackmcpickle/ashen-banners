@@ -109,6 +109,8 @@ pub struct Call { by: u8 = 255, t: f32 = 0.0 }
 
 pub struct World {
     map: Map
+    /// Who plays, for whoever shows the match.
+    cast: Cast
     units: Vec<Unit>
     heroes: Vec<Hero>
     shots: Vec<Shot>
@@ -241,7 +243,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         }
     }
     let w = World {
-        map: move map,
+        map: move map, cast: Cast.new(player),
         units: Vec.filled<Unit>(MAX_UNITS, Unit {}),
         heroes: [], shots: [], zones: [], events: [], camps: [],
         fields: move fields,
@@ -445,6 +447,14 @@ pub fn World.exposed_unit(w: World, u: Unit) -> bool {
 pub fn World.hostile(w: World, team: Team, i: u64) -> bool {
     let u = w.units[i]
     u.alive && !(u.act is .Dead) && u.team != team && w.exposed(i)
+}
+
+/// Whether the map of a side shows unit `u`. There is no fog: everyone is on it, but for what lives or lies in a
+/// place that the side hasn't found. A seal always shows.
+pub fn World.on_map(w: World, team: Team, u: Unit) -> bool {
+    if !u.alive || u.act is .Dead { return false }
+    if !u.kind.boss() && !(u.kind is .Wall) { return true }
+    w.found[team.ix()] & (1u32 << w.map.secret[cell_of(u.pos)].to_u32()) != 0
 }
 
 /// Digest of everything that matters, for checking that two runs agree.

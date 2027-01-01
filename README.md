@@ -23,8 +23,9 @@ Download the disk image from [Releases](https://github.com/jackmcpickle/ashen-ba
 game to Applications. It needs an Apple Silicon Mac with macOS 15 or later. The app isn't notarized, so the
 first time macOS refuses to open it: allow it under System Settings > Privacy & Security > Open Anyway.
 
-Watch Han Lian play with `sh tools/han.sh live`, or [drive a match from a terminal or an agent](headless/README.md).
-[Play against a local agent or run two agents head to head](tools/arena/README.md).
+On the champion screen, 1 to 6 choose who plays each champion: 1 to 3 on your side, from the top road down, and 4 to 6
+against you. You play the one you chose, or look on. Any of the six can also have a program, beside you or against you:
+[let an agent play](agent/README.md).
 
 ### Build it yourself
 
@@ -65,7 +66,9 @@ Use `mise run test:dev` for the development build used in CI, or `blood test -k 
 | F | on the pause screen: fill the screen, or go back to a window; ⌃⌘F does it at any time |
 
 On the champion screen, point at a skill or press its key to see it cast, click a name to choose a champion, and click
-March or press Return to begin.
+March or press Return to begin. 1 to 6 choose who plays each of the six champions.
+N, or a click on your name, changes what you are called: it stays yours whichever champion you play. In the match every
+player's name stands over their champion's, and a plate tells humans and agents from bots.
 
 In the shop, point at things to read about them; click to choose and click again to trade. Arrows, 1 to 6
 and Return do the same, and W A S D still walks. There are 22 items and six slots. Basics stack,
@@ -122,7 +125,8 @@ harder with every shot in a row, so go in with your troops, and leave its reach 
 | Folder | What |
 |---|---|
 | `sim/` | the game itself: map, pathing, damage, AI. Pure and deterministic; same seed, same match |
-| `headless/` | bot matches without graphics, for balance |
+| `agent/` | lets a program play a champion: what it is shown, what it can answer, and the pipes to it |
+| `headless/` | matches without graphics: bots for balance, and programs against each other |
 | `scene/` | turns a match into meshes, animation, effects and HUD |
 | `sound/` | makes every effect and all the music as samples, and decides what a match should sound like |
 | `game/` | the program, and the native host in `game/native` (Metal on macOS, a software renderer for captures on Linux) |
@@ -159,6 +163,7 @@ publishes the disk image. `mise run dmg` builds an image without releasing it.
 |---|---|
 | `blood test` | rules, map, maths, meshes, whole frames, and the struct layouts shared with C |
 | `sh tools/bots.sh 10` | 40 bot matches: no stalemates, a fair map, and a fast enough step |
+| `blood run --release headless.main -- replay < match.txt` | a recorded match of programs ends as it did before |
 | `sh tools/golden.sh "$PWD/build/ashen" "$PWD/shots"`, then `blood run tools.golden.main -- shots` | six pictures against `tests/golden`. Build first with `blood build game.main -o build/ashen` |
 | `sh tools/fallback.sh "$PWD/build/ashen" shots/river` | the river drawn as Apple's GPUs do and as others must: the two must match |
 | `sh tools/timing.sh NEW [OLD]` | GPU time of six fixed views at two sizes, one build against another. It says when the Mac is too busy to trust |

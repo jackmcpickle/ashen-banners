@@ -17,7 +17,7 @@ test "the diary holds the last five matches in one file, the newest at the end" 
         assert !text.contains("day 2,") && text.contains("=== Match day 3, seed 103\n") && text.contains("day 7,")
         // Each keeps what was written during it.
         assert text.split("you: heavy attack\n").len() == DIARY_KEEPS + 1
-        assert text.contains("You are Han Lian of the Jade Court.")
+        assert text.contains("You are Player (Han Lian) of the Jade Court.") && text.contains("Jade Court: Bot 1 (Wei Shan), bot, top road; Player (Han Lian), human, middle road;")
     }
 }
 

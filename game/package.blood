@@ -2,8 +2,8 @@
 Package {
     name: "game"
     entry: "game.main"
-    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler]
-    deps: [Dep { name: "sim" }, Dep { name: "scene" }, Dep { name: "sound" }]
+    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler, .Process]
+    deps: [Dep { name: "sim" }, Dep { name: "agent", caps: [.Process, .Clock, .Scheduler] }, Dep { name: "scene" }, Dep { name: "sound" }]
     ffi: Ffi {
         symbols: ["ab_*"]
         common: Link { include_dirs: ["native"] }

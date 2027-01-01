@@ -28,6 +28,12 @@
 ///   ASHEN_PACK=0,1,6  what you carry in a capture, by item number; 14+3 is one tempered three times
 ///   ASHEN_DIARY=file  where the diary of your last five matches goes, instead of ashen-banners-matches.txt in the
 ///                     temporary folder
+///   ASHEN_AGENT=cmd   a program that can play a champion, chosen with 1 to 6 on the title screen: see agent/README.md.
+///                     ASHEN_JADE and ASHEN_CINDER name one for a side
+///   ASHEN_SEATS="agent you bot bot agent bot"  who plays when the title opens: your side's three, by road from the
+///                     top, then the other side's. Only the second can be "you"
+///   ASHEN_NAME=name   what you are called this time. The one you choose on the title screen is kept in
+///                     ~/Library/Application Support/Ashen Banners/name.txt, and captures don't use it
 ///   ASHEN_MUTE=1      start with the sound off
 ///   ASHEN_GAINS=0     start with what kills earn you hidden
 namespace game
@@ -35,7 +41,42 @@ namespace game
 @derive(Copy)
 pub struct NoWindow { code: i32 }
 
-priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, std.Malformed, NoWindow } {
+/// What is wrong with ASHEN_SEATS.
+pub struct NoSeats { why: str }
+
+/// The program for each side, Jade's first. A side without one of its own has the common one, or else the other side's, so
+/// that both are empty or neither.
+priv fn programs(any: str, jade: str, cinder: str) -> [str; 2] {
+    let out: [str; 2] = [jade.clone(), cinder.clone()]
+    for k in 0..2u64 { if out[k].len() == 0 { out[k] = any.clone() } }
+    for k in 0..2u64 { if out[k].len() == 0 { out[k] = out[1 - k].clone() } }
+    out
+}
+
+/// Where your name is kept. Beside nothing else, and nowhere for someone without a home.
+priv fn name_file() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("ASHEN_SHOT") is .Some(_) { return "/dev/null/no-name" }
+    match std.sys.Env.var("HOME") { .Some(home) => std.path.join(home, "Library/Application Support/Ashen Banners/name.txt"), .None => "/dev/null/no-name" }
+}
+
+/// Carries the lines between the game and the programs that play in it.
+priv fn carry(mut g: Game, crew: agent.Crew) needs { std.sys.Stdio } {
+    for (seat, line) in g.asks { crew.tell(seat, line.clone()) }
+    g.asks.clear()
+    let seats = g.chairs.map(|c| c.seat)
+    for seat in seats {
+        match crew.hear(seat, 0) {
+            .Line(line) => { if g.answer(seat, line) is .Some(why) { std.sys.Stdio.eprintln("seat $seat: $why") } }
+            .Quiet => {}
+            .Gone(why) => {
+                std.sys.Stdio.eprintln("seat $seat: $why. A bot plays on.")
+                g.lost(seat)
+            }
+        }
+    }
+}
+
+priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Threads, std.sys.Process } fails { std.sys.IoError, std.Malformed, NoWindow, NoSeats } {
     let shot = std.sys.Env.var("ASHEN_SHOT")
     let shooting = shot is .Some(_)
     let code = Host.open(1280, 720, if shooting { 1 } else { 0 })
@@ -45,13 +86,26 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
     let seed = env_num("ASHEN_SEED", 0.0).to_u64()
     if seed == 0 { seed = if shooting { 5 } else { std.perf.now_ns() } }
 
-    let g = Game.load(id, side, seed, std.sys.Env.var("ASHEN_DIARY") ?? std.path.join(std.sys.Env.var("TMPDIR") ?? "/tmp", "ashen-banners-matches.txt"))?
+    let g = Game.load(id, side, seed, std.sys.Env.var("ASHEN_DIARY") ?? std.path.join(std.sys.Env.var("TMPDIR") ?? "/tmp", "ashen-banners-matches.txt"), name_file())?
+    if std.sys.Env.var("ASHEN_NAME") is .Some(name) { g.name = sim.clean_name(name) }
     if shot is .Some(path) {
+        g.w.cast.give(g.seat, .Human, g.name)
         capture(path, mut g.stage, mut g.w, id, side, g.seat)?
         return
     }
     g.begin(std.sys.Env.var("ASHEN_MUTE") is .Some(_))
     defer g.save()
+    let plays = programs(std.sys.Env.var("ASHEN_AGENT") ?? "", std.sys.Env.var("ASHEN_JADE") ?? "", std.sys.Env.var("ASHEN_CINDER") ?? "")
+    g.agents = plays[0].len() > 0
+    if g.agents { g.who.at[scene.RIVAL] = .Agent }
+    if std.sys.Env.var("ASHEN_SEATS") is .Some(words) {
+        let .Some(who) = scene.Seats.read(words) else { fail NoSeats { why: "takes six words, each bot or agent, and the second may be you" } }
+        if !g.agents && who.at.any(|p| p is .Agent) { fail NoSeats { why: "asks for an agent: name its program with ASHEN_AGENT" } }
+        g.who = who
+    }
+    let crew = agent.Crew.new()
+    defer agent.Crew.close(move crew)
+    let served: u64 = 0
     let input = Input {}
     let smoke = env_num("ASHEN_SMOKE", 0.0).to_f32()
     let frames: u64 = 0
@@ -59,7 +113,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
         Host.poll(mut input)
         if smoke > 0.0 {
             if g.screen is .Select && g.stage.time > 1.0 { input.pressed |= KEY_RETURN }
-            if g.screen is .Play { g.w.heroes[g.seat].bot = true }
+            if g.screen is .Play && g.who.at[scene.MINE] is .Human { g.w.heroes[g.seat].bot = true }
             if g.stage.time > smoke {
                 std.sys.Stdio.write_out("$frames frames shown in ${g.stage.time.to_u64()} s, match at ${g.w.time.to_u64()} s\n")?
                 if frames == 0 { fail NoWindow { code: 9 } }
@@ -67,6 +121,12 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
             }
         }
         let .Some(drawn) = g.frame(mut input, std.perf.now_ns()) else { return }
+        if g.matches != served || g.chairs.is_empty() { agent.Crew.close(std.mem.replace(mut crew, agent.Crew.new())) }
+        if g.matches != served {
+            served = g.matches
+            for c in g.chairs { crew.join(c.seat, plays[c.seat / 3]) }
+        }
+        carry(mut g, crew)
         wire.send(mut g.director.out)
         if drawn == 0 { frames += 1 }
         // A GPU that refuses frames won't come round, and a black window helps nobody.
@@ -171,7 +231,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         let _ = demo.want(id, side, cast)
         if cast > 0 { demo.run_to(stage.ground, since) }
         stage.showcase(w, demo)
-        scene.draw_select(mut stage.frame, stage.fonts, id, side, scene.SelectView { asked: cast }, demo.open, sw, sh, 1.0)
+        scene.draw_select(mut stage.frame, stage.fonts, id, side, scene.Seats.read(std.sys.Env.var("ASHEN_SEATS") ?? "") ?? scene.Seats {}, scene.NameBox { text: w.cast.names[seat].clone() }, scene.SelectView { asked: cast }, demo.open, sw, sh, 1.0)
     } else {
         while (w.time < at || what == "end") && w.winner is .None {
             let i = w.heroes[seat].unit.ix.to_u64()
@@ -260,7 +320,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
     if r != 1 { fail NoWindow { code: 6 } }
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Threads, std.sys.Clock } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Threads, std.sys.Clock, std.sys.Process } {
     provide { Host, Speaker } {
         // Captures are silent and never touch a sound device.
         let wire = Wire.open(std.sys.Env.var("ASHEN_SHOT") is .Some(_))
@@ -275,6 +335,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Thre
             std.Malformed { .. } => {
                 std.sys.Stdio.eprintln("A file in assets is damaged.")
                 1
+            }
+            NoSeats { why } => {
+                std.sys.Stdio.eprintln("ASHEN_SEATS $why.")
+                2
             }
             NoWindow { code } => {
                 std.sys.Stdio.eprintln(if code == 6 { "The GPU won't draw the game (code 6)." } else { "Couldn't start Metal (code $code)." })

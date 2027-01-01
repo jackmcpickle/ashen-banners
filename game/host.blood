@@ -6,6 +6,8 @@ pub struct Input {
     dt: f64 = 0.0
     down: u64 = 0
     pressed: u64 = 0
+    /// The letters typed since the last frame, up to eight, the first one lowest. 8 is a backspace.
+    typed: u64 = 0
     mouse_dx: f32 = 0.0
     mouse_dy: f32 = 0.0
     wheel: f32 = 0.0
@@ -19,6 +21,13 @@ pub struct Input {
 
 pub fn Input.on(i: Input, key: u64) -> bool { i.down & key != 0 }
 pub fn Input.hit(i: Input, key: u64) -> bool { i.pressed & key != 0 }
+
+/// The letters typed, in order.
+pub fn Input.letters(i: Input) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for k in 0..8u32 { if i.typed >> (k * 8) & 255 != 0 { out.push((i.typed >> (k * 8) & 255).to_u8()) } }
+    out
+}
 
 pub const KEY_W: u64 = 1
 pub const KEY_A: u64 = 2

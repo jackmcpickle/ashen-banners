@@ -10,8 +10,65 @@ pub enum SelectSpot {
     Skill { n: u8 }
     Champion { id: u64 }
     Side
+    /// Who plays in one place, and in all of a row: see `Seats`.
+    Seat { at: u64 }
+    Row { first: u64 }
+    Name
     March
 }
+
+/// The place of the chosen champion, on the middle road.
+pub const MINE: u64 = 1
+/// And of the champion across from them.
+pub const RIVAL: u64 = 4
+
+/// Who plays all six champions: the three of your side by their roads, from the top one, then the three against them.
+@derive(Copy)
+pub struct Seats { at: [sim.Player; 6] = [sim.Player.Bot, sim.Player.Human, sim.Player.Bot, sim.Player.Bot, sim.Player.Bot, sim.Player.Bot] }
+
+/// The seat in the match that a place belongs to, when your side is `side`.
+pub fn seat_at(at: u64, side: sim.Team) -> u64 { if side is .Jade { at } else { (at + sim.LANES) % sim.HEROES } }
+
+/// The next choice for one place. Programs can only be chosen where there are any, and the one person at this screen
+/// plays the chosen champion or looks on.
+pub fn Seats.turn(mut s: Seats, at: u64, agents: bool) {
+    s.at[at] = match s.at[at] {
+        .Human => .Bot
+        .Bot => if agents { .Agent } else if at == MINE { .Human } else { .Bot }
+        .Agent => if at == MINE { .Human } else { .Bot }
+    }
+}
+
+/// Gives the row that begins at `first` to programs, or to bots once programs have all of it. You keep your place.
+pub fn Seats.turn_row(mut s: Seats, first: u64, agents: bool) {
+    let bots = false
+    for at in first..first + sim.LANES { if s.at[at] is .Bot { bots = true } }
+    for at in first..first + sim.LANES { if !(s.at[at] is .Human) { s.at[at] = if agents && bots { .Agent } else { .Bot } } }
+}
+
+/// Reads six words, such as "agent you bot bot agent bot", in the order of `at`.
+pub fn Seats.read(words: str) -> Option<Seats> {
+    let s = Seats {}
+    let at: u64 = 0
+    for w in words.split(" ") {
+        if w.len() == 0 { continue }
+        if at == sim.HEROES { return .None }
+        s.at[at] = match w {
+            "you" => if at == MINE { .Human } else { return .None }
+            "bot" => .Bot
+            "agent" => .Agent
+            _ => return .None
+        }
+        at += 1
+    }
+    if at == sim.HEROES { .Some(s) } else { .None }
+}
+
+/// The colour that goes with each kind of player, here and beside their names.
+pub fn kind_ui(p: sim.Player) -> V3 { match p { .Human => BONE, .Bot => DIM, .Agent => GOLD.mul(1.3) } }
+
+/// Your name on the title screen, as it is or as it's being typed.
+pub struct NameBox { text: str = "", typing: bool = false, t: f32 = 0.0 }
 
 /// What the player did this frame, in this screen's own terms.
 @derive(Copy)
@@ -68,11 +125,28 @@ pub fn select_side(sw: f32, k: f32) -> Rect {
     Rect { x: p.x, y: 34.0 * k, w: p.w, h: 88.0 * k }
 }
 
+/// The table of who plays, beside the side: a row for your side and one for the other, and a column for each road.
+pub fn select_table(sw: f32, k: f32) -> Rect { Rect { x: select_side(sw, k).x - 356.0 * k, y: 34.0 * k, w: 348.0 * k, h: 88.0 * k } }
+pub fn select_row(first: u64, sw: f32, k: f32) -> Rect {
+    let t = select_table(sw, k)
+    Rect { x: t.x + 4.0 * k, y: t.y + (if first > 0 { 56.0 } else { 25.0 }) * k, w: 88.0 * k, h: 29.0 * k }
+}
+pub fn select_seat(at: u64, sw: f32, k: f32) -> Rect {
+    let r = select_row(at - at % sim.LANES, sw, k)
+    Rect { x: r.x + (91.0 + (at % sim.LANES).to_f32() * 84.0) * k, y: r.y, w: 81.0 * k, h: r.h }
+}
+
+/// At the champion's feet.
+pub fn select_name(sw: f32, sh: f32, k: f32) -> Rect { Rect { x: sw * 0.5 - 140.0 * k, y: sh - 184.0 * k, w: 280.0 * k, h: 52.0 * k } }
+
 pub fn select_spot(x: f32, y: f32, sw: f32, sh: f32, k: f32) -> SelectSpot {
     for at in 0..sim.SKILLS { if select_skill(at, k).holds(x, y) { return .Skill { n: SKILL_ORDER[at].to_u8() + 1 } } }
     for id in 0..sim.HEROES { if select_champion(id, sw, sh, k).holds(x, y) { return .Champion { id } } }
     if select_side(sw, k).holds(x, y) { return .Side }
+    for at in 0..sim.HEROES { if select_seat(at, sw, k).holds(x, y) { return .Seat { at } } }
+    for first in [0u64, sim.LANES] { if select_row(first, sw, k).holds(x, y) { return .Row { first } } }
     if select_march(sw, k).holds(x, y) { return .March }
+    if select_name(sw, sh, k).holds(x, y) { return .Name }
     .None
 }
 
@@ -131,7 +205,7 @@ pub fn branch_blurb(id: u64, branch: u64) -> str {
 }
 
 /// `open` is how much of the talents to show: they make room for a skill on show.
-pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, v: SelectView, open: f32, sw: f32, sh: f32, k: f32) {
+pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, who: Seats, name: NameBox, v: SelectView, open: f32, sw: f32, sh: f32, k: f32) {
     let glow = hero_glow(id)
     let p = select_left(k)
     let x = p.x + 18.0 * k
@@ -189,8 +263,39 @@ pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, v: SelectVi
         if on || near { fr.panel(r.x, r.y, r.w, r.h, hero_glow(n), if on { 1.0 } else { 0.5 }, 6.0 * k, 1.6 * k, 0.0) }
         fr.text_mid(f, TITLE, sim.hero_name(n), r.x + r.w * 0.5, r.y + 8.0 * k, 21.0 * k, paint(if on || near { BONE } else { DIM.mul(1.5) }, 1.0))
     }
-    fr.text_mid(f, BODY, "A and D choose a champion     T changes side     Return marches", sw * 0.5, sh - 52.0 * k, 21.0 * k, paint(BONE, 0.9))
+    fr.text_mid(f, BODY, "A and D choose a champion     T changes side     1 to 6 choose who plays     N changes your name     Return marches", sw * 0.5, sh - 52.0 * k, 21.0 * k, paint(BONE, 0.9))
 
+    // Behind the table hang the lanterns.
+    let t = select_table(sw, k)
+    fr.panel(t.x, t.y, t.w, t.h, NIGHT, 0.66, 8.0 * k, 0.0, 0.0)
+    for lane in 0..sim.LANES {
+        let r = select_seat(lane, sw, k)
+        fr.text_mid(f, BODY, ["Top", "Middle", "Bottom"][lane], r.x + r.w * 0.5, t.y + 3.0 * k, 17.0 * k, paint(DIM.mul(1.8), 1.0))
+    }
+    for first in [0u64, sim.LANES] {
+        let r = select_row(first, sw, k)
+        if v.over == (.Row { first: first }) { fr.panel(r.x, r.y, r.w, r.h, GOLD.mul(0.22), 0.9, 6.0 * k, 0.0, 0.0) }
+        fr.text_fit(f, BODY, if first > 0 { "Against" } else { "Your side" }, r.x + 8.0 * k, r.y + 4.0 * k, 18.0 * k, r.w - 12.0 * k, paint(BONE, 1.0))
+    }
+    for at in 0..sim.HEROES {
+        let r = select_seat(at, sw, k)
+        let p = who.at[at]
+        let edge = kind_ui(p)
+        fr.panel(r.x, r.y, r.w, r.h, edge.mul(if v.over == (.Seat { at: at }) { 0.30 } else { 0.12 }), 0.9, 6.0 * k, 0.0, 0.0)
+        fr.panel(r.x, r.y, r.w, r.h, edge, if p is .Bot { 0.5 } else { 0.9 }, 6.0 * k, 1.3 * k, 0.0)
+        fr.text_mid(f, BODY, if p is .Human { "You" } else { sim.player_kind(p) }, r.x + r.w * 0.5, r.y + 3.0 * k, 20.0 * k, paint(if p is .Bot { DIM.mul(2.2) } else { BONE }, 1.0))
+    }
+    let b = select_name(sw, sh, k)
+    let lit = name.typing || v.over is .Name
+    fr.panel(b.x, b.y, b.w, b.h, if name.typing { GOLD.mul(0.16) } else { NIGHT }, if lit { 0.92 } else { 0.70 }, 8.0 * k, 0.0, 0.0)
+    if lit { fr.panel(b.x, b.y, b.w, b.h, GOLD.mul(1.4), if name.typing { 1.0 } else { 0.5 }, 8.0 * k, 1.5 * k, 0.0) }
+    let _ = fr.text(f, BODY, if name.typing { "Your name     Return keeps it, Esc doesn't" } else { "Your name" }, b.x + 12.0 * k, b.y + 3.0 * k, 15.0 * k, paint(DIM.mul(2.0), 1.0))
+    let shown = if name.typing || name.text.len() > 0 { name.text.clone() } else { "Player" }
+    let px = 24.0 * k * sim.fmin((b.w - 50.0 * k) / sim.fmax(f.measure(BODY, shown, 24.0 * k), 1.0), 1.0)
+    let end = fr.text(f, BODY, shown, b.x + 12.0 * k, b.y + 20.0 * k, px, paint(BONE, 1.0))
+    if name.typing {
+        if name.t - std.f32.floor(name.t) < 0.6 { fr.panel(end + 2.0 * k, b.y + 23.0 * k, 2.0 * k, 21.0 * k, BONE, 1.0, 0.0, 0.0, 0.0) }
+    } else { fr.key_badge(f, "N", b.x + b.w - 18.0 * k, b.y + b.h * 0.5, k) }
     let s = select_side(sw, k)
     if v.over is .Side { fr.panel(s.x, s.y, s.w, s.h, NIGHT, 0.55, 8.0 * k, 0.0, 0.0) }
     fr.text_right(f, BODY, "Fighting for", s.x + s.w - 18.0 * k, s.y + 10.0 * k, 18.0 * k, paint(DIM.mul(1.8), 1.0))

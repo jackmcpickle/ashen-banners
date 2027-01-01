@@ -590,9 +590,8 @@ pub fn map_picture(map: sim.Map, found: u32) -> Vec<u8> {
     for row in 0..sim.SIZE {
         for x in 0..sim.SIZE {
             let c = sim.cell(x, sim.SIZE - 1 - row)
-            let s = map.secret[c].to_u32()
             let t = map.tiles[c]
-            let hidden = (s > 0 && found & (1u32 << s) == 0) || (s == 0 && t is .Cave | .Thicket | .Cracked | .Sealed)
+            let hidden = map.hides(c, found)
             let cold = chill(x.to_f32(), (sim.SIZE - 1 - row).to_f32()) > 0.5
             let k = if hidden { tile_color(.Forest, cold) } else { tile_color(t, cold) }
             if t is .Water && !hidden { k = v3(0.03, 0.12, 0.16) }

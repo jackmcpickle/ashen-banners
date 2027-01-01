@@ -57,6 +57,18 @@ impl Keys {
         self.state.pressed |= bit;
         self.state.down |= bit;
     }
+    /// What a key writes, as the browser names it. Returns whether it can be part of a name.
+    pub fn write(&mut self, key: &str) -> bool {
+        let c = match key.as_bytes() {
+            b"Backspace" => 8,
+            &[c @ 32..=126] => c,
+            _ => return false,
+        };
+        if let Some(at) = (0..64).step_by(8).find(|at| self.state.typed >> at & 255 == 0) {
+            self.state.typed |= (c as u64) << at;
+        }
+        true
+    }
     pub fn lift(&mut self, bit: u64) {
         self.state.down &= !bit;
     }
@@ -83,7 +95,7 @@ impl Keys {
     /// One frame of input. What was pressed since the last one is told once.
     pub fn take(&mut self, dt: f64, width: f32, height: f32, full: bool) -> Input {
         let now = Input { dt, width, height, full: full.into(), ..self.state };
-        (self.state.pressed, self.state.wheel) = (0, 0.);
+        (self.state.pressed, self.state.typed, self.state.wheel) = (0, 0, 0.);
         (self.state.mouse_dx, self.state.mouse_dy) = (0., 0.);
         now
     }
@@ -104,6 +116,20 @@ mod tests {
         assert_eq!((b.pressed, b.down, b.mouse_dx), (0, 1, 0.));
         k.lift(bit("KeyW"));
         assert_eq!(k.take(0.016, 800., 600., false).down, 0);
+    }
+
+    #[test]
+    fn letters_are_told_once_in_order_and_other_keys_write_nothing() {
+        let mut k = Keys::default();
+        for key in ["J", "o", "Shift", "é", "Backspace", "Enter", " "] {
+            k.write(key);
+        }
+        assert_eq!(k.take(0.016, 800., 600., false).typed.to_le_bytes(), [b'J', b'o', 8, b' ', 0, 0, 0, 0]);
+        for _ in 0..20 {
+            k.write("a");
+        }
+        assert_eq!(k.take(0.016, 800., 600., false).typed, u64::from_le_bytes([b'a'; 8]));
+        assert_eq!(k.take(0.016, 800., 600., false).typed, 0);
     }
 
     #[test]

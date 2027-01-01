@@ -68,10 +68,10 @@ pub fn Diary.begin(mut d: Diary, w: sim.World, seat: u64, seed: u64, day: str) n
     d.next_save = SAVE_EVERY
     d.ended = false
     d.lost = false
-    let page = "$HEAD$day, seed $seed\nYou are ${sim.hero_name(w.heroes[seat].id.to_u64())} of the ${scene.team_name(w.heroes[seat].team)}.\n"
+    let page = "$HEAD$day, seed $seed\nYou are ${w.player_as(seat)} of the ${scene.team_name(w.heroes[seat].team)}.\n"
     for t in 0..2u64 {
         page.push("${scene.team_name(w.heroes[t * 3].team)}:")
-        for n in 0..3u64 { page.push(" ${sim.hero_name(w.heroes[t * 3 + n].id.to_u64())} (${scene.lane_name(w.heroes[t * 3 + n].lane.to_u64()).lower()})${if n < 2 { "," } else { "\n" }}") }
+        for n in 0..3u64 { page.push(" ${w.player_as(t * 3 + n)}, ${sim.player_kind(w.cast.who[t * 3 + n]).lower()}, ${scene.lane_name(w.heroes[t * 3 + n].lane.to_u64()).lower()}${if n < 2 { ";" } else { "\n" }}") }
     }
     try {
         let text = if std.sys.Fs.exists(d.path)? { last_matches(std.sys.Fs.read_text(d.path)?, DIARY_KEEPS - 1) } else { "" }

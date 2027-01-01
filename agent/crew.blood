@@ -1,0 +1,137 @@
+/// The programs themselves. Each runs as a child of the game, with a thread of its own to carry the lines, so that one
+/// that hangs can never hold up a frame.
+namespace agent
+
+/// What came from a program.
+pub enum Word {
+    Line(str)
+    /// Nothing yet.
+    Quiet
+    /// It has ended, or never started; why.
+    Gone(str)
+}
+
+linear struct Peer { seat: u64, tell: std.sync.Sink<str>, said: std.sync.Channel<str>, thread: std.sys.Thread<()> }
+
+/// All the programs in a match.
+pub linear struct Crew { peers: Vec<Peer> }
+
+pub fn Crew.new() -> Crew { Crew { peers: Vec.new_linear<Peer>() } }
+
+/// What a program's thread is given.
+linear struct Errand { command: str, heard: std.sync.Channel<str>, say: std.sync.Sink<str> }
+
+/// How long the thread waits for the program before it looks at the other end again.
+const PATIENCE: u64 = 4000000
+/// The first letter of a thread's own last words.
+const FAREWELL: str = "\u{1}"
+
+/// Starts `command` for `seat`: a program and its arguments, with spaces between them.
+pub fn Crew.join(mut c: Crew, seat: u64, command: str) needs { std.sys.Threads, std.sys.Process } {
+    let heard: std.sync.Channel<str> = std.sync.Channel.new(16)
+    let said: std.sync.Channel<str> = std.sync.Channel.new(16)
+    let tell = heard.sink()
+    let say = said.sink()
+    match std.sys.Thread.spawn(Errand { command: command.clone(), heard: move heard, say: move say }, std.sys.Thread.Options {}, { move e => run_errand(move e) }) {
+        .Ok(t) => c.peers.push_linear(Peer { seat, tell: move tell, said: move said, thread: move t })
+        .Err(e) => {
+            let Errand { command: _, heard, say } = move e.arg
+            std.sync.Channel.release(move heard)
+            std.sync.Sink.release(move say)
+            std.sync.Sink.release(move tell)
+            std.sync.Channel.release(move said)
+        }
+    }
+}
+
+/// Sends a line. One that finds no room is dropped, which only a program that has stopped reading can bring about.
+pub fn Crew.tell(c: Crew, seat: u64, move line: str) {
+    for p in c.peers { if p.seat == seat { let _ = p.tell.try_send(line.clone()) } }
+}
+
+/// The next line from a program, waiting at most `ns` nanoseconds for it.
+pub fn Crew.hear(c: Crew, seat: u64, ns: u64) -> Word {
+    for p in c.peers {
+        if p.seat != seat { continue }
+        let got = p.said.recv_timeout(ns)
+        return match got {
+            .Ok(line) => if line.starts_with(FAREWELL) { .Gone(line[1..line.len()].clone()) } else { .Line(line.clone()) }
+            .Err(.Timeout) => .Quiet
+            .Err(.Closed) => .Gone("it has ended")
+        }
+    }
+    .Gone("it couldn't be started")
+}
+
+/// Sends every program away, with whatever it has started.
+pub fn Crew.close(move c: Crew) {
+    let Crew { peers } = move c
+    // All are told before any is waited for.
+    for p in peers { std.sync.Sink.close(p.tell) }
+    Vec.drain_with(move peers, { move p =>
+        let Peer { seat: _, tell, said, thread } = move p
+        std.sync.Sink.release(move tell)
+        std.sys.Thread.join(move thread)
+        std.sync.Channel.release(move said)
+    })
+}
+
+priv fn run_errand(move e: Errand) needs { std.sys.Process } {
+    let Errand { command, heard, say } = move e
+    let why = try { carry(command, heard, say)? } catch { std.sys.IoError { kind, .. } => match kind { .NotFound => "there is no such program", .Denied => "it may not be run", _ => "its pipe broke" } }
+    let _ = say.try_send("$FAREWELL$why")
+    std.sync.Sink.release(move say)
+    std.sync.Channel.release(move heard)
+}
+
+/// Runs the program until it ends or the game hangs up. Returns why it is over.
+priv fn carry(command: str, heard: std.sync.Channel<str>, say: std.sync.Sink<str>) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let words = command.split(" ")
+    let cmd = std.sys.command(words[0])
+    for k in 1..words.len() { if words[k].len() > 0 { cmd.args.push(words[k].clone()) } }
+    // A group of its own, so that whatever it starts goes when it does.
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Inherit, own_group: true, reset_sigpipe: true })?
+    defer std.sys.IoChild.abort(move child)
+    let to = std.bytes.Bytes.new()
+    let sent: u64 = 0
+    let from = std.bytes.Bytes.new()
+    // Whose turn it is to speak. The thread waits at that end, and only glances at the other.
+    let games_turn = true
+    loop {
+        loop {
+            match heard.recv_timeout(if games_turn { PATIENCE } else { 0 }) {
+                .Ok(line) => {
+                    to.push_str(line)
+                    to.push_byte(10)
+                    games_turn = false
+                }
+                .Err(.Closed) => return "the match is over"
+                .Err(.Timeout) => break
+            }
+        }
+        if sent < to.len() {
+            // A program that doesn't read fills its pipe. That must not keep the thread from the other end.
+            sent += try { child.write_some(to.view_of()[sent..to.len()])? } catch { std.sys.IoError { kind, path } => if kind is .WouldBlock { 0 } else { fail std.sys.IoError { kind, path } } }
+            if sent == to.len() {
+                to.clear()
+                sent = 0
+            }
+        }
+        let start = from.len()
+        let got: Option<u64> = try { .Some(child.read_stdout_within(mut from, if games_turn { 0 } else { PATIENCE })?) } catch { std.sys.IoError { kind, path } => if kind is .TimedOut { .None } else { fail std.sys.IoError { kind, path } } }
+        if got is .Some(n) { if n == 0 { return "it has ended" } }
+        let begin: u64 = 0
+        for k in start..from.len() {
+            if from.view_of()[k] != 10 { continue }
+            let _ = say.try_send(try { std.text.from_utf8_slice(from.view_of()[begin..k])? } catch { std.Malformed { .. } => "?" })
+            begin = k + 1
+            games_turn = true
+        }
+        if begin > 0 {
+            let rest = from.view_of()[begin..from.len()].to_vec()
+            from.clear()
+            from.push_bytes(rest)
+        }
+        if from.len() > LINE * 4 { return "it talks without end" }
+    }
+}
