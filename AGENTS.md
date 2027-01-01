@@ -29,8 +29,8 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 | `game/` | the program; native hosts in `game/native` |
 | `play/` | the game as a web page: its Blood entry point, and a WebGL host in Rust |
 | `web/` | the Jade Ford scene, a page of its own |
-| `agent/` | programs that play: sights, answers and pipes. `agent/README.md` is their protocol |
-| `headless/` | matches without graphics: bots, and programs against each other |
+| `agent/` | programs that play: sights, answers and pipes, and the scripts they can play by. `agent/README.md` is their protocol, `agent/SCRIPTS.md` the script language |
+| `headless/` | matches without graphics: bots, and programs against each other; practice for scripts, and the commands to coach one |
 | `tools/` | picture gate, contact sheets, font baker, sound check; `tools/sculpt` makes every model, and `tools/blender` the heads that the browser demo wears |
 | `assets/` | what those tools made; the game only loads it |
 

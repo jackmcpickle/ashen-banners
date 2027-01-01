@@ -1,0 +1,434 @@
+/// Scripts: what a champion does by itself while whoever wrote the script thinks. A script is a list of rules, and the
+/// first one that holds and can be done is done. `agent/SCRIPTS.md` describes the language.
+namespace agent
+
+pub const SCRIPT_MAX: u64 = 16384
+pub const RULES_MAX: u64 = 64
+
+/// What a rule can be about.
+@derive(Copy, Eq)
+pub enum Kind { Anyone, Champion, Soldier, Tower, Citadel, Building, Beast, Boss }
+
+/// Someone near, told by what they are. The nearest one that fits is meant, or the weakest.
+@derive(Copy, Eq)
+pub struct Who { ally: bool = false, kind: Kind = Kind.Anyone, open: bool = false, weakest: bool = false }
+
+@derive(Copy, Eq)
+pub enum Key { Light, Heavy, Strike, Dash, Q, E, R, F, Item, Call, Buyback, Portal, Buy, Sell, Learn }
+
+/// A number as it's written: plain, or one that depends on the champion.
+@derive(Copy)
+pub enum Size {
+    Plain { n: f32 }
+    Reach
+    Range { skill: u64 }
+}
+
+@derive(Copy)
+pub enum Value {
+    Health, Fury, Gold, Level, Time, Kills, Deaths
+    /// How far soldiers have come on a road, as `Deed.Road` numbers them: 0 is this side's gate, 100 the other's.
+    Front { ally: bool, n: u64 }
+    Distance { who: Who }
+    Life { who: Who }
+    LevelOf { who: Who }
+    Count { who: Who, within: Size }
+}
+
+/// What a value is held against.
+@derive(Copy)
+pub enum Bar {
+    Fixed { size: Size }
+    Other { value: Value }
+    /// What an item costs with the parts that are carried.
+    Price { id: u64 }
+}
+
+@derive(Copy, Eq)
+pub enum Op { Less, LessEq, More, MoreEq, Same }
+
+@derive(Copy)
+pub enum Check {
+    Compare { value: Value, op: Op, than: Bar }
+    Ready { key: Key }
+    Attacking { who: Who }
+    Home
+    Alive
+}
+
+@derive(Copy)
+pub struct Test { not: bool, check: Check }
+
+@derive(Copy)
+pub enum Deed {
+    /// Along a road, 1 to 3 from the top, or the seat's own when 0.
+    Road { n: u64 }
+    /// To this side's foremost soldiers on a road.
+    Front { n: u64 }
+    Home
+    To { x: f32, y: f32 }
+    Toward { who: Who }
+    Flee { who: Who }
+    Face { who: Who }
+    Look { x: f32, y: f32 }
+    Stay, Guard, Left, Right, Back
+    Press { key: Key, n: u64 }
+}
+
+pub struct Rule {
+    /// As it was written, and on which line.
+    text: str
+    line: u64
+    tests: Vec<Test>
+    /// Once the rule has held, it goes on holding until all of these do. Empty for most.
+    until: Vec<Test>
+    deeds: Vec<Deed>
+}
+
+pub struct Script {
+    name: str = ""
+    /// What to buy, in this order, and what to learn first. Empty for the champion's usual.
+    buy: Vec<u64> = []
+    learn: Vec<u8> = []
+    rules: Vec<Rule> = []
+}
+
+/// What plays until someone writes something better.
+pub const STARTER: str = """
+# The first rule that holds and can be done is done. See agent/SCRIPTS.md.
+when health < 50% and enemy near 9 and dash ready: go home, dash
+when health < 50% until health > 90%: go home
+when health < 85% and enemy champion near 16 and not enemy champion life < 30%: go home
+when enemy tower near 16 and ally soldier count 14 < 4: go home
+when enemy soldier count 9 >= 4 and ally soldier count 14 < 2: go home
+when enemy champion near 9 and enemy champion life < 75%: face enemy champion, f
+when enemy soldier count 6 >= 5: face enemy, f
+when enemy champion near 8: face enemy champion, q
+when enemy soldier count 5 >= 3: face enemy soldier, q
+when enemy champion near 4.5: face enemy champion, e
+when enemy champion near 3.5: face enemy champion, r
+when enemy near reach: face enemy, strike
+when enemy soldier near 10 and ally soldier count 14 >= 3: go enemy soldier
+when open enemy building near 20 and ally soldier count 14 >= 4: go open enemy building
+otherwise: go front
+"""
+
+/// The words of a line, in small letters, with the signs set apart.
+priv fn words_of(s: str) -> Vec<str> {
+    let apart = s.lower().replace("<=", " \u{1} ").replace(">=", " \u{2} ").replace("<", " < ").replace(">", " > ").replace("=", " = ").replace("\u{1}", "<=").replace("\u{2}", ">=").replace("\t", " ")
+    let out: Vec<str> = []
+    for w in apart.split(" ") { if w.len() > 0 { out.push(w.clone()) } }
+    out
+}
+
+priv fn no(why: str) -> Unclear { Unclear { why: why.clone() } }
+
+/// Reads one word after another.
+struct Reader { words: Vec<str>, at: u64 = 0 }
+priv fn Reader.peek(r: Reader) -> str { if r.at < r.words.len() { r.words[r.at].clone() } else { "" } }
+priv fn Reader.next(mut r: Reader) -> str {
+    let w = r.peek()
+    r.at += 1
+    w
+}
+/// Takes a word if it's the next one.
+priv fn Reader.take(mut r: Reader, w: str) -> bool {
+    if r.peek() != w || r.at >= r.words.len() { return false }
+    r.at += 1
+    true
+}
+priv fn Reader.ended(r: Reader) -> bool { r.at >= r.words.len() }
+
+priv fn number(s: str) -> Option<f32> {
+    let t = if s.ends_with("%") { s[0..s.len() - 1].clone() } else { s.clone() }
+    let clock = t.split(":")
+    if clock.len() == 2 {
+        let (m, sec) = (whole(clock[0]), whole(clock[1]))
+        if m is .Some(a) { if sec is .Some(b) { if a < 1000 && b < 60 { return .Some((a * 60 + b).to_f32()) } } }
+        return .None
+    }
+    let v = std.num.parse_f64(t) ?? -1.0
+    if v >= 0.0 && v <= 1000000.0 { .Some(v.to_f32()) } else { .None }
+}
+
+priv fn skill_of(s: str) -> Option<u64> { match s { "q" => .Some(0), "e" => .Some(1), "f" => .Some(2), "r" => .Some(3), _ => .None } }
+
+priv fn Reader.size(mut r: Reader) -> Size fails { Unclear } {
+    let w = r.next()
+    if w == "reach" { return .Reach }
+    if skill_of(w) is .Some(skill) {
+        if r.take("range") { return .Range { skill } }
+        fail no("\"$w\" isn't a number. Write \"$w range\" for how far it goes")
+    }
+    let .Some(n) = number(w) else { fail no(if w.len() == 0 { "a number is missing" } else { "\"$w\" isn't a number" }) }
+    .Plain { n }
+}
+
+/// Someone, if the next words name them.
+priv fn Reader.who(mut r: Reader) -> Option<Who> fails { Unclear } {
+    let start = r.at
+    let w = Who {}
+    let side = false
+    loop {
+        if r.take("open") { w.open = true } else if r.take("weakest") { w.weakest = true } else if r.take("nearest") { w.weakest = false } else { break }
+    }
+    if r.take("enemy") { side = true } else if r.take("ally") {
+        side = true
+        w.ally = true
+    }
+    let word = r.peek()
+    let one = if word.ends_with("s") && word != "boss" { word[0..word.len() - 1].clone() } else { word }
+    let kind: Option<Kind> = match one {
+        "champion" => .Some(.Champion), "soldier" => .Some(.Soldier), "tower" => .Some(.Tower), "citadel" => .Some(.Citadel), "building" => .Some(.Building)
+        "beast" => .Some(.Beast), "boss" => .Some(.Boss), _ => .None
+    }
+    if kind is .Some(k) {
+        let wild = k is .Beast | .Boss
+        if wild && side { fail no("a $one is on nobody's side") }
+        if !wild && !side { fail no("\"$one\" needs \"enemy\" or \"ally\" before it") }
+        w.kind = k
+        r.at += 1
+        return .Some(w)
+    }
+    if side { return .Some(w) }
+    if r.at > start { fail no("\"${r.words[r.at - 1]}\" needs someone after it, such as \"enemy champion\"") }
+    .None
+}
+
+priv fn key_of(w: str) -> Option<Key> {
+    match w {
+        "light" => .Some(.Light), "heavy" => .Some(.Heavy), "strike" => .Some(.Strike), "dash" => .Some(.Dash), "q" => .Some(.Q), "e" => .Some(.E), "r" => .Some(.R), "f" => .Some(.F)
+        "item" => .Some(.Item), "call" => .Some(.Call), "buyback" => .Some(.Buyback), "portal" => .Some(.Portal), "buy" => .Some(.Buy), "sell" => .Some(.Sell), "learn" => .Some(.Learn)
+        _ => .None
+    }
+}
+
+priv fn Reader.op(mut r: Reader) -> Op fails { Unclear } {
+    let w = r.next()
+    match w {
+        "<" => .Less, "<=" => .LessEq, ">" => .More, ">=" => .MoreEq, "=" => .Same
+        _ => fail no(if w.len() == 0 { "a comparison is missing, such as \"< 30\"" } else { "\"$w\" should be one of < <= > >= =" })
+    }
+}
+
+priv fn Reader.compare(mut r: Reader, value: Value) -> Check fails { Unclear } {
+    let op = r.op()?
+    .Compare { value, op, than: r.bar(value)? }
+}
+
+priv fn plain_value(w: str) -> Option<Value> {
+    match w {
+        "health" => .Some(.Health), "fury" => .Some(.Fury), "gold" => .Some(.Gold), "level" => .Some(.Level), "time" => .Some(.Time)
+        "kills" => .Some(.Kills), "deaths" => .Some(.Deaths), _ => .None
+    }
+}
+
+/// A number, a value of somebody's, or for gold the name of what it should pay for.
+priv fn Reader.bar(mut r: Reader, value: Value) -> Bar fails { Unclear } {
+    if r.who()? is .Some(who) {
+        let w = r.next()
+        return match w {
+            "life" => .Other { value: .Life { who } }, "level" => .Other { value: .LevelOf { who } }, "distance" => .Other { value: .Distance { who } }
+            "count" => .Other { value: .Count { who, within: r.size()? } }
+            _ => fail no("only the life, level, distance or count of someone can be compared with, not \"$w\"")
+        }
+    }
+    let w = r.peek()
+    if plain_value(w) is .Some(other) {
+        r.at += 1
+        return .Other { value: other }
+    }
+    if value is .Gold && w.len() > 0 && number(w) is .None {
+        let name: Vec<str> = []
+        while !r.ended() && r.peek() != "and" && r.peek() != "until" { name.push(r.next()) }
+        return .Price { id: ware(std.text.join(name, " "))? }
+    }
+    .Fixed { size: r.size()? }
+}
+
+/// The road after "front", or 0 for the seat's own.
+priv fn Reader.front(mut r: Reader, ally: bool) -> Check fails { Unclear } {
+    let n: u64 = if number(r.peek()) is .Some(_) { r.count("front", 1, sim.LANES)? } else { 0 }
+    r.compare(.Front { ally, n })?
+}
+
+priv fn Reader.test(mut r: Reader) -> Test fails { Unclear } {
+    let not = r.take("not")
+    if r.who()? is .Some(who) {
+        let w = r.next()
+        let check: Check = match w {
+            "near" => .Compare { value: .Distance { who }, op: .LessEq, than: .Fixed { size: r.size()? } }
+            "distance" => r.compare(.Distance { who })?
+            "life" => r.compare(.Life { who })?
+            "level" => r.compare(.LevelOf { who })?
+            "attacking" => .Attacking { who }
+            "front" => {
+                if who != (Who { ally: who.ally }) { fail no("\"front\" is all the soldiers of a side: \"front\" or \"enemy front\"") }
+                r.front(who.ally)?
+            }
+            "count" => {
+                let within = r.size()?
+                r.compare(.Count { who, within })?
+            }
+            _ => fail no("after someone comes near, distance, life, level, count or attacking, not \"$w\"")
+        }
+        return Test { not, check }
+    }
+    let w = r.next()
+    if plain_value(w) is .Some(value) { return Test { not, check: r.compare(value)? } }
+    if w == "front" { return Test { not, check: r.front(true)? } }
+    if w == "alive" { return Test { not, check: .Alive } }
+    if w == "home" { return Test { not, check: .Home } }
+    if key_of(w) is .Some(key) {
+        if key is .Buy | .Sell | .Learn | .Light | .Heavy | .Strike { fail no("\"$w\" is never waited for") }
+        if r.take("ready") { return Test { not, check: .Ready { key } } }
+        fail no("after \"$w\" comes \"ready\"")
+    }
+    fail no(if w.len() == 0 { "a condition is missing" } else { "\"$w\" is no condition" })
+}
+
+/// One or more conditions with "and" between them.
+priv fn Reader.tests(mut r: Reader) -> Vec<Test> fails { Unclear } {
+    let out: Vec<Test> = [r.test()?]
+    while r.take("and") { out.push(r.test()?) }
+    out
+}
+
+/// An item by its number or its name.
+priv fn ware(s: str) -> u64 fails { Unclear } {
+    let name = s.trim().lower()
+    if whole(name) is .Some(n) { if n < sim.ITEMS { return n } }
+    for id in 0..sim.ITEMS { if sim.item_name(id).lower() == name { return id } }
+    fail no("the shop has no \"${s.trim()}\"")
+}
+
+priv fn Reader.count(mut r: Reader, what: str, lo: u64, hi: u64) -> u64 fails { Unclear } {
+    if whole(r.next()) is .Some(n) { if n >= lo && n <= hi { return n } }
+    fail no("$what takes a number from $lo to $hi")
+}
+
+priv fn Reader.place(mut r: Reader, what: str) -> (f32, f32) fails { Unclear } {
+    let (x, y) = (metres(r.next()), metres(r.next()))
+    if x is .Some(a) { if y is .Some(b) { return (a, b) } }
+    fail no("$what takes a place on the map: X Y")
+}
+
+priv fn read_deed(text: str) -> Deed fails { Unclear } {
+    let r = Reader { words: words_of(text) }
+    let w = r.next()
+    let deed: Deed = match w {
+        "go" => {
+            if r.take("road") { .Road { n: if r.ended() { 0 } else { r.count("go road", 1, 3)? } } } else if r.take("front") { .Front { n: if r.ended() { 0 } else { r.count("go front", 1, 3)? } } } else if r.take("home") { .Home } else if r.take("to") {
+                let (x, y) = r.place("go to")?
+                .To { x, y }
+            } else {
+                let .Some(who) = r.who()? else { fail no("go where? home, road, front, to X Y, or someone") }
+                .Toward { who }
+            }
+        }
+        "flee" => {
+            let .Some(who) = r.who()? else { fail no("flee from whom?") }
+            .Flee { who }
+        }
+        "face" => {
+            if r.who()? is .Some(who) { .Face { who } } else {
+                let (x, y) = r.place("face")?
+                .Look { x, y }
+            }
+        }
+        "stay" => .Stay, "guard" => .Guard, "left" => .Left, "right" => .Right, "back" => .Back
+        "buy" => {
+            let n = ware(std.text.join(r.words.slice(1, r.words.len()), " "))?
+            r.at = r.words.len()
+            .Press { key: .Buy, n }
+        }
+        "sell" => .Press { key: .Sell, n: r.count("sell", 0, sim.SLOTS - 1)? }
+        "learn" => .Press { key: .Learn, n: r.count("learn", 1, 7)? }
+        "portal" => .Press { key: .Portal, n: if r.take("home") { 4 } else if r.take("road") { 0 } else { r.count("portal", 1, 4)? } }
+        _ => if key_of(w) is .Some(key) { .Press { key, n: 0 } } else { fail no(if w.len() == 0 { "an action is missing" } else { "\"$w\" is no action" }) }
+    }
+    if !r.ended() { fail no("\"${r.peek()}\" doesn't belong after \"${std.text.join(r.words.slice(0, r.at), " ")}\"") }
+    deed
+}
+
+/// Actions with commas between them: one way to go or look, one press, and anything held.
+pub fn read_deeds(text: str) -> Vec<Deed> fails { Unclear } {
+    let out: Vec<Deed> = []
+    let (looks, presses) = (0u64, 0u64)
+    for part in text.split(",") {
+        let d = read_deed(part)?
+        if d is .Road { .. } | .Front { .. } | .Home | .To { .. } | .Toward { .. } | .Flee { .. } | .Face { .. } | .Look { .. } { looks += 1 }
+        if d is .Press { .. } { presses += 1 }
+        out.push(d)
+    }
+    if looks > 1 { fail no("a champion faces the way they walk, so a rule goes or looks one way") }
+    if presses > 1 { fail no("one press to a rule. The next rules get their turn in a tenth of a second") }
+    out
+}
+
+/// Reads conditions alone, as `watch` takes them.
+pub fn read_tests(text: str) -> Vec<Test> fails { Unclear } {
+    let r = Reader { words: words_of(text) }
+    let out = r.tests()?
+    if !r.ended() { fail no("\"${r.peek()}\" should be \"and\", or the end") }
+    out
+}
+
+priv fn read_rule(text: str, line: u64) -> Rule fails { Unclear } {
+    // A time has a colon too, but no space after it.
+    let cut: Option<u64> = .None
+    for k in 0..text.len() { if text.byte(k) == ':' && (k + 1 == text.len() || text.byte(k + 1) == ' ' || text.byte(k + 1) == 9) { if cut is .None { cut = .Some(k) } } }
+    let .Some(at) = cut else { fail no("a rule is \"when CONDITIONS: ACTIONS\", with a space after the colon") }
+    let deeds = read_deeds(text[at + 1..text.len()])?
+    let r = Reader { words: words_of(text[0..at]) }
+    let tests: Vec<Test> = []
+    let until: Vec<Test> = []
+    if r.take("when") {
+        tests = r.tests()?
+        if r.take("until") { until = r.tests()? }
+    } else if !r.take("otherwise") { fail no("a rule starts with \"when\" or \"otherwise\"") }
+    if !r.ended() { fail no("\"${r.peek()}\" should be \"and\", \"until\" or a colon") }
+    Rule { text: text.clone(), line, tests: move tests, until: move until, deeds: move deeds }
+}
+
+/// Reads one line of a script into it.
+priv fn read_line(mut s: Script, line: str, n: u64) fails { Unclear } {
+    if line.starts_with("name ") {
+        s.name = sim.clean_name(line[5..line.len()])
+        return
+    }
+    if line.starts_with("buy ") {
+        s.buy.clear()
+        let list = line[4..line.len()].clone()
+        for part in list.split(",") { s.buy.push(ware(part)?) }
+        return
+    }
+    if line.starts_with("learn ") {
+        s.learn.clear()
+        let r = Reader { words: words_of(line.replace(",", " ")), at: 1 }
+        while !r.ended() { s.learn.push(r.count("learn", 1, 7)?.to_u8()) }
+        return
+    }
+    s.rules.push(read_rule(line, n)?)
+}
+
+/// Reads a whole script, or says all that is wrong with it, a line for each.
+pub fn read_script(text: str) -> Result<Script, Vec<str>> {
+    if text.len() > SCRIPT_MAX { return .Err(["a script has at most $SCRIPT_MAX letters"]) }
+    let bad: Vec<str> = []
+    let s = Script {}
+    let n: u64 = 0
+    for raw in text.lines() {
+        n += 1
+        let line = raw.split("#")[0].trim().clone()
+        if line.len() == 0 { continue }
+        let why: Option<str> = try {
+            read_line(mut s, line, n)?
+            .None
+        } catch { Unclear { why } => .Some(why) }
+        if why is .Some(w) { bad.push("line $n: $w") }
+    }
+    if s.rules.len() == 0 && bad.is_empty() { bad.push("a script needs at least one rule") }
+    if s.rules.len() > RULES_MAX { bad.push("a script has at most $RULES_MAX rules") }
+    if bad.len() > 0 { .Err(move bad) } else { .Ok(move s) }
+}

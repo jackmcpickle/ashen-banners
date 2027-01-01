@@ -42,6 +42,23 @@ Usage: headless [MATCHES [SEED]]                plays bots against each other an
            --live          by the clock, instead of waiting for whoever thinks
        headless replay                          plays a match again from its record on standard input
        headless player                          the example player: reads sights, writes answers
+       headless pilot DESK [FILE]               a player that follows a script, and leaves word of the match in a folder
+       headless watch DESK [OPTIONS]            tells how that match goes
+           --until CONDITIONS  waits until they hold, as in a script; can be given more than once
+           --news              waits until something happens
+           --wait S            but never longer than this (30). Alone, waits that long
+           --since N           only what happened after number N
+           --seat N            which seat, if the folder has several
+       headless script DESK FILE [--seat N]     has it follow another script; - reads standard input
+       headless order DESK SECONDS ACTIONS [--seat N]  has it do something else for a while
+       headless order DESK stop [--seat N]      back to the script before that
+       headless champion 0-5                    tells a champion's skills and how far they reach, and what the shop sells
+       headless practice FILE [OPTIONS]         plays a script against bots, as fast as it goes, and tells how its rules did
+           --matches N     how many (6)
+           --seed N        the first one (1)
+           --champion 0-5  always this one, and not each in turn
+           --seat N        where it sits (1)
+           --all           it plays all three of that side
 """
 
 /// Reads the arguments after `match`.

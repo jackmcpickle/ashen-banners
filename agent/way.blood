@@ -1,0 +1,145 @@
+/// Finding the way with nothing but the map a program is given.
+namespace agent
+
+const OFF_ROAD: f32 = 14.0
+const FAR: u32 = 0xffffffff
+
+/// How many steps it is from everywhere to one place.
+pub struct Way { goal: sim.V2, steps: Vec<u32> }
+
+priv fn free(h: Welcome, x: i64, y: i64) -> bool {
+    let n = sim.SIZE.to_i64()
+    x >= 0 && y >= 0 && x < n && y < n && h.terrain[y.to_u64()].byte(x.to_u64()) != '#'
+}
+
+pub fn Way.to(h: Welcome, goal: sim.V2) -> Way {
+    let steps = Vec.filled<u32>(sim.SIZE * sim.SIZE, FAR)
+    let start = sim.cell(sim.coord(goal.x), sim.coord(goal.y))
+    steps[start] = 0
+    let queue: Vec<u64> = [start]
+    let at: u64 = 0
+    while at < queue.len() {
+        let c = queue[at]
+        at += 1
+        let (x, y) = ((c % sim.SIZE).to_i64(), (c / sim.SIZE).to_i64())
+        for (dx, dy) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+            if !free(h, x + dx, y + dy) { continue }
+            let n = sim.cell((x + dx).to_u64(), (y + dy).to_u64())
+            if steps[n] != FAR { continue }
+            steps[n] = steps[c] + 1
+            queue.push(n)
+        }
+    }
+    Way { goal, steps: move steps }
+}
+
+/// Whether nothing stands between two places, with room for the shoulders.
+pub fn straight(h: Welcome, a: sim.V2, b: sim.V2) -> bool {
+    let to = b.sub(a)
+    let n = (to.length() * 2.0).to_u64() + 1
+    let side = sim.v2(to.y, 0.0 - to.x).norm().mul(0.45)
+    for k in 0..n + 1 {
+        let p = a.add(to.mul(k.to_f32() / n.to_f32()))
+        for q in [p.add(side), p.sub(side)] { if !free(h, sim.coord(q.x).to_i64(), sim.coord(q.y).to_i64()) { return false } }
+    }
+    true
+}
+
+/// Where to walk next from `here`: as far along the way as can be reached in a straight line.
+pub fn Way.next(w: Way, h: Welcome, here: sim.V2) -> sim.V2 {
+    if straight(h, here, w.goal) { return w.goal }
+    let (x, y) = (sim.coord(here.x).to_i64(), sim.coord(here.y).to_i64())
+    let best = w.goal
+    for far in 0..24u64 {
+        let (bx, by) = (x, y)
+        let least = if free(h, x, y) { w.steps[sim.cell(x.to_u64(), y.to_u64())] } else { FAR }
+        for dy in -1..2i64 { for dx in -1..2i64 {
+            if !free(h, x + dx, y + dy) { continue }
+            // No cutting corners.
+            if dx != 0 && dy != 0 && !(free(h, x + dx, y) && free(h, x, y + dy)) { continue }
+            let n = w.steps[sim.cell((x + dx).to_u64(), (y + dy).to_u64())]
+            if n < least {
+                least = n
+                bx = x + dx
+                by = y + dy
+            }
+        } }
+        if bx == x && by == y { break }
+        x = bx
+        y = by
+        let p = sim.v2(x.to_f32() + 0.5, y.to_f32() + 0.5)
+        // The first step is taken whatever a shoulder brushes.
+        if far > 0 && !straight(h, here, p) { break }
+        best = p
+    }
+    best
+}
+
+/// The square metres a champion stands on: the one in the middle and those under the four sides, as `sim.Map.fits` has it.
+priv fn under(p: sim.V2) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for (dx, dy) in [(0.0f32, 0.0f32), (-0.45, 0.0), (0.45, 0.0), (0.0, -0.45), (0.0, 0.45)] { out.push((sim.coord(p.x + dx), sim.coord(p.y + dy))) }
+    out
+}
+
+/// Someone walks from `here` towards `to` and gets nowhere, so the woods they would step into are too thick, and are
+/// marked on the map as what can't be entered. Says whether there were any.
+pub fn bump(mut h: Welcome, here: sim.V2, to: sim.V2) -> bool {
+    let stood = under(here)
+    let d = to.sub(here)
+    let found = false
+    for p in [spot(here.x + (if d.x < 0.0 { -0.15 } else { 0.15 }), here.y), spot(here.x, here.y + (if d.y < 0.0 { -0.15 } else { 0.15 }))] {
+        for (x, y) in under(p) {
+            if stood.any(|c| c.0 == x && c.1 == y) || h.terrain[y].byte(x) != ',' { continue }
+            let row = h.terrain[y].clone()
+            h.terrain[y] = "${row[0..x]}#${row[x + 1..row.len()]}"
+            found = true
+        }
+    }
+    found
+}
+
+/// The stretch of a road that is nearest, by the number of its far end, and the nearest point on it.
+pub fn beside(road: Vec<Point>, p: sim.V2) -> (u64, sim.V2) {
+    let (at, near, least) = (1u64, p, NOWHERE)
+    for k in 1..road.len() {
+        let (a, b) = (spot(road[k - 1].x, road[k - 1].y), spot(road[k].x, road[k].y))
+        let along = b.sub(a)
+        let t = sim.clampf(((p.x - a.x) * along.x + (p.y - a.y) * along.y) / sim.fmax(along.len2(), 0.01), 0.0, 1.0)
+        let q = a.add(along.mul(t))
+        if q.dist(p) < least {
+            least = q.dist(p)
+            at = k
+            near = q
+        }
+    }
+    (at, near)
+}
+
+/// How far along a road someone is: 0 at this side's gate and 1 at the other's.
+pub fn part_of(road: Vec<Point>, p: sim.V2) -> f32 {
+    let (at, near) = beside(road, p)
+    let (done, all) = (0.0f32, 0.0f32)
+    for k in 1..road.len() {
+        let long = spot(road[k - 1].x, road[k - 1].y).dist(spot(road[k].x, road[k].y))
+        if k < at { done += long } else if k == at { done += spot(road[k - 1].x, road[k - 1].y).dist(near) }
+        all += long
+    }
+    done / all
+}
+
+priv fn point_of(road: Vec<Point>, k: u64) -> sim.V2 { spot(road[k].x, road[k].y) }
+
+/// The next corner of a road, out or home, and nothing when the road is too far off to follow.
+pub fn corner(h: Welcome, n: u64, here: sim.V2, home: bool) -> Option<sim.V2> {
+    let road = h.roads[n]
+    let (at, near) = beside(road, here)
+    if near.dist(here) > OFF_ROAD { return .None }
+    if home {
+        // Between the gate and the fountain the gate is still the nearest of the road.
+        if at == 1 && point_of(road, 0).dist(near) <= 3.0 { return .Some(spot(h.fountain.x, h.fountain.y)) }
+        return .Some(if point_of(road, at - 1).dist(here) > 3.0 || at == 1 { point_of(road, at - 1) } else { point_of(road, at - 2) })
+    }
+    if point_of(road, at).dist(here) > 3.0 { return .Some(point_of(road, at)) }
+    .Some(if at + 1 == road.len() { spot(h.enemy_citadel.x, h.enemy_citadel.y) } else { point_of(road, at + 1) })
+}

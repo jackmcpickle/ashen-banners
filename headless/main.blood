@@ -8,12 +8,28 @@ pub fn clock(t: f32) -> str {
     if sec < 10 { "${s / 60}:0$sec" } else { "${s / 60}:$sec" }
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Threads, std.sys.Process, std.sys.Clock, std.sys.Signals } fails { std.sys.IoError } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Threads, std.sys.Process, std.sys.Clock, std.sys.Signals } fails { std.sys.IoError } {
     let args = std.os.args()
     let what: str = if args.len() > 0 { args[0].clone() } else { "1" }
     match what {
         "march" => { march()? }
         "player" => { play_along()? }
+        "--help" | "-h" | "help" => std.sys.Stdio.write_out(USAGE)?
+        "pilot" | "watch" | "script" | "order" | "practice" | "champion" => {
+            if args.contains("--help") || args.contains("-h") {
+                std.sys.Stdio.write_out(USAGE)?
+                return 0
+            }
+            return try {
+                match what { "pilot" => pilot(args)?, "watch" => watch(args)?, "script" => push_script(args)?, "order" => push_order(args)?, "champion" => tell_facts(args)?, _ => provide { std.tasks.PoolTasks } { practice(args)? } }
+            } catch {
+                Wrong { why } => {
+                    std.sys.Stdio.eprintln(why)
+                    2
+                }
+                std.sys.IoError { kind, path } => { fail std.sys.IoError { kind, path } }
+            }
+        }
         "match" => {
             let .Some(s) = read_setup(args) else {
                 std.sys.Stdio.eprintln(USAGE)

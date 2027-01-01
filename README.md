@@ -25,7 +25,7 @@ first time macOS refuses to open it: allow it under System Settings > Privacy & 
 
 On the champion screen, 1 to 6 choose who plays each champion: 1 to 3 on your side, from the top road down, and 4 to 6
 against you. You play the one you chose, or look on. Any of the six can also have a program, beside you or against you:
-[let an agent play](agent/README.md).
+[let an agent play](agent/README.md), or have an AI model [coach a script](agent/SCRIPTS.md).
 
 ### Build it yourself
 

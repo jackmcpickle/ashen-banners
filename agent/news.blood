@@ -1,0 +1,139 @@
+/// A match in few words, for someone who can't look at every sight: what has happened, and how things stand.
+namespace agent
+
+/// Everything that has happened, numbered from 1.
+pub struct News { lines: Vec<str> = [], before: Option<Sight> = Option.None }
+
+priv fn who_is(s: Sight, seat: u64) -> str { "${s.scores[seat].player} (${s.scores[seat].champion})" }
+
+pub fn News.add(mut n: News, time: f32, what: str) { n.lines.push("${n.lines.len() + 1}  ${clock(time)}  $what") }
+
+/// Towers that still stand, by side and nearest road.
+priv fn towers(s: Sight) -> Vec<(str, sim.V2)> {
+    let out: Vec<(str, sim.V2)> = []
+    for b in s.near { if b.kind == "tower" { out.push((b.side.clone(), spot(b.x, b.y))) } }
+    for d in s.map { if d.kind == "tower" { out.push((d.side.clone(), spot(d.x, d.y))) } }
+    out
+}
+
+priv fn road_of(h: Welcome, p: sim.V2) -> u64 {
+    let (best, least) = (0u64, NOWHERE)
+    for r in 0..sim.LANES {
+        let d = beside(h.roads[r], p).1.dist(p)
+        if d < least {
+            least = d
+            best = r
+        }
+    }
+    best
+}
+/// Soldiers of both sides, wherever they are.
+priv fn soldiers(s: Sight) -> Vec<(str, sim.V2)> {
+    let out: Vec<(str, sim.V2)> = []
+    for b in s.near { if b.kind == "spear" || b.kind == "archer" || b.kind == "captain" { out.push((b.side.clone(), spot(b.x, b.y))) } }
+    for d in s.map { if d.kind == "spear" || d.kind == "archer" || d.kind == "captain" { out.push((d.side.clone(), spot(d.x, d.y))) } }
+    out
+}
+
+/// Where this side's foremost soldier on a road is, or else its foremost tower there, or its gate.
+fn front(h: Welcome, s: Sight, road: u64) -> sim.V2 {
+    let best = spot(h.roads[road][0].x, h.roads[road][0].y)
+    for all in [soldiers(s), towers(s)] {
+        let far: f32 = -1.0
+        for (side, at) in all {
+            if side != h.side || road_of(h, at) != road { continue }
+            let part = part_of(h.roads[road], at)
+            if part > far {
+                far = part
+                best = at
+            }
+        }
+        if far >= 0.0 { return best }
+    }
+    best
+}
+
+/// How far the foremost soldiers of both sides are on a road, from this side's gate at 0 to the other's at 1. Without
+/// any, they are at their own gate.
+fn fronts(h: Welcome, s: Sight, road: u64) -> (f32, f32) {
+    let (ours, theirs) = (0.0f32, 1.0f32)
+    for (side, at) in soldiers(s) {
+        if road_of(h, at) != road { continue }
+        let part = part_of(h.roads[road], at)
+        if side == h.side { ours = sim.fmax(ours, part) } else { theirs = sim.fmin(theirs, part) }
+    }
+    (ours, theirs)
+}
+
+priv fn road_name(r: u64) -> str { match r { 0 => "top", 1 => "middle", _ => "bottom" } }
+
+/// Compares a sight with the one before it.
+pub fn News.see(mut n: News, h: Welcome, move s: Sight) {
+    let found: Vec<str> = []
+    if n.before is .Some(b) {
+        for seat in 0..s.scores.len() {
+            let was = b.scores[seat]
+            let now = s.scores[seat]
+            let me = seat == h.seat
+            if now.deaths > was.deaths {
+                let by = ""
+                for o in 0..s.scores.len() { if s.scores[o].side != now.side && s.scores[o].kills > b.scores[o].kills { by = " to ${who_is(s, o)}" } }
+                found.push(if me { "YOU fell$by. Back in ${s.me.respawn.to_u64() + 1} s" } else { "${now.side}'s ${who_is(s, seat)} fell$by" })
+            }
+            if me && now.level > was.level { found.push("you are level ${now.level}") }
+            if me && now.items != was.items {
+                for id in now.items { if id >= 0 && !was.items.contains(id) { found.push("you have ${sim.item_name(id.to_u64())}") } }
+            }
+        }
+        if !b.me.alive && s.me.alive { found.push("you are back, at the fountain") }
+        if b.me.hp >= b.me.max_hp * 0.3 && s.me.hp < s.me.max_hp * 0.3 && s.me.alive { found.push("your health is under 30%") }
+        let left = towers(s)
+        for (side, at) in towers(b) { if !left.any(|t| t.1.dist(at) < 1.0) { found.push("$side's tower on the ${road_name(road_of(h, at))} road fell, at ${at.x.to_u64()},${at.y.to_u64()}") } }
+        if s.winner.len() > 0 && b.winner.len() == 0 { found.push("${s.winner} has WON") }
+    }
+    for f in found { n.add(s.time, f) }
+    n.before = .Some(s)
+}
+
+priv fn ready(h: Welcome, s: Sight, key: Key, wait: f32) -> str { if waits(h, s, key) is .None { "ready" } else if wait > 0.0 { "${tenth(wait)} s" } else { "no" } }
+
+/// How things stand, on a dozen lines.
+pub fn summary(h: Welcome, s: Sight) -> str {
+    let m = s.me
+    let out = "${clock(s.time)}  You are ${who_is(s, h.seat)}, ${h.side}, seat ${h.seat}, on the ${road_name(h.road)} road. Level ${m.level}, ${m.gold} gold\n"
+    if s.winner.len() > 0 { out.push("${s.winner} has WON\n") }
+    out.push(if m.alive { "health ${(m.hp / sim.fmax(m.max_hp, 1.0) * 100.0 + 0.5).to_u64()}% of ${m.max_hp.to_u64()}, at ${m.x},${m.y}, ${m.act}\n" } else { "DOWN for ${m.respawn} s more${if m.can_buy_back { ", or buy back for ${m.buyback} gold" } else { "" }}\n" })
+    out.push("q ${ready(h, s, .Q, m.cooldowns[0])}, e ${ready(h, s, .E, m.cooldowns[1])}, r ${ready(h, s, .R, m.cooldowns[3])}, f at ${m.fury.to_u64()} of 100 fury, dash ${ready(h, s, .Dash, m.dash)}, portal ${ready(h, s, .Portal, m.portal_wait)}, item ${ready(h, s, .Item, m.item_wait)}\n")
+    let bag: Vec<str> = []
+    for id in s.scores[h.seat].items { if id >= 0 { bag.push(sim.item_name(id.to_u64())) } }
+    out.push("carrying ${if bag.is_empty() { "nothing" } else { std.text.join(bag, ", ") }}\n")
+    for b in s.near { if b.kind == "champion" { out.push("  near: ${if b.side == h.side { "ally" } else { "enemy" }} ${who_is(s, b.seat.to_u64())}, level ${b.level}, ${tenth(gap(s, b))} m, life ${(b.life * 100.0).to_u64()}%, ${b.act}\n") } }
+    let crowd: [(str, Who); 5] = [
+        ("ally soldier", Who { ally: true, kind: .Soldier }), ("enemy soldier", Who { kind: .Soldier }), ("ally tower", Who { ally: true, kind: .Tower })
+        ("enemy tower", Who { kind: .Tower }), ("beast", Who { kind: .Beast })
+    ]
+    for (name, who) in crowd {
+        let count = 0u64
+        for b in s.near { if fits(h, who, b) { count += 1 } }
+        if find(h, s, who) is .Some(k) {
+            let b = s.near[k]
+            out.push("  near: $count $name${if count > 1 { "s" } else { "" }}, the nearest ${tenth(gap(s, b))} m, life ${(b.life * 100.0).to_u64()}%${if b.kind == "tower" && !b.open { ", can't be hurt yet" } else { "" }}\n")
+        }
+    }
+    let stand = towers(s)
+    for r in 0..sim.LANES {
+        let (mine, theirs) = (0u64, 0u64)
+        for (side, at) in stand { if road_of(h, at) == r { if side == h.side { mine += 1 } else { theirs += 1 } } }
+        let (ours, foes) = fronts(h, s, r)
+        out.push("${road_name(r)} road: towers $mine yours, $theirs theirs; soldiers ${(ours * 100.0).to_u64()}% of the way to theirs, theirs are at ${(foes * 100.0).to_u64()}%\n")
+    }
+    for side in [h.side.clone(), if h.side == "jade" { "cinder" } else { "jade" }] {
+        out.push("$side:")
+        for k in 0..s.scores.len() {
+            let c = s.scores[k]
+            if c.side == side { out.push("  ${who_is(s, k)} ${c.played_by} level ${c.level} ${c.kills}/${c.deaths}/${c.assists};") }
+        }
+        out.push("\n")
+    }
+    out
+}

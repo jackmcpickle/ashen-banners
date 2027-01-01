@@ -1,0 +1,136 @@
+/// A script against bots, without processes or clocks: the quick way to find out what is wrong with it.
+namespace headless
+
+/// Arguments that can't be followed.
+pub struct Wrong { why: str }
+
+/// The value after an option.
+fn number_after(args: Vec<str>, k: u64, hi: u64) -> u64 fails { Wrong } {
+    let n = if k + 1 < args.len() { std.num.parse_u64(args[k + 1]) ?? std.u64.MAX } else { std.u64.MAX }
+    if n > hi { fail Wrong { why: "${args[k]} takes a number up to $hi" } }
+    n
+}
+
+/// A script from a file, or from standard input when that is called -.
+fn read_file(path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Wrong } {
+    try { if path == "-" { std.sys.Stdio.read_all_bytes(agent.SCRIPT_MAX + 1)?.to_str()? } else { std.sys.Fs.read_text(path)? } } catch {
+        std.sys.IoError { .. } => fail Wrong { why: "$path can't be read" }
+        std.Malformed { .. } => fail Wrong { why: "$path isn't text" }
+    }
+}
+
+fn parsed(text: str) -> agent.Script fails { Wrong } {
+    match agent.read_script(text) {
+        .Ok(s) => s
+        .Err(bad) => fail Wrong { why: std.text.join(bad, "\n") }
+    }
+}
+
+/// How one match went for the scripted seats.
+struct Bout { line: str, won: bool, kills: u32, deaths: u32, fates: Vec<agent.Fate> }
+
+/// Plays until a side has won, or until the tick `last`.
+fn bout(text: str, seed: u64, champion: u64, seat: u64, all: bool, last: u64) -> Bout fails { Wrong } {
+    let side: sim.Team = if seat < CINDER_FIRST { .Jade } else { .Cinder }
+    let (picks, middle) = sim.match_picks(champion, side, seed)
+    // The champion goes where the script sits.
+    let there = picks[seat]
+    picks[seat] = picks[middle]
+    picks[middle] = there
+    let w = sim.World.new(seed, picks, sim.HEROES)
+    let first = seat / sim.LANES * sim.LANES
+    let chairs: Vec<agent.Chair> = []
+    let pilots: Vec<agent.Pilot> = []
+    for s in first..first + sim.LANES {
+        if s != seat && !all { continue }
+        chairs.push(agent.Chair.new(mut w, s))
+        pilots.push(agent.Pilot.new(agent.welcome(w, s), parsed(text)?))
+    }
+    while w.winner is .None && w.tick < last {
+        for k in 0..chairs.len() {
+            if chairs[k].due(w) {
+                let pad = pilots[k].answer(agent.look(w, chairs[k].seat))
+                try { chairs[k].hear("${w.tick} $pad", mut w)? } catch { agent.Unclear { why } => { fail Wrong { why: "the script gave an answer the game refuses: \"$pad\": $why" } } }
+            }
+            chairs[k].play(mut w)
+        }
+        w.step()
+    }
+    let fates: Vec<agent.Fate> = []
+    for p in pilots { for k in 0..p.fates.len() {
+        if k == fates.len() { fates.push(agent.Fate {}) }
+        let f = p.fates[k]
+        fates[k].done += f.done
+        fates[k].blocked += f.blocked
+        fates[k].falls += f.falls
+        if f.why.len() > 0 { fates[k].why = f.why.clone() }
+    } }
+    let won = w.winner is .Some(t) && t == side
+    let (kills, deaths) = (0u32, 0u32)
+    let who: Vec<str> = []
+    for c in chairs {
+        let h = w.heroes[c.seat]
+        kills += h.kills
+        deaths += h.deaths
+        who.push("${sim.hero_name(h.id.to_u64())} level ${h.level} ${h.kills}/${h.deaths}/${h.assists}")
+    }
+    Bout { line: "seed $seed: ${if won { "won " } else if w.winner is .None { "nobody won by" } else { "lost" }} ${clock(w.time)}  ${std.text.join(who, ", ")}", won, kills, deaths, fates: move fates }
+}
+
+fn practice(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { Wrong, std.sys.IoError } {
+    if args.len() < 2 { fail Wrong { why: USAGE.clone() } }
+    let (matches, seed, champion, seat, all) = (6u64, 1u64, sim.HEROES, JADE_SEAT, false)
+    let k: u64 = 2
+    while k < args.len() {
+        if args[k] == "--all" {
+            all = true
+            k += 1
+            continue
+        }
+        match args[k] {
+            "--matches" => { matches = number_after(args, k, 200)? }
+            "--seed" => { seed = number_after(args, k, 4294967295)? }
+            "--champion" => { champion = number_after(args, k, sim.HEROES - 1)? }
+            "--seat" => { seat = number_after(args, k, sim.HEROES - 1)? }
+            other => { fail Wrong { why: "no option $other" } }
+        }
+        k += 2
+    }
+    let text = read_file(args[1])?
+    let script = parsed(text)?
+    let (won, kills, deaths) = (0u64, 0u32, 0u32)
+    let fates: Vec<agent.Fate> = []
+    for _ in script.rules { fates.push(agent.Fate {}) }
+    let numbers: Vec<u64> = []
+    for n in 0..matches { numbers.push(seed + n) }
+    // Each on a core of its own, for they have nothing to do with each other.
+    let bouts = std.tasks.par_map_dynamic(numbers, 1, { n => try bout(text, n, if champion < sim.HEROES { champion } else { n % sim.HEROES }, seat, all, LONGEST * MINUTE) })
+    for got in bouts {
+        let b = match got {
+            .Ok(one) => one.clone()
+            .Err(e) => fail Wrong { why: e.why.clone() }
+        }
+        std.sys.Stdio.write_out("${b.line}\n")?
+        if b.won { won += 1 }
+        kills += b.kills
+        deaths += b.deaths
+        for r in 0..fates.len() {
+            fates[r].done += b.fates[r].done
+            fates[r].blocked += b.fates[r].blocked
+            fates[r].falls += b.fates[r].falls
+            if b.fates[r].why.len() > 0 { fates[r].why = b.fates[r].why.clone() }
+        }
+    }
+    std.sys.Stdio.write_out("won $won of $matches, $kills kills, $deaths deaths\n")?
+    let done: u64 = 0
+    for f in fates { done += f.done }
+    for r in 0..fates.len() {
+        let f = fates[r]
+        let line = "  ${f.done * 100 / std.num.max(done, 1)}%  line ${script.rules[r].line}: ${script.rules[r].text}"
+        if f.done == 0 { line.push("   [never done]") }
+        if f.falls > 0 { line.push("   [fell ${f.falls} times doing this]") }
+        if f.blocked > 0 { line.push("   [passed over ${f.blocked} times, last because ${f.why}]") }
+        std.sys.Stdio.write_out("$line\n")?
+    }
+    0
+}

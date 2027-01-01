@@ -1,0 +1,277 @@
+/// The script language, and what the pilot makes of it.
+namespace agent
+
+priv fn script(text: str) -> Script {
+    match read_script(text) {
+        .Ok(s) => s
+        .Err(_) => {
+            assert false
+            Script {}
+        }
+    }
+}
+
+priv fn complaint(text: str) -> str { match read_script(text) { .Ok(_) => "", .Err(bad) => std.text.join(bad, "; ") } }
+
+/// A quiet match, and what seat 1 sees of it. Everyone stands where the match put them.
+priv fn field() -> sim.World { sim.World.new(5, [0, 4, 2, 3, 5, 1], sim.HEROES) }
+
+priv fn pilot_of(w: sim.World, text: str) -> Pilot { pilot_in(w, 1, text) }
+priv fn pilot_in(w: sim.World, seat: u64, text: str) -> Pilot { Pilot.new(welcome(w, seat), script(text)) }
+
+/// Puts the champion of `seat` somewhere.
+priv fn place(mut w: sim.World, seat: u64, p: sim.V2) {
+    let i = w.heroes[seat].unit.ix.to_u64()
+    w.units[i].pos = p
+    w.units[i].prev = p
+}
+
+/// Plays `seconds` by a script, with nobody else about.
+priv fn walk(mut w: sim.World, text: str, seconds: u64) { walk_as(1, mut w, text, seconds) }
+priv fn walk_as(seat: u64, mut w: sim.World, text: str, seconds: u64) {
+    let c = Chair.new(mut w, seat)
+    let p = pilot_in(w, seat, text)
+    for _ in 0..seconds * 60 {
+        if c.due(w) {
+            let ok = try {
+                c.hear("${w.tick} ${p.answer(look(w, seat))}", mut w)?
+                true
+            } catch { Unclear { .. } => false }
+            assert ok
+        }
+        c.play(mut w)
+        w.step()
+    }
+}
+
+test "everything the guide shows can be read" {
+    let s = script(STARTER)
+    assert s.rules.len() > 8
+    let all = script("""
+# a comment, and an empty line
+
+name  Old  Reed
+buy Whetstone Charm, 1, leech-silk wraps
+learn 3, 1 4
+when health < 30% until health > 90% and not enemy champion near 20: go home, dash   # why
+when fury >= 100 and weakest enemy champion near q range: face weakest enemy champion, f
+when time > 2:30 and gold>=700 and portal ready: portal home
+when home and health = 100: portal road
+when enemy soldiers count 5 >= 3: go enemy, strike
+when beast near 6 and level > 3 and boss distance > 30: face beast, light
+when open enemy building near reach: face open enemy building, heavy
+when enemy champion attacking and dash ready: flee enemy champion, dash
+when not alive: buyback
+when kills > 3 and deaths < 2 and enemy champion level < 5: call
+when enemy champion life < 20%: go to 112 112.5, guard
+when ally champion near 10: face 10 20, back, left
+when item ready: item
+when gold > 2000: buy Kestrel Cord
+when gold >= Widow's Moon and enemy champion life < health: portal home
+when enemy front 2 < 20% and front > 40% until enemy front 2 > 35%: go front 2
+when enemy champion level > level: go home
+when enemy soldier count 14 > ally soldier count 14: stay
+when level = 1: learn 2
+when level = 2: sell 0
+when level = 3: go road 3
+when level = 4: go front 1
+otherwise: stay
+""")
+    assert all.name == "Old Reed" && all.buy == [0, 1, 6] && all.learn == [3, 1, 4] && all.rules.len() == 23
+    assert all.rules[0].until.len() == 2 && all.rules[0].deeds.len() == 2 && all.rules[0].line == 6
+}
+
+test "whatever is wrong is told with its line, all of it at once" {
+    for (line, why) in [
+        ("when hp < 3: stay", "\"hp\" is no condition"), ("when health < 30: fly", "\"fly\" is no action"), ("when health 30: stay", "should be one of"), ("stay", "a rule is")
+        ("if health < 3: stay", "starts with"), ("when champion near 3: stay", "needs \"enemy\" or \"ally\""), ("when q: stay", "comes \"ready\""), ("when enemy near q: stay", "q range")
+        ("otherwise: go road, face enemy", "one way"), ("otherwise: q, light", "one press"), ("otherwise: go road 4", "1 to 3"), ("otherwise: go to 500 3", "X Y"), ("otherwise: buy sword", "no \"sword\""), ("when gold > sword: stay", "no \"sword\""), ("when enemy tower front > 3: stay", "all the soldiers"), ("when health < enemy champion: stay", "life, level")
+        ("when health < 30 or gold > 3: stay", "should be \"and\""), ("otherwise: go home now", "doesn't belong"), ("learn 9", "1 to 7"), ("when health < 30:", "missing"), ("# nothing", "at least one rule")
+    ] { assert complaint(line).contains(why) }
+    assert complaint("otherwise: fly\notherwise: stay\nwhen x: stay") == "line 1: \"fly\" is no action; line 3: \"x\" is no condition"
+    let long = ""
+    for _ in 0..RULES_MAX + 1 { long.push("otherwise: stay\n") }
+    assert complaint(long).contains("at most $RULES_MAX rules")
+    let wide = "#"
+    while wide.len() <= SCRIPT_MAX { wide.push("0123456789abcdef") }
+    assert complaint(wide).contains("at most $SCRIPT_MAX letters")
+}
+
+test "the first rule that holds and can be done is done, and the report tells why others weren't" {
+    let w = field()
+    place(mut w, 1, sim.v2(112.0, 112.0))
+    place(mut w, 4, sim.v2(118.0, 112.0))
+    let p = pilot_of(w, "learn 1\nwhen health < 50%: go home\nwhen enemy champion near 8: face enemy champion, q\nwhen enemy champion near 8: face enemy champion, strike\notherwise: go road")
+    let s = look(w, 1)
+    assert p.answer(s) == "look 118.0 112.0 q"
+    // Pressed once, it's given time to work, and the next rule has its turn: three light blows and a heavy one.
+    let said = ""
+    for k in 1..6u64 {
+        s.tick = k * 6
+        said.push("${p.answer(s).split(" ")[3]} ")
+    }
+    assert said == "light light light q heavy "
+    assert p.report().contains("line 2: when health < 50%: go home   [never done]") && p.report().contains("q was just pressed")
+    s.me.cooldowns[0] = 3.0
+    s.tick = 600
+    assert p.answer(s).ends_with("light") || p.answer(s).ends_with("heavy")
+    assert p.report().contains("q isn't ready")
+}
+
+test "a rule with until goes on until then, and an order goes before all rules for its time" {
+    let w = field()
+    place(mut w, 1, sim.v2(112.0, 112.0))
+    let p = pilot_of(w, "when health < 30% until health > 90%: guard\notherwise: stay")
+    let s = look(w, 1)
+    s.me.can_learn = []
+    let full = s.me.max_hp
+    for (part, says) in [(0.5f32, ""), (0.2, "guard"), (0.5, "guard"), (0.85, "guard"), (0.95, ""), (0.5, "")] {
+        s.me.hp = full * part
+        s.tick += 6
+        assert p.answer(s) == says
+    }
+    p.obey(s, "left", read_deeds("left") ?? [], 2.0)
+    assert p.answer(s) == "left"
+    s.time += 2.5
+    assert p.answer(s) == ""
+}
+
+test "shopping goes down the list, and only once something has been bought" {
+    let w = field()
+    let p = pilot_of(w, "buy 0, 1\nlearn 1\notherwise: stay")
+    let s = look(w, 1)
+    s.me.can_learn = []
+    assert p.answer(s) == "buy 0"
+    s.tick = 6
+    // The gold is still there, so the purchase hasn't happened yet.
+    assert p.answer(s) == "" && !p.done[0]
+    s.tick = 60
+    assert p.answer(s) == "buy 0"
+    s.tick = 66
+    s.scores[1].items[0] = 0
+    assert p.answer(s) == "buy 1" && p.done == [true, false]
+}
+
+test "the dead only trade, and it's remembered what they were doing" {
+    let w = field()
+    let p = pilot_of(w, "when not alive: buyback\notherwise: guard")
+    let s = look(w, 1)
+    s.me.can_learn = []
+    s.me.can_trade = false
+    assert p.answer(s) == "guard"
+    s.me.alive = false
+    assert p.answer(s) == "" && p.fates[1].falls == 1 && p.fates[1].blocked == 0
+    s.me.can_buy_back = true
+    s.tick = 60
+    assert p.answer(s) == "buyback"
+}
+
+test "home is the fountain, whether by road or out of the woods" {
+    for from in [sim.v2(56.0, 58.0), sim.v2(22.0, 22.0), sim.v2(18.0, 17.0), sim.v2(19.0, 132.0)] {
+        let w = field()
+        place(mut w, 1, from)
+        walk(mut w, "otherwise: go home", 35)
+        assert w.units[w.heroes[1].unit.ix.to_u64()].pos.dist(sim.fountain(.Jade)) < 3.0
+    }
+}
+
+test "a place behind walls is reached, and someone who is far off by the road" {
+    let w = field()
+    walk(mut w, "otherwise: go to 30 75", 30)
+    assert w.units[w.heroes[1].unit.ix.to_u64()].pos.dist(sim.v2(30.0, 75.0)) < 3.0
+    let v = field()
+    walk(mut v, "otherwise: go road 3", 20)
+    let h = welcome(v, 1)
+    let at = v.units[v.heroes[1].unit.ix.to_u64()].pos
+    assert beside(h.roads[2], at).1.dist(at) < 8.0 && part_of(h.roads[2], at) > 0.15
+}
+
+test "the news tells what a person would have noticed" {
+    let w = field()
+    let h = welcome(w, 1)
+    let n = News {}
+    let s = look(w, 1)
+    n.see(h, s)
+    assert n.lines.is_empty()
+    let t = look(w, 1)
+    t.scores[1].deaths = 1
+    t.scores[4].kills = 1
+    t.me.alive = false
+    t.me.respawn = 9.5
+    t.scores[1].level = 2
+    n.see(h, t)
+    assert n.lines.len() == 2 && n.lines[0] == "1  0:00  YOU fell to Bot 5 (Gu Moran). Back in 10 s" && n.lines[1] == "2  0:00  you are level 2"
+    let back = look(w, 1)
+    back.scores[1].deaths = 1
+    back.scores[1].level = 2
+    back.scores[4].kills = 1
+    // A tower that was there is gone.
+    back.near.retain(|b| b.kind != "tower")
+    n.see(h, back)
+    assert n.lines[2].contains("you are back") && n.lines.len() > 3 && n.lines[3].contains("jade's tower on the")
+    let tells = summary(h, look(w, 1))
+    for word in ["You are Bot 2 (Han Lian), jade, seat 1, on the middle road", "health 100%", "q ready", "top road: towers 3 yours, 3 theirs", "cinder:"] { assert tells.contains(word) }
+}
+
+test "woods too thick to enter are found out by walking into them, and walked round" {
+    // From each of these a champion once ran against the woods until the match went on without them.
+    for (seat, from) in [(2u64, sim.v2(36.71, 43.98)), (0, sim.v2(35.18, 43.98)), (1, sim.v2(44.36, 34.56)), (1, sim.v2(32.12, 45.55))] {
+        let w = field()
+        place(mut w, seat, from)
+        walk_as(seat, mut w, "otherwise: go home", 25)
+        assert w.units[w.heroes[seat].unit.ix.to_u64()].pos.dist(sim.fountain(.Jade)) < 3.0
+    }
+}
+
+test "the parts of what is saved for are bought on the way, and a new list starts from what is carried" {
+    let w = field()
+    let p = pilot_of(w, "buy Leech-Silk Wraps\nlearn 1\notherwise: stay")
+    let s = look(w, 1)
+    s.me.can_learn = []
+    let wraps = p.hail.shop[6]
+    s.me.can_buy = [wraps.parts[1]]
+    assert p.answer(s) == "buy ${wraps.parts[1]}"
+    s.scores[1].items[0] = wraps.parts[1].to_i64()
+    s.tick = 6
+    s.me.can_buy = []
+    // A part settles nothing, and the rest costs less by it.
+    assert p.answer(s) == "" && p.done == [false]
+    assert p.report().contains("Leech-Silk Wraps, for ${wraps.price - p.hail.shop[wraps.parts[1]].price} gold")
+    s.scores[1].items[0] = 6
+    s.me.can_buy = [0, 1, 6]
+    p.follow(s, script("buy Quilted Coat, Leech-Silk Wraps, Whetstone Charm, Prayer Slip\notherwise: stay"))
+    assert p.done == [true, true, true, false]
+}
+
+test "two items with keys can't be had, and it's said" {
+    let w = field()
+    let s = look(w, 1)
+    s.me.can_learn = []
+    s.scores[1].items[0] = 18
+    s.me.can_buy = [0]
+    let keyed: Vec<u64> = []
+    let p = pilot_of(w, "otherwise: stay")
+    for d in p.hail.shop { if d.has_key && d.id != 18 { keyed.push(d.id) } }
+    p.follow(s, script("buy ${keyed[0]}, 0\nwhen home: buy ${keyed[0]}\notherwise: stay"))
+    assert p.answer(s) == "buy 0" && p.report().contains("only one item with a key can be carried")
+}
+
+priv fn yes(h: Welcome, s: Sight, t: str) -> bool { all_hold(h, s, read_tests(t) ?? []) }
+
+test "one value is held against another, gold against a price, and a road is known from afar" {
+    let w = field()
+    place(mut w, 1, sim.v2(112.0, 112.0))
+    place(mut w, 4, sim.v2(118.0, 112.0))
+    let h = welcome(w, 1)
+    let s = look(w, 1)
+    s.me.hp = s.me.max_hp * 0.5
+    assert yes(h, s, "enemy champion life > health") && !yes(h, s, "enemy champion life < health") && yes(h, s, "enemy champion level = level")
+    s.me.gold = h.shop[14].price - 1
+    assert !yes(h, s, "gold >= widow's moon")
+    s.scores[1].items[0] = h.shop[14].parts[0].to_i64()
+    assert yes(h, s, "gold >= widow's moon and time < 1:00")
+    assert yes(h, s, "enemy front 1 = 100 and front = 0")
+    let at = h.roads[0][2]
+    s.map.push(Dot { kind: "spear", side: "cinder", x: at.x, y: at.y })
+    assert yes(h, s, "enemy front 1 < 60 and enemy front 1 > 20 and enemy front 2 = 100")
+}

@@ -1,0 +1,177 @@
+/// What a script can ask about a sight: who is there, how far, how well.
+namespace agent
+
+/// Farther than anything on the map.
+pub const NOWHERE: f32 = 9999.0
+/// How far off the weakest is looked for.
+const WEAKEST_IN: f32 = 14.0
+
+pub fn spot(x: f32, y: f32) -> sim.V2 { sim.v2(x, y) }
+
+/// The bare ground between the champion and someone. Buildings have a wide foot.
+pub fn gap(s: Sight, b: Body) -> f32 {
+    let foot: f32 = if b.kind == "citadel" { 3.6 } else if b.kind == "tower" { 1.7 } else { 0.0 }
+    sim.fmax(spot(s.me.x, s.me.y).dist(spot(b.x, b.y)) - foot, 0.0)
+}
+
+fn fits(h: Welcome, who: Who, b: Body) -> bool {
+    let troop = b.kind == "spear" || b.kind == "archer" || b.kind == "captain"
+    let boss = b.kind == "sleeper" || b.kind == "serpent"
+    if who.open && !b.open { return false }
+    if who.kind is .Boss { return boss }
+    if who.kind is .Beast { return b.side == "wild" && !boss && b.kind != "wall" && b.kind != "seal" }
+    if b.side == "wild" || (b.side == h.side) != who.ally { return false }
+    match who.kind {
+        .Champion => b.kind == "champion", .Soldier => troop, .Tower => b.kind == "tower", .Citadel => b.kind == "citadel"
+        .Building => b.kind == "tower" || b.kind == "citadel"
+        // Nobody means a tower that can't be hurt yet when they say "enemy".
+        _ => b.open || who.ally
+    }
+}
+
+/// Who is meant: the nearest, or the weakest within a few steps. Of a crowd of any kind, a champion counts as nearer than they are.
+pub fn find(h: Welcome, s: Sight, who: Who) -> Option<u64> {
+    let best: Option<u64> = .None
+    let least: f32 = NOWHERE
+    for k in 0..s.near.len() {
+        let b = s.near[k]
+        if !fits(h, who, b) { continue }
+        let d = gap(s, b)
+        if who.weakest && d > WEAKEST_IN { continue }
+        let score = if who.weakest { b.life } else if who.kind is .Anyone && b.kind == "champion" { d - 3.0 } else { d }
+        if score < least {
+            least = score
+            best = .Some(k)
+        }
+    }
+    best
+}
+
+pub fn size_of(h: Welcome, z: Size) -> f32 {
+    match z { .Plain { n } => n, .Reach => if h.ranged { 13.0 } else { 2.6 }, .Range { skill } => h.skills[skill].range }
+}
+
+/// Takes one of these out, if there is any.
+fn take_one(mut v: Vec<u64>, x: u64) -> bool {
+    for k in 0..v.len() {
+        if v[k] != x { continue }
+        v[k] = v[v.len() - 1]
+        v.truncate(v.len() - 1)
+        return true
+    }
+    false
+}
+
+/// Everything carried, and every part of it, the parts of parts too.
+fn pool_of(h: Welcome, s: Sight) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for id in s.scores[h.seat].items { if id >= 0 { out.push(id.to_u64()) } }
+    let at: u64 = 0
+    while at < out.len() {
+        for p in h.shop[out[at]].parts { out.push(p) }
+        at += 1
+    }
+    out
+}
+
+/// The parts of an item that are still to be had, each before the work it goes into, and what the whole would cost now.
+pub fn lacking(h: Welcome, s: Sight, id: u64) -> (Vec<u64>, u64) {
+    let bag: Vec<u64> = []
+    for k in s.scores[h.seat].items { if k >= 0 { bag.push(k.to_u64()) } }
+    let out: Vec<u64> = []
+    let price = h.shop[id].price
+    count_lacking(h, id, mut bag, mut out, mut price)
+    (out, price)
+}
+
+priv fn count_lacking(h: Welcome, id: u64, mut bag: Vec<u64>, mut out: Vec<u64>, mut price: u64) {
+    for p in h.shop[id].parts {
+        if take_one(mut bag, p) {
+            price -= std.num.min(h.shop[p].price, price)
+        } else {
+            count_lacking(h, p, mut bag, mut out, mut price)
+            out.push(p)
+        }
+    }
+}
+
+/// Whether one item with a key is carried already, and this is another: nobody can have two.
+pub fn second_key(h: Welcome, s: Sight, id: u64) -> bool {
+    h.shop[id].has_key && s.scores[h.seat].items.any(|k| k >= 0 && k.to_u64() != id && h.shop[k.to_u64()].has_key)
+}
+
+/// Why the shop won't sell something, or nothing when it will.
+pub fn unsold(h: Welcome, s: Sight, id: u64) -> Option<str> {
+    if s.me.can_buy.contains(id) { return .None }
+    if !s.me.can_trade { return .Some("the shop is at the fountain") }
+    if second_key(h, s, id) { return .Some("only one item with a key can be carried") }
+    let price = lacking(h, s, id).1
+    .Some(if s.me.gold < price { "it costs $price gold" } else { "there is no room for it, or no use in a second one" })
+}
+
+fn bar_of(h: Welcome, s: Sight, b: Bar) -> Option<f32> {
+    match b { .Fixed { size } => .Some(size_of(h, size)), .Other { value } => value_of(h, s, value), .Price { id } => .Some(lacking(h, s, id).1.to_f32()) }
+}
+
+/// A value now, or nothing when there is nobody it could be about.
+fn value_of(h: Welcome, s: Sight, v: Value) -> Option<f32> {
+    match v {
+        .Health => .Some(s.me.hp / sim.fmax(s.me.max_hp, 1.0) * 100.0), .Fury => .Some(s.me.fury), .Gold => .Some(s.me.gold.to_f32()), .Level => .Some(s.me.level.to_f32())
+        .Time => .Some(s.time), .Kills => .Some(s.scores[h.seat].kills.to_f32()), .Deaths => .Some(s.scores[h.seat].deaths.to_f32())
+        .Front { ally, n } => {
+            let (ours, theirs) = fronts(h, s, if n == 0 { h.road } else { n - 1 })
+            .Some((if ally { ours } else { theirs }) * 100.0)
+        }
+        .Distance { who } => .Some(if find(h, s, who) is .Some(k) { gap(s, s.near[k]) } else { NOWHERE })
+        .Life { who } => if find(h, s, who) is .Some(k) { .Some(s.near[k].life * 100.0) } else { .None }
+        .LevelOf { who } => if find(h, s, who) is .Some(k) { .Some(s.near[k].level.to_f32()) } else { .None }
+        .Count { who, within } => {
+            let n: f32 = 0.0
+            let r = size_of(h, within)
+            for b in s.near { if fits(h, who, b) && gap(s, b) <= r { n += 1.0 } }
+            .Some(n)
+        }
+    }
+}
+
+/// Why a key can't do anything now, or nothing when it can.
+pub fn waits(h: Welcome, s: Sight, key: Key) -> Option<str> {
+    let m = s.me
+    let skill: Option<u64> = match key { .Q => .Some(0), .E => .Some(1), .F => .Some(2), .R => .Some(3), _ => .None }
+    if skill is .Some(n) {
+        if n == 2 { return if m.fury >= 100.0 { .None } else { .Some("f needs 100 fury") } }
+        return if m.cooldowns[n] <= 0.0 { .None } else { .Some("${h.skills[n].key} isn't ready") }
+    }
+    match key {
+        .Dash => if m.dash <= 0.0 { .None } else { .Some("dash isn't ready") }
+        .Item => {
+            let has = false
+            for id in s.scores[h.seat].items { if id >= 0 { if h.shop[id.to_u64()].has_key { has = true } } }
+            if !has { .Some("no item with a key") } else if m.item_wait > 0.0 { .Some("the item isn't ready") } else { .None }
+        }
+        .Portal => if m.portal_wait > 0.0 { .Some("the portal isn't ready") } else { .None }
+        .Buyback => if m.can_buy_back { .None } else { .Some("can't buy back now") }
+        _ => .None
+    }
+}
+
+pub fn holds(h: Welcome, s: Sight, t: Test) -> bool {
+    let yes = match t.check {
+        .Alive => s.me.alive
+        .Home => s.me.alive && s.me.can_trade
+        .Ready { key } => waits(h, s, key) is .None
+        .Attacking { who } => if find(h, s, who) is .Some(k) { s.near[k].act == "light" || s.near[k].act == "heavy" || s.near[k].act == "skill" } else { false }
+        .Compare { value, op, than } => {
+            // What is asked of nobody is never so, and "not" doesn't make it so.
+            let .Some(v) = value_of(h, s, value) else { return false }
+            let .Some(n) = bar_of(h, s, than) else { return false }
+            match op { .Less => v < n, .LessEq => v <= n, .More => v > n, .MoreEq => v >= n, .Same => sim.fabs(v - n) < 0.5 }
+        }
+    }
+    yes != t.not
+}
+
+pub fn all_hold(h: Welcome, s: Sight, tests: Vec<Test>) -> bool {
+    for t in tests { if !holds(h, s, t) { return false } }
+    true
+}

@@ -1,0 +1,351 @@
+/// Plays a script: one answer to every sight, and a report on how the rules fare, for whoever writes the next one.
+namespace agent
+
+/// Ticks to let a press do its work before it's tried again, and before the shop is asked for the next thing.
+const SETTLE: u64 = 24
+const TRADE_SETTLE: u64 = 40
+/// A second call sends everyone home again.
+const CALL_LASTS: u64 = 2400
+/// Answers the report looks back on: half a minute of them.
+const LOOK_BACK: u64 = 300
+priv fn learn_first() -> Vec<u8> { [3, 1, 2, 4, 5, 6, 7] }
+const KEYS: u64 = 15
+/// Answers without getting anywhere, after which something must be in the way.
+const STUCK: u64 = 4
+
+/// How a rule has fared.
+pub struct Fate { on: bool = false, done: u64 = 0, blocked: u64 = 0, why: str = "", falls: u64 = 0 }
+
+struct Order { text: str, deeds: Vec<Deed>, until: f32 }
+/// `entry` is the place on the list, or nothing for a part of what is there.
+struct Bought { tick: u64, gold: u64, items: Vec<i64>, entry: Option<u64> }
+/// The last step of a walk.
+@derive(Copy)
+struct Step { tick: u64, from: sim.V2, to: sim.V2 }
+
+pub struct Pilot {
+    hail: Welcome
+    script: Script
+    fates: Vec<Fate>
+    /// The rule behind each of the last answers, from 1; 0 is none, and 255 an order.
+    recent: Vec<u8> = []
+    order: Option<Order> = Option.None
+    /// Which entries of the shopping list are settled.
+    done: Vec<bool> = []
+    /// How the shopping goes, for the report.
+    wish: str = ""
+    buying: Option<Bought> = Option.None
+    learned_at: u64 = 0
+    strikes: u64 = 0
+    alive: bool = true
+    /// When each key was last pressed, and 0 for never.
+    pressed: Vec<u64>
+    way: Option<Way> = Option.None
+    step: Option<Step> = Option.None
+    stuck: u64 = 0
+}
+
+/// What one answer does, while it's put together.
+struct Act { look: Option<sim.V2> = Option.None, hold: str = "", press: str = "", key: Option<Key> = Option.None }
+
+pub fn Pilot.new(move hail: Welcome, move script: Script) -> Pilot {
+    let n = script.rules.len()
+    Pilot { hail: move hail, script: move script, fates: fresh(n), pressed: Vec.filled<u64>(KEYS, 0) }
+}
+
+priv fn fresh(n: u64) -> Vec<Fate> {
+    let out: Vec<Fate> = []
+    for _ in 0..n { out.push(Fate {}) }
+    out
+}
+
+/// Plays another script from now on. Of a new shopping list, what is carried already counts as bought.
+pub fn Pilot.follow(mut p: Pilot, s: Sight, move script: Script) {
+    let other = script.buy != p.script.buy
+    p.fates = fresh(script.rules.len())
+    p.recent.clear()
+    p.script = move script
+    if !other { return }
+    p.buying = .None
+    p.done.clear()
+    let pool = pool_of(p.hail, s)
+    for id in p.shopping() { p.done.push(take_one(mut pool, id)) }
+}
+
+/// Does something else first, for some seconds of the match.
+pub fn Pilot.obey(mut p: Pilot, s: Sight, text: str, move deeds: Vec<Deed>, seconds: f32) { p.order = .Some(Order { text: text.clone(), deeds: move deeds, until: s.time + seconds }) }
+
+priv fn key_ix(k: Key) -> u64 {
+    match k {
+        .Light => 0, .Heavy => 1, .Strike => 2, .Dash => 3, .Q => 4, .E => 5, .R => 6, .F => 7, .Item => 8, .Call => 9, .Buyback => 10, .Portal => 11, .Buy => 12, .Sell => 13, .Learn => 14
+    }
+}
+priv fn key_word(k: Key) -> str {
+    match k {
+        .Light => "light", .Heavy => "heavy", .Strike => "light", .Dash => "dash", .Q => "q", .E => "e", .R => "r", .F => "f", .Item => "item", .Call => "call", .Buyback => "buyback"
+        .Portal => "portal", .Buy => "buy", .Sell => "sell", .Learn => "learn"
+    }
+}
+
+/// Calls off an order before its time.
+pub fn Pilot.release(mut p: Pilot) { p.order = .None }
+
+/// Some woods are too thick to enter and look like the others. Whoever runs and gets nowhere has found some.
+priv fn Pilot.feel(mut p: Pilot, s: Sight, here: sim.V2) {
+    let .Some(last) = p.step else { return }
+    if s.tick > last.tick + 2 * sim.LOOK_GAP || s.me.act != "run" || here.dist(last.from) > 0.15 {
+        p.stuck = 0
+        return
+    }
+    p.stuck += 1
+    if p.stuck < STUCK { return }
+    p.stuck = 0
+    if bump(mut p.hail, here, last.to) { p.way = .None }
+}
+
+/// Walks to a place, round what stands in the way.
+priv fn Pilot.walk(mut p: Pilot, s: Sight, mut a: Act, to: sim.V2) {
+    let here = spot(s.me.x, s.me.y)
+    if here.dist(to) < 1.0 { return }
+    p.feel(s, here)
+    p.head(here, mut a, to)
+    p.step = .Some(Step { tick: s.tick, from: here, to: a.look ?? to })
+}
+
+priv fn Pilot.head(mut p: Pilot, here: sim.V2, mut a: Act, to: sim.V2) {
+    a.hold.push(" go")
+    if straight(p.hail, here, to) {
+        a.look = .Some(to)
+        return
+    }
+    let stale = match p.way { .Some(w) => w.goal.dist(to) > 3.0, .None => true }
+    if stale { p.way = .Some(Way.to(p.hail, to)) }
+    a.look = match p.way { .Some(w) => .Some(w.next(p.hail, here)), .None => .Some(to) }
+}
+
+priv fn Pilot.press(p: Pilot, s: Sight, mut a: Act, key: Key, n: u64) -> Option<str> {
+    let since = if p.pressed[key_ix(key)] == 0 { NOWHERE.to_u64() } else { s.tick + 1 - p.pressed[key_ix(key)] }
+    let word = key_word(key)
+    if !s.me.alive && !(key is .Buy | .Sell | .Learn | .Buyback) { return .Some("you are down") }
+    match key {
+        .Portal => {
+            // Moving would break it.
+            if s.me.portal_opens > 0.0 { return .None }
+            if waits(p.hail, s, key) is .Some(why) { return .Some(why) }
+            // 0 is the seat's own road.
+            a.press = "portal ${if n == 0 { p.hail.road + 1 } else { n }}"
+        }
+        .Call => {
+            if since < CALL_LASTS { return .Some("you have called already") }
+            a.press = "call"
+        }
+        .Buy => {
+            if unsold(p.hail, s, n) is .Some(why) { return .Some(why) }
+            if since < TRADE_SETTLE { return .Some("just bought") }
+            a.press = "buy $n"
+        }
+        .Sell => {
+            if !s.me.can_trade || s.scores[p.hail.seat].items[n] < 0 { return .Some("nothing to sell") }
+            if since < TRADE_SETTLE { return .Some("just sold") }
+            a.press = "sell $n"
+        }
+        .Learn => {
+            if !s.me.can_learn.contains(n.to_u8()) { return .Some("can't learn that now") }
+            a.press = "learn $n"
+        }
+        // Three light blows and a heavy one.
+        .Strike => { a.press = if p.strikes % 4 == 3 { "heavy" } else { "light" } }
+        .Light | .Heavy => { a.press = word }
+        _ => {
+            if waits(p.hail, s, key) is .Some(why) { return .Some(why) }
+            if since < SETTLE { return .Some("$word was just pressed") }
+            a.press = word
+        }
+    }
+    a.key = .Some(key)
+    .None
+}
+
+/// Adds one action, or says why it can't be done.
+priv fn Pilot.act(mut p: Pilot, s: Sight, mut a: Act, d: Deed) -> Option<str> {
+    let here = spot(s.me.x, s.me.y)
+    if d is .Press { key, n } { return p.press(s, mut a, key, n) }
+    if !s.me.alive { return if d is .Stay { .None } else { .Some("you are down") } }
+    match d {
+        .Stay => {}
+        .Guard => { a.hold.push(" guard") }
+        .Left => { a.hold.push(" left") }
+        .Right => { a.hold.push(" right") }
+        .Back => { a.hold.push(" back") }
+        .Look { x, y } => { a.look = .Some(spot(x, y)) }
+        .To { x, y } => { p.walk(s, mut a, spot(x, y)) }
+        .Home => {
+            let home = spot(p.hail.fountain.x, p.hail.fountain.y)
+            if here.dist(home) >= 2.0 { p.walk(s, mut a, corner(p.hail, p.hail.road, here, true) ?? home) }
+        }
+        .Road { n } => {
+            let road = if n == 0 { p.hail.road } else { n - 1 }
+            p.walk(s, mut a, corner(p.hail, road, here, false) ?? beside(p.hail.roads[road], here).1)
+        }
+        .Front { n } => {
+            let road = if n == 0 { p.hail.road } else { n - 1 }
+            let to = front(p.hail, s, road)
+            // By the road, and straight for the last steps.
+            let ahead = part_of(p.hail.roads[road], to) > part_of(p.hail.roads[road], here)
+            p.walk(s, mut a, if here.dist(to) < 12.0 { to } else { corner(p.hail, road, here, !ahead) ?? to })
+        }
+        .Toward { who } | .Flee { who } | .Face { who } => {
+            let .Some(k) = find(p.hail, s, who) else { return .Some("nobody like that is near") }
+            let there = spot(s.near[k].x, s.near[k].y)
+            if d is .Face { .. } { a.look = .Some(there) } else if d is .Toward { .. } { p.walk(s, mut a, there) } else {
+                let off = here.sub(there).norm().mul(8.0)
+                let to = sim.v2(sim.clampf(here.x + off.x, 1.0, sim.SIZEF - 1.0), sim.clampf(here.y + off.y, 1.0, sim.SIZEF - 1.0))
+                // With a wall behind, home is the way out.
+                if straight(p.hail, here, to) { p.walk(s, mut a, to) } else { return p.act(s, mut a, .Home) }
+            }
+        }
+        .Press { .. } => {}
+    }
+    .None
+}
+
+priv fn Pilot.try_all(mut p: Pilot, s: Sight, deeds: Vec<Deed>) -> Result<Act, str> {
+    let a = Act {}
+    for d in deeds { if p.act(s, mut a, d) is .Some(why) { return .Err(why) } }
+    .Ok(move a)
+}
+
+/// The next thing to learn or to buy. It takes the press of an answer and leaves the walking alone.
+priv fn Pilot.chore(mut p: Pilot, s: Sight) -> Option<str> {
+    if s.me.can_learn.len() > 0 && (p.learned_at == 0 || s.tick >= p.learned_at + TRADE_SETTLE) {
+        let first = s.me.can_learn[0]
+        let found = false
+        for n in if p.script.learn.is_empty() { learn_first() } else { p.script.learn.clone() } {
+            if !found && s.me.can_learn.contains(n) {
+                first = n
+                found = true
+            }
+        }
+        p.learned_at = s.tick + 1
+        return .Some("learn $first")
+    }
+    if p.buying is .Some(b) {
+        // The gold tells whether it went through, and something tempered leaves the slots as they were.
+        if s.scores[p.hail.seat].items != b.items || s.me.gold + 20 < b.gold { if b.entry is .Some(k) { p.done[k] = true } } else if s.tick < b.tick + TRADE_SETTLE { return .None }
+        p.buying = .None
+    }
+    let list = p.shopping()
+    while p.done.len() < list.len() { p.done.push(false) }
+    // The first that can ever be had. It is saved for, and its parts are bought as soon as there is gold for one.
+    let next: Option<u64> = .None
+    p.wish = ""
+    for k in 0..list.len() {
+        if p.done[k] || next is .Some(_) { continue }
+        if second_key(p.hail, s, list[k]) { p.wish.push("  not bought: ${sim.item_name(list[k])}, because only one item with a key can be carried\n") } else { next = .Some(k) }
+    }
+    let .Some(k) = next else {
+        p.wish.push("  nothing left on the shopping list\n")
+        return .None
+    }
+    let (parts, price) = lacking(p.hail, s, list[k])
+    p.wish.push("  next to buy: ${sim.item_name(list[k])}, for $price gold with the parts you carry. You have ${s.me.gold}\n")
+    if !s.me.can_trade { return .None }
+    let (id, entry) = (list[k], Option.Some(k))
+    if !s.me.can_buy.contains(id) {
+        let .Some(part) = parts.find(|n| s.me.can_buy.contains(n)) else { return .None }
+        id = part
+        entry = .None
+    }
+    p.buying = .Some(Bought { tick: s.tick, gold: s.me.gold, items: s.scores[p.hail.seat].items.clone(), entry })
+    .Some("buy $id")
+}
+
+priv fn Pilot.shopping(p: Pilot) -> Vec<u64> {
+    if p.script.buy.len() > 0 { return p.script.buy.clone() }
+    let out: Vec<u64> = []
+    for id in 0..sim.HEROES { if sim.hero_name(id) == p.hail.champion { for k in sim.build_of(id) { out.push(k.to_u64()) } } }
+    out
+}
+
+/// Whether all of it can be done while down.
+priv fn for_the_dead(deeds: Vec<Deed>) -> bool { deeds.all(|d| d is .Press { key: .Buy | .Sell | .Learn | .Buyback, n: _ }) }
+
+/// The answer to a sight, without its tick.
+pub fn Pilot.answer(mut p: Pilot, s: Sight) -> str {
+    // Whatever it was doing when it fell is worth another look.
+    if p.alive && !s.me.alive && p.recent.len() > 0 {
+        let last = p.recent[p.recent.len() - 1].to_u64()
+        if last > 0 && last <= p.fates.len() { p.fates[last - 1].falls += 1 }
+    }
+    p.alive = s.me.alive
+    let chosen: Option<Act> = .None
+    let by: u8 = 0
+    if p.order is .Some(o) {
+        if s.time >= o.until { p.order = .None } else {
+            let deeds = o.deeds.clone()
+            if p.try_all(s, deeds) is .Ok(a) {
+                chosen = .Some(a)
+                by = 255
+            }
+        }
+    }
+    for k in 0..p.script.rules.len() {
+        let on = if p.fates[k].on && p.script.rules[k].until.len() > 0 { !all_hold(p.hail, s, p.script.rules[k].until) } else { all_hold(p.hail, s, p.script.rules[k].tests) }
+        // A rule that lasts goes on counting while others are ahead of it.
+        p.fates[k].on = on
+        // The dead can only trade, and that says nothing about a rule.
+        if !on || chosen is .Some(_) || (!s.me.alive && !for_the_dead(p.script.rules[k].deeds)) { continue }
+        let deeds = p.script.rules[k].deeds.clone()
+        match p.try_all(s, deeds) {
+            .Ok(a) => {
+                chosen = .Some(a)
+                by = k.to_u8() + 1
+                p.fates[k].done += 1
+            }
+            .Err(why) => {
+                p.fates[k].blocked += 1
+                p.fates[k].why = why
+            }
+        }
+    }
+    p.recent.push(by)
+    if p.recent.len() > LOOK_BACK { p.recent.drop_front(p.recent.len() - LOOK_BACK) }
+    let a = chosen ?? Act {}
+    let press = a.press.clone()
+    if p.chore(s) is .Some(c) { press = c } else if a.key is .Some(key) {
+        p.pressed[key_ix(key)] = s.tick + 1
+        if key is .Strike { p.strikes += 1 }
+    }
+    let out = if a.look is .Some(to) { "look ${tenth(sim.clampf(to.x, 0.0, sim.SIZEF))} ${tenth(sim.clampf(to.y, 0.0, sim.SIZEF))}" } else { "" }
+    out.push(a.hold)
+    if press.len() > 0 { out.push(" $press") }
+    out.trim().clone()
+}
+
+/// How the rules fare: how much of the last half minute each has had, and why one that should have been done wasn't.
+pub fn Pilot.report(p: Pilot) -> str {
+    let out = ""
+    let all = std.num.max(p.recent.len(), 1)
+    let now: u8 = if p.recent.len() > 0 { p.recent[p.recent.len() - 1] } else { 0 }
+    if p.order is .Some(o) { out.push("  ${if now == 255 { ">" } else { " " }} order until ${clock(o.until)}: ${o.text}\n") }
+    for k in 0..p.script.rules.len() {
+        let n: u64 = 0
+        for r in p.recent { if r.to_u64() == k + 1 { n += 1 } }
+        let f = p.fates[k]
+        out.push("  ${if now.to_u64() == k + 1 { ">" } else { " " }} ${n * 100 / all}%  line ${p.script.rules[k].line}: ${p.script.rules[k].text}")
+        if f.done == 0 { out.push("   [never done]") }
+        if f.falls > 0 { out.push("   [fell ${f.falls} times doing this]") }
+        if f.blocked > 0 { out.push("   [passed over ${f.blocked} times, last because ${f.why}]") }
+        out.push("\n")
+    }
+    let idle: u64 = 0
+    for r in p.recent { if r == 0 { idle += 1 } }
+    if idle * 20 > all { out.push("    ${idle * 100 / all}%  no rule held\n") }
+    out.push(p.wish)
+    out
+}
+
+pub fn clock(t: f32) -> str {
+    let s = t.to_u64()
+    if s % 60 < 10 { "${s / 60}:0${s % 60}" } else { "${s / 60}:${s % 60}" }
+}
