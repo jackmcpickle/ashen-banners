@@ -30,7 +30,7 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 | `play/` | the game as a web page: its Blood entry point, and a WebGL host in Rust |
 | `web/` | the Jade Ford scene, a page of its own |
 | `headless/` | bot matches without graphics |
-| `tools/` | picture gate, contact sheets, font baker, sound check; `tools/sculpt` makes every model |
+| `tools/` | picture gate, contact sheets, font baker, sound check; `tools/sculpt` makes every model, and `tools/blender` the heads that the browser demo wears |
 | `assets/` | what those tools made; the game only loads it |
 
 `sim/` is pure and deterministic (same seed, same match) and its package keeps `caps: []`, as `scene/` and `sound/` do. Clocks, files, environment and FFI belong in `game/`.
@@ -58,7 +58,7 @@ Never edit a file in `assets/` by hand. Change its sculpture in `tools/sculpt` a
 
 ## Languages
 
-Blood first. Rust where Blood can't do the job. Swift only if macOS requires it. No Python, TypeScript or JavaScript.
+Blood first. Rust where Blood can't do the job. Swift only if macOS requires it. No TypeScript or JavaScript, and no Python outside `tools/blender`, where Blender allows nothing else.
 
 ## Commits
 

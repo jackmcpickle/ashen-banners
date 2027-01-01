@@ -22,13 +22,13 @@ priv fn han_crown(move m: Raw) -> Raw {
 }
 fn han_raw(k: u64) -> Raw {
     match k {
-        0 => han_half(han_face(), 0.0019)
+        0 => han_half(han_face(false), 0.0019)
         1 => han_eyes(0)
         34 | 35 => han_eyes(k - 33)
         2 => han_near(han_half(han_crown(han_brows()), 0.0014))
         3 => han_hair()
-        4 => han_braid()
-        5 => han_near(han_braid_ring())
+        4 => han_braid(false)
+        5 => han_near(han_braid_ring(false))
         6 => han_pin()
         7 => han_near(han_both(han_earring()))
         8 => han_half(luo_throat(HAN_SKIN), 0.0028)

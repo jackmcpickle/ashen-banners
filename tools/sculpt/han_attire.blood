@@ -1,0 +1,391 @@
+/// What Han Lian wears for the close camera, after her portraits: a mantle of ivory quills, a green robe crossed high at the neck and
+/// bound in gold, a black girdle, two tiers over the hips, and a broad wine red panel with a phoenix on it.
+namespace tools.sculpt
+
+const HAN_SILK: scene.V3 = scene.V3 { x: 0.0090, y: 0.0410, z: 0.0340 }
+const HAN_INKY: scene.V3 = scene.V3 { x: 0.0145, y: 0.0120, z: 0.0150 }
+priv fn han_sewn() -> Paint { Paint { col: GOLD.mul(0.95), mat: scene.PLAIN, gloss: 0.34 } }
+/// Heavy green silk, with clouds that show only by their sheen.
+priv fn han_brocade(s: Spot) -> Paint {
+    let q = s.p.mul(17.0)
+    let curl = std.f32.sin(q.y * 1.7 + 3.0 * noise(q) + 2.0 * std.f32.sin(q.z * 1.3 + q.x))
+    let line = bump(0.50, 0.16, curl) + 0.5 * step(0.62, 0.95, curl)
+    let c = woven(HAN_SILK, s.p.z + s.p.x, s.p.y, 4.0).mul(1.0 + 0.9 * s.edge - 0.70 * s.dent)
+    Paint { col: c.mix(c.mul(1.75), 0.55 * line), mat: scene.PLAIN, gloss: 0.18 + 0.12 * line }
+}
+
+/// A quill from `a` to `b`: broad at a third and drawn to a point, with a ridge down its middle and barbs that run off it.
+fn han_quill(a: scene.V3, b: scene.V3, up: scene.V3, wide: f32, bow: f32) -> Raw {
+    let luck = dice((a.x * 900.0).to_i32(), (a.y * 900.0).to_i32(), (b.z * 900.0).to_i32())
+    let k: Vec<Knot> = []
+    for i in 0..13u64 {
+        let t = [0.0f32, 0.08, 0.17, 0.27, 0.38, 0.49, 0.60, 0.70, 0.79, 0.87, 0.93, 0.97, 1.0][i]
+        let r = wide * (0.22 + 0.78 * step(0.0, 0.34, t)) * std.f32.pow(hi(1.0 - std.f32.pow(t, 2.3), 0.0012), 0.82)
+        // The tip lifts off what lies below.
+        let lift = bow * 4.0 * t * (1.0 - t) - bow * 1.3 * t * t * (luck - 0.75)
+        k.push(Knot { p: a.mix(b, t).add(up.mul(lift)), r: hi(r, 0.0005), q: hi(lo(0.0042 * (1.0 - 0.6 * t), r), 0.0004), up })
+    }
+    let m = han_sweep(k, 10)
+    let tone = 0.79 + 0.30 * luck
+    m.paint({ s =>
+        let across = ab(s.u)
+        let barb = noise(v(s.v * 70.0 - across * 13.0, luck * 40.0, if s.u > 0.0 { 1.0 } else { 7.0 }))
+        // Splits where the barbs have parted.
+        let split = step(0.80, 0.90, noise(v(s.v * 17.0 - across * 3.4, luck * 91.0, if s.u > 0.0 { 3.0 } else { 9.0 }))) * step(0.35, 0.9, across)
+        let c = HAN_WHITE.mul(tone * (0.42 + 0.57 * step(0.0, 0.55, s.v)) * (0.72 + 0.45 * barb) * (1.0 - 0.66 * split))
+        c = c.mix(v(0.560, 0.500, 0.410), 0.55 * step(0.32, 0.02, across))
+        Paint { col: c.mix(v(0.230, 0.170, 0.120), 0.42 * step(0.30, 0.0, s.v)), mat: scene.PLAIN, gloss: 0.12 }
+    })
+    move m
+}
+
+/// The mantle on the right shoulder, row over row from the collar out. `long` is the great one of the bow arm, which is mirrored to the left.
+fn han_wing(long: bool) -> Raw {
+    let at = luo_place(scene.B_ARM_R + 1)
+    let m = Raw.new()
+    // Where a row starts down the arm, how far off it, how long its quills are, how wide, and how many.
+    let rows: [[f32; 5]; 9] = [[0.170, 0.084, 0.390, 0.0300, 10.0], [0.125, 0.090, 0.350, 0.0300, 12.0], [0.082, 0.095, 0.305, 0.0290, 13.0], [0.040, 0.098, 0.255, 0.0280, 13.0], [0.000, 0.099, 0.215, 0.0265, 13.0], [-0.036, 0.097, 0.180, 0.0250, 13.0], [-0.070, 0.091, 0.150, 0.0235, 12.0], [-0.102, 0.080, 0.122, 0.0210, 10.0], [-0.130, 0.066, 0.098, 0.0180, 8.0]]
+    let pad = scene.B_PAD_R.to_u8()
+    for n in 0..9u64 {
+        if !long && n < 4 { continue }
+        let w = rows[n]
+        let count = w[4].to_u64()
+        for i in 0..count {
+            let luck = dice(n.to_i32(), i.to_i32(), 7) - 0.5
+            let a = ((i.to_f32() + 0.5 * (n % 2).to_f32()) / (count - 1).to_f32() - 0.5) * 4.3 + luck * 0.14
+            let (s, c) = std.f32.sin_cos(a)
+            // The outer ones lie along the arm; those before and behind hang longer.
+            let hang = step(0.45, 1.6, ab(a))
+            let size = w[2] * (1.0 + 0.30 * hang + 0.30 * luck) * (if long { 0.92 } else { 0.74 })
+            let from = at.point(v(s * w[1], 0.0 - w[0], c * w[1]))
+            // They stand off at the tips, the short upper ones most.
+            let splay = 0.23 + 0.68 * step(3.0, 8.0, n.to_f32())
+            let along = at.dir(v(s * splay, -1.0, c * splay)).norm().mix(v(0.0, -1.0, 0.20), 0.24).mix(v(s * 0.16, -1.0, 0.16), hang * 0.55).norm()
+            let out = at.dir(v(s, 0.12, c)).norm()
+            let up = out.sub(along.mul(out.dot(along))).norm()
+            let one = han_quill(from, from.add(along.mul(size)), up, w[3] * 1.11 * (1.0 + 0.30 * luck), 0.019)
+            // What lies on the arm goes with it.
+            let arm = 0.22 * (1.0 - hang) * step(-0.05, 0.08, w[0])
+            one.weigh({ _ => Skin { bone: [pad, scene.B_ARM_R.to_u8() + 1, scene.B_CHEST.to_u8(), 0], pull: [(1.0 - arm) * 0.80, arm, (1.0 - arm) * 0.20, 0.0] } })
+            m.add(move one)
+        }
+    }
+    m.care = 1.0
+    if long { m.mirrored({ b => scene.other_side(b) }) } else { m }
+}
+
+/// The quills on her left hip, and those that join them to the mantle behind.
+fn han_train() -> Raw {
+    let m = Raw.new()
+    // The height of a row, how long its quills are, how wide, how many, how far out, and where it lies round her.
+    let rows: [[f32; 7]; 8] = [
+        [0.800, 0.330, 0.0300, 7.0, 0.046, -1.55, 1.30], [0.862, 0.340, 0.0300, 8.0, 0.052, -1.55, 1.40], [0.924, 0.320, 0.0290, 8.0, 0.058, -1.52, 1.40], [0.984, 0.280, 0.0280, 8.0, 0.064, -1.50, 1.36], [1.040, 0.220, 0.0250, 7.0, 0.068, -1.48, 1.26]
+        [1.120, 0.360, 0.0300, 5.0, 0.074, -2.25, 0.62], [1.190, 0.330, 0.0290, 5.0, 0.084, -2.22, 0.60], [1.260, 0.300, 0.0280, 5.0, 0.092, -2.18, 0.56]
+    ]
+    for n in 0..8u64 {
+        let w = rows[n]
+        for i in 0..w[3].to_u64() {
+            let luck = dice(n.to_i32(), i.to_i32(), 3) - 0.5
+            let a = w[5] + ((i.to_f32() + 0.5 * (n % 2).to_f32()) / (w[3] - 1.0) - 0.5) * w[6]
+            let from = scene.luo_hip(a, lo(w[0], 1.075), w[4])
+            from.y = w[0]
+            // They sweep back.
+            let foot = w[0] - w[1] * (1.0 + 0.34 * luck)
+            let to = scene.luo_hip(a - 0.14 + luck * 0.14, lo(foot, 1.075), w[4] + (if n > 4 { -0.004 } else { 0.010 }))
+            to.y = foot
+            m.add(han_quill(from, to, v(std.f32.cos(a), 0.30, std.f32.sin(a)).norm(), w[2] * 1.22 * (1.0 + 0.2 * luck), 0.012))
+        }
+    }
+    m.weigh({ s =>
+        let on = 0.55 * step(0.95, 0.65, s.p.y)
+        let up = step(1.02, 1.20, s.p.y)
+        Skin { bone: [scene.HAN_PLUME.to_u8(), scene.B_LEG_L.to_u8(), scene.B_SPINE.to_u8(), 0], pull: [(1.0 - on) * (1.0 - up), on * (1.0 - up), up, 0.0] }
+    })
+    m.care = 0.95
+    move m
+}
+
+/// How far a place is past the edge of the front that comes from her right (`side` 1) or her left (-1). Her left lies over her right.
+priv fn han_front(p: scene.V3, side: f32) -> f32 { (p.z * side - 0.371 * (p.y - 1.502)) * 0.9375 }
+priv fn han_bare(p: scene.V3) -> f32 { hi(hi(han_front(p, 1.0), han_front(p, -1.0)), 0.0 - p.x - 0.01) }
+priv fn han_edge(p: scene.V3) -> f32 {
+    let l = han_front(p, -1.0)
+    if l > 0.0 { l } else { han_front(p, 1.0) }
+}
+priv fn han_vines() -> Vec<Curve> {
+    let out: Vec<Curve> = []
+    for l in flames(0.052, 0.0014) { out.push(polyline(l.clone())) }
+    move out
+}
+/// A gold cord round the top of the collar and down both edges of the fronts.
+priv fn han_piping(p: scene.V3) -> f32 {
+    let x = p.x + 0.024
+    let wall = std.f32.sqrt(x * x + p.z * p.z) - 0.0600 - 0.16 * (p.y - 1.600)
+    let top = p.y - 1.660 - 0.10 * hi(0.0 - p.x, 0.0)
+    let (l, r) = (han_front(p, -1.0), han_front(p, 1.0))
+    let round_ = hi(std.f32.sqrt(wall * wall + top * top) - 0.0036, 0.0 - han_bare(p) - 0.003)
+    // The right front's edge ends where the left one covers it.
+    let on = if p.y > 1.600 { wall } else { mix(luo_trunk(p) - 0.0150, wall, step(1.570, 1.600, p.y)) }
+    let side = lo(std.f32.sqrt(on * on + l * l), hi(std.f32.sqrt(on * on + r * r), l * 4.0)) - 0.0034
+    lo(round_, hi(hi(side, top - 0.003), hi(0.0 - p.x, 1.060 - p.y)))
+}
+fn han_bodice() -> Raw {
+    let at = luo_place(scene.B_ARM_R + 1)
+    let vines = han_vines()
+    let m = solid(Room { lo: v(-0.22, 1.00, -0.44), hi: v(0.20, 1.78, 0.44), cell: 0.0026, slack: 3.4 }, { p =>
+        let q = luo_arm_line(into(at, half(p)))
+        let t = 0.0 - q.y
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        let base = luo_trunk(p)
+        let e = han_edge(p)
+        let front = step(0.0, 0.03, p.x)
+        let crease_ = 0.0020 * std.f32.sin((p.y + 0.4 * ab(p.z)) * 90.0 + 3.0 * noise(p.mul(12.0))) * step(1.30, 1.18, p.y)
+        let over = (0.0045 * step(-0.001, 0.001, han_front(p, -1.0)) + 0.0036 * step(0.0310, 0.0296, e) + 0.0016 * bump(0.0445, 0.0030, e)) * front
+        let body = base - 0.0095 - crease_ - over
+        let sleeve = rim(r - 0.0570 - 0.055 * t - 0.0028 * std.f32.sin(t * 85.0 + std.f32.atan2(q.x, q.z) * 2.0), ab(t - 0.050) - 0.105, 0.006)
+        let d = blend(body, sleeve, 0.035)
+        d = hi(hi(d, 0.0 - han_bare(p)), 1.035 - p.y)
+        // The collar stands round her neck, a little away from it.
+        let x = p.x + 0.024
+        let round_ = std.f32.sqrt(x * x + p.z * p.z)
+        let stand = hi(hi(ab(round_ - 0.0600 - 0.16 * (p.y - 1.600)) - 0.0050, hi(p.y - 1.662 - 0.10 * hi(0.0 - p.x, 0.0), 1.575 - p.y)), 0.0 - han_bare(p))
+        d = blend(d, stand, 0.010)
+        join(d, han_piping(p))
+    })
+    m.paint({ s =>
+        let p = s.p
+        let q = luo_arm_line(into(at, half(p)))
+        let t = 0.0 - q.y
+        if t > 0.040 && p.z * p.z > 0.0256 { return if t > 0.143 || (t > 0.118 && t < 0.124) { han_gilt(s) } else { han_brocade(s) } }
+        let e = han_edge(p)
+        if han_piping(p) < 0.0010 { return gold(s) }
+        let x = p.x + 0.024
+        let up = std.f32.sqrt(x * x + p.z * p.z)
+        if p.y > 1.655 + 0.10 * hi(0.0 - p.x, 0.0) - 0.0055 && up < 0.082 { return han_gilt(s) }
+        if p.x > 0.0 || (p.y > 1.575 && up < 0.082) {
+            if p.x > 0.0 && (e < 0.0042 || (e > 0.0262 && e < 0.0312) || ab(e - 0.0445) < 0.0022) { return han_gilt(s) }
+            if p.x > 0.0 && e < 0.0262 { return Paint { gloss: 0.22, ..dull(HAN_SILK.mul(0.62), s) } }
+            // A spray of gold thread on each breast.
+            for c in vines { if c.oval(v((p.z * (if p.z > 0.0 { 1.0 } else { -1.0 }) - 0.050), p.y - 1.330, 0.0)) < 0.0004 && e > 0.050 { return han_sewn() } }
+        }
+        han_brocade(s)
+    })
+    m.weigh({ s =>
+        let k = luo_robe_skin(half(s.p))
+        if s.p.z < 0.0 { for i in 0..4u64 { k.bone[i] = scene.other_side(k.bone[i].to_u64()).to_u8() } }
+        k
+    })
+    m.fine = 1.9
+    m.care = 1.3
+    move m
+}
+
+/// The waist: a black girdle bound in gold whose edge rises to two points, and a wine red belt round its middle.
+fn han_girdle() -> Raw {
+    let m = solid(Room { lo: v(-0.19, 0.98, -0.23), hi: v(0.19, 1.24, 0.23), cell: 0.0025, slack: 2.6 }, { p =>
+        let base = luo_trunk(p)
+        let a = ab(std.f32.atan2(p.z, p.x))
+        let top = (p.y - 1.142 - 0.034 * bump(0.46, 0.34, a)) * 0.85
+        let foot = (1.030 - 0.012 * bump(0.0, 0.5, a) - p.y) * 0.95
+        let d = hi(hi(base - 0.0165, top), foot)
+        d = join(d, trim(base - 0.0150, top, 0.0080, 0.0058))
+        d = join(d, trim(base - 0.0150, foot, 0.0070, 0.0052))
+        // A second line follows the upper edge, and a strap lies under the belt.
+        d = join(d, trim(base - 0.0150, top + 0.0180, 0.0040, 0.0034))
+        d = join(d, rim(base - 0.0205, ab(p.y - HAN_BELT + 0.030) - 0.0100, 0.003))
+        join(d, rim(base - 0.0245 - 0.0010 * std.f32.sin(p.y * 330.0), ab(p.y - HAN_BELT) - 0.0170, 0.004))
+    })
+    m.paint({ s =>
+        let a = ab(std.f32.atan2(s.p.z, s.p.x))
+        let top = (s.p.y - 1.142 - 0.034 * bump(0.46, 0.34, a)) * 0.85
+        let foot = (1.030 - 0.012 * bump(0.0, 0.5, a) - s.p.y) * 0.95
+        if top > -0.0088 || foot > -0.0078 || ab(top + 0.0200) < 0.0024 { return han_gilt(s) }
+        if ab(s.p.y - HAN_BELT) < 0.0180 { return dull(HAN_WINE.mul(0.9), s) }
+        han_leather(HAN_INKY, s)
+    })
+    m.weigh({ s => luo_trunk_skin(s.p) })
+    m.fine = 1.3
+    move m
+}
+/// The buckle: a dark stone cut to a star, in a deep gold lozenge.
+fn han_lozenge() -> Raw {
+    let at = v(luo_front(HAN_BELT, 0.0) + 0.030, HAN_BELT - 0.002, 0.0)
+    let gem = outline([.Corner { x: 0.0, y: 0.056 }, .Corner { x: 0.024, y: 0.030 }, .Corner { x: 0.050, y: 0.004 }, .Corner { x: 0.026, y: -0.030 }, .Corner { x: 0.0, y: -0.062 }, .Corner { x: -0.026, y: -0.030 }, .Corner { x: -0.050, y: 0.004 }, .Corner { x: -0.024, y: 0.030 }], 1)
+    let m = solid(Room { lo: at.sub(v(0.040, 0.075, 0.065)), hi: at.add(v(0.045, 0.070, 0.065)), cell: 0.0015, slack: 1.9 }, { p =>
+        let q = p.sub(at)
+        q.x += 1.6 * q.z * q.z
+        let e = gem.edge(q.z, q.y)
+        let frame_ = hi(hi(e, 0.0 - e - 0.0095), ab(q.x) - 0.0125 - 0.10 * (e + 0.0095))
+        // Four facets meet in a cross of ridges.
+        let ridge = lo(ab(q.z), ab(q.y))
+        let stone = hi(hi(e + 0.0050, 0.0 - q.x - 0.0120), q.x * 0.9 + (e + 0.0500) * 0.30 - 0.0150 + 0.22 * lo(ridge, 0.012))
+        join(frame_, stone)
+    })
+    m.paint({ s =>
+        let q = s.p.sub(at)
+        if gem.edge(q.z, q.y) > -0.0102 || lo(ab(q.z), ab(q.y)) < 0.0013 { return gold(s) }
+        Paint { col: v(0.060, 0.038, 0.034).mul(0.8 + 3.0 * s.edge), mat: scene.METAL, gloss: 0.88 }
+    })
+    m.bind(scene.B_SPINE)
+    m.fine = 2.0
+    m.care = 1.3
+    move m
+}
+
+/// The plates over the hips: a green tier with flames in gold, and a black one that shows below it.
+priv fn han_tier_at(u: f32, w: f32, low: bool) -> scene.V3 {
+    let a = 1.72 + (u - 0.5) * 2.78
+    // Each plate dips to a point toward the front and again at the side.
+    let long = 0.112 + 0.046 * bump(0.20, 0.20, u) + 0.030 * bump(0.62, 0.34, u) + (if low { 0.042 } else { 0.0 })
+    scene.luo_hip(a, 1.060 - long * w, (if low { 0.018 } else { 0.026 }) + 0.036 * w * w)
+}
+fn han_tiers() -> Raw {
+    let all = Raw.new()
+    for low in [true, false] {
+        let m = cloth(steps(110, [0.026, 0.974]), steps(40, [0.93]), 0.0070, { u, w => han_tier_at(u, w, low) })
+        m.paint({ s =>
+            if s.u < 0.026 || s.u > 0.974 || s.v > 0.93 || s.face == 0.0 { return han_gilt(s) }
+            if low { han_leather(HAN_INKY, s) } else { Paint { gloss: 0.26, ..han_brocade(s) } }
+        })
+        if !low {
+            for i in 0..5u64 {
+                let flip: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+                let mid = 0.12 + 0.19 * i.to_f32()
+                m.sew(flames(0.034 * flip, 0.0017), han_sewn(), 0.0052, { x, y => (mid + (x - 0.017 * flip) / 0.50, 0.88 - y / 0.125) }, { u, w => han_tier_at(u, w, low) })
+            }
+        }
+        all.add(move m)
+    }
+    all.weigh({ s =>
+        let on = 0.35 * step(1.06, 0.94, s.p.y) * step(0.5, 1.0, ab(s.p.z) / 0.16)
+        Skin { bone: [scene.B_HIPS.to_u8(), scene.B_LEG_R.to_u8(), 0, 0], pull: [1.0 - on, on, 0.0, 0.0] }
+    })
+    all.pair()
+    all.fine = 1.5
+    move all
+}
+
+/// The coat's side and back panels in the same green, worked along the hem.
+fn han_skirts(k: u64) -> Raw {
+    let m = han_coat(k)
+    for i in 0..m.coat.len() {
+        let c = m.coat[i].col
+        if c.x < c.y { m.coat[i].col = woven(HAN_SILK, m.spot[i].u * 0.3, m.spot[i].v * 0.6, 2.0).mul(if m.spot[i].face > 0.0 { 1.0 } else { 0.55 }) }
+    }
+    move m
+}
+
+/// The panel before her, the short one beside it and the one behind.
+priv fn han_drop_at(u: f32, w: f32, k: u64) -> scene.V3 {
+    let slant = if k == 1 { u } else { 1.0 - u }
+    let q = w * (1.0 - (if k == 1 { 0.34 } else { 0.20 }) * slant * w)
+    let at = scene.han_sash(k, q)
+    let wide = [0.040f32, 0.030, 0.052][k] + [0.072f32, 0.046, 0.070][k] * step(0.0, 0.85, q)
+    let x = (u - 0.5) * 2.0
+    let fold = 0.015 * gathers(x * 5.2, 2.0 + k.to_f32()) * (1.0 - 0.45 * q) + 0.008 * std.f32.sin(q * 7.0 + u * 2.0) * q
+    let bend = 0.030 * x * x * step(0.1, 0.8, q)
+    at.add(if k == 2 { v(bend - fold, 0.0, 0.0 - x * wide) } else { v(fold - bend, 0.0, x * wide) })
+}
+priv fn han_phoenix(size: f32) -> Vec<Vec<Knot>> {
+    let out: Vec<Vec<Knot>> = []
+    let ways: [[[f32; 2]; 6]; 14] = [
+        [[0.10, 1.36], [0.24, 1.55], [0.42, 1.62], [0.50, 1.40], [0.44, 1.14], [0.62, 0.86]], [[0.62, 0.86], [0.66, 0.66], [0.56, 0.44], [0.36, 0.28], [0.16, 0.20], [0.02, 0.22]], [[0.24, 1.46], [0.30, 1.22], [0.30, 1.04], [0.46, 0.80], [0.48, 0.62], [0.36, 0.48]]
+        [[0.36, 1.60], [0.40, 1.80], [0.54, 1.95], [0.72, 1.98], [0.84, 1.88], [0.78, 1.78]], [[0.42, 1.58], [0.56, 1.72], [0.70, 1.74], [0.82, 1.66], [0.90, 1.56], [0.96, 1.42]]
+        [[0.52, 0.78], [0.24, 0.90], [-0.06, 0.84], [-0.36, 0.68], [-0.62, 0.56], [-0.90, 0.54]], [[0.50, 0.66], [0.20, 0.72], [-0.12, 0.60], [-0.42, 0.40], [-0.68, 0.26], [-0.94, 0.18]], [[0.44, 0.52], [0.14, 0.52], [-0.16, 0.36], [-0.40, 0.14], [-0.60, -0.02], [-0.80, -0.14]]
+        [[0.10, 0.88], [-0.24, 1.02], [-0.56, 0.98], [-0.74, 0.80], [-0.60, 0.66], [-0.40, 0.72]]
+        [[0.30, 0.24], [0.06, -0.06], [-0.24, -0.34], [-0.54, -0.52], [-0.80, -0.76], [-0.96, -1.06]], [[0.36, 0.22], [0.20, -0.18], [-0.02, -0.54], [-0.30, -0.84], [-0.46, -1.10], [-0.46, -1.38]], [[0.44, 0.24], [0.42, -0.18], [0.26, -0.56], [0.10, -0.90], [0.10, -1.20], [0.24, -1.42]]
+        [[0.54, 0.34], [0.70, 0.02], [0.66, -0.34], [0.76, -0.62], [0.98, -0.64], [1.00, -0.44]], [[0.20, 0.14], [-0.14, -0.06], [-0.46, -0.16], [-0.74, -0.32], [-0.98, -0.40], [-1.12, -0.34]]
+    ]
+    let line: Vec<Knot> = []
+    for w in ways {
+        line.clear()
+        for i in 0..6u64 { line.push(Knot { p: v(w[i][0] * size, w[i][1] * size, 0.0), r: size * [0.012f32, 0.026, 0.032, 0.028, 0.020, 0.006][i], q: 0.001, up: v(0.0, 0.0, 1.0) }) }
+        out.push([k for k in curve(line, 5).k])
+    }
+    move out
+}
+fn han_drop(k: u64) -> Raw {
+    let long = [0.80f32, 0.60, 0.74][k]
+    let wide = [0.195f32, 0.130, 0.210][k]
+    let m = cloth(steps(48, [0.035, 0.965]), steps(80, [0.980]), 0.0045, { u, w => han_drop_at(u, w, k) })
+    m.paint({ s =>
+        let hem = s.u < 0.035 || s.u > 0.965 || s.v > 0.980 || s.face == 0.0
+        let x = (s.u - 0.5) * 2.0
+        let deep = 0.5 - 0.5 * gathers(x * 5.2, 2.0 + k.to_f32())
+        let c = woven(v(1.0, 1.0, 1.0), s.u * wide, s.v * long, 6.0).mul((if hem { 0.66 } else { 1.0 - 0.42 * deep * (1.0 - 0.4 * s.v) }) * (if s.face < 0.0 { 0.72 } else { 1.0 }))
+        Paint { col: v(lo(c.x, 1.0), lo(c.y, 1.0), lo(c.z, 1.0)), mat: scene.PLAIN, gloss: 0.07, dye: 1.0 }
+    })
+    m.weigh({ s => han_sash_skin(s.v, k) })
+    m.care = 1.9
+    m.fine = 1.2
+    move m
+}
+/// The phoenix in gold thread on the long panels. The dye would redden it, so it is laid on the cloth.
+fn han_phoenixes() -> Raw {
+    let m = Raw.new()
+    for k in [0u64, 2] {
+        let wide = [0.200f32, 0.0, 0.215][k]
+        let flat: Vec<Knot> = []
+        for line in han_phoenix(0.082) {
+            flat.clear()
+            for q in line { flat.push(Knot { p: v(0.48 + q.p.x / wide, 0.745 - q.p.y / 0.80, 0.0), ..q }) }
+            let one = strokes(flat, 0.0034, { u, w => han_drop_at(u, w, k) })
+            one.weigh({ s => han_sash_skin(s.v, k) })
+            m.add(move one)
+        }
+        // And a line of it just inside the hem.
+        for down in [0.075f32, 0.925] {
+            let one = strokes(thread(down, 0.0011, true), 0.0034, { u, w => han_drop_at(u, 0.955 * w, k) })
+            one.weigh({ s => han_sash_skin(0.955 * s.v, k) })
+            m.add(move one)
+        }
+        let foot = strokes([Knot { p: v(0.075 + 0.85 * i.to_f32() / 40.0, 0.955, 0.0), r: 0.0011, q: 0.001 } for i in 0..41u64], 0.0034, { u, w => han_drop_at(u, w, k) })
+        foot.weigh({ s => han_sash_skin(s.v, k) })
+        m.add(move foot)
+    }
+    m.paint({ _ => Paint { col: GOLD.mul(1.7), mat: scene.PLAIN, gloss: 0.38 } })
+    m.care = 2.5
+    move m
+}
+
+/// The quills at the ends of her bow, the foremost the longest, which curve back along it.
+fn han_bow_quills() -> Raw {
+    let m = Raw.new()
+    for side in [1.0f32, -1.0] {
+        for i in 0..9u64 {
+            let o = i.to_f32() / 8.0
+            let from = v(side * mix(0.560, 0.655, o), mix(0.004, 0.128, o), (if i % 2 == 0 { 0.007 } else { -0.007 }) * (1.0 - 0.4 * o))
+            let long = mix(0.400, 0.150, std.f32.pow(o, 0.85))
+            let turn = mix(0.34, 1.02, o)
+            let to = from.add(v(side * std.f32.cos(turn) * long, std.f32.sin(turn) * long, 0.0))
+            let one = han_quill(from, to, v(0.0, 0.0, 1.0), 0.0310, 0.0)
+            // They bow out ahead, and their tips come back.
+            let bend = v(side * 0.45, -1.0, 0.0).norm()
+            for s in mut one.spot { s.p = s.p.add(bend.mul((0.16 * 4.0 * s.v * (1.0 - s.v) - 0.16 * s.v * s.v) * long * (1.0 - 0.4 * o))) }
+            m.add(move one)
+        }
+    }
+    m.weigh({ s => han_limb_skin(s.p) })
+    m.place(scene.first_place(scene.B_WEAPON))
+    m.care = 1.2
+    move m
+}
+
+/// The parts that she has instead of the match's.
+fn han_attire(k: u64) -> Option<Raw> {
+    .Some(match k {
+        4 => han_braid(true)
+        5 => han_braid_ring(true)
+        9 => han_bodice()
+        10 | 11 => han_wing(k == 10)
+        14 => han_girdle()
+        15 => han_lozenge()
+        16 => han_tiers()
+        17 | 18 | 19 => han_skirts(k - 17)
+        20 => han_train()
+        21 | 22 | 23 => han_drop(k - 21)
+        24 => han_phoenixes()
+        31 => han_bow_quills()
+        _ => { return .None }
+    })
+}

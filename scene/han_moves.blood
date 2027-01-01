@@ -210,7 +210,11 @@ pub fn han_draw(now: Doing) -> (f32, bool) {
 /// Her bow, and her mantle.
 fn han_bow(now: Doing, mut bones: [Mat; 60]) {
     let (draw, arrow) = han_draw(now)
-    HAN_BOW.string(mut bones, han_build(), draw, arrow)
+    han_strung(mut bones, han_build(), draw, arrow)
+}
+/// The same for hands of another size, with the string wherever the caller has it.
+pub fn han_strung(mut bones: [Mat; 60], build: Build, draw: f32, arrow: bool) {
+    HAN_BOW.string(mut bones, build, draw, arrow)
     // As an arm goes up past level its feathers stay down with the chest.
     for (pad, arm) in [(B_PAD_R, B_ARM_R + 1), (B_PAD_L, B_ARM_L + 1)] {
         let up = bones[arm].dir(han_build().place(arm).y).norm().y

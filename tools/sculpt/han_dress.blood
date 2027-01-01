@@ -394,7 +394,7 @@ priv fn han_on_line(k: [Knot], t: f32) -> (Knot, scene.V3) {
     let (a, b) = (k[i], k[i + 1])
     (Knot { p: a.p.mix(b.p, f), r: mix(a.r, b.r, f), q: mix(a.q, b.q, f), up: a.up }, b.p.sub(a.p).norm())
 }
-priv fn han_limb_skin(p: scene.V3) -> Skin {
+fn han_limb_skin(p: scene.V3) -> Skin {
     let k = step(0.060, 0.220, ab(p.x))
     Skin { bone: [scene.B_WEAPON.to_u8(), (if p.x > 0.0 { scene.HAN_LIMBS } else { scene.HAN_LIMBS + 1 }).to_u8(), 0, 0], pull: [1.0 - k, k, 0.0, 0.0] }
 }

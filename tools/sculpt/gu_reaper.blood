@@ -1,0 +1,213 @@
+/// Gu Moran's scythe for the close camera, traced from his art sheet. Its frame is that of gu_scythe.blood: it lies along +X with
+/// its blade toward -Y.
+namespace tools.sculpt
+
+/// A place on the traced picture, whose pixels are about a millimetre. The lantern's hook is at (427, 353) there.
+priv fn gu_px(x: f32, y: f32) -> sim.V2 { sim.v2(0.911 + (353.0 - y) * 0.00097, -0.095 - (x - 427.0) * 0.00097) }
+/// An outline through places on the picture. A third number of 1 makes a corner.
+priv fn gu_traced(way: [[f32; 3]], n: u64) -> Outline {
+    outline([{
+        let q = gu_px(w[0], w[1])
+        if w[2] > 0.5 { Turn.Corner { x: q.x, y: q.y } } else { Turn.Bend { x: q.x, y: q.y } }
+    } for w in way], n)
+}
+priv fn gu_ribs() -> Vec<Curve> {
+    let ways: [[[f32; 2]; 5]; 7] = [
+        [[62.0, 300.0], [110.0, 252.0], [170.0, 238.0], [205.0, 262.0], [212.0, 310.0]]
+        [[128.0, 160.0], [190.0, 130.0], [222.0, 190.0], [290.0, 225.0], [372.0, 205.0]]
+        [[212.0, 310.0], [208.0, 360.0], [232.0, 410.0], [250.0, 450.0], [240.0, 500.0]]
+        [[240.0, 330.0], [262.0, 262.0], [320.0, 246.0], [366.0, 280.0], [360.0, 335.0]]
+        [[372.0, 205.0], [430.0, 196.0], [482.0, 226.0], [492.0, 262.0], [478.0, 294.0]]
+        [[372.0, 205.0], [440.0, 215.0], [500.0, 190.0], [512.0, 140.0], [470.0, 96.0]]
+        [[196.0, 575.0], [222.0, 540.0], [262.0, 546.0], [256.0, 610.0], [238.0, 690.0]]
+    ]
+    let out: Vec<Curve> = []
+    let line: Vec<Knot> = []
+    for w in ways {
+        line.clear()
+        for i in 0..5u64 {
+            let q = gu_px(w[i][0], w[i][1])
+            line.push(Knot { p: v(q.x, q.y, 0.0), r: 0.0085 - 0.0011 * i.to_f32(), q: 0.0085, up: v(0.0, 0.0, 1.0) })
+        }
+        out.push(curve(line, 6))
+    }
+    move out
+}
+/// The head: black iron cut into horns and crescents, bound along every edge in bronze.
+priv fn gu_horns() -> Raw {
+    let o = gu_traced([
+        [380.0, 80.0, 1.0], [442.0, 98.0, 0.0], [470.0, 134.0, 0.0], [456.0, 168.0, 0.0], [422.0, 178.0, 0.0], [394.0, 160.0, 0.0], [382.0, 138.0, 1.0], [398.0, 116.0, 1.0], [350.0, 114.0, 1.0], [344.0, 146.0, 0.0], [314.0, 166.0, 0.0], [274.0, 160.0, 0.0]
+        [246.0, 130.0, 0.0], [242.0, 94.0, 0.0], [283.0, 46.0, 1.0], [205.0, 78.0, 0.0], [142.0, 122.0, 0.0], [103.0, 178.0, 1.0], [140.0, 168.0, 0.0], [156.0, 186.0, 0.0], [142.0, 214.0, 0.0], [102.0, 211.0, 1.0], [58.0, 246.0, 0.0], [35.0, 298.0, 1.0]
+        [72.0, 282.0, 0.0], [106.0, 294.0, 0.0], [92.0, 326.0, 0.0], [56.0, 390.0, 0.0], [54.0, 495.0, 1.0], [88.0, 412.0, 0.0], [138.0, 360.0, 0.0], [180.0, 352.0, 0.0], [198.0, 376.0, 0.0], [175.0, 430.0, 1.0], [192.0, 462.0, 1.0], [214.0, 446.0, 0.0], [234.0, 474.0, 0.0]
+        [220.0, 506.0, 0.0], [184.0, 540.0, 0.0], [190.0, 586.0, 1.0], [214.0, 562.0, 0.0], [226.0, 590.0, 0.0], [216.0, 640.0, 1.0], [230.0, 726.0, 1.0], [280.0, 706.0, 1.0], [286.0, 640.0, 0.0], [272.0, 598.0, 0.0], [296.0, 550.0, 1.0], [268.0, 502.0, 0.0]
+        [284.0, 440.0, 0.0], [322.0, 375.0, 1.0], [288.0, 380.0, 0.0], [252.0, 362.0, 0.0], [242.0, 320.0, 0.0], [266.0, 286.0, 0.0], [310.0, 280.0, 0.0], [344.0, 306.0, 0.0], [354.0, 348.0, 1.0], [390.0, 304.0, 0.0], [386.0, 254.0, 0.0], [402.0, 230.0, 0.0], [436.0, 240.0, 0.0]
+        [456.0, 268.0, 0.0], [465.0, 304.0, 1.0], [496.0, 270.0, 0.0], [522.0, 214.0, 0.0], [530.0, 140.0, 0.0], [486.0, 92.0, 0.0]
+    ], 4)
+    let ribs = gu_ribs()
+    let m = solid(Room { lo: v(0.500, -0.225, -0.042), hi: v(1.235, 0.310, 0.042), cell: 0.0023, slack: 1.8 }, { p =>
+        let z = ab(p.z)
+        let e = 0.0 - o.edge(p.x, p.y)
+        // Iron between, and a rim that comes to a ridge.
+        let iron = 0.0140 + 0.0030 * noise(v(p.x * 60.0, p.y * 60.0, 1.0))
+        let rim_ = 0.0060 + 0.0190 * bump(0.0085, 0.0100, e) + 0.0060 * step(0.0, 0.0085, e)
+        let d = hi((z - hi(iron, rim_) + 0.30 * hi(0.004 - e, 0.0)) * 0.62, 0.0 - e)
+        for r in ribs { d = lo(d, hi(r.ridge(v(p.x, p.y, z - 0.0150)), 0.0 - e)) }
+        let hook = scene.GU_HOOK
+        d = join(d, ring(v(p.y - hook.y - 0.010, p.z, p.x - hook.x), 0.0130, 0.0045))
+        join(d, seg(p, v(hook.x + 0.012, hook.y + 0.010, 0.0), v(hook.x + 0.075, hook.y + 0.028, 0.0), 0.0050, 0.0095))
+    })
+    m.paint({ s =>
+        let e = 0.0 - o.edge(s.p.x, s.p.y)
+        let z = ab(s.p.z)
+        let bound = e < 0.0165
+        for r in ribs {
+            let n = r.near(v(s.p.x, s.p.y, z - 0.0150))
+            if ab(n.side) < n.r * 1.05 && n.past == 0.0 && z > 0.0150 { bound = true }
+        }
+        let old = rough(s.p.mul(34.0), 3)
+        if bound { Paint { col: v(0.230, 0.120, 0.052).mul(0.50 + 0.75 * old + 1.8 * s.edge).mix(v(0.022, 0.012, 0.009), sat(s.dent * 1.6)), mat: scene.METAL, gloss: 0.48 } } else {
+            Paint { col: v(0.030, 0.023, 0.028).mul(0.55 + 0.90 * old + 1.6 * s.edge - 0.5 * s.dent), mat: scene.METAL, gloss: 0.34 }
+        }
+    })
+    move m
+}
+
+priv fn gu_edge_line() -> Curve {
+    curve([{
+        let q = gu_px(w[0], w[1])
+        Knot { p: v(q.x, q.y, 0.0), r: 0.01, q: 0.01, up: v(0.0, 0.0, 1.0) }
+    } for w in [[478.0f32, 284.0f32], [560.0, 262.0], [640.0, 274.0], [700.0, 258.0], [780.0, 265.0], [870.0, 291.0], [950.0, 332.0], [1012.0, 380.0], [1052.0, 432.0], [1077.0, 482.0]]], 5)
+}
+/// The blade: black steel worn bright along its back, whose inner edge glows like a coal.
+fn gu_crescent() -> Raw {
+    let o = gu_traced([
+        [452.0, 74.0, 1.0], [530.0, 66.0, 0.0], [620.0, 76.0, 0.0], [724.0, 104.0, 0.0], [832.0, 160.0, 0.0], [930.0, 242.0, 0.0], [1010.0, 344.0, 0.0], [1052.0, 420.0, 0.0], [1077.0, 482.0, 1.0], [1052.0, 432.0, 0.0], [1012.0, 380.0, 0.0], [950.0, 332.0, 0.0], [870.0, 291.0, 0.0]
+        [780.0, 265.0, 0.0], [700.0, 258.0, 0.0], [640.0, 274.0, 1.0], [592.0, 260.0, 0.0], [540.0, 264.0, 0.0], [478.0, 284.0, 1.0], [440.0, 200.0, 0.0]
+    ], 7)
+    let hot = gu_edge_line()
+    let m = solid(Room { lo: v(0.765, -0.745, -0.026), hi: v(1.215, -0.080, 0.026), cell: 0.0019 }, { p =>
+        let e = 0.0 - o.edge(p.x, p.y)
+        // Thick in the middle and ground to both edges, with a step where the grinding starts.
+        let thick = 0.0052 + 0.0060 * step(0.016, 0.050, e) + 0.0016 * step(0.0195, 0.0215, e)
+        hi(0.0 - e, (ab(p.z) - lo(thick, hi(e, 0.0) * 0.34 + 0.0016)) * 0.94)
+    })
+    m.paint({ s =>
+        let e = 0.0 - o.edge(s.p.x, s.p.y)
+        let n = hot.near(v(s.p.x, s.p.y, 0.0))
+        let old = rough(s.p.mul(22.0), 3)
+        // How far the heat reaches in from the edge: less toward the root, and in licks.
+        let reach = (0.030 + 0.034 * bump(0.45, 0.62, n.t)) * (0.84 + 0.40 * noise(v(s.p.x * 30.0, s.p.y * 30.0, 3.0)))
+        let heat = sat(1.0 - n.far / reach)
+        let bright = step(0.018, 0.003, e)
+        let steel = v(0.040, 0.033, 0.046).mix(v(0.300, 0.275, 0.320), bright).mul(0.60 + 0.60 * old + 0.30 * noise(v(s.p.x * 24.0, s.p.y * 150.0, 2.0)))
+        if heat < 0.04 { return Paint { col: steel, mat: scene.METAL, gloss: mix(0.42, 0.68, bright) } }
+        let vein = 0.70 + 0.60 * bump(0.5, 0.10, rough(v(s.p.x * 46.0, s.p.y * 46.0, 7.0), 3))
+        let glow = std.f32.pow(heat, 1.35)
+        Paint { col: v(0.110, 0.012, 0.006).mix(v(0.90, 0.170, 0.016), glow).mix(v(1.0, 0.42, 0.060), glow * glow * glow * 0.8).mul(vein), mat: scene.PLAIN, gloss: 0.40, glow: hi(0.05, 0.50 * glow * vein) }
+    })
+    m.care = 2.6
+    m.fine = 2.0
+    move m
+}
+
+/// A plain black shaft with twisted bronze at its foot.
+fn gu_haft() -> Raw {
+    let line = curve([
+        Knot { p: v(-1.050, 0.0, 0.0), r: 0.0165, q: 0.0165 }, Knot { p: v(-0.500, 0.0, 0.0), r: 0.0170, q: 0.0170 }, Knot { p: v(0.120, 0.0, 0.0), r: 0.0190, q: 0.0190 }
+        Knot { p: v(0.340, 0.022, 0.0), r: 0.0195, q: 0.0195 }, Knot { p: v(0.460, 0.058, 0.0), r: 0.0205, q: 0.0205 }, Knot { p: v(0.600, 0.070, 0.0), r: 0.0205, q: 0.0205 }
+    ], 10)
+    let m = solid(Room { lo: v(-1.190, -0.050, -0.050), hi: v(0.650, 0.130, 0.050), cell: 0.0030, slack: 1.7 }, { p =>
+        let n = line.near(p)
+        let a = std.f32.atan2(n.side, n.rise)
+        let d = n.far - n.r - 0.0011 * noise(p.mul(70.0)) - 0.0010 * step(-0.62, -0.70, p.x) * std.f32.sin(a * 2.0 + p.x * 90.0)
+        let r = std.f32.sqrt(p.y * p.y + p.z * p.z)
+        // The foot: a waisted knop between two flared cups, and a long ferrule.
+        let foot = 0.0175 + 0.0150 * bump(-0.800, 0.035, p.x) + 0.0120 * bump(-0.872, 0.030, p.x) + 0.0170 * bump(-0.955, 0.040, p.x) + 0.0080 * step(-1.000, -1.040, p.x) - 0.0100 * step(-1.060, -1.150, p.x)
+        // Four sides, so that it catches the light as cast metal does.
+        let square = hi(ab(p.y * 0.924 + p.z * 0.383), ab(p.z * 0.924 - p.y * 0.383))
+        d = join(d, hi(mix(r, square * 1.06, 0.55) - foot, ab(p.x + 0.968) - 0.200) * 0.62)
+        join(d, rim(n.far - n.r - 0.0050, ab(p.x - 0.452) - 0.012, 0.003))
+    })
+    m.paint({ s =>
+        let old = rough(s.p.mul(40.0), 3)
+        if s.p.x < -0.768 || ab(s.p.x - 0.452) < 0.0130 { return Paint { col: v(0.230, 0.120, 0.052).mul(0.50 + 0.75 * old + 1.8 * s.edge).mix(v(0.022, 0.012, 0.009), sat(s.dent * 1.6)), mat: scene.METAL, gloss: 0.48 } }
+        let vein = step(-0.60, -0.72, s.p.x) * bump(0.0, 0.35, std.f32.sin(std.f32.atan2(s.p.y, s.p.z) + s.p.x * 45.0))
+        Paint { col: v(0.030, 0.024, 0.027).mul(0.60 + 0.80 * old + 0.9 * s.edge).mix(v(0.200, 0.110, 0.050), vein), mat: scene.PLAIN, gloss: 0.36 }
+    })
+    m.bind(scene.B_WEAPON)
+    m.care = 1.7
+    m.fine = 1.3
+    move m
+}
+
+/// Black flames on a pane of the lantern, `x` across and `y` up from its middle: 1 on the iron.
+priv fn gu_fret(x: f32, y: f32) -> f32 {
+    let a = ab(x)
+    let leaf = ab(std.f32.sqrt(a * a * 1.7 + (y + 0.010) * (y + 0.010)) - 0.0150) - 0.0016
+    let spike = hi(a - 0.0030 * step(0.036, 0.010, y), ab(y - 0.012) - 0.024)
+    let curl = ab(std.f32.sqrt((a - 0.0145) * (a - 0.0145) + (y - 0.0170) * (y - 0.0170)) - 0.0070) - 0.0014
+    let foot = ab(std.f32.sqrt((a - 0.0130) * (a - 0.0130) + (y + 0.0310) * (y + 0.0310)) - 0.0065) - 0.0014
+    step(0.0006, -0.0006, lo(lo(leaf, spike), lo(curl, foot)))
+}
+/// A lantern with six sides, a ribbed roof with turned-up eaves and fretted panes.
+fn gu_lamp() -> Raw {
+    let m = solid(Room { lo: v(-0.100, -0.420, -0.100), hi: v(0.100, 0.012, 0.100), cell: 0.0021, slack: 1.8 }, { p =>
+        let t = 0.0 - p.y
+        let d: f32 = 9.0
+        for i in 0..5u64 {
+            let q = p.add(v(0.0, 0.006 + i.to_f32() * 0.0190, 0.0))
+            d = join(d, if i % 2 == 0 { ring(v(q.x, q.z, q.y * 0.72), 0.0085, 0.0028) } else { ring(v(q.z, q.x, q.y * 0.72), 0.0085, 0.0028) })
+        }
+        // `q` faces the middle of a side and `c` a corner.
+        let (_, q) = sector(p, 6.0)
+        let (_, c) = sector(v(p.x * 0.8660 - p.z * 0.5, p.y, p.z * 0.8660 + p.x * 0.5), 6.0)
+        d = join(d, ring(v(p.x, p.z, p.y + 0.100), 0.0125, 0.0036))
+        let roof = 0.0130 + 0.0420 * std.f32.sqrt(sat((t - 0.114) / 0.050))
+        d = join(d, hi(q.x - roof, ab(t - 0.140) - 0.026) * 0.55)
+        for w in [(0.166f32, 0.0600f32, 0.0055f32), (0.284, 0.0560, 0.0060), (0.306, 0.0400, 0.0050), (0.330, 0.0230, 0.0050)] { d = join(d, rim(q.x - w.1, ab(t - w.0) - w.2, 0.002)) }
+        d = join(d, seg(c, v(0.012, -0.112, 0.0), v(0.040, -0.126, 0.0), 0.0036, 0.0042))
+        d = join(d, seg(c, v(0.040, -0.126, 0.0), v(0.066, -0.164, 0.0), 0.0042, 0.0046))
+        d = join(d, seg(c, v(0.066, -0.165, 0.0), v(0.086, -0.158, 0.0), 0.0052, 0.0020))
+        d = join(d, seg(c, v(0.0600, -0.166, 0.0), v(0.0580, -0.284, 0.0), 0.0040, 0.0040))
+        d = join(d, seg(c, v(0.0600, -0.286, 0.0), v(0.0440, -0.306, 0.0), 0.0042, 0.0034))
+        d = join(d, hi(q.x - 0.0420 + 0.55 * (t - 0.306), ab(t - 0.318) - 0.012) * 0.8)
+        d = join(d, egg(v(p.x, t - 0.344, p.z), v(0.0125, 0.0100, 0.0125)))
+        join(d, lo(seg(p, v(0.0, -0.372, 0.0), v(0.0, -0.408, 0.0), 0.0105, 0.0010), seg(p, v(0.0, -0.372, 0.0), v(0.0, -0.350, 0.0), 0.0105, 0.0030)))
+    })
+    m.paint({ s =>
+        let old = rough(s.p.mul(40.0), 3)
+        Paint { col: v(0.220, 0.105, 0.042).mul(0.50 + 0.75 * old + 1.8 * s.edge).mix(v(0.022, 0.012, 0.009), sat(s.dent * 1.6)), mat: scene.METAL, gloss: 0.46 }
+    })
+    let glass = solid(Room { lo: v(-0.066, -0.312, -0.066), hi: v(0.066, -0.110, 0.066), cell: 0.0018 }, { p =>
+        let t = 0.0 - p.y
+        let (_, q) = sector(p, 6.0)
+        let wide = lo(0.0525, lo(0.0100 + 0.0420 * std.f32.sqrt(sat((t - 0.118) / 0.050)), 0.0520 - 0.7 * hi(t - 0.288, 0.0)))
+        hi(q.x - wide, ab(t - 0.210) - 0.094) * 0.8
+    })
+    glass.paint({ s =>
+        let (_, q) = sector(s.p, 6.0)
+        let up = s.p.y + 0.225
+        let flame = step(0.095, 0.0, v(q.z * 1.3, up + 0.015, 0.0).length() + 0.03 * noise(s.p.mul(60.0)))
+        let iron = if ab(up) < 0.056 { gu_fret(q.z, up) } else { step(0.0022, 0.0016, ab(q.z)) }
+        Paint { col: v(0.80, 0.095, 0.008).mix(v(1.0, 0.44, 0.060), flame).mix(v(0.030, 0.010, 0.004), iron), mat: scene.PLAIN, gloss: 0.5, glow: (0.24 + 0.42 * flame) * (1.0 - iron) }
+    })
+    m.add(move glass)
+    m.place(scene.Mat.at(scene.GU_HOOK))
+    m.bind(scene.GU_LANTERN)
+    m.fine = 2.0
+    m.care = 1.5
+    move m
+}
+
+/// His scythe's shaft, blade, and head with the lantern on it, each where the weapon's bone has it first.
+fn gu_scythe(k: u64) -> Raw {
+    let m = match k { 21 => gu_haft(), 22 => gu_crescent(), _ => gu_horns() }
+    m.bind(scene.B_WEAPON)
+    if k == 23 {
+        m.care = 1.8
+        m.fine = 1.6
+        m.add(gu_lamp())
+    }
+    m.place(scene.first_place(scene.B_WEAPON))
+    move m
+}

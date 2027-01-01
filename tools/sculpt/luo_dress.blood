@@ -120,7 +120,8 @@ priv fn luo_hem(p: scene.V3) -> f32 {
     1.232 - 0.052 * step(1.30, 0.75, a) - 0.030 * step(2.5, 3.1, a)
 }
 
-fn luo_jacket() -> Raw {
+/// `close` leaves its body whole under the arm, where the close camera would look in.
+fn luo_jacket(close: bool) -> Raw {
     let at = luo_place(scene.B_ARM_R + 1)
     let m = solid(Room { lo: v(-0.25, 1.12, -0.54), hi: v(0.25, 1.70, 0.54), cell: 0.0040, slack: 2.2 }, { p =>
         let q = luo_drape(luo_arm_line(into(at, half(p))))
@@ -144,7 +145,8 @@ fn luo_jacket() -> Raw {
         let d = join(blend(body, sleeve, 0.045), cuff)
         d = cut(d, luo_open(p))
         // The sleeve is hollow where one can look up it.
-        cut(d, hi(r - wide - lo(folds_, 0.0) + 0.0170, 0.125 - t))
+        let hollow = hi(r - wide - lo(folds_, 0.0) + 0.0170, 0.125 - t)
+        cut(d, if close { hi(hollow, 0.004 - body) } else { hollow })
     })
     m.paint({ s =>
         let q = luo_drape(luo_arm_line(into(at, half(s.p))))
@@ -155,11 +157,12 @@ fn luo_jacket() -> Raw {
         if lining { dull(LUO_BLACK, s) } else { luo_cloth(s) }
     })
     m.weigh({ s =>
-        if s.p.z >= 0.0 { luo_robe_skin(s.p) } else {
-            let k = luo_robe_skin(half(s.p))
-            for i in 0..4u64 { k.bone[i] = scene.other_side(k.bone[i].to_u64()).to_u8() }
-            k
-        }
+        let p = half(s.p)
+        // The side of its body stays with the chest, or the cuirass would come through it beside a lowered arm.
+        let free = if close { mix(1.0, step(0.002, 0.040, luo_trunk(p) - 0.0290 - 0.17 * hi(1.40 - p.y, 0.0)), step(1.46, 1.38, p.y)) } else { 1.0 }
+        let k = luo_sleeved(p, free)
+        if s.p.z < 0.0 { for i in 0..4u64 { k.bone[i] = scene.other_side(k.bone[i].to_u64()).to_u8() } }
+        k
     })
     move m
 }
@@ -177,36 +180,54 @@ priv fn luo_drape(q: scene.V3) -> scene.V3 {
 }
 /// Her arm lies a little inside the line of its bone near the shoulder.
 priv fn luo_arm_line(q: scene.V3) -> scene.V3 { v(q.x, q.y, q.z + 0.006 * step(0.0 - scene.luo_build().upper_arm, 0.0, q.y)) }
-priv fn luo_robe_skin(p: scene.V3) -> Skin {
+priv fn luo_robe_skin(p: scene.V3) -> Skin { luo_sleeved(p, 1.0) }
+/// `pull` is the share of the arm's hold that is left.
+priv fn luo_sleeved(p: scene.V3, pull: f32) -> Skin {
     let q = luo_place_in(scene.B_ARM_R + 1, p)
     let t = 0.0 - q.y
     let a = step(-0.06, 0.15, t) * step(0.08, 0.19, p.z) * hi(step(0.180, 0.135, std.f32.sqrt(q.x * q.x + q.z * q.z)), step(0.180, 0.220, p.z))
+    a *= pull
     let k = luo_trunk_skin(p)
     let first = scene.B_ARM_R.to_u8()
     if a <= 0.001 { return k }
     Skin { bone: [scene.B_CHEST.to_u8(), first, first + 1, 0], pull: [(1.0 - a) * (1.0 - k.pull[3]), (1.0 - a) * k.pull[3], a, 0.0] }
 }
 
-/// The stiff collar, standing off the neck, with a lapel that folds down to a point on each breast.
-fn luo_collar() -> Raw {
+/// The stiff collar, standing off the neck, with a lapel that folds down to a point on each breast. For the close camera it is `piped` in gold.
+fn luo_collar(piped: bool) -> Raw {
     let point = outline([.Corner { x: 0.030, y: 1.575 }, .Bend { x: 0.070, y: 1.560 }, .Corner { x: 0.142, y: 1.512 }, .Corner { x: 0.118, y: 1.478 }, .Corner { x: 0.128, y: 1.452 }, .Bend { x: 0.088, y: 1.420 }, .Corner { x: 0.078, y: 1.388 }, .Corner { x: 0.060, y: 1.500 }], 4)
     let m = solid(Room { lo: v(-0.21, 1.37, -0.21), hi: v(0.20, 1.73, 0.21), cell: 0.0028, slack: 1.9 }, { p =>
         let q = half(p)
-        let (x, z) = (q.x + 0.026, q.z)
-        let r = std.f32.sqrt(x * x + z * z * 0.86)
-        let a = std.f32.atan2(z, x)
-        let h = p.y - 1.560
-        let lean = 0.0760 + 0.50 * hi(h, 0.0) + 2.0 * h * hi(h, 0.0)
-        let stand = hi(ab(r - lean) * 0.72 - 0.0066, hi((h - 0.088 + 0.030 * step(1.9, 0.7, a)) * 0.9, -0.050 - h))
-        stand = hi(stand, (0.62 + 2.0 * hi(h, 0.0) - a) * 0.07)
+        let (wall, top, end) = luo_collar_wall(q)
+        let stand = hi(hi(wall - 0.0066, hi(top, -0.050 - (p.y - 1.560))), end)
         // The lapel lies on the jacket.
         let on = luo_trunk(p) - 0.0360
         let lapel = hi(hi(ab(on) - 0.0070, point.edge(q.z, p.y)), 0.02 - q.x)
-        blend(stand, lapel, 0.010)
+        let d = blend(stand, lapel, 0.010)
+        if piped { join(d, luo_collar_cord(q, on, point.edge(q.z, p.y))) } else { d }
     })
-    m.paint({ s => luo_cloth(s) })
+    m.paint({ s =>
+        let q = half(s.p)
+        if piped && luo_collar_cord(q, luo_trunk(s.p) - 0.0360, point.edge(q.z, q.y)) < 0.0012 { gold(s) } else { luo_cloth(s) }
+    })
     m.weigh({ s => luo_trunk_skin(v(s.p.x, s.p.y, lo(hi(s.p.z, -0.15), 0.15))) })
     move m
+}
+
+/// How far a place is from the middle of the standing collar's wall, from its top, and from where it ends in front.
+priv fn luo_collar_wall(q: scene.V3) -> (f32, f32, f32) {
+    let x = q.x + 0.026
+    let a = std.f32.atan2(q.z, x)
+    let h = q.y - 1.560
+    let lean = 0.0760 + 0.50 * hi(h, 0.0) + 2.0 * h * hi(h, 0.0)
+    (ab(std.f32.sqrt(x * x + q.z * q.z * 0.86) - lean) * 0.72, (h - 0.088 + 0.030 * step(1.9, 0.7, a)) * 0.9, (0.62 + 2.0 * hi(h, 0.0) - a) * 0.07)
+}
+/// A cord round the collar's edge and the lapel's.
+priv fn luo_collar_cord(q: scene.V3, on: f32, edge: f32) -> f32 {
+    let (wall, top, end) = luo_collar_wall(q)
+    let e = hi(top, end * 1.2)
+    let round_ = hi(std.f32.sqrt(wall * wall + e * e) - 0.0062, 1.545 - q.y)
+    lo(round_, hi(hi(std.f32.sqrt(on * on + edge * edge) - 0.0062, 0.02 - q.x), 0.0 - end - 0.006))
 }
 
 /// The gold swallow that pins it over her left breast, and the cord it holds.
@@ -582,17 +603,20 @@ fn luo_blade_line() -> Outline {
     ], 7)
 }
 priv fn luo_hold() -> scene.Mat { luo_place(scene.B_ARM_R + 3).after(scene.Mat.at(GRIP.mul(LUO_HAND))) }
-fn luo_blade() -> Raw {
+/// `close` is for the close camera: a finer grid, and an edge just thick enough for it to hold.
+fn luo_blade(close: bool) -> Raw {
+    // The portraits give her slimmer ones.
+    let slim: f32 = if close { 0.80 } else { 1.0 }
     let o = luo_blade_line()
     let groove = curve([Knot { p: v(0.120, 0.0085, 0.0), r: 0.0040, q: 0.01 }, Knot { p: v(0.300, 0.0140, 0.0), r: 0.0040, q: 0.01 }, Knot { p: v(0.480, 0.0120, 0.0), r: 0.0036, q: 0.01 }, Knot { p: v(0.620, 0.0200, 0.0), r: 0.0010, q: 0.01 }], 6)
-    let m = solid(Room { lo: v(0.060, -0.075, -0.020), hi: v(0.920, 0.200, 0.020), cell: 0.0022, slack: 1.6 }, { p =>
-        let e = o.edge(p.x, p.y)
-        let d = hi(e, (ab(p.z) - lo(0.0074, hi(0.0 - e, 0.0) * 0.40 + 0.0006)) * 0.92)
-        let n = groove.near(v(p.x, p.y, 0.0))
+    let m = solid(Room { lo: v(0.060, -0.075, -0.020), hi: v(0.920, 0.200, 0.020), cell: if close { 0.0013 } else { 0.0022 }, slack: 1.6 }, { p =>
+        let e = o.edge(p.x, p.y / slim) * slim
+        let d = hi(e, (ab(p.z) - lo(0.0074, hi(0.0 - e, 0.0) * 0.40 + (if close { 0.0014 } else { 0.0006 }))) * 0.92)
+        let n = groove.near(v(p.x, p.y / slim, 0.0))
         d + 0.0024 * step(1.0, 0.4, n.far / n.r)
     })
     m.paint({ s =>
-        let e = 0.0 - o.edge(s.p.x, s.p.y)
+        let e = 0.0 - o.edge(s.p.x, s.p.y / slim) * slim
         let bright = step(0.0240, 0.0170, e)
         let c = v(0.170, 0.180, 0.210).mix(v(0.440, 0.450, 0.480), bright)
         Paint { col: c.mul(1.0 + 0.4 * s.edge).mix(v(0.07, 0.07, 0.10), sat(s.dent)), mat: scene.METAL, gloss: mix(0.55, 0.80, bright) }
