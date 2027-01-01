@@ -1,0 +1,83 @@
+/// The river meets the actual outline of each rock, independent of the sun
+/// and viewing direction. One byte per 5 cm square holds up to 1.2 m.
+namespace tools.ford
+
+const BANK_SIZE: u64 = 640
+
+priv fn bank_index(x: f32) -> u64 {
+    sim.clampf((x + 16.0) * 20.0, 0.0, 640.0).to_u64()
+}
+
+priv fn bank_point(rock: scene.Level, at: scene.Mat, i: u64) -> scene.V3 {
+    let v = rock.verts[rock.idx[i].to_u64()]
+    at.point(scene.v3(v.x, v.y, v.z))
+}
+
+priv fn bank_edge(mut map: Vec<u8>, a: scene.V3, b: scene.V3) {
+    let lo_x = sim.fmin(a.x, b.x)
+    let hi_x = sim.fmax(a.x, b.x)
+    let lo_z = sim.fmin(a.z, b.z)
+    let hi_z = sim.fmax(a.z, b.z)
+    let d = b.sub(a)
+    let inv = 1.0 / sim.fmax(0.0000001, d.dot(d))
+    for z in bank_index(lo_z - 1.25)..bank_index(hi_z + 1.25) {
+        for x in bank_index(lo_x - 1.25)..bank_index(hi_x + 1.25) {
+            let p = scene.v3(x.to_f32() * 0.05 - 15.975, scene.RIVER, z.to_f32() * 0.05 - 15.975).sub(a)
+            let gap = p.sub(d.mul(sim.clampf(d.dot(p) * inv, 0.0, 1.0))).length()
+            let i = z * BANK_SIZE + x
+            if gap < 1.2 { map[i] = std.num.min(map[i], (gap * 212.5).to_u8()) }
+        }
+    }
+}
+
+fn bank_rock(mut map: Vec<u8>, rock: scene.Level, at: scene.Mat) {
+    for i in 0..rock.idx.len() / 3 {
+        let p = [bank_point(rock, at, i * 3), bank_point(rock, at, i * 3 + 1), bank_point(rock, at, i * 3 + 2)]
+        let start: Option<scene.V3> = .None
+        for j in 0..3u64 {
+            let a = p[j]
+            let b = p[(j + 1) % 3]
+            if (a.y > scene.RIVER) == (b.y > scene.RIVER) { continue }
+            let hit = a.mix(b, (scene.RIVER - a.y) / (b.y - a.y))
+            if start is .Some(q) { bank_edge(mut map, q, hit) }
+            start = .Some(hit)
+        }
+    }
+}
+
+test "the foam map follows a sloping edge and clears beyond the shallows" {
+    let m: Vec<u8> = Vec.filled(BANK_SIZE * BANK_SIZE, 255)
+    bank_edge(mut m, scene.v3(-1.0, scene.RIVER, -1.0), scene.v3(1.0, scene.RIVER, 1.0))
+    assert m[320 * BANK_SIZE + 320] < 2
+    assert m[320 * BANK_SIZE + 330] > 60 && m[320 * BANK_SIZE + 330] < 90
+    assert m[320 * BANK_SIZE + 370] == 255
+}
+
+/// Sample upward faces in a repeatable order. Batch the sprays for a whole
+/// spire together so that a distant thicket costs just one draw.
+fn ledges(mut out: Vec<u8>, rock: scene.Level, at: scene.Mat, bush: scene.Level, seed: u64, falls: bool) {
+    let batch = scene.Level { verts: [], idx: [] }
+    let roots: Vec<scene.V3> = []
+    let rng = sim.Rng.new(713 + seed)
+    for i in 0..rock.verts.len() {
+        if roots.len() >= 145 { break }
+        let v = rock.verts[(i * 7919 + seed) % rock.verts.len()]
+        if v.normal[1] < 50 || (falls && v.x > 6.0 && std.f32.abs(v.z) < 7.0) { continue }
+        let root = at.point(scene.v3(v.x, v.y, v.z))
+        if root.y < 1.0 { continue }
+        let clear = for p in roots {
+            let d = p.sub(root)
+            if d.dot(d) < 2.3 { break false }
+        } else { true }
+        if !clear { continue }
+        roots.push(root)
+        let scale = rng.span(1.04, 2.48)
+        let first = batch.verts.len().to_u32()
+        for leaf in bush.verts {
+            let p = root.add(scene.v3(leaf.x, leaf.y - 0.18, leaf.z).mul(scale))
+            batch.verts.push(scene.Point { x: p.x, y: p.y, z: p.z, ..leaf })
+        }
+        for j in bush.idx { batch.idx.push(first + j) }
+    }
+    if roots.len() > 0 { emit(mut out, batch, scene.Mat.id(), 7, true, scene.v3(0.095, 0.205, 0.046)) }
+}

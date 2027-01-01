@@ -26,12 +26,14 @@ pub fn start() {
     let doc = win.document().unwrap();
     let canvas: HtmlCanvasElement = doc.get_element_by_id("view").unwrap().dyn_into().unwrap();
     let status = doc.get_element_by_id("status").unwrap();
+    let title = doc.get_element_by_id("title").unwrap();
+    let enter = doc.get_element_by_id("enter").unwrap();
     // The download came through.
     if let Some(late) = doc.get_element_by_id("late") {
         late.remove();
     }
     let Some(ctx) = canvas.get_context("webgl2").unwrap() else {
-        status.set_text_content(Some("WebGL 2 is required."));
+        enter.set_text_content(Some("WebGL 2 is required."));
         return;
     };
     let ctx: web_sys::WebGl2RenderingContext = ctx.dyn_into().unwrap();
@@ -40,7 +42,7 @@ pub fn start() {
         .unwrap()
         .is_none()
     {
-        status.set_text_content(Some("Enable hardware acceleration for floating-point HDR."));
+        enter.set_text_content(Some("Enable hardware acceleration for floating-point HDR."));
         return;
     }
     let g = Context::from_webgl2_context(ctx);
@@ -59,6 +61,7 @@ pub fn start() {
     let air = Air::new(&g);
     let mut spells = crate::spells::Spells::default();
     let sky = program(&g, QUAD, include_str!("sky.frag"));
+    banks(&g);
     let mirror = program(&g, mesh, include_str!("river.frag"));
     let reflection = Target::new(&g, 512, 320, Surface::Hdr);
     bind(&g, 9, reflection.color.unwrap());
@@ -134,7 +137,16 @@ pub fn start() {
         },
     };
     let mut wanted = None;
+    let menu = Rc::new(std::cell::Cell::new(true));
+    if hash == "#cinder" {
+        doc.get_element_by_id("cinder")
+            .unwrap()
+            .set_attribute("checked", "")
+            .unwrap();
+    }
     if let Some(index) = names.iter().position(|n| *n == name) {
+        menu.set(false);
+        title.set_attribute("hidden", "").unwrap();
         input.borrow_mut().focus(index);
         wanted = close.filter(|_| index < HEROES);
         let _ = doc
@@ -144,11 +156,42 @@ pub fn start() {
             .add_1("hidden");
     }
     let wanted = Rc::new(std::cell::Cell::new(wanted));
+    enter.remove_attribute("disabled").unwrap();
+    enter.set_text_content(Some("Enter Jade Ford"));
+    {
+        let (menu, input, title, doc, wanted) = (
+            menu.clone(),
+            input.clone(),
+            title.clone(),
+            doc.clone(),
+            wanted.clone(),
+        );
+        let begin = Closure::<dyn Fn()>::new(move || {
+            let cinder = doc.query_selector("#cinder:checked").unwrap().is_some();
+            input.borrow_mut().enter(cinder);
+            wanted.set(None);
+            title.set_attribute("hidden", "").unwrap();
+            doc.get_element_by_id("help")
+                .unwrap()
+                .class_list()
+                .remove_1("hidden")
+                .unwrap();
+            menu.set(false);
+        });
+        enter
+            .add_event_listener_with_callback("click", begin.as_ref().unchecked_ref())
+            .unwrap();
+        begin.forget();
+    }
     for name in ["keydown", "keyup"] {
+        let (menu, title, doc) = (menu.clone(), title.clone(), doc.clone());
         let input = input.clone();
         let wanted = wanted.clone();
         let help = doc.get_element_by_id("help").unwrap();
         let cb = Closure::<dyn Fn(KeyboardEvent)>::new(move |e: KeyboardEvent| {
+            if menu.get() {
+                return;
+            }
             let mut cam = input.borrow_mut();
             let key = e.code();
             if name == "keyup" {
@@ -156,6 +199,13 @@ pub fn start() {
                 return;
             }
             if e.repeat() {
+                return;
+            }
+            if key == "KeyT" {
+                cam.keys.clear();
+                doc.exit_pointer_lock();
+                menu.set(true);
+                title.remove_attribute("hidden").unwrap();
                 return;
             }
             if key == "Space" {
@@ -216,7 +266,7 @@ pub fn start() {
     });
     canvas.set_onmousemove(Some(motion.as_ref().unchecked_ref()));
     motion.forget();
-    status.set_text_content(Some("Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  0 river  ·  8 face  ·  9 full figure  ·  Space pause  ·  C crouch  ·  G bounce light  ·  H hide  ·  Esc release"));
+    status.set_text_content(Some("Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  0 river  ·  8 face  ·  9 full figure  ·  Space pause  ·  C crouch  ·  G bounce light  ·  H hide  ·  T title  ·  Esc release"));
     web_sys::console::info_1(&"Jade Ford is ready".into());
     let mut hdr = None::<Target>;
     let mut prev = 0.;
@@ -232,6 +282,14 @@ pub fn start() {
     let next = frame.clone();
     *frame.borrow_mut() = Some(Closure::new(move |ms: f64| unsafe {
         let win = web_sys::window().unwrap();
+        if menu.get() {
+            prev = ms;
+            start_ms = None;
+            frames = 0;
+            win.request_animation_frame(next.borrow().as_ref().unwrap().as_ref().unchecked_ref())
+                .unwrap();
+            return;
+        }
         let dt = ((ms - prev) as f32 * 0.001).clamp(0., 0.05);
         prev = ms;
         let mut cam = input.borrow_mut();

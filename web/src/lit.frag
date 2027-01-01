@@ -269,10 +269,13 @@ void main(){
         } else {
             // Rain streaks run down limestone. Moss gathers on the shelves.
             float cut=mottling(p*vec3(2.4,.26,2.4));
-            float ledge=smoothstep(.24,.79,N.y+.54*(cut-.5));
+            float grain=mottling(p*vec3(9.,2.4,9.));
+            float seam=mottling(p*vec3(4.8,.65,4.8)+.46*grain);
+            base*=.55+.57*smoothstep(.25,.7,seam)+.25*grain;
+            float ledge=smoothstep(.50,.93,N.y+.86*(cut-.5)+.42*(grain-.5));
             float wet=1.-smoothstep(.02,.36,p.y-WATER);
-            base*=stone*(1.55+1.34*cut);
-            base=mix(base,vec3(.066,.148,.028)*(.42+cut),.78*ledge);
+            base*=stone*(.95+1.82*cut+.62*grain)*vec3(1.07,1.,.92);
+            base=mix(base,vec3(.083,.151,.021)*(.16+cut+.62*grain),.69*ledge);
             base*=1.-.52*wet;
             stoneRough=-.28*wet;
         }
@@ -433,7 +436,7 @@ void main(){
     if(distanceToEye>21.){
         float bank=mottling(p*vec3(.072,.24,.072)+time*.013);
         float vapour=smoothstep(21.,63.,distanceToEye)*(1.-smoothstep(2.,12.,p.y+bank*6.-3.));
-        mist+=.74*vapour*(1.-mist);
+        mist+=.54*vapour*(1.-mist);
         air=mix(air,vec3(.74,.88,1.03),vapour*.72);
     }
     float coverage=material>=10?.9*coat.z*(1.-uv.x*uv.x)*(1.-.75*uv.y*uv.y):1.;

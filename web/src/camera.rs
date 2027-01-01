@@ -59,6 +59,16 @@ impl Default for Camera {
     }
 }
 impl Camera {
+    pub(super) fn enter(&mut self, cinder: bool) {
+        *self = Self::default();
+        self.focus(6);
+        if cinder {
+            self.x = -self.x;
+            self.z = -self.z;
+            self.yaw = -self.yaw;
+            self.hero = 5;
+        }
+    }
     /// Steps in front of champion `hero`, `gap` metres from `target` and a little to one side, and looks at it.
     pub(super) fn frame(&mut self, hero: usize, target: Vec3, gap: f32, fov: f32) {
         self.hero = hero;
@@ -167,6 +177,16 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_two_courts_enter_at_opposite_ends() {
+        let mut cam = Camera::default();
+        cam.enter(false);
+        let (a, forward) = cam.step(0.);
+        cam.enter(true);
+        let (b, back) = cam.step(0.);
+        assert!(a.x < -8. && b.x > 8. && forward.x > 0.99 && back.x < -0.99);
+    }
 
     #[test]
     fn walking_out_of_a_paused_full_view_preserves_the_pause() {

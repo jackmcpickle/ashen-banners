@@ -2,7 +2,7 @@
 precision highp float;
 in vec2 uv;
 uniform mat4 inverseVP,light;
-uniform highp sampler2D sunDepth,riverMirror;
+uniform highp sampler2D sunDepth,riverMirror,bankDistance;
 uniform float bankView;
 uniform vec3 eye;
 uniform float time;
@@ -53,6 +53,10 @@ void main(){
         // Look through the surface to the pebbles. The bed falls away from both banks.
         vec3 bent=refract(ray,N,.75);
         float deep=mix(.43,2.15,1.-smoothstep(3.5,10.,abs(p.x)+1.8*(noise(p*.45)-.5)));
+        float margin=max(abs(p.x),abs(p.y));
+        float coast=1.;
+        if(margin<16.) coast=mix(texture(bankDistance,p/32.+.5).r,1.,smoothstep(15.,16.,margin));
+        deep=mix(.16,deep,smoothstep(0.,1.,coast));
         float under=deep/max(.25,-bent.y);
         vec2 bed=p+bent.xz*under;
         // Cobbles with gravel between them, softened where the water is deep or far off.
@@ -96,6 +100,14 @@ void main(){
         }
         float glitter=pow(max(0.,dot(up,normalize(vec3(-.68,.62,.52)))),220.);
         c=mix(c,reflected,fresnel*.64)+glitter*vec3(2.6,2.,1.3);
+        if(coast<1.){
+            // Ripples split around each outcrop and dissolve downstream.
+            float curl=coast+.34*chop+.24*ripple+.10*(run-.5);
+            float lace=abs(fract(curl*2.8-time*.28)-.5);
+            float froth=1.-smoothstep(.01,.09+.24*run,curl);
+            froth+=.48*(1.-smoothstep(.01,.115,lace))*(1.-smoothstep(.12,.88,coast));
+            c+=vec3(.84,.98,1.)*froth*smoothstep(.37,.71,run+.81*chop+.36*ripple)*calm;
+        }
         c=mix(c,vec3(.54,.72,.85),1.-exp(-dist*(.004+.012*smoothstep(27.,65.,dist))));
     }else c=sky(ray);
     frag=vec4(c,1.);

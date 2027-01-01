@@ -13,6 +13,10 @@ Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware
 
 The first launch sculpts all six champions for the close camera. That takes four to eight minutes each, two at a time. After that a champion is sculpted again only when their own files change: see `bake.sh`. BLOOD_THREADS sets the cores for each, three unless you say otherwise.
 
+Choose Jade Court or Cinder Host to start at opposite ends of the bridge. Press T to return to the title. The links #jade and #cinder open the two title screens directly. Their backgrounds are WebP conversions of the supplied Twilight Temple and Sunset Siege at Iron Pass artwork.
+
+The Blood exporter also writes build/bank.r8, a 640 × 640 distance map of the rocks crossing the river surface. The water shader uses it for shallows and moving foam.
+
 Click for mouse look and press Escape to release it. Arrow keys also turn the camera. Walk with WASD, hold left Shift to move faster and C to crouch. H toggles the guide. G isolates the effect of indirect sunlight.
 
 | Key | View |

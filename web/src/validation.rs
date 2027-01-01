@@ -18,6 +18,9 @@ fn scalar(data: &[u8], offset: usize) -> f32 {
 #[test]
 #[ignore = "requires build/ford.bin"]
 fn exported_champions_fit_the_view_bounds_throughout_the_drill() {
+    let banks = std::fs::read("../build/bank.r8").unwrap();
+    assert_eq!(banks.len(), 640 * 640);
+    assert!(banks.contains(&0) && banks.contains(&255));
     let file = std::fs::read("../build/ford.bin").unwrap();
     let mut data = &file[..];
     let motions: [Motion; 6] = std::array::from_fn(|_| Motion::read(&mut data));

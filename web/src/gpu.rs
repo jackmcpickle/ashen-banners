@@ -472,6 +472,7 @@ pub fn program(g: &Context, v: &str, f: &str) -> Program {
             "depth",
             "movingDepth",
             "riverMirror",
+            "bankDistance",
         ]
         .iter()
         .enumerate()
@@ -639,5 +640,29 @@ impl Target {
                 g.delete_texture(t);
             }
         }
+    }
+}
+
+/// Distance to the intersection of the rocks and the river, baked by Blood.
+pub fn banks(g: &Context) {
+    let pixels: &[u8; 640 * 640] = include_bytes!("../../build/bank.r8");
+    unsafe {
+        let tex = g.create_texture().unwrap();
+        bind(g, 10, tex);
+        g.tex_image_2d(
+            TEXTURE_2D,
+            0,
+            R8 as i32,
+            640,
+            640,
+            0,
+            RED,
+            UNSIGNED_BYTE,
+            PixelUnpackData::Slice(Some(pixels)),
+        );
+        for axis in [TEXTURE_WRAP_S, TEXTURE_WRAP_T] {
+            g.tex_parameter_i32(TEXTURE_2D, axis, CLAMP_TO_EDGE as i32);
+        }
+        g.tex_parameter_i32(TEXTURE_2D, TEXTURE_MIN_FILTER, LINEAR as i32);
     }
 }
