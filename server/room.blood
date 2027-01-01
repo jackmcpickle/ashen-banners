@@ -1,0 +1,112 @@
+/// What the server calls. Numbers that JavaScript would have to hold are `f64`, as everything fits in them: times in
+/// milliseconds, players and sizes. Text is UTF-8.
+namespace server
+
+/// A room, and the letter that is being fetched from it.
+struct Desk { room: net.Room, next: Vec<u8> = [] }
+
+priv fn text(b: [u8]) -> str { std.text.from_utf8_slice(b) ?? "" }
+
+/// Opens a room. Returns a handle for the other calls.
+@export("room_open")
+pub fn open() -> u64 { std.hot.box_new<Desk>(Desk { room: net.Room.new() }) }
+
+@export("room_connect")
+pub fn connect(desk: u64, wire: u32, player: f64, name: [u8]) {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return }
+    d.room.connect(wire, player.to_u64(), text(name))
+    std.hot.box_put<Desk>(desk, move d)
+}
+
+@export("room_hang_up")
+pub fn hang_up(desk: u64, wire: u32, now: f64) {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return }
+    d.room.hang_up(wire, now.to_u64())
+    std.hot.box_put<Desk>(desk, move d)
+}
+
+@export("room_hear")
+pub fn hear(desk: u64, wire: u32, line: [u8], seed: f64, now: f64) {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return }
+    d.room.hear(wire, text(line), seed.to_u64(), now.to_u64())
+    std.hot.box_put<Desk>(desk, move d)
+}
+
+@export("room_take")
+pub fn take(desk: u64, wire: u32, bytes: [u8]) {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return }
+    d.room.take(wire, bytes)
+    std.hot.box_put<Desk>(desk, move d)
+}
+
+@export("room_clock")
+pub fn clock(desk: u64, now: f64) {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return }
+    d.room.clock(now.to_u64())
+    std.hot.box_put<Desk>(desk, move d)
+}
+
+/// Packs all letters, and returns how many bytes `room_read` has to fetch: for each the connection in four, its kind
+/// in one (0 text, 1 bytes), its length in four, and then the letter.
+@export("room_mail")
+pub fn mail(desk: u64) -> f64 {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0.0 }
+    let b = std.bytes.Bytes.new()
+    for l in d.room.out {
+        b.push_u32_le(l.to)
+        match l.word {
+            .Text(t) => {
+                b.push_byte(0)
+                b.push_u32_le(t.len().to_u32())
+                b.push_str(t)
+            }
+            .Bytes(x) => {
+                b.push_byte(1)
+                b.push_u32_le(x.len().to_u32())
+                b.push_bytes(x)
+            }
+        }
+    }
+    d.room.out.clear()
+    d.next = std.bytes.Bytes.into_vec(move b)
+    let n = d.next.len().to_f64()
+    std.hot.box_put<Desk>(desk, move d)
+    n
+}
+
+/// How things stand, as JSON, to be fetched like the mail.
+@export("room_shown")
+pub fn shown(desk: u64) -> f64 {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0.0 }
+    d.next = std.bytes.of_str(std.json.encode<net.RoomShown>(d.room.shown()))
+    let n = d.next.len().to_f64()
+    std.hot.box_put<Desk>(desk, move d)
+    n
+}
+
+@export("room_read")
+pub fn read(desk: u64, mut out: [u8]) {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return }
+    for k in 0..std.num.min(out.len(), d.next.len()) { out[k] = d.next[k] }
+    d.next.clear()
+    std.hot.box_put<Desk>(desk, move d)
+}
+
+/// Whether a match is on (2), people are here or expected (1), or nobody (0).
+@export("room_state")
+pub fn state(desk: u64) -> u32 {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0 }
+    let n: u32 = if d.room.game is .Some(_) { 2 } else if d.room.empty() { 0 } else { 1 }
+    std.hot.box_put<Desk>(desk, move d)
+    n
+}
+
+/// The name of the rules, as `net.rules`, to be fetched like the mail.
+@export("room_rules")
+pub fn rules(desk: u64) -> f64 {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0.0 }
+    d.next = std.bytes.of_str(net.rules())
+    let n = d.next.len().to_f64()
+    std.hot.box_put<Desk>(desk, move d)
+    n
+}

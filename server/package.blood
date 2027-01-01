@@ -1,0 +1,7 @@
+/// `server`: a room as a WebAssembly module. `server/src` keeps it in a Durable Object, in Rust.
+Package {
+    name: "server"
+    caps: []
+    deps: [Dep { name: "net" }]
+    ffi: Ffi { symbols: ["room_*"] }
+}

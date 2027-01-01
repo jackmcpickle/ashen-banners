@@ -1,0 +1,94 @@
+/// A room from the first guest to the end of a match.
+namespace net
+
+/// What was written to a connection since the last time, and forgotten for all.
+priv fn mail(mut r: Room, to: u32) -> (str, Vec<Vec<u8>>) {
+    let text = ""
+    let bytes: Vec<Vec<u8>> = []
+    for l in r.out { if l.to == to { match l.word { .Text(t) => { text.push(t) }, .Bytes(b) => { bytes.push(b.clone()) } } } }
+    r.out.clear()
+    (text, bytes)
+}
+
+/// The deal among the words of a room.
+priv fn dealt(text: str) -> DealShown fails { std.NotFound, std.json.Bad } {
+    let at = text.find("{\"deal\":")?
+    std.json.decode<DealShown>(text[at + 8..text.len() - 1])?
+}
+
+/// Two people with an agent of one of them, and a match that began at 1000.
+priv fn full() -> Room {
+    let r = Room.new()
+    r.connect(1, 70, "Mad T")
+    r.connect(2, 90, "Old Reed")
+    for (n, line) in [(1u32, "sit 1"), (1, "agent 0"), (2, "sit 4"), (2, "champion 4 Shen Yu"), (1, "ready"), (2, "ready"), (1, "start")] { r.hear(n, line, 5, 1000) }
+    r
+}
+
+test "a room fills up, and everyone is told how the match begins" {
+    let r = Room.new()
+    r.connect(1, 70, "Mad T")
+    r.hear(1, "sit 1", 5, 0)
+    let (said, _) = mail(mut r, 1)
+    assert said.contains("{\"table\":") && said.contains("\"you_host\":true") && said.contains("\"name\":\"Mad T\"")
+    r.hear(1, "start", 5, 0)
+    assert mail(mut r, 1).0.contains("{\"refused\":\"not everyone is ready\"}") && r.game is .None
+    let f = full()
+    let all = f.out.clone()
+    let (one, _) = mail(mut f, 1)
+    f.out = all
+    let (two, _) = mail(mut f, 2)
+    let (a, b) = (dealt(one)?, dealt(two)?)
+    assert a.seat == 1 && a.seats == 3 && b.seat == 4 && b.seats == 16 && a.picks == b.picks && a.picks[4] == 3 && a.players == ["agent", "person", "bot", "bot", "person", "bot"] && a.names[4] == "Old Reed"
+    f.hear(2, "sit 2", 5, 1000)
+    assert mail(mut f, 2).0.contains("the match is on")
+}
+
+test "the match goes by the clock, and a player who was away gets all they missed" {
+    let r = full()
+    let d = dealt(mail(mut r, 1).0)?
+    let g = Guest.new(d.deal() ?? { assert false; return }, 1)
+    for ms in 0..120u64 {
+        r.clock(1000 + ms * 25)
+        if ms == 40 { r.hang_up(1, 2000) }
+        for b in mail(mut r, 1).1 { g.hear(b)? }
+        if ms < 40 && g.steer(sim.Pad { ahead: 1.0 }) is .Some(out) { r.take(1, out) }
+    }
+    let at = (r.game ?? { assert false; return }).m.w.tick
+    assert at == 2975 * 60 / 1000
+    // Back with another connection, from the beginning.
+    r.connect(3, 70, "Mad T")
+    let (said, letters) = mail(mut r, 3)
+    let h = Guest.new(dealt(said)?.deal() ?? { assert false; return }, 1)
+    for b in letters { h.hear(b)? }
+    assert !h.lost && h.w.tick + POST > at && h.w.tick <= at && h.w.heroes[1].orders.walk.len2() == 0.0
+    // A server that stood still for a minute doesn't rush through it.
+    r.clock(70000)
+    assert (r.game ?? { assert false; return }).m.w.tick <= at + AT_ONCE
+}
+
+test "a seat is kept for a while, and a match that nobody watches ends" {
+    let r = Room.new()
+    r.connect(1, 70, "Mad T")
+    r.connect(2, 90, "Old Reed")
+    r.hear(1, "sit 1", 5, 0)
+    r.hang_up(1, 1000)
+    r.clock(5000)
+    assert r.table.host() == 70 && r.shown().people == 1 && r.shown().host == "Mad T"
+    r.clock(1000 + KEPT)
+    assert r.table.host() == 90 && r.shown().people == 0 && r.shown().free == 6 && !r.empty()
+    r.hang_up(2, 30000)
+    r.clock(30000 + KEPT)
+    assert r.empty()
+    let f = full()
+    f.hang_up(1, 1000)
+    f.hang_up(2, 1000)
+    for s in 1..62u64 { f.clock(1000 + s * 1000) }
+    assert f.game is .Some(_) && f.shown().playing
+    for s in 62..72u64 { f.clock(1000 + s * 1000) }
+    assert f.game is .None
+}
+
+test "the rules have a name of their own, the same each time" {
+    assert rules().len() > 8 && rules() == rules()
+}
