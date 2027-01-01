@@ -2,7 +2,7 @@
 ///
 /// Environment, for captures and tests:
 ///   ASHEN_SHOT=file   draw one frame to a file, then exit
-///   ASHEN_SCREEN      select, play (default), shop, talents, board, pause, end, or crowd (a bare road),
+///   ASHEN_SCREEN      title, select, play (default), shop, talents, board, pause, end, or crowd (a bare road),
 ///                     or skills (every skill's icon)
 ///   ASHEN_CROWD=n     adds n stand-ins for champions and soldiers, to weigh what a crowd costs to draw
 ///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then, or how long the title has shown
@@ -93,7 +93,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
         capture(path, mut g.stage, mut g.w, id, side, g.seat)?
         return
     }
-    g.begin(std.sys.Env.var("ASHEN_MUTE") is .Some(_))
+    g.open_title(std.sys.Env.var("ASHEN_MUTE") is .Some(_))?
     defer g.save()
     let plays = programs(std.sys.Env.var("ASHEN_AGENT") ?? "", std.sys.Env.var("ASHEN_JADE") ?? "", std.sys.Env.var("ASHEN_CINDER") ?? "")
     g.agents = plays[0].len() > 0
@@ -112,7 +112,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
     while input.quit == 0 {
         Host.poll(mut input)
         if smoke > 0.0 {
-            if g.screen is .Select && g.stage.time > 1.0 { input.pressed |= KEY_RETURN }
+            if g.screen is .Title | .Select && g.stage.time > 1.0 { input.pressed |= KEY_RETURN }
             if g.screen is .Play && g.who.at[scene.MINE] is .Human { g.w.heroes[g.seat].bot = true }
             if g.stage.time > smoke {
                 std.sys.Stdio.write_out("$frames frames shown in ${g.stage.time.to_u64()} s, match at ${g.w.time.to_u64()} s\n")?
@@ -180,7 +180,7 @@ priv fn together(mut w: sim.World, seat: u64, n: u8) {
 }
 
 /// Plays quickly to the wanted moment and draws it.
-priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, side: sim.Team, seat: u64) needs { Host, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, NoWindow } {
+priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, side: sim.Team, seat: u64) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.Malformed, std.sys.IoError, NoWindow } {
     let what = std.sys.Env.var("ASHEN_SCREEN") ?? "play"
     let at = env_num("ASHEN_AT", 60.0).to_f32()
     let cast = env_num("ASHEN_FURY", 0.0).to_u64().to_u8()
@@ -221,6 +221,9 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
             stage.frame.skill_icon(h, n + 1, x + 24.0, y + 90.0, 16.0, 1.0)
             stage.frame.skill_icon(h, n + 1, x, y + 150.0, 24.0, 0.35)
         } }
+    } else if what == "title" {
+        title_art()?
+        scene.draw_title(mut stage.frame, stage.fonts, side, if side is .Cinder { 1.0 } else { 0.0 }, .None, sw, sh)
     } else if what == "select" {
         stage.time = env_num("ASHEN_AT", 3.0).to_f32()
         let demo = scene.Demo.new()

@@ -148,7 +148,7 @@ pub struct Host {
     sets: Vec<[Option<Texture>; 3]>,
     smooth: Texture,
     open: Texture,
-    slots: [Option<Texture>; 3],
+    slots: [Option<Texture>; 4],
     globals: Buffer,
     still_globals: Buffer,
     rooms: Vec<Room>,
@@ -420,7 +420,7 @@ impl Host {
                 sets: vec![],
                 smooth: picture(&g, 1, 1, 4, &[128, 128, 255, 255], REPEAT),
                 open: picture(&g, 1, 1, 1, &[255], REPEAT),
-                slots: [None; 3],
+                slots: [None; 4],
                 globals: block(0),
                 still_globals: block(1),
                 rooms: (0..FLIGHT).map(|_| Room::new(&g)).collect(),
@@ -927,7 +927,6 @@ impl Host {
     }
 
     fn draw_screen(&self, t: &Targets, globals: &Globals, out: &Target, quads: &Rows, nq: i32) {
-        let g = &self.g;
         let court = globals.weather[2] > 0.;
         let scene = &t.scene;
         self.fill(&self.p.air, &t.air, scene);
@@ -952,7 +951,12 @@ impl Host {
         self.bind(GLOW, if t.down.len() > 1 { t.up[0].tex } else { t.down[0].tex });
         self.bind(STREAKS, t.streaks.tex);
         self.triangle();
-        if let (Some(font), Some(chart)) = (self.slots[0], self.slots[1])
+        self.draw_quads(quads, nq, 1);
+    }
+
+    fn draw_quads(&self, quads: &Rows, nq: i32, slot: usize) {
+        let g = &self.g;
+        if let (Some(font), Some(chart)) = (self.slots[0], self.slots[slot])
             && nq > 0
         {
             self.start(&self.p.quad, [0.; 4]);
@@ -984,6 +988,7 @@ impl Host {
         let (mut insts, mut bodies) = (vec![], vec![]);
         let near = self.look(View::Near, &eyes, &mut insts, &mut bodies, inst, ranges, body, bone);
         let camera = self.look(View::Camera, &eyes, &mut insts, &mut bodies, inst, ranges, body, bone);
+        let title = quads.get(12) == Some(&4.);
         let nq = quads.len() as i32 / 16;
         let g = &self.g;
         let room = &mut self.rooms[self.frame];
@@ -998,23 +1003,30 @@ impl Host {
             g.depth_func(LEQUAL);
             g.disable(CULL_FACE);
         }
-        self.draw_wide();
+        if !title { self.draw_wide() }
         let g = &self.g;
-        let room = &self.rooms[self.frame];
-        let (Some(t), Some(out)) = (&self.targets, &self.out) else { return Ok(()) };
-        self.draw_shadow(room, &near);
-        unsafe { g.disable(DEPTH_TEST) }
-        self.fill_cells();
-        self.bind(NEAR, self.near.tex);
-        self.bind(FAR, self.far.tex);
-        unsafe { g.enable(DEPTH_TEST) }
-        self.draw_scene(t, room, &camera);
-        unsafe {
-            g.disable(DEPTH_TEST);
-            g.disable(CULL_FACE);
+        let Some(out) = &self.out else { return Ok(()) };
+        if title {
+            unsafe { g.disable(DEPTH_TEST) }
+            self.begin(out);
+            self.draw_quads(&self.quads[self.frame], nq, 3);
+        } else {
+            let room = &self.rooms[self.frame];
+            let Some(t) = &self.targets else { return Ok(()) };
+            self.draw_shadow(room, &near);
+            unsafe { g.disable(DEPTH_TEST) }
+            self.fill_cells();
+            self.bind(NEAR, self.near.tex);
+            self.bind(FAR, self.far.tex);
+            unsafe { g.enable(DEPTH_TEST) }
+            self.draw_scene(t, room, &camera);
+            unsafe {
+                g.disable(DEPTH_TEST);
+                g.disable(CULL_FACE);
+            }
+            self.draw_clear(t, room, &camera, &insts);
+            self.draw_screen(t, globals, out, &self.quads[self.frame], nq);
         }
-        self.draw_clear(t, room, &camera, &insts);
-        self.draw_screen(t, globals, out, &self.quads[self.frame], nq);
         unsafe {
             g.bind_framebuffer(FRAMEBUFFER, None);
             g.viewport(0, 0, w, h);

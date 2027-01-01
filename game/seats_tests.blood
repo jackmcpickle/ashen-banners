@@ -1,4 +1,4 @@
-/// Who plays: you, a bot or a program, chosen on the title screen. The game runs whole, on a host that opens no window.
+/// Who plays: you, a bot or a program, chosen on the champion screen. The game runs whole, on a host that opens no window.
 namespace game
 
 priv fn frame_of(pressed: u64, down: u64) -> Input { Input { dt: 0.05, pressed, down, width: 1280.0, height: 720.0, mouse_x: 640.0, mouse_y: 300.0 } }
@@ -167,5 +167,30 @@ test "the match waits a moment for programs to choose, and never takes your cham
         let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
         for _ in 0..70u64 { let _ = g.frame(mut frame_of(0, 0), 5) }
         assert g.w.tick > 0 && g.answer(4, "champion Bao Tie") is .Some(_)
+    }
+}
+
+test "the title carries the chosen side into selection and waits for a separate march" {
+    provide { Host, std.sys.Host } {
+        assert Host.open(1280, 720, 1) == 0
+        let g = Game.load(0, .Jade, 5, "/dev/null/no-diary", "/dev/null/no-name")?
+        g.open_title(true)?
+        assert g.screen is .Title
+        let click = frame_of(KEY_LEFT_CLICK, 0)
+        click.mouse_x = 400.0
+        click.mouse_y = 420.0
+        let _ = g.frame(mut click, 5)
+        assert g.side is .Cinder && g.screen is .Title
+        let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
+        assert g.screen is .Select && g.side is .Cinder && g.matches == 0
+        let _ = g.frame(mut frame_of(KEY_ESC, 0), 5)
+        assert g.screen is .Title && g.side is .Cinder
+        let _ = g.frame(mut frame_of(KEY_T, 0), 5)
+        assert g.side is .Jade
+        click.mouse_y = 510.0
+        let _ = g.frame(mut click, 5)
+        assert g.screen is .Select && g.matches == 0
+        let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
+        assert g.screen is .Play && g.seat == 1
     }
 }

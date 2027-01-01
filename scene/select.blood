@@ -1,4 +1,4 @@
-/// The title screen: who the six champions are, what they can do and how they can grow. Pointing at a skill, or
+/// The champion screen: who the six champions are, what they can do and how they can grow. Pointing at a skill, or
 /// pressing its key, has the champion show it: see `Demo`.
 namespace scene
 
@@ -67,7 +67,7 @@ pub fn Seats.read(words: str) -> Option<Seats> {
 /// The colour that goes with each kind of player, here and beside their names.
 pub fn kind_ui(p: sim.Player) -> V3 { match p { .Human => BONE, .Bot => DIM, .Agent => GOLD.mul(1.3) } }
 
-/// Your name on the title screen, as it is or as it's being typed.
+/// Your name on the champion screen, as it is or as it's being typed.
 pub struct NameBox { text: str = "", typing: bool = false, t: f32 = 0.0 }
 
 /// What the player did this frame, in this screen's own terms.

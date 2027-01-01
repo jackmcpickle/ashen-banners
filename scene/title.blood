@@ -1,0 +1,59 @@
+/// The two faction paintings occupy the top and bottom halves of one atlas.
+namespace scene
+
+@derive(Copy, Eq)
+pub enum TitleSpot { None, Jade, Cinder, Enter }
+
+priv fn title_scale(w: f32, h: f32) -> f32 { sim.fmin(w / 1280.0, h / 720.0) }
+
+priv fn title_box(spot: TitleSpot, w: f32, h: f32) -> Rect {
+    let k = title_scale(w, h)
+    let x = w * 0.245
+    if spot is .Enter { return Rect { x: x - 164.0 * k, y: h * 0.5 + 125.0 * k, w: 328.0 * k, h: 60.0 * k } }
+    return Rect { x: x + (if spot is .Jade { -192.0 } else { 6.0 }) * k, y: h * 0.5 + 42.0 * k, w: 186.0 * k, h: 50.0 * k }
+}
+
+pub fn title_spot(x: f32, y: f32, sw: f32, sh: f32) -> TitleSpot {
+    for spot in [TitleSpot.Jade, TitleSpot.Cinder, TitleSpot.Enter] {
+        if title_box(spot, sw, sh).holds(x, y) { return spot }
+    }
+    return .None
+}
+
+pub fn draw_title(mut fr: Frame, f: Fonts, side: sim.Team, cinder: f32, over: TitleSpot, sw: f32, sh: f32) {
+    let k = title_scale(sw, sh)
+    let x = sw * 0.245
+    let y = sh * 0.5
+    let u = (1.0 - sim.fmin(1.0, sw / (sh * 1.5))) * 0.5
+    let h = sim.fmin(1.0, sh * 1.5 / sw) * 0.5
+    for red in [false, true] {
+        if (red && cinder == 0.0) || (!red && cinder == 1.0) { continue }
+        let v = if red { 0.5 + (0.5 - h) * 0.1 } else { (0.5 - h) * 0.07 }
+        fr.quads.push(Quad {
+            rect: [0.0, 0.0, sw, sh], uv: [u, v + 0.00025, 1.0 - u, v + h - 0.00025],
+            color: if red { [0.025, 0.005, 0.004, cinder] } else { [0.002, 0.014, 0.019, 1.0] },
+            misc: [4.0, 0.0, 0.0, 0.0]
+        })
+    }
+    let gold = ink(1.0, 0.73, 0.35)
+    let white = ink(1.0, 0.91, 0.73)
+    let accent = if side is .Jade { ink(0.22, 0.95, 0.77) } else { ink(1.0, 0.32, 0.12) }
+    fr.text_mid(f, TITLE, "ASHEN", x, y - 237.0 * k, 100.0 * k, white)
+    fr.text_mid(f, TITLE, "BANNERS", x, y - 147.0 * k, 88.0 * k, gold)
+    for d in [-1.0f32, 1.0] {
+        fr.panel(x + (d * 152.0 - 42.0) * k, y + 14.0 * k, 84.0 * k, 1.5 * k, gold.col, 0.7, 0.0, 0.0, 0.0)
+    }
+    fr.text_mid(f, TITLE, "Choose your side", x, y, 20.0 * k, white)
+    for spot in [TitleSpot.Jade, TitleSpot.Cinder, TitleSpot.Enter] {
+        let r = title_box(spot, sw, sh)
+        let active = (spot is .Jade && side is .Jade) || (spot is .Cinder && side is .Cinder)
+        let tint = if active { accent } else if spot is .Enter || spot == over { gold } else { white }
+        let label = if spot is .Enter { "Choose Champion" } else if spot is .Jade { "Jade Court" } else { "Cinder Host" }
+        fr.panel(r.x, r.y, r.w, r.h, v3(0.005, 0.009, 0.012), 0.87, 3.0 * k, 0.0, 0.0)
+        if active || spot == over { fr.panel(r.x, r.y, r.w, r.h, tint.col, 0.15, 3.0 * k, 0.0, 0.0) }
+        fr.panel(r.x, r.y, r.w, r.h, tint.col, if active || spot is .Enter { 1.0 } else { 0.5 }, 3.0 * k, 1.5 * k, 0.0)
+        fr.text_mid(f, TITLE, label, r.x + r.w * 0.5, r.y + r.h * 0.23, r.h * 0.41, tint)
+    }
+    fr.text_mid(f, BODY, "T   Switch sides         Enter   Continue", x, y + 207.0 * k, 18.0 * k, white)
+    fr.text_right(f, TITLE, if side is .Jade { "Temple of the Last Bell" } else { "Iron Pass" }, sw - 38.0 * k, sh - 54.0 * k, 22.0 * k, gold)
+}

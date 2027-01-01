@@ -548,7 +548,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         for (int y = (int)fmaxf(0, floorf(qy)); y < (int)H && y < qy + qh; y++) for (int x = (int)fmaxf(0, floorf(qx)); x < (int)W && x < qx + qw; x++) {
             float2 px = V2(x + 0.5f - qx, y + 0.5f - qy);
             float2 uv = V2(mix(a->uv[0], a->uv[2], px.x / qw), mix(a->uv[1], a->uv[3], px.y / qh));
-            float4 c = shade_quad(px, V2(qw, qh), v4(a->color), v4(a->misc), sample(a->misc[0] > 2.5f ? 1 : 0, uv));
+            float4 c = shade_quad(px, V2(qw, qh), v4(a->color), v4(a->misc), sample(a->misc[0] == 4 ? 3 : a->misc[0] > 2.5f ? 1 : 0, uv));
             out[y * W + x] = mix(out[y * W + x], c.xyz, clamp(c.w, 0.0f, 1.0f));
         }
     }

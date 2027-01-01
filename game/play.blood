@@ -3,7 +3,7 @@
 namespace game
 
 @derive(Copy, Eq)
-enum Screen { Select, Play, Talents, Pause, End }
+enum Screen { Title, Select, Play, Talents, Pause, End }
 
 /// Everything that lasts from one frame to the next.
 pub struct Game {
@@ -16,6 +16,7 @@ pub struct Game {
     diary: Diary
     pub director: sound.Director
     screen: Screen = Screen.Select
+    cinder: f32 = 0.0
     stood: u64 = 0
     demo: scene.Demo = scene.Demo.new()
     choice: scene.SelectView = scene.SelectView {}
@@ -30,7 +31,7 @@ pub struct Game {
     /// What you are called, whichever champion you play, and the file that remembers it.
     pub name: str = ""
     name_file: str
-    /// The name being typed on the title screen.
+    /// The name being typed on the champion screen.
     box: scene.NameBox = scene.NameBox {}
     /// The programs in this match. Whoever drives the game carries their lines: what is in `asks` to them, by seat, and
     /// their answers to `answer`. Nothing here knows where they are, so they could as well be across a network.
@@ -104,7 +105,7 @@ priv fn Game.write_name(mut g: Game, mut i: Input, over: bool) needs { std.sys.F
     i.pressed &= if away { KEY_LEFT_CLICK } else { 0 }
 }
 
-/// Shows the title screen.
+/// Shows the champion screen.
 pub fn Game.begin(mut g: Game, muted: bool) {
     g.demo.reset(g.id, g.side)
     g.volumes.muted = muted
@@ -113,8 +114,8 @@ pub fn Game.begin(mut g: Game, muted: bool) {
 }
 
 /// Goes straight to a match between bots, muted, with the camera behind the chosen champion.
-pub fn Game.watch(mut g: Game, seed: u64) needs { Host } {
-    g.begin(true)
+pub fn Game.watch(mut g: Game, seed: u64) needs { Host, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    g.open_title(true)?
     g.who.at[scene.MINE] = .Bot
     g.march(seed)
 }
@@ -122,7 +123,7 @@ pub fn Game.watch(mut g: Game, seed: u64) needs { Host } {
 /// Whether you only look on.
 priv fn Game.watching(g: Game) -> bool { !(g.who.at[scene.MINE] is .Human) }
 
-/// Begins the match that the title screen shows.
+/// Begins the match that the champion screen shows.
 priv fn Game.march(mut g: Game, seed: u64) needs { Host } {
     g.demo.reset(g.id, g.side)
     g.choice = scene.SelectView {}
@@ -171,7 +172,7 @@ priv fn Game.gathers(mut g: Game, dt: f32) -> bool {
     g.waited < agent.GATHER && g.chairs.any(|c| c.asked is .Some(_))
 }
 
-/// Back to the title screen. The programs are done.
+/// Back to the champion screen. The programs are done.
 priv fn Game.leave(mut g: Game) {
     g.screen = .Select
     g.chairs.clear()
@@ -218,6 +219,11 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
     }
     g.volumes.keys(input, g.screen is .Pause, mut g.director)
     match g.screen {
+        .Title => {
+            if input.hit(KEY_ESC) { return .None }
+            g.cover(input, sw, sh, dt)
+            return .Some(present(mut g.stage, sw, sh))
+        }
         .Select => {
             let picked = g.choice.steer(select_input(input), g.demo.shown, sw, sh, k, dt)
             let was = g.id
@@ -240,7 +246,14 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                 g.director.ui(sound.UI_MOVE)
             }
             if g.id != was || input.hit(KEY_T) || picked is .Side || dealt { g.director.ui(sound.UI_MOVE) }
-            if input.hit(KEY_ESC) { return .None }
+            if input.hit(KEY_ESC) {
+                g.screen = .Title
+                g.cinder = if g.side is .Cinder { 1.0 } else { 0.0 }
+                g.choice = scene.SelectView {}
+                g.director.hush()
+                scene.draw_title(mut g.stage.frame, g.stage.fonts, g.side, g.cinder, .None, sw, sh)
+                return .Some(present(mut g.stage, sw, sh))
+            }
             if g.demo.want(g.id, g.side, g.choice.skill()) { g.director.hush() }
             g.demo.pass(dt)
             while g.demo.next(g.stage.ground) { if g.demo.busy() { g.director.listen(g.demo.w, 0, ears(g.stage.cam)) } }
@@ -504,7 +517,7 @@ priv fn choose_talent(mut w: sim.World, seat: u64, what: u8, mut diary: Diary) {
     diary.events_since(w, first)
 }
 
-/// And as the title screen does.
+/// And as the champion screen does.
 priv fn select_input(i: Input) -> scene.SelectInput {
     scene.SelectInput { x: i.mouse_x, y: i.mouse_y, click: i.hit(KEY_LEFT_CLICK), skill: skill_key(i) }
 }
