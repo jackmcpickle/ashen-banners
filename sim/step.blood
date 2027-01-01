@@ -226,7 +226,7 @@ priv fn World.run_action(mut w: World, i: u64) {
         let o = w.heroes[u.hero.to_u64()].orders
         w.units[i].facing = turn_toward(u.facing, if o.walk.len2() > 0.01 { o.walk.angle() } else { u.facing }, 5.0 * DT)
     }
-    let go: f32 = if m.shape is .Rush { if u.act_t < m.dur * 0.8 { m.lunge } else { 0.0 } } else if m.hits > 1 { m.lunge } else if u.act_t < m.at + 0.06 { m.lunge } else { 0.0 }
+    let go: f32 = if m.shape is .Rush { if u.act_t < m.dur * RUSH_PART { m.lunge } else { 0.0 } } else if m.hits > 1 { m.lunge } else if u.act_t < m.at + 0.06 { m.lunge } else { 0.0 }
     w.units[i].vel = from_angle(u.facing).mul(go)
 
     let light_foot = u.kind.troop() || u.kind.beast()

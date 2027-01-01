@@ -115,6 +115,39 @@ pub struct Sight {
 @derive(std.Json)
 pub struct Skill { key: str, name: str, range: f32, cooldown: f32 }
 
+/// A skill of a champion to choose.
+@derive(std.Json)
+pub struct Feat {
+    key: str
+    name: str
+    about: str
+    /// How far off it strikes: 0 when it only touches the champion.
+    strikes: f32
+    /// How far it carries the champion ahead, or back when negative.
+    carries: f32
+    cooldown: f32
+}
+
+/// A branch of talents: the last one makes the skill `masters` stronger and quicker.
+@derive(std.Json)
+pub struct Branch { learn: u8, name: str, about: str, masters: str }
+
+/// A champion to choose, as the champion screen presents them.
+@derive(std.Json)
+pub struct Choice {
+    name: str
+    title: str
+    weapon: str
+    about: str
+    ranged: bool
+    /// How far a light blow goes.
+    reach: f32
+    /// Whether a person plays them, so that nobody else can.
+    taken: bool
+    skills: Vec<Feat>
+    branches: Vec<Branch>
+}
+
 @derive(std.Json)
 pub struct Ware { id: u64, name: str, price: u64, parts: Vec<u64>, gives: Vec<str>, effect: str, has_key: bool }
 
@@ -127,6 +160,8 @@ pub struct Welcome {
     side: str
     champion: str
     ranged: bool
+    /// All six, to choose from in place of the first answer.
+    champions: Vec<Choice>
     ticks_per_second: u64 = 60
     react_ticks: u64 = sim.REACT
     press_gap_ticks: u64 = sim.PRESS_GAP
@@ -235,6 +270,25 @@ pub fn look(w: sim.World, seat: u64) -> Sight {
 }
 
 /// Everything that is the same for the whole match.
+const SKILL_KEYS: [str; 4] = ["q", "e", "f", "r"]
+
+/// What the champion screen tells of a champion.
+priv fn choice(w: sim.World, id: u64) -> Choice {
+    let skills: Vec<Feat> = []
+    for n in 0..sim.SKILLS {
+        let m = sim.skill_move(id, n.to_u8() + 1)
+        skills.push(Feat { key: SKILL_KEYS[n].clone(), name: sim.skill_name(id, n + 1), about: sim.skill_blurb(id, n + 1), strikes: tenth(m.strikes()), carries: tenth(m.carries()), cooldown: tenth(m.cooldown) })
+    }
+    let branches: Vec<Branch> = []
+    for b in 0..sim.BRANCHES { branches.push(Branch { learn: sim.learn_branch(b), name: sim.branch_name(id, b), about: sim.branch_blurb(id, b), masters: sim.skill_name(id, sim.mastered(id, b).to_u64()) }) }
+    let taken = false
+    for s in 0..sim.HEROES { if w.heroes[s].id.to_u64() == id && w.cast.who[s] is .Human { taken = true } }
+    Choice {
+        name: sim.hero_name(id), title: sim.hero_title(id), weapon: sim.hero_weapon(id), about: sim.hero_blurb(id), ranged: !sim.melee(id), reach: tenth(sim.light_move(id, 0).range),
+        taken, skills: move skills, branches: move branches,
+    }
+}
+
 pub fn welcome(w: sim.World, seat: u64) -> Welcome {
     let h = w.heroes[seat]
     let id = h.id.to_u64()
@@ -247,7 +301,7 @@ pub fn welcome(w: sim.World, seat: u64) -> Welcome {
     let skills: Vec<Skill> = []
     for n in 0..sim.SKILLS {
         let m = w.skill_of(seat, n.to_u8() + 1)
-        skills.push(Skill { key: ["q", "e", "f", "r"][n].clone(), name: sim.skill_name(id, n + 1), range: tenth(m.range), cooldown: tenth(m.cooldown) })
+        skills.push(Skill { key: SKILL_KEYS[n].clone(), name: sim.skill_name(id, n + 1), range: tenth(m.range), cooldown: tenth(m.cooldown) })
     }
     let shop: Vec<Ware> = []
     for k in 0..sim.ITEMS {
@@ -268,7 +322,7 @@ pub fn welcome(w: sim.World, seat: u64) -> Welcome {
     }
     // The side lanes of the two sides are each other's turned over, so a seat's road is found by where it leads.
     Welcome {
-        seat, side: side_name(h.team), champion: sim.hero_name(id), ranged: !sim.melee(id), fountain: point(sim.fountain(h.team)),
+        seat, side: side_name(h.team), champion: sim.hero_name(id), champions: Vec.from_fn(sim.HEROES, |k| choice(w, k)), ranged: !sim.melee(id), fountain: point(sim.fountain(h.team)),
         enemy_citadel: point(sim.citadel_pos(h.team.foe())), road: h.lane.to_u64(), roads: move roads, skills: move skills, shop: move shop, terrain: move terrain,
     }
 }

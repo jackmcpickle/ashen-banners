@@ -117,7 +117,7 @@ priv fn Frame.skill_card(mut fr: Frame, f: Fonts, h: sim.Hero, n: u64, r: Rect, 
     fr.key_badge(f, SKILL_KEYS[n], r.x + 49.0 * k, r.y + 53.0 * k, k)
     let x = r.x + 64.0 * k
     fr.text_fit(f, TITLE, sim.skill_name(id, n + 1), x, r.y + 8.0 * k, 21.0 * k, r.w - 134.0 * k, paint(glow.mix(BONE, 0.55), 1.0))
-    let _ = fr.text_wrap(f, skill_blurb(id, n + 1), x, r.y + 37.0 * k, 16.0 * k, r.w - 74.0 * k, paint(BONE, 0.92))
+    let _ = fr.text_wrap(f, sim.skill_blurb(id, n + 1), x, r.y + 37.0 * k, 16.0 * k, r.w - 74.0 * k, paint(BONE, 0.92))
     let most = sim.max_rank(n)
     fr.rank_pips(h.ranks[n], most, r.x + r.w - 12.0 * k - most.to_f32() * 4.3 * k, r.y + 21.0 * k, k)
 }

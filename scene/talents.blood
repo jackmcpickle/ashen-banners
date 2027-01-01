@@ -137,7 +137,7 @@ pub fn draw_talents(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: TalentV
         if shown % sim.DEPTH + 1 == sim.DEPTH {
             let n = sim.mastered(id, shown / sim.DEPTH).to_u64()
             fr.skill_icon(id, n, b.x + 30.0 * k, low + 44.0 * k, 28.0 * k, 1.0)
-            let _ = fr.text_wrap(f, "${sim.skill_name(id, n)}: ${skill_blurb(id, n)}", b.x + 70.0 * k, low + 14.0 * k, 17.0 * k, b.w - 70.0 * k, paint(DIM.mul(2.0), 1.0))
+            let _ = fr.text_wrap(f, "${sim.skill_name(id, n)}: ${sim.skill_blurb(id, n)}", b.x + 70.0 * k, low + 14.0 * k, 17.0 * k, b.w - 70.0 * k, paint(DIM.mul(2.0), 1.0))
         }
         let label: str = match how {
             .Taken => "Yours", .Open => "Take it", .Early => "At level ${next_talent(h)}"

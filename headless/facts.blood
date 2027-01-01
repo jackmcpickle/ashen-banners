@@ -6,11 +6,35 @@ priv fn champion_of(s: str) -> u64 fails { Wrong } {
     fail Wrong { why: "the champions are ${std.text.join(Vec.from_fn(sim.HEROES, |id| "$id ${sim.hero_name(id)}"), ", ")}" }
 }
 
+priv fn metres_of(v: f32) -> u64 { (v + 0.5).to_u64() }
+
+/// A champion as the champion screen presents them.
+priv fn portrait(id: u64, c: agent.Choice) -> str {
+    let out = "$id  ${c.name}, ${c.title}. ${c.weapon}, light blows reach ${c.reach} m\n   ${c.about}\n"
+    for k in c.skills {
+        let far = if k.strikes > 0.0 { "Strikes up to ${k.strikes} m off, " } else { "For yourself, " }
+        // A step or two isn't worth a word.
+        if k.carries > 2.0 { far.push("carries you about ${metres_of(k.carries)} m ahead, ") } else if k.carries < -2.0 { far.push("carries you about ${metres_of(0.0 - k.carries)} m back, ") }
+        out.push("     ${k.key}  ${k.name}: ${k.about}. $far${if k.key == "f" { "takes 100 fury" } else { "ready again after ${k.cooldown} s" }}\n")
+    }
+    for b in c.branches { out.push("     learn ${b.learn}  ${b.name}: ${b.about}. Masters ${b.masters}\n") }
+    out
+}
+
+/// All six, to choose from.
+fn roster() -> str {
+    let h = agent.welcome(sim.World.new(1, [0, 1, 2, 3, 4, 5], sim.HEROES), 0)
+    let out = ""
+    for id in 0..h.champions.len() { out.push("${portrait(id, h.champions[id])}\n") }
+    out.push("Put \"champion NAME\" at the top of a script to play one. \"headless champion NAME\" tells what the shop sells them.\n")
+    out
+}
+
 fn facts(id: u64) -> str {
     let (picks, seat) = sim.match_picks(id, .Jade, 1)
     let h = agent.welcome(sim.World.new(1, picks, sim.HEROES), seat)
-    let out = "${h.champion}, champion $id. Light and heavy blows reach ${agent.size_of(h, .Reach)} m\n"
-    for k in h.skills { out.push("  ${k.key}  ${k.name}: reaches ${k.range} m, ${if k.key == "f" { "takes 100 fury" } else { "ready again after ${k.cooldown} s" }}\n") }
+    let out = portrait(id, h.champions[id])
+    out.push("in a script, reach is ${agent.size_of(h, .Reach)} m\n")
     out.push("usually buys ${std.text.join(sim.build_of(id).to_vec().map(|k| sim.item_name(k.to_u64())), ", ")}\n")
     out.push("the shop:\n")
     for d in h.shop {
@@ -21,6 +45,10 @@ fn facts(id: u64) -> str {
 }
 
 fn tell_facts(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { Wrong, std.sys.IoError } {
+    if args.len() < 2 {
+        std.sys.Stdio.write_out(roster())?
+        return 0
+    }
     std.sys.Stdio.write_out(facts(champion_of(std.text.join(args.slice(1, args.len()), " "))?))?
     0
 }

@@ -47,6 +47,11 @@ test "every champion's skills and the whole shop are told, by name or number" {
         for k in 0..sim.ITEMS { assert t.contains(sim.item_name(k)) }
     }
     assert (champion_of("nobody") ?? 99) == 99
+    let all = roster()
+    for id in 0..sim.HEROES {
+        assert all.contains(sim.hero_name(id)) && all.contains(sim.hero_blurb(id))
+        for n in 1..sim.SKILLS + 1 { assert all.contains("${sim.skill_name(id, n)}: ${sim.skill_blurb(id, n)}") }
+    }
 }
 
 test "programs with a whole side to themselves share out the work, unless someone wrote them a script" {

@@ -37,6 +37,18 @@ pub fn hero_weapon(id: u64) -> str {
     match id { 0 => "Tide glaive", 1 => "Paired sabres", 2 => "Siege maul", 3 => "Bell staff", 4 => "Great bow", _ => "Lantern scythe" }
 }
 
+/// How a champion fights, for someone who has never played them.
+pub fn hero_blurb(id: u64) -> str {
+    match id {
+        0 => "Holds the ground that others fight over: pulls a crowd in, then throws it back with a long glaive."
+        1 => "The fastest on the field. Darts in, cuts many times, and is gone before the answer comes."
+        2 => "Slow and very hard to move. Breaks the ground under whole crowds and stands behind a shield of stone."
+        3 => "Fights from afar with lightning that passes through many at once. In trouble when caught up close."
+        4 => "Shoots further than anyone and keeps stepping back. Little armour, so distance is the best defence."
+        _ => "Lives on the life of others: drinks it from a crowd, shares it with friends, and burns what is left."
+    }
+}
+
 /// A champion's skills: 1 and 2 are the great ones, 3 is the fury art, and 4 is the quick one, seldom long away.
 pub const SKILLS: u64 = 4
 pub const QUICK: u8 = 4
@@ -49,6 +61,24 @@ pub fn skill_name(id: u64, n: u64) -> str {
         13 => "Forked Bolt", 14 => "Static Field", 15 => "Toll of Heaven", 16 => "Thunderclap"
         17 => "Fan of Quills", 18 => "Backwing", 19 => "Black Rain", 20 => "Heartseeker"
         21 => "Reap", 22 => "Grave Lantern", 23 => "Pyre Walk", _ => "Hungry Ghosts"
+    }
+}
+
+/// What a skill does, in a few words.
+pub fn skill_blurb(id: u64, n: u64) -> str {
+    match id * SKILLS + n {
+        1 => "Drags everyone near into your reach", 2 => "Charge through a line, throwing it aside", 3 => "A long, steerable whirl of the glaive"
+        4 => "A wave that runs ahead, striking and slowing"
+        5 => "Flash through a line of enemies", 6 => "Three spinning cuts that leave wounds", 7 => "Fifteen cuts, each giving back a little life"
+        8 => "Cut hard and spring back out of reach"
+        9 => "Split the ground and stun a crowd", 10 => "Raise a shield of stone for six seconds", 11 => "Three quakes that throw armies in the air"
+        12 => "Haul in whoever keeps their distance"
+        13 => "Five bolts that pass through bodies", 14 => "Charged ground that slows and burns", 15 => "A storm that falls where you point"
+        16 => "Throw back and slow all who come close"
+        17 => "Nine arrows in a wide fan", 18 => "Leap back and slow whoever followed", 19 => "Arrows blot out a stretch of the field"
+        20 => "One far, heavy arrow through a whole line"
+        21 => "Hook a crowd in and drink its strength", 22 => "A lantern that heals friends and harms foes", 23 => "Walk in fire, feeding on what burns"
+        _ => "Three spirits that bring back life from afar"
     }
 }
 
@@ -122,6 +152,15 @@ pub struct Move {
     cooldown: f32 = 0.0
     shot: ShotKind = ShotKind.Arrow
 }
+
+/// How far off a move strikes from where its user stands. One that only touches the user strikes nobody.
+pub fn Move.strikes(m: Move) -> f32 { match m.shape { .Ward => 0.0, .Zone => m.lead + m.range, _ => m.range } }
+
+/// How far a move carries its user ahead, or back when negative. A wall or a crowd can cut it short.
+pub fn Move.carries(m: Move) -> f32 { m.lunge * (if m.shape is .Rush { m.dur * RUSH_PART } else if m.hits > 1 { m.dur } else { m.at + 0.06 }) }
+
+/// The part of a rush that is over before its user slows down.
+pub const RUSH_PART: f32 = 0.8
 
 /// How many light attacks each champion can chain.
 pub fn chain_len(id: u64) -> u8 { match id { 1 => 6, 2 => 4, 3 => 4, 4 => 4, _ => 5 } }

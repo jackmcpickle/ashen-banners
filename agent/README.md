@@ -63,7 +63,7 @@ The game starts the program once and talks to it over standard input and output,
 error is yours for notes.
 
 1. The first line is a welcome, in JSON: your `seat`, `side` and `champion`, the `roads` and the `terrain`, your `skills`
-   and the `shop`. It needs no answer.
+   and the `shop`, and all six `champions` to choose from. It needs no answer.
 2. Every line after it is a sight, in JSON, unless someone [chooses a champion](#a-champion). Answer each with one line. The next one comes after your answer, and at least six
    ticks after the last. A second has 60 ticks.
 3. When the match is over your input ends, and whatever still runs in your process group is stopped.
@@ -76,11 +76,12 @@ it's called "Agent" and the number of its seat.
 
 ### A champion
 
-Champions are dealt. To play another, say `champion Shen Yu, Han Lian` in place of the first answer: the one you want most first.
-You get the first of them that no person and no other program has chosen, and whoever was dealt them gets yours. Then comes a new
-welcome, if you play someone else now, and the first sight once more, which wants its answer. If all of them are taken you keep
-who you have. You can ask once. In `match` the sides take turns, and in the
-window whoever asks first is first.
+Champions are dealt, and you may choose another. `champions` in the welcome presents all six as the champion screen does: what they
+are about, how far they reach, their skills and their three branches of talents. `taken` marks the one a person plays. Say
+`champion Shen Yu, Han Lian` in place of the first answer: the one you want most first. You get the first of them that no person and
+no other program has chosen, and whoever was dealt them gets yours. Then comes a new welcome, if you play someone else now, and the
+first sight once more, which wants its answer. If all of them are taken you keep who you have. You can ask once. In `match` the
+sides take turns, and in the window whoever asks first is first.
 
 Another program may choose the champion that you were dealt. Then you get a new welcome too, which needs no answer. By the clock a
 match waits up to 3 seconds for everyone's first answer.
