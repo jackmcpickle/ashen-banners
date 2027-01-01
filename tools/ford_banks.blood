@@ -55,9 +55,10 @@ test "the foam map follows a sloping edge and clears beyond the shallows" {
 
 /// Sample upward faces in a repeatable order. Batch the sprays for a whole
 /// spire together so that a distant thicket costs just one draw.
-fn ledges(mut out: Vec<u8>, rock: scene.Level, at: scene.Mat, bush: scene.Level, seed: u64, falls: bool) {
+fn ledges(mut out: Vec<u8>, rock: scene.Level, at: scene.Mat, bush: scene.Level, pine: scene.Level, seed: u64, falls: bool) {
     let batch = scene.Level { verts: [], idx: [] }
     let roots: Vec<scene.V3> = []
+    let planted = false
     let rng = sim.Rng.new(713 + seed)
     for i in 0..rock.verts.len() {
         if roots.len() >= 145 { break }
@@ -71,13 +72,20 @@ fn ledges(mut out: Vec<u8>, rock: scene.Level, at: scene.Mat, bush: scene.Level,
         } else { true }
         if !clear { continue }
         roots.push(root)
-        let scale = rng.span(1.04, 2.48)
+        // A wind-shaped pine on a broad shelf gives the viewer a sense of scale.
+        if !planted && root.y > 5.0 && v.normal[1] > 83 {
+            let h = rng.span(0.52, 0.84)
+            let m = scene.Mat.at(root).rot_y(rng.span(0.0, sim.TAU)).scale(h, h, h)
+            emit(mut out, pine, m, 7, true, scene.v3(0.054, 0.145, 0.041))
+            planted = true
+        }
+        let scale = rng.span(0.76, 2.05)
         let first = batch.verts.len().to_u32()
         for leaf in bush.verts {
-            let p = root.add(scene.v3(leaf.x, leaf.y - 0.18, leaf.z).mul(scale))
+            let p = root.add(scene.v3(leaf.x, leaf.y - 0.28, leaf.z).mul(scale))
             batch.verts.push(scene.Point { x: p.x, y: p.y, z: p.z, ..leaf })
         }
         for j in bush.idx { batch.idx.push(first + j) }
     }
-    if roots.len() > 0 { emit(mut out, batch, scene.Mat.id(), 7, true, scene.v3(0.095, 0.205, 0.046)) }
+    if roots.len() > 0 { emit(mut out, batch, scene.Mat.id(), 7, true, scene.v3(0.082, 0.196, 0.034)) }
 }
