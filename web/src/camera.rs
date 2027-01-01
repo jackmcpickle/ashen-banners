@@ -25,7 +25,9 @@ pub(super) fn in_view(vp: glam::Mat4, centre: Vec3, radius: f32) -> bool {
         .all(|plane| plane.dot(centre.extend(1.)) >= -radius * plane.truncate().length())
 }
 
+pub(super) const BEASTS: [&str; 5] = ["wolf", "bandit", "clay", "sleeper", "serpent"];
 pub(super) struct Camera {
+    pub(super) jungle: Option<usize>,
     x: f32,
     z: f32,
     pub(super) fov: f32,
@@ -44,6 +46,7 @@ const PILLARS: [f32; 6] = [-10.45, -6.62, -2.45, 2.45, 6.62, 10.45];
 impl Default for Camera {
     fn default() -> Self {
         Self {
+            jungle: None,
             x: -4.62,
             z: -0.12,
             fov: 1.03,
@@ -102,16 +105,61 @@ impl Camera {
         self.yaw = to.x.atan2(-to.z);
         self.pitch = to.y.atan2(to.x.hypot(to.z));
     }
+    /// The beasts face down the bridge. Follow the moving skull for portraits.
+    pub(super) fn study(&mut self, id: usize, face: Option<Vec3>, seconds: f32) {
+        let (mut height, mut gap, portrait) = [
+            (0.65, 1.7, 1.24),
+            (1.02, 2.85, 1.08),
+            (1.38, 3.9, 2.0),
+            (2.72, 7.4, 3.24),
+            (1.94, 5.8, 3.85),
+        ][id];
+        // Leave space in front of the wolf for the last step of the bite.
+        let mut aim = if id == 0 { -0.36 } else { 0. };
+        if id == 4 {
+            // Leave space for the crest at full height and the head at the end of the dive.
+            use crate::spells::smooth;
+            let slam = smooth(0.72, 1.58, seconds) * (1. - smooth(2.48, 3.44, seconds));
+            let land = smooth(1.80, 2.23, seconds);
+            gap += slam * (2.5 - 1.4 * land);
+            height += slam * (1.20 - 1.95 * land);
+            aim = -1.95 * slam * land;
+        }
+        let target = face.unwrap_or(Vec3::new(aim, 1.065 + height, 0.));
+        let distance = if face.is_some() { portrait } else { gap };
+        self.x = target.x - distance;
+        // Show the profile of a long muzzle and leave the wolf's tail in view.
+        let side = match (id, face.is_some()) {
+            (0, false) => 1.12,
+            (0 | 4, true) => 0.82,
+            (_, true) => 0.30,
+            _ => 0.42,
+        };
+        self.z = (target.z + distance * side).clamp(-2.65, 2.65);
+        self.fov = if face.is_some() { 0.54 } else { 1.04 };
+        self.height = 1.57;
+        if face.is_some() {
+            self.height += target.y - self.eye_height();
+        } else if id == 0 {
+            self.height = 1.02;
+        }
+        let to = target - Vec3::new(self.x, self.eye_height(), self.z);
+        self.yaw = to.x.atan2(-to.z);
+        self.pitch = to.y.atan2(to.x.hypot(to.z));
+    }
     /// Whether a key is walking or turning the visitor.
     pub(super) fn moving(&self) -> bool {
         self.keys.iter().any(|k| {
-            k.starts_with("Arrow") || matches!(k.as_str(), "KeyW" | "KeyA" | "KeyS" | "KeyD")
+            k.starts_with("Arrow")
+                || matches!(k.as_str(), "KeyC" | "KeyW" | "KeyA" | "KeyS" | "KeyD")
         })
     }
     fn eye_height(&self) -> f32 {
         self.height + 0.045 + 0.51 * (1. + (self.x * std::f32::consts::PI / 10.6).cos())
     }
     pub(super) fn focus(&mut self, i: usize) {
+        self.jungle = None;
+        self.height = 1.57;
         self.fov = 1.03;
         if i == 7 {
             self.x = 0.;
@@ -149,10 +197,15 @@ impl Camera {
             * dt
             * (2.1 + key("ShiftLeft") * 1.8);
         let mut pos = Vec3::new(self.x, 0., self.z) + delta;
-        for x in [-5., 0., 5.] {
-            for z in [-1.54, 1.54] {
-                let d = pos - Vec3::new(x, 0., z);
-                pos += d.normalize_or_zero() * (0.64 - d.length()).max(0.);
+        if let Some(id) = self.jungle {
+            let radius = [0.86, 0.67, 0.95, 1.45, 1.85][id];
+            pos += pos.normalize_or_zero() * (radius - pos.length()).max(0.);
+        } else {
+            for x in [-5., 0., 5.] {
+                for z in [-1.54, 1.54] {
+                    let d = pos - Vec3::new(x, 0., z);
+                    pos += d.normalize_or_zero() * (0.64 - d.length()).max(0.);
+                }
             }
         }
         // The pillars stand proud of the rail.
@@ -166,6 +219,7 @@ impl Camera {
         self.z = pos.z.clamp(-2.87, 2.87);
         self.phase += delta.length() * 5.;
         self.height += (1.57 - key("KeyC") * 0.58 - self.height) * (1. - (-dt * 9.).exp());
+
         let y = self.eye_height() + self.phase.sin() * 0.013;
         (
             Vec3::new(self.x, y, self.z),
@@ -231,6 +285,28 @@ mod tests {
             cam.focus(hero);
             assert_eq!(cam.fov, wide);
             assert_eq!(cam.hero, hero);
+        }
+    }
+
+    #[test]
+    fn jungle_portraits_follow_the_skull_and_release_back_to_walking_height() {
+        let mut cam = Camera::default();
+        for id in 0..BEASTS.len() {
+            cam.jungle = Some(id);
+            cam.study(id, None, 2.1);
+            let (eye, look) = cam.step(0.);
+            assert!(eye.x < 0. && look.x > 0.6);
+            let wide = cam.fov;
+            for x in [-0.5, -1.] {
+                let skull = Vec3::new(x, 1.9 + id as f32, 0.);
+                cam.study(id, Some(skull), 0.);
+                let (eye, look) = cam.step(0.);
+                assert!((skull - eye).normalize().dot(look) > 0.999);
+                assert!(cam.fov < wide);
+            }
+            cam.focus(2);
+            assert!(cam.jungle.is_none());
+            assert!((cam.step(0.).0.y - 2.635).abs() < 0.001);
         }
     }
 

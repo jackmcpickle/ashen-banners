@@ -15,15 +15,40 @@ fn scalar(data: &[u8], offset: usize) -> f32 {
     f32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
 }
 
+fn check_indices(data: &mut &[u8], vertices: usize, count: usize) {
+    for _ in 0..count {
+        let i = if vertices <= u16::MAX as usize {
+            u16::from_le_bytes(data.split_off(..2).unwrap().try_into().unwrap()) as usize
+        } else {
+            word(data)
+        };
+        assert!(i < vertices);
+    }
+}
+
+fn check_maps(data: &mut &[u8], pairs: usize) {
+    for _ in 0..pairs {
+        for block in [8, 16] {
+            let side = word(data);
+            let bytes = word(data);
+            assert!(side.is_power_of_two());
+            assert_eq!(bytes, side.div_ceil(4).pow(2) * block);
+            *data = &data[bytes..];
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires build/ford.bin"]
-fn exported_champions_fit_the_view_bounds_throughout_the_drill() {
+fn exported_champions_and_creatures_fit_their_views() {
     let banks = std::fs::read("../build/bank.r8").unwrap();
     assert_eq!(banks.len(), 640 * 640);
     assert!(banks.contains(&0) && banks.contains(&255));
     let file = std::fs::read("../build/ford.bin").unwrap();
     let mut data = &file[..];
     let motions: [Motion; 6] = std::array::from_fn(|_| Motion::read(&mut data));
+    let beasts: [Motion; crate::camera::BEASTS.len()] =
+        std::array::from_fn(|_| Motion::read(&mut data));
     let mut spells = Spells::default();
     for (id, motion) in motions.iter().enumerate() {
         let anchors = std::array::from_fn::<_, 4, _>(|_| {
@@ -72,14 +97,8 @@ fn exported_champions_fit_the_view_bounds_throughout_the_drill() {
                 assert_eq!(count % indices, 0);
             } else {
                 assert_eq!(indices % 3, 0);
-                for _ in 0..indices {
-                    assert!(word(&mut data) < count);
-                }
-                for _ in 0..if id == 5 { 8 } else { 2 } {
-                    let _side = word(&mut data);
-                    let bytes = word(&mut data);
-                    data = &data[bytes..];
-                }
+                check_indices(&mut data, count, indices);
+                check_maps(&mut data, if id == 5 { 4 } else { 1 });
             }
             for v in vertices.chunks_exact(64) {
                 assert_eq!(v[60..].iter().map(|&b| b as u32).sum::<u32>(), 255);
@@ -123,6 +142,49 @@ fn exported_champions_fit_the_view_bounds_throughout_the_drill() {
         println!("champion {id}, {total} vertices and hair lengths, body and hair reach {reach:?}");
         assert!(reach[0] <= BODY_RADIUS[id] && reach[1] <= HAIR_RADIUS[id]);
     }
+    for (id, motion) in beasts.iter().enumerate() {
+        assert_eq!(word(&mut data), 16 + id);
+        assert!((motion.duration() - motions[0].duration()).abs() < 0.001);
+        let count = word(&mut data);
+        let indices = word(&mut data);
+        assert!(count > 0 && indices > 0 && indices.is_multiple_of(3));
+        let verts = data.split_off(..count * 32).unwrap();
+        let rest = motion.jungle_pose(0.);
+        let end = motion.jungle_pose(motion.duration() - 0.001);
+        assert!(rest.iter().zip(end).all(|(a, b)| (a - b).abs() < 1e-4));
+        let mut bottom = f32::INFINITY;
+        let mut top = f32::NEG_INFINITY;
+        for v in verts.chunks_exact(32) {
+            // Signed normal, occlusion and the two unsigned texture coordinates.
+            let normal = Vec3::from_array(std::array::from_fn(|i| v[12 + i] as i8 as f32 / 127.));
+            assert!(
+                (normal.length() - 1.).abs() < 0.02,
+                "creature {id}: {normal:?}"
+            );
+            assert!(v[15] <= 127);
+            assert!(v[24..28].iter().all(|&bone| bone < 60));
+            assert_eq!(v[28..].iter().map(|&b| b as u32).sum::<u32>(), 255);
+            assert!((0..12).step_by(4).all(|i| scalar(v, i).is_finite()));
+            let p = Vec3::new(scalar(v, 0), scalar(v, 4), scalar(v, 8));
+            let mut y = 0.;
+            for i in 0..4 {
+                let bone = Mat4::from_cols_slice(&rest[v[24 + i] as usize * 16..]);
+                y += bone.transform_point3(p).y * (v[28 + i] as f32 / 255.);
+            }
+            bottom = bottom.min(y);
+            top = top.max(y);
+        }
+        // The deck is at 1.065 m. Boss emergence must have finished by frame zero.
+        println!("creature {id} spans {bottom} to {top}");
+        assert!((0.75..1.3).contains(&bottom) && top > [2., 2.5, 3., 5., 4.][id]);
+        for frame in 0..360 {
+            let pose = motion.jungle_pose(frame as f32 / 60.);
+            assert!(pose.iter().all(|v| v.is_finite()));
+        }
+        assert_ne!(motion.sample(0.), motion.sample(1.65));
+        check_indices(&mut data, count, indices);
+        check_maps(&mut data, 1);
+    }
     let mut triangles = [0usize; 4];
     while !data.is_empty() {
         let material = word(&mut data);
@@ -139,9 +201,7 @@ fn exported_champions_fit_the_view_bounds_throughout_the_drill() {
                 "material {material}, normal {normal:?}"
             );
         }
-        for _ in 0..count {
-            assert!(word(&mut data) < vertices);
-        }
+        check_indices(&mut data, vertices, count);
     }
     assert!(triangles.iter().all(|n| *n > 0));
     println!("terrain triangles by material {triangles:?}");

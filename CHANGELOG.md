@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.15.0](https://github.com/jackmcpickle/ashen-banners/compare/e9144b966e11db3a756922aacffac849edcf5cc1..v0.15.0) - 2027-01-01
+#### Features
+- refine all five jungle creatures and add the first-person bestiary (#19) - ([e9144b9](https://github.com/jackmcpickle/ashen-banners/commit/e9144b966e11db3a756922aacffac849edcf5cc1)) - Jack McNicol
+
+- - -
+
 ## [v0.14.0](https://github.com/jackmcpickle/ashen-banners/compare/3db04c7c894113c14ddfa6a1dc11be218cd39aa7..v0.14.0) - 2027-01-01
 #### Features
 - let an AI model coach a champion by script (#17) - ([853842d](https://github.com/jackmcpickle/ashen-banners/commit/853842d893a3a968c543eb211cd2cc80028cd414)) - Jack McNicol, Claude Opus 5.6

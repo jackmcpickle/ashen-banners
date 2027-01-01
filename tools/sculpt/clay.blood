@@ -37,6 +37,7 @@ priv fn clay_crack(p: scene.V3) -> f32 {
 
 fn clay_trunk() -> Raw {
     let rifts = clay_rifts()
+    let cloud = polyline(scroll(v(0.006, 0.062, 0.0), 0.040, 0.008, 2.8, -1.12, 0.009, 0.004, 0.005))
     let m = solid(Room { lo: v(-0.40, 0.93, -0.52), hi: v(0.42, 1.74, 0.52), cell: 0.0065, slack: 3.4 }, { p =>
         let q = half(p)
         let d = egg(q.sub(v(0.0, 1.400, 0.0)), v(0.265, 0.270, 0.385))
@@ -56,13 +57,20 @@ fn clay_trunk() -> Raw {
         let (k, row) = beast_band(1.62 - s.p.y, 0.118)
         let a = std.f32.atan2(s.p.z, s.p.x)
         let (_, side) = every(a * 0.30 + 0.065 * (row - 2.0 * std.f32.floor(row * 0.5)), 0.130)
-        if s.p.y < 1.57 && (k > 0.72 || ab(side) > 0.055) { return clay_bronze(s) }
+        let down = 1.62 - s.p.y - row * 0.118
+        if s.p.y < 1.57 {
+            if ab(side) > 0.049 && down < 0.054 { return clay_gilt(s) }
+            if cloud.oval(v(side, down, 0.0)) < 0.002 { return clay_gilt(s) }
+            if k > 0.70 || ab(side) > 0.052 || noise(s.p.mul(8.0)) > 0.43 { return clay_bronze(s) }
+        }
         clay_fired(s, 0.0)
     })
     m.weigh({ s => trunk_skin(s.p) })
     move m
 }
 fn clay_skirt() -> Raw {
+    let wave = polyline(scroll(v(0.006, 0.785, 0.0), 0.070, 0.009, 2.1, -1.16, 0.013, 0.006, 0.010))
+    let clasp_line = polyline(scroll(v(0.036, 1.070, 0.0), 0.036, 0.005, 2.95, -1.14, 0.008, 0.004, 0.009))
     let m = solid(Room { lo: v(-0.50, 0.58, -0.60), hi: v(0.50, 1.19, 0.60), cell: 0.0070, slack: 2.6 }, { p =>
         let t = 1.090 - p.y
         let (rx, rz) = (0.235 + 0.26 * t, 0.290 + 0.27 * t)
@@ -73,17 +81,22 @@ fn clay_skirt() -> Raw {
         let (_, side) = every(a * 0.36, 0.1885)
         let d = hi(hi(base, 0.0 - base - 0.045), hi(t - 0.420 + 0.018 * std.f32.sin(a * 6.0), 0.0 - t))
         // A belt like a rope, and gaps between the flaps.
-        d = hi(d, (0.010 - ab(ab(side) - 0.094)) * step(0.05, 0.09, t))
+        d = hi(d, lo(0.009 - ab(ab(side) - 0.094), t - 0.065))
         d = join(d, rim(ab(r - 1.10) * rx - 0.035, ab(t - 0.020) - 0.036, 0.02))
-        // A round bronze clasp with a square hole in its centre.
-        let clasp = v(t - 0.020, p.x - 0.297, p.z)
-        d = join(d, ring(clasp, 0.071, 0.017))
-        join(d, cut(drum(clasp, 0.070, 0.015, 0.006), block(clasp, v(0.025, 0.042, 0.025), 0.002)))
+        // Octagonal bronze clasp with a pair of cloud scrolls.
+        let edge = hi(hi(ab(t - 0.020) - 0.062, ab(p.z) - 0.110), (ab(t - 0.020) + ab(p.z) - 0.147) * 0.707)
+        d = join(d, rim(edge, ab(p.x - 0.297) - 0.029, 0.006))
+        d = join(d, rim(ab(edge + 0.010) - 0.008, ab(p.x - 0.326) - 0.008, 0.004))
+        join(d, clasp_line.oval(v(ab(p.z), p.y, p.x - 0.326)))
     })
     m.paint({ s =>
-        if s.p.x > 0.280 && ab(s.p.z) < 0.090 || s.p.y > 1.015 { return clay_bronze(s) }
+        if s.p.y > 1.005 {
+            if s.p.x > 0.328 || ab(s.p.y - 1.070) > 0.042 { return clay_gilt(s) }
+            return clay_bronze(s)
+        }
         let (_, side) = every(std.f32.atan2(s.p.z, s.p.x) * 0.36, 0.1885)
-        if ab(side) > 0.066 { return clay_bronze(s) }
+        if ab(side) > 0.073 || wave.oval(v(side, s.p.y, 0.0)) < 0.002 { return clay_gilt(s) }
+        if s.p.y < 0.850 || ab(side) > 0.053 { return clay_bronze(s) }
         clay_fired(s, 0.0)
     })
     m.weigh({ s => beast_skirt_skin(s.p, 1.00, 0.66, 0.70) })
@@ -97,9 +110,10 @@ fn clay_arm(broken: bool) -> Raw {
         let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
         let d = seg(q, v(0.0, 0.0, 0.0), v(0.0, 0.0 - b.upper_arm, 0.0), 0.125, 0.108)
         d = blend(d, seg(q, v(0.0, 0.0 - b.upper_arm, 0.0), v(0.0, 0.0 - long, 0.0), 0.118, 0.110), 0.04)
-        // A great cuff on the forearm, in three rings.
-        let (k, _) = beast_band(t - 0.390, 0.085)
-        d = join(d, rim(r - 0.142 - 0.10 * (t - 0.39) - 0.014 * k, ab(t - 0.515) - 0.125, 0.012))
+        // A great cuff at the elbow and a smaller one at the wrist.
+        d = join(d, rim(r - 0.170 - 0.14 * (t - 0.39), ab(t - 0.433) - 0.091, 0.016))
+        d = join(d, rim(r - 0.136, ab(t - 0.597) - 0.066, 0.010))
+        d = join(d, rim(r - 0.148, ab(t - 0.647) - 0.016, 0.006))
         // Fists like boulders.
         let f = q.add(v(0.0, long + 0.110, 0.010))
         let fist = block(f, v(0.114, 0.092, 0.094), 0.048)
@@ -114,7 +128,8 @@ fn clay_arm(broken: bool) -> Raw {
     })
     m.paint({ s =>
         let t = 0.0 - s.p.y
-        if t > 0.39 && t < 0.64 && beast_band(t - 0.390, 0.085).0 > 0.48 { return clay_bronze(s) }
+        if ab(t - 0.647) < 0.018 || ab(t - 0.518) < 0.009 { return clay_gilt(s) }
+        if t > 0.479 && t < 0.664 { return clay_bronze(s) }
         clay_fired(s, 1.50)
     })
     m.place(b.place(scene.B_ARM_R + 1))
@@ -124,17 +139,25 @@ fn clay_arm(broken: bool) -> Raw {
 /// The shoulder guard. On the left, half of it has gone, and what is inside shows.
 fn clay_shoulder(broken: bool) -> Raw {
     let b = scene.beast_build(scene.BEAST_CLAY)
+    let wave = polyline(scroll(v(0.010, 0.060, 0.0), 0.106, 0.018, 2.85, 1.13, 0.020, 0.009, 0.012))
     let m = solid(Room { lo: v(-0.28, -0.26, -0.14), hi: v(0.28, 0.28, 0.32), cell: 0.0065, slack: 2.2 }, { q =>
         let e = egg(q.sub(v(0.0, 0.010, 0.030)), v(0.215, 0.235, 0.185))
         let (k, _) = beast_band(0.200 - q.y, 0.125)
         let d = hi(hi(e - 0.024 * k, 0.0 - e - 0.050), hi(-0.190 - q.y, 0.0 - q.z - 0.040))
+        d = join(d, hi(wave.oval(v(q.y, q.z, e - 0.024 * k)), 0.085 - ab(q.x)))
         if broken {
-            let (_, id) = cells(q.mul(7.0))
-            d = hi(d, 0.055 * id - 0.045 - (q.y + 0.02 + 0.6 * q.x))
+            let chip = 0.075 * (rough(q.mul(9.0), 3) - 0.5)
+            d = hi(d, 0.074 + chip - q.y + 0.14 * q.x)
         }
         d
     })
-    m.paint({ s => clay_fired(s, 1.50) })
+    m.paint({ s =>
+        let q = s.p
+        if broken && q.y < 0.104 { return clay_fired(s, 1.50) }
+        if q.y < -0.16 || q.z < -0.019 || wave.oval(v(q.y, q.z, 0.0)) < 0.002 { return clay_gilt(s) }
+        clay_bronze(s)
+    })
+    m.care = 1.25
     m.place(b.place(scene.B_PAD_R))
     m.bind(scene.B_PAD_R)
     move m
@@ -145,11 +168,11 @@ fn clay_leg() -> Raw {
     let m = solid(Room { lo: v(-0.24, -0.02, -0.04), hi: v(0.34, 1.16, 0.56), cell: 0.0066, slack: 2.0 }, { p =>
         let q = into(at, p)
         let t = 0.0 - q.y
-        let d = seg(q, v(0.0, 0.0, 0.0), v(0.0, 0.0 - b.thigh, 0.0), 0.150, 0.130)
+        let d = seg(q, v(0.0, 0.0, 0.0), v(0.0, 0.0 - b.thigh, 0.0), 0.150, 0.150)
         d = blend(d, seg(q, v(0.0, 0.0 - b.thigh, 0.0), v(0.0, -0.86, 0.0), 0.128, 0.120), 0.03)
-        // Bandaged shins, thick as pillars.
-        let (k, _) = beast_band(t, 0.062)
-        d -= 0.010 * k * step(0.46, 0.50, t)
+        let r = std.f32.sqrt(q.x * q.x + q.z * q.z)
+        d = join(d, rim(r - 0.159, ab(t - 0.513) - 0.025, 0.009))
+        d = join(d, rim(r - 0.142, ab(t - 0.766) - 0.050, 0.011))
         let f = p.sub(v(0.0, 0.0, b.foot_out))
         d = blend(d, block(f.sub(v(0.042, 0.076, 0.0)), v(0.183, 0.079, 0.115), 0.060), 0.03)
         d = blend(d, egg(f.sub(v(0.157, 0.082, 0.0)), v(0.125, 0.070, 0.117)), 0.020)
@@ -157,54 +180,74 @@ fn clay_leg() -> Raw {
         hi(d, 0.0 - p.y)
     })
     m.paint({ s =>
-        if s.p.y < 0.054 || s.p.y > 0.160 && s.p.y < 0.215 { return clay_bronze(s) }
+        let t = 0.0 - into(at, s.p).y
+        if ab(t - 0.513) < 0.028 || ab(ab(t - 0.766) - 0.042) < 0.013 { return clay_gilt(s) }
+        if s.p.y < 0.054 || ab(t - 0.766) < 0.051 { return clay_bronze(s) }
         clay_fired(s, 0.0)
     })
     m.weigh({ s => beast_leg_skin(b, s.p) })
     move m
 }
-/// A stern moulded face under a cap of hair with its knot worn to one side, as the buried armies wear it.
+/// The guardian's carved moustache, swept past each cheek to a point.
+priv fn clay_whisker() -> Curve {
+    curve([
+        Knot { p: v(0.100, -0.044, 0.002), r: 0.008, q: 0.009 }
+        Knot { p: v(0.109, -0.050, 0.024), r: 0.010, q: 0.011 }
+        Knot { p: v(0.107, -0.073, 0.055), r: 0.011, q: 0.010 }
+        Knot { p: v(0.102, -0.074, 0.086), r: 0.008, q: 0.008 }
+        Knot { p: v(0.098, -0.057, 0.105), r: 0.002, q: 0.002 }
+    ], 5)
+}
+/// A stern face with a three-part beard, combed hair and a bronze pin through its topknot.
 fn clay_head() -> Raw {
+    let whisker = clay_whisker()
     let k = Face { skin: v(0.3, 0.15, 0.08), lips: v(0.3, 0.15, 0.08), iris: v(0.0, 0.0, 0.0), hair: v(0.2, 0.1, 0.05), scowl: 0.010 }
     let size: f32 = 1.66
-    let m = solid(Room { lo: v(-0.170, -0.190, -0.150), hi: v(0.150, 0.260, 0.150), cell: 0.0032, slack: 2.0 }, { p =>
+    let m = solid(Room { lo: v(-0.170, -0.205, -0.150), hi: v(0.150, 0.260, 0.150), cell: 0.0025, slack: 2.2 }, { p =>
         let q = half(p)
         let d = hi(skull(p, k) - 0.004, -0.140 - p.y)
         // Hair combed back from a hard line.
-        let line = 0.061 - p.y - 0.75 * hi(0.030 - p.x, 0.0)
+        let line = 0.050 + 0.020 * step(0.0, 0.050, q.z) - p.y - 0.75 * hi(0.048 - p.x, 0.0)
         let cap = rim(egg(p.sub(v(-0.012, 0.038, 0.0)), v(0.112, 0.112, 0.090)) - 0.0018 * std.f32.sin(p.z * 260.0), line, 0.007)
         d = join(d, cap)
-        let bun = p.sub(v(-0.030, 0.175, 0.038))
-        d = join(d, join(egg(bun, v(0.068, 0.045, 0.049)), ring(bun.add(v(0.0, 0.028, 0.0)), 0.042, 0.012)))
-        d = join(d, seg(p, v(-0.030, 0.163, -0.072), v(-0.030, 0.163, 0.120), 0.008, 0.012))
-        d = join(d, seg(q, v(0.097, 0.013, 0.007), v(0.066, 0.032, 0.067), 0.010, 0.004))
+        let bun = p.sub(v(-0.010, 0.181, 0.0))
+        let twist = std.f32.sin(bun.z * 195.0 + bun.y * 40.0)
+        d = join(d, join(egg(bun, v(0.060, 0.049, 0.069)) - 0.002 * twist, ring(bun.add(v(0.0, 0.041, 0.0)), 0.042, 0.009)))
+        d = join(d, seg(q, v(-0.010, 0.166, 0.0), v(-0.010, 0.166, 0.125), 0.008, 0.009))
+        d = join(d, seg(q, v(0.097, 0.012, 0.009), v(0.068, 0.036, 0.065), 0.012, 0.007))
         d = carve(d, egg(q.sub(v(0.088, 0.0, 0.032)), v(0.015, 0.009, 0.020)), 0.002)
-        // Moustache and a beard like a wedge.
-        d = join(d, seg(q, v(0.104, -0.050, 0.004), v(0.074, -0.079, 0.056), 0.011, 0.005))
-        d = blend(d, seg(q, v(0.071, -0.100, 0.022), v(0.095, -0.162, 0.008), 0.027, 0.009), 0.008)
-        d
+        // Taper the beard toward the mouth. Two channels separate the longer central lock.
+        let hairs = block(v(q.x - 0.069 + 0.21 * (q.y + 0.065) + 0.28 * q.z, q.y + 0.108, q.z), v(0.028, 0.043 + 0.031 * step(0.034, 0.026, q.z), 0.059), 0.009)
+        d = blend(d, hairs + 0.002 * std.f32.sin(q.z * 340.0), 0.007)
+        d = join(d, seg(q, v(-0.016, 0.022, 0.059), v(-0.035, -0.162, 0.091), 0.023, 0.032))
+        join(d, whisker.oval(q))
     })
     m.paint({ s =>
         let p = half(s.p)
-        if p.y > 0.143 && p.y < 0.166 { return clay_bronze(s) }
-        let beard = p.y < -0.079 + 0.3 * p.z || ab(p.y + 0.049 + 0.52 * p.z) < 0.009
-        if p.y > 0.058 - 0.75 * hi(0.030 - p.x, 0.0) || p.x > 0.054 && (beard || ab(p.y - 0.38 * p.z) < 0.016) {
-            return Paint { col: v(0.026, 0.012, 0.009).mul(0.6 + noise(p.mul(90.0)) + s.edge), mat: scene.PLAIN, gloss: 0.20 }
-        }
-        clay_fired(s, 1.80)
+        if ab(p.y - 0.144) < 0.008 || p.z > 0.058 && ab(p.y - 0.166) < 0.010 { return clay_gilt(s) }
+        let socket = egg(p.sub(v(0.088, 0.0, 0.032)), v(0.015, 0.009, 0.020))
+        let hair = p.y > 0.052 || p.y < -0.068 || whisker.oval(p) < 0.002 || ab(p.y - 0.38 * p.z) < 0.011 && p.x > 0.060
+        let clay = v(0.173, 0.047, 0.021).mul(0.75 + 0.60 * noise(p.mul(120.0)) + s.edge - 0.72 * s.dent)
+        let comb = if hair { 0.57 + 0.15 * std.f32.sin(p.z * 340.0) } else { 1.0 }
+        Paint { col: clay.mul(comb * step(-0.002, 0.008, socket)), mat: scene.PLAIN, gloss: 0.17 }
     })
     m.place(scene.Mat.at(v(0.070, 1.800, 0.0)).scale(size, size, size))
     m.bind(scene.B_HEAD)
-    m.care = 2.1
+    m.care = 2.9
     m.fine = 2.3
     m.afar = 1.3
     move m
 }
+/// Polished trim where the raised ornament catches the light.
+priv fn clay_gilt(s: Spot) -> Paint {
+    let c = v(0.190, 0.091, 0.032).mul(0.59 + 0.48 * noise(s.p.mul(49.0)) + s.edge - 0.40 * s.dent)
+    Paint { col: c, mat: scene.METAL, gloss: 0.36 }
+}
 /// Remnants of bronze edging, polished along the lip and green in recesses.
 priv fn clay_bronze(s: Spot) -> Paint {
-    let patina = step(0.36, 0.68, rough(s.p.mul(13.0), 3) + 0.4 * s.dent - 0.35 * s.edge)
-    let c = v(0.156, 0.074, 0.012).mix(v(0.011, 0.053, 0.042), patina)
-    Paint { col: c.mul(0.60 + s.edge + 0.40 * noise(s.p.mul(50.0))), mat: scene.METAL, gloss: 0.52 - 0.28 * patina }
+    let patina = step(0.26, 0.64, rough(s.p.mul(13.0), 3) + 0.4 * s.dent - 0.35 * s.edge)
+    let c = v(0.090, 0.032, 0.012).mix(v(0.017, 0.048, 0.039), patina)
+    Paint { col: c.mul(0.50 + s.edge + 0.66 * noise(s.p.mul(50.0))), mat: scene.PLAIN, gloss: 0.30 - 0.17 * patina }
 }
 /// Fired clay: orange-brown, blackened in its depths, with scraps of the white ground and the paint it once wore,
 /// and moss where rain stands. `high` is how far above the ground the part's own frame is.
@@ -212,7 +255,7 @@ priv fn clay_fired(s: Spot, high: f32) -> Paint {
     let kiln = rough(s.p.mul(5.0), 3)
     let c = v(0.195, 0.065, 0.030).mix(v(0.098, 0.032, 0.017), step(0.38, 0.66, kiln))
     let slip = step(0.63, 0.70, rough(s.p.mul(7.5).add(v(9.0, 3.0, 1.0)), 3)) * step(0.5, 0.2, s.dent)
-    c = c.mix(v(0.300, 0.230, 0.160), slip * 0.75)
+    c = c.mix(v(0.220, 0.110, 0.055), slip * 0.65)
     c = c.mul((1.10 + 0.45 * noise(s.p.mul(70.0))) * (1.0 - 0.80 * s.dent) * (1.0 - 0.88 * clay_crack(s.p)) + 0.9 * s.edge)
     // Earth climbs from his feet and runs down in streaks; dust has dulled the rest.
     let streak = noise(v(s.p.x * 34.0, s.p.y * 5.0, s.p.z * 34.0))
@@ -221,9 +264,9 @@ priv fn clay_fired(s: Spot, high: f32) -> Paint {
     let up = s.n.y + 1.1 * s.dent + 0.35 * step(1.30, 1.60, s.p.y + high)
     let moss = step(0.55, 0.68, rough(s.p.mul(6.0).add(v(2.0, 7.0, 4.0)), 3) + 0.16 * up) * step(0.0, 0.55, up)
     let green = v(0.030, 0.034, 0.012).mix(v(0.056, 0.054, 0.020), noise(s.p.mul(16.0))).mul(0.55 + 0.9 * noise(s.p.mul(75.0)))
-    Paint { col: c.mix(green, moss * 0.85), mat: scene.PLAIN, gloss: 0.10 * (1.0 - moss) }
+    Paint { col: c.mix(green, moss * 0.36), mat: scene.PLAIN, gloss: 0.10 * (1.0 - moss) }
 }
-/// Where he is broken right through: from the ruined shoulder down across the chest, with branches.
+/// A branching fissure across the intact side of his chest, with another at his back.
 priv fn clay_rifts() -> Vec<Curve> {
     let lines: Vec<Vec<(f32, f32, f32)>> = [
         [(-1.05, 1.560, 0.010), (-0.78, 1.480, 0.018), (-0.50, 1.440, 0.013), (-0.28, 1.350, 0.019), (0.04, 1.310, 0.012), (0.22, 1.215, 0.004)]
@@ -243,39 +286,49 @@ priv fn clay_rifts() -> Vec<Curve> {
                 let d = blend(egg(p.sub(v(0.0, 1.400, 0.0)), v(0.265, 0.270, 0.385)), block(p.sub(v(0.010, 1.330, 0.0)), v(0.215, 0.230, 0.290), 0.12), 0.08)
                 far -= d * 0.7
             }
-            knots.push(Knot { p: v(c * (far + 0.006), y, s * (far + 0.006)), r, q: 0.016, up: v(c, 0.0, s) })
+            knots.push(Knot { p: v(c * (far + 0.006), y, -s * (far + 0.006)), r: r * 0.72, q: 0.016, up: v(c, 0.0, -s) })
         }
         out.push(curve(knots, 6))
     }
     move out
 }
-/// The light in those cracks, in the broken shoulder, and behind the eyes. It is dyed, so that the game can make it
-/// brighter and darker.
+/// Light behind the eyes and cracks, and the porous clay exposed by the missing shoulder plate.
 fn clay_embers(k: u64) -> Raw {
     let rifts = clay_rifts()
     let b = scene.beast_build(scene.BEAST_CLAY)
     let left = b.place(scene.B_PAD_L)
     let m = if k == 0 {
-        solid(Room { lo: v(-0.42, 1.08, -0.46), hi: v(0.42, 1.66, 0.30), cell: 0.0046, slack: 2.0 }, { p =>
+        solid(Room { lo: v(-0.42, 1.08, -0.30), hi: v(0.42, 1.66, 0.46), cell: 0.0040, slack: 2.0 }, { p =>
             let d: f32 = 9.0
             for c in rifts { d = join(d, c.oval(p)) }
             d
         })
     } else if k == 1 {
-        solid(Room { lo: v(-0.16, -0.16, -0.26), hi: v(0.16, 0.20, 0.06), cell: 0.0080, slack: 1.6 }, { p => egg(p.sub(v(-0.02, 0.020, -0.100)), v(0.120, 0.120, 0.105)) + 0.014 * std.f32.sin(p.x * 60.0) * std.f32.sin(p.y * 50.0) })
+        solid(Room { lo: v(-0.23, -0.21, -0.27), hi: v(0.23, 0.21, 0.09), cell: 0.0068, slack: 2.7 }, { p =>
+            let d = egg(p.sub(v(0.0, 0.010, -0.085)), v(0.185, 0.167, 0.128))
+            let break_ = -0.081 - p.y + 0.067 * (rough(p.mul(17.0), 3) - 0.5) + 0.30 * p.z
+            hi(d, break_) + 0.034 * (noise(p.mul(34.0)) - 0.5)
+        })
     } else {
-        solid(Room { lo: v(0.065, -0.012, -0.052), hi: v(0.100, 0.018, 0.052), cell: 0.0019, slack: 1.6 }, { p => egg(half(p).sub(v(0.0800, 0.0010, 0.0310)), v(0.0090, 0.0060, 0.0160)) })
+        solid(Room { lo: v(0.065, -0.012, -0.052), hi: v(0.100, 0.018, 0.052), cell: 0.0019, slack: 1.6 }, { p => egg(half(p).sub(v(0.0820, 0.0010, 0.0310)), v(0.0090, 0.0060, 0.0160)) })
     }
-    m.paint({ _ => Paint { col: v(1.0, 1.0, 1.0), mat: scene.PLAIN, gloss: 0.1, glow: 1.0, dye: 1.0 } })
+    m.paint({ s =>
+        if k == 1 {
+            let dark = 1.0 - 0.8 * step(0.58, 0.77, noise(s.p.mul(51.0)))
+            return Paint { col: v(0.180, 0.048, 0.019).mul(dark * (1.0 - 0.9 * s.dent + s.edge)), mat: scene.PLAIN, gloss: 0.1 }
+        }
+        Paint { col: v(1.0, 0.62, 0.20), mat: scene.PLAIN, gloss: 0.1, glow: 1.0, dye: 1.0 }
+    })
     if k == 0 { m.weigh({ s => trunk_skin(s.p) }) } else if k == 1 {
         m.place(left)
         m.bind(scene.B_PAD_L)
+        m.care = 1.45
     } else {
         m.place(scene.Mat.at(v(0.070, 1.800, 0.0)).scale(1.66, 1.66, 1.66))
         m.bind(scene.B_HEAD)
-        m.care = 2.0
+        m.care = 6.0
     }
-    m.fine = 0.4
+    m.fine = if k == 1 { 1.5 } else { 0.4 }
     m.afar = 1.4
     move m
 }

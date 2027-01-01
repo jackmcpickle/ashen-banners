@@ -14,20 +14,21 @@ uniform mat4 light,movingLight[6];
 uniform sampler2D paint,bumps,sunDepth,bounce,flux,face;
 uniform highp sampler2DShadow movingDepth;
 uniform highp int material;
+uniform bool bestiary;
 uniform float gi,time;
 out vec4 frag;
 // Where each head was sculpted, and its scale. tools/ford_hair.blood has the same table.
-const vec4 HEAD[10]=vec4[10](vec4(.024,1.772,0.,1.16),vec4(.018,1.768,0.,1.16),vec4(.085,1.822,0.,1.13),
-    vec4(.026,1.818,0.,1.13),vec4(.018,1.772,0.,1.13),vec4(.018,1.79,0.,1.06),vec4(1.),vec4(1.),vec4(1.),vec4(1.));
+const vec4 HEAD[7]=vec4[7](vec4(.024,1.772,0.,1.16),vec4(.018,1.768,0.,1.16),vec4(.085,1.822,0.,1.13),
+    vec4(.026,1.818,0.,1.13),vec4(.018,1.772,0.,1.13),vec4(.018,1.79,0.,1.06),vec4(.024,1.772,0.,1.20));
 // Lines of age, colour in the cheeks, how dry the skin is, and how strong the roots of the brows show.
-const vec4 FLESH[6]=vec4[6](vec4(.72,.34,1.,.93),vec4(0.,.60,.55,.62),vec4(.8,.55,1.1,.9),
-    vec4(.9,.17,1.05,.46),vec4(0.,.45,.5,.6),vec4(.22,.05,.8,.8));
+const vec4 FLESH[7]=vec4[7](vec4(.72,.34,1.,.93),vec4(0.,.60,.55,.62),vec4(.8,.55,1.1,.9),
+    vec4(.9,.17,1.05,.46),vec4(0.,.45,.5,.6),vec4(.22,.05,.8,.8),vec4(.86,.46,1.1,.94));
 // The brows, as in tools/sculpt/visage.blood: inner height, arch, climb and half width.
-const vec4 BROW[6]=vec4[6](vec4(.007,-.0006,.019,.0058),vec4(.0085,.0027,.014,.0029),vec4(.0088,0.,.0225,.0075),
-    vec4(.0066,-.0014,.022,.0036),vec4(.0102,.0022,.0124,.0032),vec4(.0072,.0008,.0152,.0032));
+const vec4 BROW[7]=vec4[7](vec4(.007,-.0006,.019,.0058),vec4(.0085,.0027,.014,.0029),vec4(.0088,0.,.0225,.0075),
+    vec4(.0066,-.0014,.022,.0036),vec4(.0102,.0022,.0124,.0032),vec4(.0072,.0008,.0152,.0032),vec4(.008,.001,.018,.005));
 // Nose base, half width and lip line in head space, from Visage.
-const vec3 PROFILE[6]=vec3[6](vec3(-.0405,.0184,-.059),vec3(-.0395,.0126,-.057),vec3(-.0284,.0214,-.0477),
-    vec3(-.046,.0148,-.0599),vec3(-.038,.0124,-.0554),vec3(-.042,.0146,-.062));
+const vec3 PROFILE[7]=vec3[7](vec3(-.0405,.0184,-.059),vec3(-.0395,.0126,-.057),vec3(-.0284,.0214,-.0477),
+    vec3(-.046,.0148,-.0599),vec3(-.038,.0124,-.0554),vec3(-.042,.0146,-.062),vec3(-.040,.018,-.066));
 const float WATER=-.5;
 const vec3 L=normalize(vec3(-.68,.62,.52));
 // Trace the reflection through the sun-visible surfaces. Reject large depth
@@ -187,7 +188,7 @@ float locks(vec3 q,float footprint){
 float movingShadow(vec3 N){
     vec2 texel=1./vec2(textureSize(movingDepth,0));
     float lit=1.;
-    for(int id=0;id<6;id++){
+    for(int id=0;id<(bestiary?1:6);id++){
         vec3 q=(movingLight[id]*vec4(p+N*.004,1.)).xyz*.5+.5;
         if(any(greaterThan(abs(q-.5),vec3(.496)))) continue;
         vec2 st=(q.xy+vec2(id%3,id/3))/vec2(3.,2.);
@@ -283,7 +284,7 @@ void main(){
             stoneRough=-.28*wet;
         }
     }
-    if(material<7){
+    if(material<7 || material>=16){
         base*=texture(paint,uv).rgb;
         N=mapped(N);
     }
@@ -298,19 +299,40 @@ void main(){
         rough+=visible*grain*(.09+metal*.10);
         base*=1.+visible*grain*(.08+.08*metal);
     }
-    int hero=material%10;
+    bool human=material<6 || material==17;
+    int hero=material==17?6:min(material%10,5);
+    bool strand=material>=10 && material<16;
     vec3 q=(rest-HEAD[hero].xyz)/HEAD[hero].w;
     float footprint=max(length(dFdx(rest)),length(dFdy(rest)));
-    bool iris=material<6 && skin>.5 && coat.z>.88;
-    bool hair=material>=10 || (material<6 && abs(coat.y-14.)<.4);
-    if(material<6){
-        if(skin>.5 && !iris) complexion(hero,q,footprint,base,N,rough);
+    bool iris=human && skin>.5 && coat.z>.88;
+    bool hair=strand || (material<6 && abs(coat.y-14.)<.4);
+    if(human && skin>.5 && !iris) complexion(hero,q,footprint,base,N,rough);
+    if(material<6 || material>=16){
         if(metal>.5) forged(footprint,base,N,rough);
-        if(abs(coat.y-11.)<.4 && coat.z<.1){
+        if(human && abs(coat.y-11.)<.4 && coat.z<.1){
             float warp=sin(3050.*(rest.x+rest.z))*sin(3500.*rest.y);
             base*=1.+.17*warp*(1.-smoothstep(.0005,.0018,footprint))+.2*(mottling(rest*151.)-.5);
             rough=.83;
         }
+    }
+    // The wolf's guard hairs sweep back from the muzzle, then down the legs.
+    // Work in the bind pose so the grain follows the coat through a lunge.
+    bool pelt=material==17 && rest.y<1.73 && abs(coat.y-11.)<.4 && coat.z<.09;
+    bool beard=material==17 && abs(coat.y-14.)<.4;
+    bool fur=(material==16 && coat.z<.18) || pelt || beard;
+    if(fur){
+        float leg=(1.-smoothstep(.38,.65,rest.y))*smoothstep(-.9,-.7,rest.x);
+        vec2 flow=normalize(mix(vec2(1.,.32*sin(4.*rest.x)),vec2(.16,1.),leg));
+        if(pelt) flow=normalize(vec2(.31*sin(rest.z*23.),1.));
+        if(beard) flow=normalize(vec2(.24*sin(q.z*60.),1.));
+        vec3 fibre=vec3(dot(rest.xy,flow),dot(rest.xy,vec2(-flow.y,flow.x)),rest.z);
+        fibre.y+=.006*sin(39.*fibre.x+fibre.z*9.);
+        if(beard) fibre.z+=.004*sin(92.*fibre.x+fibre.z*32.);
+        float clump=mottling(fibre*vec3(16.,132.,115.))-.5;
+        float silk=mottling(fibre*vec3(42.,680.,590.))-.5;
+        float detail=1.-smoothstep(.0006,.003,footprint);
+        base*=max(.16,1.+.69*clump+.97*silk*detail);
+        N=relief(N,.00075*clump+.00034*silk*detail);
     }
     if(iris && q.y>(hero==1?.0112:hero==4?.0102:.0095)){
         // Above the eye opening the upper lid shades the sclera.
@@ -319,12 +341,20 @@ void main(){
         rough=.72;
     }
     if(iris){
+        if(material==17){
+            // The deserting soldier uses the common Face eye centres.
+            vec2 eyeUV=vec2(abs(q.z)-.0293,q.y-.0026);
+            float d=length(eyeUV);
+            vec3 brown=mix(vec3(.007,.004,.003),vec3(.13,.046,.012),smoothstep(.003,.006,d));
+            brown*=1.-.8*smoothstep(.006,.008,d);
+            base=mix(brown,vec3(.32,.27,.23),smoothstep(.0076,.0084,d));
+        }
         rough=.20;
         base*=1.-.52*smoothstep(.0005,.007,q.y);
     }
     float nv=max(dot(N,V),.001),nl=max(dot(N,L),0.);
     // Skin that starts under a cuff is baked black there. It must not smear down the wrist.
-    float ao=clamp(coat.x,skin>.5 && !iris && material<6 ? .40 : .04,1.);
+    float ao=clamp(coat.x,skin>.5 && !iris && human ? .40 : .04,1.);
     vec3 diffuse=base*(1.-.84*metal);
     float sun=visibility(normalize(n));
     if(sun>0.) sun=min(sun,movingShadow(normalize(n)));
@@ -339,7 +369,7 @@ void main(){
         float d=nh*nh*(a2-1.)+1.;
         float D=a2/(3.14159*d*d);
         float k=(rough+1.)*(rough+1.)*.125;
-        vec3 f0=mix(vec3(material<6 && skin>.5 ? .023 : .037),base,metal*.87);
+        vec3 f0=mix(vec3(human && skin>.5 ? .023 : .037),base,metal*.87);
         vec3 F=f0+(1.-f0)*pow(1.-max(dot(H,V),0.),5.);
         vec3 spec=D*F/(4.*mix(nv,1.,k)*mix(nl,1.,k));
         vec3 wrap=mix(vec3(nl),max(vec3(0.),(dot(N,L)+vec3(.35,.17,.11))/vec3(1.35,1.17,1.11)),skin);
@@ -354,7 +384,7 @@ void main(){
         color+=cloth*smoothstep(-.02,.10,dot(N,V))*pow(1.-nv,4.)*sqrt(base)*(.10+.26*sun)*ao;
         // At a tight lid fold the perturbed normal can turn away from the
         // camera. Limit the grazing sky contribution to exposed skin.
-        float skyWeight=material<6 && skin>.5 && !iris ? smoothstep(.025,.36,nv)*ao : 1.;
+        float skyWeight=human && skin>.5 && !iris ? smoothstep(.025,.36,nv)*ao : 1.;
         // A rough surface spreads its grazing reflection, and a face turned from the
         // viewer at the rim of a mesh has none.
         vec3 graze=max(vec3(1.-rough),f0)-f0;
@@ -362,10 +392,12 @@ void main(){
         color+=env*skyWeight*(f0+graze*seen*pow(1.-nv,5.))*(1.-rough*.55)*ao;
         // The sky fills the shadow side of faces and catches the raised nap of
         // silk. Plain woven panels and their embroidery share the same atlas.
-        if(material<6){
+        if(human || material>=16){
             float edge=pow(1.-min(nv,1.),3.)*smoothstep(-.06,.12,dot(n,V));
             float sky=.38+.62*max(N.y,0.);
-            if(skin>.5 && !iris){
+            if(fur){
+                color+=vec3(.16,.21,.32)*edge*sky*ao;
+            }else if(human && skin>.5 && !iris){
                 float face=smoothstep(.015,.065,q.x)*(1.-smoothstep(.075,.14,abs(q.y)));
                 color+=base*ao*(vec3(.15,.12,.11)*face*(1.-.6*sun)+vec3(.37,.17,.11)*edge);
             }else if(abs(coat.y-11.)<.4 || cloth>.5){
@@ -383,10 +415,10 @@ void main(){
     }else{
         // A strand reflects in a cone around its axis: a clear sheen off its surface, shifted toward the root, and
         // a broader one that has been through it and taken its colour.
-        vec3 T=material>=10?rest:tint-N*dot(tint,N);
+        vec3 T=strand?rest:tint-N*dot(tint,N);
         T/=max(length(T),1e-6);
         float variation=material<6 ? locks(q,footprint) : 0.;
-        float jitter=material>=10?.09*(fract(base.r*3571.+base.g*911.)-.5):.10*variation;
+        float jitter=strand?.09*(fract(base.r*3571.+base.g*911.)-.5):.10*variation;
         vec3 deep=sqrt(max(base,0.))*.55+base;
         float far=1.-ao;
         vec3 sheen=vec3(0.);
@@ -406,20 +438,35 @@ void main(){
         color=base*(ambient+direct*(.10+.20*nl)+bounceLight)*ao;
         color*=max(.2,1.+variation*1.2);
         // Where the solid shows between the long hairs it shines less than they do, or it would look like bark.
-        color+=sheen*(1.-.85*far)*(material>=10?1.:.62*max(.25,.62+variation*.7));
-        color+=vec3(.030,.034,.052)*rim*ao*(material>=10?1.:.5);
+        color+=sheen*(1.-.85*far)*(strand?1.:.62*max(.25,.62+variation*.7));
+        color+=vec3(.030,.034,.052)*rim*ao*(strand?1.:.5);
     }
     // The lantern burns, and lights whatever is near it.
     float flame=.90+.07*sin(time*11.3)+.05*sin(time*17.9+1.);
     vec3 toLamp=lamp-p;
     float away=dot(toLamp,toLamp);
     if(glow<=0. && away<9.) color+=diffuse*vec3(1.,.36,.075)*flame*ao*.55*(.25+.75*max(0.,dot(N,toLamp)/sqrt(away+1e-4)))/(away+.05)*smoothstep(9.,2.,away);
-    for(int i=0;i<6;i++){
+    if(!bestiary) for(int i=0;i<6;i++){
         if(spellGlow[i].r+spellGlow[i].g+spellGlow[i].b<=0.) continue;
         vec3 to=spellAt[i]-p;
         float d2=dot(to,to);
         if(d2>12.) continue;
         color+=diffuse*spellGlow[i]*ao*1.7*(.22+.78*max(0.,dot(N,to)/sqrt(d2+1e-4)))/(d2+.16)*smoothstep(12.,4.,d2);
+    }
+    if(material>=16) color+=glow*base*2.;
+    // The irises are smaller than the painted atlas can resolve at bridge distance.
+    if((material==16 || material==20) && glow>.05){
+        bool wolf=material==16;
+        vec3 centre=wolf?vec3(.9773,.866,.06615):vec3(19.26,.193,.225);
+        vec3 eyeLocal=(vec3(rest.xy,abs(rest.z))-centre)/(wolf?.01449:.082);
+        vec2 irisUV=vec2(dot(eyeLocal.xz,vec2(-.55,.835)),eyeLocal.y);
+        float radius=length(irisUV);
+        float pupil=length(irisUV*(wolf?vec2(1.):vec2(1.35,.93)));
+        vec3 amber=mix(vec3(.30,.048,.006),vec3(1.38,.52,.046),smoothstep(.15,.65,radius));
+        color=mix(vec3(.012,.008,.004),amber,smoothstep(.30,.42,pupil))*(1.-.78*smoothstep(.72,1.,radius));
+        float lid=irisUV.y-.30*irisUV.x;
+        if(wolf) color*=mix(1.,.038,smoothstep(.32,.65,abs(lid)+.22*radius));
+        color+=vec3(2.,1.85,1.63)*(1.-smoothstep(.035,.155,length(irisUV-vec2(.12,.23))));
     }
     if(material==5) color+=glow*base*vec3(9.,5.2,2.6)*flame;
     if(material==8 && abs(coat.y-13.)<.4){
@@ -442,7 +489,7 @@ void main(){
         mist+=.54*vapour*(1.-mist);
         air=mix(air,vec3(.74,.88,1.03),vapour*.72);
     }
-    float coverage=material>=10?.9*coat.z*(1.-uv.x*uv.x)*(1.-.75*uv.y*uv.y):1.;
+    float coverage=strand?.9*coat.z*(1.-uv.x*uv.x)*(1.-.75*uv.y*uv.y):1.;
     color=mix(color,air,mist);
     // A pixel at a mesh's rim can fall outside its triangle. The lens would spread a bad one.
     if(any(isnan(color))||any(isinf(color))) color=air*.3;

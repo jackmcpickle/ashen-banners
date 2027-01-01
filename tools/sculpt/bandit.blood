@@ -1,88 +1,123 @@
-/// The bandit: a deserter in what is left of three uniforms, bare-headed but for a scarf, with a butcher's blade.
+/// A deserter in a red headwrap with a wolf skin over his left shoulder.
 namespace tools.sculpt
 
-fn bandit_face_of() -> Face { Face { skin: v(0.300, 0.165, 0.105), lips: v(0.220, 0.095, 0.070), iris: v(0.055, 0.030, 0.012), hair: v(0.0180, 0.0140, 0.0120), scowl: 0.012, open: 0.85 } }
+fn bandit_face_of() -> Face {
+    Face { skin: v(0.255, 0.124, 0.079), lips: v(0.180, 0.074, 0.052), iris: v(0.038, 0.018, 0.008), hair: v(0.010, 0.009, 0.014), scowl: 0.009, open: 0.96, gaunt: 0.24, brow: 1.44, age: 0.78, folds: 1.28, carved: 1.18 }
+}
 
-/// Hair in greasy points below a scarf tied at one side, and a beard of a week or two.
+/// Damp hair swept up into a high knot. The wrap stops below the crown,
+/// with the knot itself leaning back over a second loop of cloth.
 fn bandit_scarf() -> Raw {
     let k = bandit_face_of()
     let ends: Vec<Curve> = [
-        curve([Knot { p: v(-0.095, 0.050, 0.040), r: 0.022, q: 0.014 }, Knot { p: v(-0.150, 0.000, 0.062), r: 0.026, q: 0.011 }, Knot { p: v(-0.190, -0.105, 0.070), r: 0.018, q: 0.008 }], 6)
-        curve([Knot { p: v(-0.095, 0.052, 0.030), r: 0.020, q: 0.014 }, Knot { p: v(-0.171, 0.078, 0.030), r: 0.032, q: 0.013 }, Knot { p: v(-0.253, 0.048, 0.010), r: 0.027, q: 0.010 }, Knot { p: v(-0.310, 0.007, -0.031), r: 0.015, q: 0.008 }], 6)
+        curve([Knot { p: v(-0.058, 0.050, 0.074), r: 0.020, q: 0.014 }, Knot { p: v(-0.112, 0.005, 0.108), r: 0.021, q: 0.011 }, Knot { p: v(-0.158, -0.088, 0.097), r: 0.018, q: 0.008 }], 6)
+        curve([Knot { p: v(-0.060, 0.052, 0.076), r: 0.020, q: 0.014 }, Knot { p: v(-0.136, 0.033, 0.100), r: 0.026, q: 0.013 }, Knot { p: v(-0.204, -0.031, 0.085), r: 0.015, q: 0.008 }], 6)
     ]
-    let m = solid(Room { lo: v(-0.34, -0.14, -0.13), hi: v(0.14, 0.23, 0.13), cell: 0.0034, slack: 1.9 }, { p =>
-        let d = skull(p, k) - 0.018 - 0.0040 * std.f32.sin(p.y * 90.0 + p.x * 50.0 + p.z * 30.0)
-        d = hi(d, (0.038 + 0.10 * p.x + 0.12 * p.z - p.y) * 0.95)
-        d = blend(d, egg(p.sub(v(-0.092, 0.050, 0.038)), v(0.026, 0.024, 0.026)), 0.01)
-        // The topknot pokes through the wrapped cloth.
-        let knot = p.sub(v(-0.049, 0.158, 0.0))
-        d = blend(d, egg(knot, v(0.052, 0.046, 0.049)) + 0.003 * std.f32.sin(knot.y * 240.0), 0.009)
-        d = join(d, ring(knot.add(v(0.0, 0.025, 0.0)), 0.045, 0.009))
+    let m = solid(Room { lo: v(-0.24, -0.14, -0.14), hi: v(0.15, 0.26, 0.16), cell: 0.0029, slack: 2.0 }, { p =>
+        let a = std.f32.atan2(p.z, p.x + 0.025)
+        let y = p.y - 0.065 * p.x + 0.046 * p.z
+        let ridge = 0.0024 * std.f32.sin(279.0 * y + 1.6 * std.f32.sin(a * 2.0))
+        let d = hi(skull(p, k) - 0.022 - ridge, ab(y - 0.057) - 0.023)
+        let crown = egg(p.sub(v(-0.019, 0.072, 0.0)), v(0.122, 0.079, 0.101))
+        d = blend(d, hi(crown + 0.002 * std.f32.sin(a * 22.0 + y * 40.0), 0.055 - y), 0.004)
+        let knot = p.sub(v(-0.050, 0.156, 0.0))
+        d = blend(d, egg(knot.sub(v(-0.014, 0.029, 0.0)), v(0.075, 0.054, 0.057)) + 0.0023 * std.f32.sin(200.0 * knot.z + 33.0 * knot.y), 0.009)
+        d = blend(d, limb(p, v(-0.093, 0.188, 0.003), v(-0.156, 0.117, 0.016), 0.043, 0.007), 0.009)
+        d = join(d, ring(knot.add(v(0.0, 0.012, 0.0)), 0.046, 0.012))
+        d = blend(d, egg(p.sub(v(-0.067, 0.050, 0.079)), v(0.026, 0.024, 0.026)), 0.01)
         for c in ends { d = join(d, c.oval(p)) }
         d
     })
     m.paint({ s =>
-        if s.p.y > 0.143 { return hair(k, s, noise(s.p.mul(94.0)), 0.1) }
-        if s.p.y > 0.124 && s.p.x < -0.015 { return troop_metal(TROOP_BRONZE, s, 0.5) }
-        let edge = s.p.y - 0.038 - 0.10 * s.p.x - 0.12 * s.p.z
-        let braid = step(0.007, 0.003, ab(edge - 0.010)) * step(-0.122, -0.087, s.p.x)
-        troop_cloth(v(0.300, 0.021, 0.010).mix(v(0.610, 0.294, 0.068), braid), s)
+        let y = s.p.y - 0.065 * s.p.x + 0.046 * s.p.z
+        let tie = ab(s.p.y - 0.144) < 0.012 && s.p.sub(v(-0.050, 0.144, 0.0)).length() < 0.061
+        if y > 0.079 && !tie { return hair(k, s, noise(v(s.p.x * 130.0, s.p.y * 22.0, s.p.z * 123.0)), 0.14) }
+        let fold = 0.80 + 0.22 * std.f32.cos(y * 294.0 + s.p.z * 34.0)
+        troop_cloth(v(0.148, 0.024, 0.022).mul(fold), s)
     })
-    m.fine = 1.7
-    m.afar = 1.8
+    m.fine = 2.0
+    m.care = 1.7
+    m.afar = 1.25
     troop_on_head(move m)
 }
+
+/// The ears and cheekbones show between the swept temples and the beard.
 fn bandit_hair() -> Raw {
     let k = bandit_face_of()
-    let m = solid(Room { lo: v(-0.18, -0.21, -0.13), hi: v(0.14, 0.09, 0.13), cell: 0.0034, slack: 3.0 }, { p =>
+    let m = solid(Room { lo: v(-0.17, -0.19, -0.12), hi: v(0.14, 0.09, 0.12), cell: 0.0026, slack: 2.0 }, { p =>
         let q = half(p)
         let a = std.f32.atan2(q.z, 0.0 - q.x - 0.01)
-        let points = 0.055 * std.f32.pow(ab(std.f32.sin(a * 4.5)), 0.7)
-        let back = hi(hi((q.x + 0.004) * 0.8, -0.165 + points - q.y), q.y - 0.050)
-        let d = hi(skull(p, k) - 0.015 + 0.0035 * std.f32.pow(ab(std.f32.sin(a * 9.0 + q.y * 24.0)), 0.5), back)
-        // Stubble and a moustache that joins it.
-        let line = mix(-0.040, -0.058, step(0.0, 0.080, q.x))
-        let beard = hi(hi(q.y - line, -0.122 - q.y), hi(-0.010 - q.x, 0.0 - egg(q.sub(v(0.098, -0.0680, 0.0)), v(0.030, 0.0130, 0.0290))))
-        d = join(d, hi(skull(p, k) - 0.012, beard))
-        d = blend(d, limb(q, v(0.060, -0.101, 0.011), v(0.065, -0.169, 0.017), 0.026, 0.005), 0.008)
-        blend(d, limb(q, v(0.085, -0.055, 0.002), v(0.081, -0.090, 0.057), 0.009, 0.005), 0.005)
+        let back = hi(hi(q.x + 0.035, -0.105 + 0.021 * std.f32.sin(a * 13.0) - q.y), q.y - 0.050)
+        let d = hi(skull(p, k) - 0.014 + 0.002 * std.f32.sin(a * 18.0 + q.y * 30.0), back)
+        d = blend(d, limb(q, v(0.012, 0.049, 0.076), v(0.012, -0.055, 0.076), 0.019, 0.006), 0.012)
+        d = blend(d, limb(q, v(0.012, -0.032, 0.068), v(0.048, -0.097, 0.040), 0.012, 0.022), 0.016)
+        d = blend(d, egg(q.sub(v(0.066, -0.105, 0.0)), v(0.032, 0.023, 0.044)), 0.010)
+        d = blend(d, limb(q, v(0.069, -0.109, 0.0), v(0.076, -0.155, 0.002), 0.022, 0.002), 0.009)
+        d = blend(d, limb(q, v(0.075, -0.103, 0.020), v(0.066, -0.139, 0.031), 0.016, 0.002), 0.006)
+        // A moustache with downturned ends, separate from the lower lip.
+        d = blend(d, seg(q, v(0.102, -0.054, 0.001), v(0.091, -0.060, 0.024), 0.0075, 0.010), 0.006)
+        blend(d, limb(q, v(0.091, -0.060, 0.024), v(0.070, -0.100, 0.047), 0.010, 0.005), 0.005)
     })
-    m.paint({ s => hair(k, s, noise(v(s.p.x * 90.0, s.p.y * 14.0, s.p.z * 90.0)), 0.2) })
-    m.fine = 1.2
+    m.paint({ s => hair(k, s, noise(v(s.p.x * 130.0, s.p.y * 14.0, s.p.z * 156.0)), 0.16) })
+    m.add(brows(k))
+    m.fine = 2.35
+    m.care = 1.85
     troop_on_head(move m)
 }
 priv fn bandit_fur(s: Spot, dark: f32) -> Paint {
     let hair = noise(v(s.p.x * 60.0, s.p.y * 34.0, s.p.z * 70.0))
-    let c = v(0.345, 0.285, 0.195).mix(v(0.014, 0.021, 0.038), dark)
+    let c = v(0.250, 0.218, 0.195).mix(v(0.017, 0.016, 0.025), dark)
     Paint { col: c.mul((0.45 + 0.95 * hair) * (1.0 - 0.7 * s.dent) + 0.7 * s.edge), mat: scene.PLAIN, gloss: 0.05 }
 }
 /// A wolf's pelt: thick over the left shoulder.
 fn bandit_pelt() -> Raw {
     let locks: Vec<Curve> = []
-    for row in 0..3u64 { for k in 0..8u64 {
-        let a = -1.25 + k.to_f32() * 0.42 + 0.21 * (row % 2).to_f32()
+    for row in 0..3u64 { for k in 0..6u64 {
+        let a = -1.25 + k.to_f32() * 0.54 + 0.24 * (row % 2).to_f32()
         let (s, c) = std.f32.sin_cos(a)
-        let y = 1.635 - row.to_f32() * 0.085
+        let y = 1.614 - row.to_f32() * 0.081
         let r = 0.120 + 0.034 * row.to_f32()
         let up = v(s, 0.25, 0.0 - c)
         let p = v(-0.014 + s * r, y, -0.200 - c * r * 0.95)
         locks.push(curve([
-            Knot { p: p.sub(up.mul(0.020)), r: 0.026, q: 0.022, up }, Knot { p: p.add(v(s * 0.030, -0.060, 0.0 - c * 0.034)), r: 0.038, q: 0.020, up }
+            Knot { p: p.sub(up.mul(0.028)), r: 0.040, q: 0.033, up }, Knot { p: p.add(v(s * 0.030, -0.072, 0.0 - c * 0.034)), r: 0.051, q: 0.029, up }
             Knot { p: p.add(v(s * 0.050, -0.175 - 0.05 * dice(k.to_i32(), row.to_i32(), 2), 0.0 - c * 0.056)), r: 0.0025, q: 0.0025, up }
         ], 6))
     } }
-    let m = solid(Room { lo: v(-0.34, 1.10, -0.50), hi: v(0.32, 1.76, 0.02), cell: 0.0056, slack: 2.6 }, { p =>
+    let head = scene.Mat.at(v(0.162, 1.581, -0.282)).rot_y(0.52).rot_z(-0.66)
+    let m = solid(Room { lo: v(-0.34, 1.10, -0.50), hi: v(0.41, 1.76, 0.02), cell: 0.0045, slack: 2.6 }, { p =>
         let d = blend(trunk(p) - 0.040, seg(p, v(-0.014, 1.530, -0.190), v(-0.014, 1.420, -0.290), 0.120, 0.115), 0.06)
         d = hi(hi(d, 0.0 - d - 0.060), hi((1.395 - p.y) * 0.8, p.z + 0.080 - 0.30 * (p.y - 1.55)))
-        for c in locks { d = blend(d, c.oval(p), 0.005) }
-        d
+        for c in locks { d = blend(d, c.oval(p), 0.013) }
+        // The whole wolf mask is still on the hide. It slumps forward
+        // over the arm with its ears laid back and its jaws closed.
+        let q = half(into(head, p))
+        let h = egg(q, v(0.123, 0.091, 0.097))
+        h = blend(h, seg(q, v(0.065, -0.024, 0.0), v(0.222, -0.047, 0.0), 0.061, 0.038), 0.032)
+        h = blend(h, egg(q.sub(v(0.230, -0.030, 0.0)), v(0.025, 0.018, 0.031)), 0.006)
+        h = blend(h, limb(q, v(0.093, 0.020, 0.035), v(-0.014, 0.058, 0.083), 0.026, 0.009), 0.011)
+        h = blend(h, limb(q, v(-0.025, 0.021, 0.059), v(-0.115, 0.054, 0.136), 0.040, 0.004), 0.010)
+        h = blend(h, limb(q, v(0.034, -0.020, 0.067), v(-0.043, -0.049, 0.137), 0.037, 0.003), 0.009)
+        blend(d, h, 0.010)
+    })
+    m.paint({ s =>
+        let q = half(into(head, s.p))
+        if q.x > 0.200 && q.y > -0.053 && q.z < 0.045 { return Paint { col: v(0.006, 0.004, 0.006), mat: scene.PLAIN, gloss: 0.40 } }
+        let eye = len2((q.x - 0.093) * 0.48, q.y - 0.005 + 0.29 * (q.x - 0.093))
+        if q.z > 0.036 && q.z < 0.102 && eye < 0.013 {
+            return Paint { col: if eye < 0.006 { v(0.36, 0.155, 0.032) } else { v(0.003, 0.002, 0.003) }, mat: scene.PLAIN, gloss: 0.46 }
+        }
+        let cheek = step(0.017, -0.028, q.y) * step(-0.060, 0.105, q.x) * step(-0.140, -0.088, q.y)
+        let tip = step(1.26, 1.47, s.p.y + 0.04 * noise(s.p.mul(32.0)))
+        bandit_fur(s, tip * (1.0 - 0.88 * cheek))
     })
     m.paint({ s => bandit_fur(s, step(1.33, 1.53, s.p.y + 0.04 * noise(s.p.mul(32.0)))) })
     m.weigh({ s =>
-        let t = step(0.24, 0.36, 0.0 - s.p.z) * 0.55
+        let t = step(0.24, 0.36, 0.0 - s.p.z) * 0.55 * step(0.155, 0.047, s.p.x)
         Skin { bone: [scene.B_CHEST.to_u8(), scene.B_ARM_L.to_u8(), scene.B_ARM_L.to_u8() + 1, 0], pull: [0.5 * (1.0 - t), 0.5 * (1.0 - t), t, 0.0] }
     })
-    m.afar = 1.8
+    m.care = 1.68
+    m.fine = 2.1
     move m
 }
 /// The rest of the skin, down his back to the thighs: a dark stripe down its middle, legs dangling at the corners
@@ -94,7 +129,7 @@ fn bandit_hide() -> Raw {
         let wide = 0.250 - 0.075 * bump(0.45, 0.30, w) + 0.030 * step(0.60, 0.85, w) + 0.012 * std.f32.sin(w * 40.0)
         let legs = 0.200 * bump(0.80, 0.24, ab(x)) * step(0.60, 1.0, w)
         let tail = 0.270 * step(0.20, 0.06, ab(x)) * step(0.70, 1.0, w)
-        let tuft = 0.014 * std.f32.fract(w * 9.0 + 0.5 * std.f32.sin(u * 28.0)) + 0.005 * std.f32.sin(u * 60.0 + w * 30.0)
+        let tuft = 0.010 * std.f32.sin(w * 20.0 + 0.5 * std.f32.sin(u * 28.0)) + 0.004 * std.f32.sin(u * 40.0 + w * 20.0)
         let y = 1.585 - 0.700 * w - legs - tail - 0.05 * x * w
         let back: f32 = 0.0 - 0.40
         let z = 0.0 - x * wide - 0.045 * (1.0 - w)
@@ -106,17 +141,15 @@ fn bandit_hide() -> Raw {
         let (a, b) = (step(1.42, 1.20, s.p.y), step(1.16, 0.98, s.p.y))
         Skin { bone: [scene.B_CHEST.to_u8(), scene.B_SPINE.to_u8(), scene.B_HIPS.to_u8(), 0], pull: [1.0 - a, a * (1.0 - b), a * b, 0.0] }
     })
-    m.care = 1.2
-    m.afar = 1.3
+    m.care = 0.68
     move m
 }
-/// A dead captain's shoulder guard, its gilt gone, worn on the right alone.
+/// A dead captain's blued shoulder guard, its gilded edges still visible.
 fn bandit_plate() -> Raw {
     let m = troop_pauldron()
     for c in mut m.coat {
-        let k = (c.col.x + c.col.y + c.col.z) / 3.0
-        c.col = v(0.150, 0.072, 0.036).mix(v(0.085, 0.080, 0.078), sat(noise(v(k * 90.0, 3.0, 1.0)))).mul(0.5 + k * 9.0)
-        c.gloss = 0.30
+        if c.col.x > 1.4 * c.col.z { c.col = c.col.mul(1.35) }
+        else { c.col = v(c.col.x * 0.50, c.col.y * 0.62, c.col.z) }
     }
     move m
 }
@@ -145,14 +178,14 @@ fn bandit_sack() -> Raw {
 fn bandit_blade() -> Raw {
     let o = outline([
         .Corner { x: 0.110, y: -0.045 }, .Corner { x: 0.260, y: -0.078 }, .Corner { x: 0.330, y: -0.074 }, .Corner { x: 0.350, y: -0.088 }, .Corner { x: 0.500, y: -0.100 }, .Corner { x: 0.520, y: -0.082 }
-        .Corner { x: 0.560, y: -0.104 }, .Corner { x: 0.680, y: -0.108 }, .Corner { x: 0.775, y: -0.055 }, .Corner { x: 0.811, y: 0.117 }, .Corner { x: 0.670, y: 0.060 }, .Corner { x: 0.110, y: 0.028 }
+        .Corner { x: 0.551, y: -0.097 }, .Corner { x: 0.659, y: -0.068 }, .Corner { x: 0.742, y: -0.021 }, .Corner { x: 0.811, y: 0.073 }, .Corner { x: 0.670, y: 0.040 }, .Corner { x: 0.110, y: 0.028 }
     ], 1)
     let m = solid(Room { lo: v(-0.23, -0.14, -0.09), hi: v(0.84, 0.15, 0.09), cell: 0.0045, slack: 1.6 }, { p =>
         let r = std.f32.sqrt(p.y * p.y + p.z * p.z)
         let d = hi(r - SHAFT * HAND, hi(p.x - 0.12, -0.160 - p.x))
         d = join(d, ring(into(scene.Mat.at(v(-0.180, 0.0, 0.0)).rot_x(sim.PI * 0.5), p), 0.026, 0.008))
         d = join(d, drum(v(p.y, p.x - 0.109, p.z), 0.069, 0.014, 0.005))
-        let e = hi(o.edge(p.x, p.y), 0.027 - len2(p.x - 0.716, p.y - 0.012))
+        let e = o.edge(p.x, p.y)
         join(d, hi(e, (ab(p.z) - lo(0.013, 0.002 + 0.30 * hi(0.0 - e, 0.0))) * 0.92))
     })
     m.paint({ s =>
@@ -161,7 +194,7 @@ fn bandit_blade() -> Raw {
         // Rust from the back down.
         let rust = step(0.46, 0.66, rough(s.p.mul(16.0), 3)) * (1.0 - bright)
         let c = v(0.043, 0.063, 0.090).mix(v(0.515, 0.535, 0.565), bright).mix(v(0.108, 0.047, 0.021), rust * 0.7)
-        let rim = step(0.045, 0.038, len2(s.p.x - 0.716, s.p.y - 0.012))
+        let rim = step(0.008, 0.004, ab(s.p.y - 0.011 - 0.012 * std.f32.sin(s.p.x * 45.0))) * step(0.43, 0.25, s.p.x)
         Paint { col: c.mix(TROOP_BRONZE, rim).mul(1.0 + 0.5 * s.edge), mat: scene.METAL, gloss: 0.55 - 0.35 * rust }
     })
     m.place(scene.first_place(scene.B_WEAPON))
@@ -174,13 +207,13 @@ fn bandit_blade() -> Raw {
 /// Indigo sleeves, cut from the same bolt as the skirt. A narrow ochre
 /// facing folds over each rolled cuff.
 fn bandit_tunic() -> Raw {
-    let m = troop_tunic(0.255, true)
+    let m = troop_tunic(0.326, true)
     let arm_ = scene.first_place(scene.B_ARM_R + 1)
     for i in 0..m.coat.len() {
         let s = m.spot[i]
         let q = into(arm_, half(s.p))
-        let trim = step(0.228, 0.243, 0.0 - q.y) * step(0.20, 0.31, ab(s.p.z))
-        let base = v(0.028, 0.046, 0.077).mix(v(0.36, 0.18, 0.051), trim)
+        let trim = step(0.283, 0.301, 0.0 - q.y) * step(0.20, 0.31, ab(s.p.z))
+        let base = v(0.025, 0.029, 0.061).mix(v(0.26, 0.195, 0.136), trim)
         m.coat[i] = troop_cloth(base.mul(0.54 + 1.5 * m.coat[i].col.x), s)
     }
     move m
@@ -189,8 +222,7 @@ fn bandit_tunic() -> Raw {
 fn bandit_sash(ends: bool) -> Raw {
     let m = if ends { troop_ends() } else { troop_sash() }
     m.paint({ s =>
-        let border = step(0.014, 0.005, ab(s.p.y - 0.798))
-        troop_cloth(v(0.265, 0.027, 0.011).mix(v(0.63, 0.33, 0.08), border), s)
+        troop_cloth(v(0.157, 0.028, 0.017), s)
     })
     move m
 }
@@ -216,13 +248,23 @@ fn bandit_hem() -> Raw {
 }
 
 fn bandit_bracer() -> Raw {
-    let m = troop_bracer(0.377, 0.552)
+    // The thumb-side muscle stands proud of a circular wrap. Shape this
+    // guard over the same arm the sleeves use, then bind it to the forearm.
+    let m = solid(Room { lo: v(-0.122, -0.595, -0.122), hi: v(0.122, -0.312, 0.122), cell: 0.0039, slack: 1.8 }, { p =>
+        let t = 0.0 - p.y
+        let roll = 0.004 * std.f32.sin(148.0 * t + 13.0 * p.x)
+        let wide = mix(0.091, 0.064, step(0.389, 0.541, t)) + roll
+        let wall = len2(p.x - 0.005, p.z - 0.004) - wide
+        rim(wall, ab(t - 0.455) - 0.102, 0.009)
+    })
     let at = scene.first_place(scene.B_ARM_R + 1)
+    m.place(at)
     m.paint({ s =>
         let t = 0.0 - into(at, s.p).y
-        if ab(t - 0.465) > 0.065 { troop_metal(TROOP_BRONZE, s, 0.45) } else { troop_hide(v(0.066, 0.027, 0.014), s) }
+        if ab(t - 0.455) > 0.082 { troop_metal(TROOP_BRONZE, s, 0.45) } else { troop_hide(v(0.040, 0.022, 0.019), s) }
     })
-    m.care = 1.5
+    m.bind(scene.B_ARM_R + 2)
+    m.care = 1.25
     m.puff = 0.5
     move m
 }

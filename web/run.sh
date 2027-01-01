@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build
 # Each champion is sculpted again only when their own files change. Two at a time leave the Mac usable.
 printf '%s\n' 0 1 2 3 4 5 | xargs -P 2 -n 1 sh web/bake.sh
+printf '%s\n' 0 1 2 3 4 | xargs -P 2 -n 1 sh web/jungle.sh
 mise x -- blood run --release tools.ford.main
 cd web
 # Prefer the toolchain that rustup installed the wasm target into.
