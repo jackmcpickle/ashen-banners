@@ -498,9 +498,23 @@ static void press(uint64_t bit, BOOL on) {
     } else state.down &= ~bit;
 }
 
+// What a key writes on this keyboard, where key_bit tells only where it lies.
+static void type(NSEvent *e) {
+    if (e.modifierFlags & NSEventModifierFlagControl) return;
+    for (NSUInteger k = 0; k < e.characters.length; k++) {
+        unichar c = e.keyCode == 51 ? 8 : [e.characters characterAtIndex:k];
+        if (c != 8 && (c < 32 || c > 126)) continue;
+        for (int at = 0; at < 64; at += 8) {
+            if (state.typed >> at & 255) continue;
+            state.typed |= (uint64_t)c << at;
+            break;
+        }
+    }
+}
+
 void ab_poll(AbInput *out) {
     @autoreleasepool {
-        state.pressed = 0;
+        state.pressed = state.typed = 0;
         state.mouse_dx = state.mouse_dy = state.wheel = 0;
         if (shot_mode) {
             state.dt = 1.0 / 60.0;
@@ -517,6 +531,7 @@ void ab_poll(AbInput *out) {
                 case NSEventTypeKeyDown:
                     if (e.modifierFlags & NSEventModifierFlagCommand) break;
                     if (!e.isARepeat) press(key_bit(e.keyCode), YES);
+                    type(e);
                     continue;  // not passed on, or AppKit beeps
                 case NSEventTypeKeyUp:
                     press(key_bit(e.keyCode), NO);

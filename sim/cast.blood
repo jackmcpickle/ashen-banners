@@ -1,0 +1,55 @@
+/// Who plays whom. The rules never read it: it is here so that everything that shows a match can tell the players from
+/// the champions they play.
+namespace sim
+
+/// Who holds a champion's controller. A bot has none: it is part of the rules.
+@derive(Copy, Eq)
+pub enum Player { Human, Bot, Agent }
+
+/// The most letters a player's name can have.
+pub const NAME_MAX: u64 = 16
+
+pub fn player_kind(p: Player) -> str { match p { .Human => "Human", .Bot => "Bot", .Agent => "Agent" } }
+
+/// The players by seat. Someone without a name of their own has an empty one.
+pub struct Cast { who: [Player; 6], names: [str; 6] = ["", "", "", "", "", ""] }
+
+/// `player` is the seat that a person has, or 6.
+pub fn Cast.new(player: u64) -> Cast {
+    let c = Cast { who: [.Bot, .Bot, .Bot, .Bot, .Bot, .Bot] }
+    if player < HEROES { c.who[player] = .Human }
+    move c
+}
+
+/// Gives a seat to someone else. Nothing that can't be drawn stays in a name.
+pub fn Cast.give(mut c: Cast, seat: u64, to: Player, name: str) {
+    c.who[seat] = to
+    c.names[seat] = clean_name(name)
+}
+
+/// What a player is called. The nameless are numbered by their seats, so that no number changes during a match.
+pub fn Cast.name(c: Cast, seat: u64) -> str {
+    if c.names[seat].len() > 0 { return c.names[seat].clone() }
+    if c.who[seat] is .Human { "Player" } else { "${player_kind(c.who[seat])} ${seat + 1}" }
+}
+
+/// Whether the name leaves open what the player is. "Bot 4" says it, unless someone chose to be called that.
+pub fn Cast.needs_tag(c: Cast, seat: u64) -> bool { c.who[seat] is .Human || c.names[seat].len() > 0 }
+
+/// The player in a seat, and the champion they play.
+pub fn World.player_as(w: World, seat: u64) -> str { "${w.cast.name(seat)} (${hero_name(w.heroes[seat].id.to_u64())})" }
+
+/// What the game's letters can write of a name, without spaces at its ends or two together.
+pub fn clean_name(s: str) -> str {
+    let out = ""
+    let gap = false
+    for k in 0..s.len() {
+        let c = s.byte(k)
+        if c == ' ' { gap = out.len() > 0 }
+        if c <= 32 || c >= 127 || out.len() + (if gap { 1 } else { 0 }) >= NAME_MAX { continue }
+        if gap { out.push(" ") }
+        gap = false
+        out.push(s[k..k + 1])
+    }
+    out
+}

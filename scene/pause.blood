@@ -131,7 +131,7 @@ pub fn draw_pause(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: PauseView
     fr.panel(p.x, p.y, p.w, p.h, NIGHT, 0.98, 9.0 * k, 0.0, 0.0)
     fr.panel(p.x, p.y, p.w, p.h, GOLD, 0.55, 9.0 * k, 1.4 * k, 0.0)
     let tx = fr.text(f, TITLE, "Paused", p.x + 20.0 * k, p.y + 8.0 * k, 34.0 * k, paint(BONE, 1.0))
-    let _ = fr.text(f, BODY, "${sim.hero_name(id)}, ${sim.hero_title(id)}     Level ${h.level}     ${clock(w.time)} into the match", tx + 16.0 * k, p.y + 22.0 * k, 18.0 * k, paint(DIM.mul(2.0), 1.0))
+    fr.text_fit(f, BODY, "${w.cast.name(seat)}     ${sim.hero_name(id)}, ${sim.hero_title(id)}     Level ${h.level}     ${clock(w.time)} into the match", tx + 16.0 * k, p.y + 22.0 * k, 18.0 * k, p.x + p.w - tx - 36.0 * k, paint(DIM.mul(2.0), 1.0))
 
     let (a, b, c) = (p.x + 20.0 * k, p.x + 266.0 * k, p.x + 512.0 * k)
     fr.key_list(f, "Move and fight", FIGHT_KEYS, a, p.y, k)

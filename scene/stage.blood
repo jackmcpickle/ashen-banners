@@ -335,6 +335,13 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
     let here = w.units[me.unit.ix.to_u64()].pos
     // The camps whose level has been shown: one plate does for all who live there.
     let told: Vec<u8> = []
+    // Where champions' bars and names are. Yours is there first, so it's the others that make room.
+    let plates: Vec<Rect> = []
+    let mine = w.units[me.unit.ix.to_u64()]
+    if mine.alive && !(mine.act is .Dead) {
+        let p = sim.v2(sim.mix(mine.prev.x, mine.pos.x, alpha), sim.mix(mine.prev.y, mine.pos.y, alpha))
+        if s.cam.project(lift(p, s.ground.at(p) + mine.z + 2.55 * mine.size), sw, sh) is .Some(q) { plates.push(player_plate(s.fonts, w.cast, seat, q, 74.0 * mine.size * k, true, k)) }
+    }
     for u in w.units {
         if !u.alive || u.act is .Dead { continue }
         let hurt = u.hp < u.max_hp - 1.0
@@ -351,9 +358,16 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
         let at = lift(p, s.ground.at(p) + u.z + top)
         if at.sub(s.cam.eye).length() > (if hero || u.kind.fixed() { 62.0 } else { 34.0 }) { continue }
         let spot = if tower { s.bar_spot(at.sub(v3(0.0, top, 0.0)), top, sw, sh, k) } else { s.cam.project(at, sw, sh) }
-        if spot is .Some(q) {
+        if spot is .Some(head) {
+            let q = head
             if q.x < 0.0 - 100.0 * k || q.x > sw + 100.0 * k || q.y < 0.0 - 40.0 * k || q.y > sh + 40.0 * k { continue }
             let bw: f32 = if hero { 74.0 } else if u.kind.boss() { 150.0 } else if tower { 134.0 } else if u.kind.fixed() { 96.0 } else if u.kind is .Captain | .Clay { 46.0 } else { 26.0 } * u.size
+            if hero && u.hero.to_u64() != seat {
+                let r = player_plate(s.fonts, w.cast, u.hero.to_u64(), q, bw * k, false, k)
+                let up = clear_of(plates, r)
+                q.y += up
+                plates.push(Rect { y: r.y + up, ..r })
+            }
             let col = if hero && u.hero.to_u64() == seat { v3(0.95, 0.72, 0.25) } else { team_ui(u.team) }
             let shield = if u.shield_t > 0.0 { u.shield / u.max_hp } else { 0.0 }
             // Red on a red roof needs a dark edge.
@@ -366,8 +380,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
                 draw_level(mut s.frame, s.fonts, sim.v2(q.x, q.y - 13.0 * k), u.level.to_u32(), me.level, k)
             }
             if hero && u.hero.to_u64() != seat {
-                let h = w.heroes[u.hero.to_u64()]
-                s.frame.text_mid(s.fonts, BODY, "${sim.hero_name(h.id.to_u64())}  ${h.level}", q.x, q.y - 20.0 * k, 16.0 * k, ink(0.82, 0.76, 0.64))
+                draw_player(mut s.frame, s.fonts, w, u.hero.to_u64(), q, k)
             }
         }
     }

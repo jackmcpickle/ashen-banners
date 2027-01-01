@@ -23,8 +23,9 @@ Download the disk image from [Releases](https://github.com/jackmcpickle/ashen-ba
 game to Applications. It needs an Apple Silicon Mac with macOS 15 or later. The app isn't notarized, so the
 first time macOS refuses to open it: allow it under System Settings > Privacy & Security > Open Anyway.
 
-On the champion screen, 1 chooses who plays your champion, you or a bot, and 2 who plays the one across the middle road.
-A program can take either seat: [let an agent play](agent/README.md) against you, against the bots or against another one.
+On the champion screen, 1 to 6 choose who plays each champion: 1 to 3 on your side, from the top road down, and 4 to 6
+against you. You play the one you chose, or look on. Any of the six can also have a program, beside you or against you:
+[let an agent play](agent/README.md).
 
 ### Build it yourself
 
@@ -65,7 +66,9 @@ Use `mise run test:dev` for the development build used in CI, or `blood test -k 
 | F | on the pause screen: fill the screen, or go back to a window; ⌃⌘F does it at any time |
 
 On the champion screen, point at a skill or press its key to see it cast, click a name to choose a champion, and click
-March or press Return to begin. 1 and 2 choose who plays each side of the middle road.
+March or press Return to begin. 1 to 6 choose who plays each of the six champions.
+N, or a click on your name, changes what you are called: it stays yours whichever champion you play. In the match every
+player's name stands over their champion's, and a plate tells humans and agents from bots.
 
 In the shop, point at things to read about them; click to choose and click again to trade. Arrows, 1 to 6
 and Return do the same, and W A S D still walks. There are 22 items and six slots. Basics stack,

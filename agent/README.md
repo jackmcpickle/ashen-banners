@@ -1,7 +1,8 @@
 # Let an agent play
 
-A program can play a champion: against you, against a bot, or against another program. It has the middle seat of its side,
-and the game's own bots play the other four champions. It sees what a person sees, holds the same controller, and is no quicker.
+A program can play a champion: beside you or against you, with the game's own bots or other programs in the other seats.
+Each of the six seats can have any of them, and one can have you. It sees what a person sees, holds the same controller, and
+is no quicker.
 
 ## Try it
 
@@ -11,18 +12,32 @@ After the setup in the [README](../README.md#build-it-yourself), build the comma
 mise x -- blood build --release headless.main -o build/headless
 player="$PWD/build/headless player"
 
-# You against the program, in the window. 1 and 2 on the champion screen change who plays.
+# In the window. 1 to 6 on the champion screen, or a click, change who plays.
 ASHEN_AGENT="$player" mise x -- blood run --release game.main
 
-# Program against program, or against a bot, without a window: seconds for a whole match.
+# The same, with the seats already chosen: three programs against three bots, to look on.
+ASHEN_AGENT="$player" ASHEN_SEATS="agent agent agent bot bot bot" mise x -- blood run --release game.main
+
+# Program against program in the middle seats, or against a bot, without a window: seconds for a whole match.
 build/headless match "$player" "$player" > match.txt
 build/headless match "$player" bot --seed 7 --champion 2 > match.txt
+
+# Three programs against three bots, and two with a bot against the same.
+build/headless match "$player" bot --all > match.txt
+build/headless match "$player" bot --all --seat 2 bot > match.txt
 
 # The same match again.
 build/headless replay < match.txt
 ```
 
-To watch two different programs in the window, name them with `ASHEN_JADE` and `ASHEN_CINDER`, and choose "An agent" for both.
+The champion screen has a row for your side and one for the other, and a column for each road. The chosen champion has the
+middle road of your side: you play them, or look on while a bot or a program does. A click on "Your side" or "Against" turns
+that row at once. `ASHEN_SEATS` lists the same six from the top road down, your side first, each `bot` or `agent`; the second
+can be `you`. Only one person plays for now.
+
+Each seat starts its program anew. To have two different programs in the window, name them with `ASHEN_JADE` and
+`ASHEN_CINDER`, one for each side. `match` takes another one for any seat.
+
 A command may have arguments, with spaces between them. It runs as you do, with your files and your environment, so only run
 programs you trust.
 
@@ -32,6 +47,8 @@ programs you trust.
 | `--champion 0-5` | who Jade's middle seat is (4, Han Lian) |
 | `--minutes N` | ends the match early (45) |
 | `--patience S` | how many seconds it waits for an answer (60) |
+| `--all` | starts a command for every seat of its side, not just for the middle one |
+| `--seat N PLAYER` | who plays one seat, `bot` or a command. 0 to 2 are Jade's from the top road down, 3 to 5 Cinder's. Can be given for each |
 | `--live` | runs by the clock instead, as in the window |
 
 The record of the match goes to standard output, and the result and any complaints to standard error. The exit status is 0
@@ -47,6 +64,12 @@ error is yours for notes.
 2. Every line after it is a sight, in JSON. Answer each with one line. The next one comes after your answer, and at least six
    ticks after the last. A second has 60 ticks.
 3. When the match is over your input ends, and whatever still runs in your process group is stopped.
+
+### A name
+
+Before its first answer a program may say what it's called, in a line of its own: `name Old Reed`. Players see the name over
+its champion, marked as an agent's. A name has up to 16 plain letters and can't be changed during the match. Without one
+it's called "Agent" and the number of its seat.
 
 ### An answer
 
@@ -81,7 +104,8 @@ The last one stands still. A line that can't be followed is refused, with the re
 
 ### A sight
 
-`me` is your champion, with everything the bottom of the screen tells you. `scores` is the table behind Tab. `near` holds
+`me` is your champion, with everything the bottom of the screen tells you. `scores` is the table behind Tab: each
+line has the `player`, whether they are a `human`, a `bot` or an `agent` (`played_by`), and their `champion`. `near` holds
 whoever is close enough to make out: what they are doing (`act`) and for how long (`since`), which way they face, and the part of
 their health that is left (`life`). `map` has everyone else, as a dot on the map in the corner. `shots` and `ground` are what
 flies and what burns near you. Places are in metres from the south-west corner, and directions in degrees: 0 is east and 90 north.

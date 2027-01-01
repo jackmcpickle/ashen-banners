@@ -42,6 +42,7 @@ typedef struct {
 typedef struct {
     double dt;
     uint64_t down, pressed;             // key bits, see KEY_* in host.blood
+    uint64_t typed;                     // letters since the last frame, the first one lowest; 8 is a backspace
     float mouse_dx, mouse_dy, wheel;
     float mouse_x, mouse_y;             // points from the top left
     float width, height;
@@ -58,7 +59,7 @@ _Static_assert(sizeof(AbBone) == 48, "AbBone");
 _Static_assert(sizeof(AbBody) == 48, "AbBody");
 _Static_assert(sizeof(AbQuad) == 64, "AbQuad");
 _Static_assert(sizeof(AbGlobals) == 1392, "AbGlobals");
-_Static_assert(sizeof(AbInput) == 64, "AbInput");
+_Static_assert(sizeof(AbInput) == 72, "AbInput");
 
 // 0 on success; otherwise the reason has been printed: 1 no GPU, 2 shaders, 3 pipelines, 4 settings, 5 textures.
 int32_t ab_open(uint32_t width, uint32_t height, uint32_t shot);

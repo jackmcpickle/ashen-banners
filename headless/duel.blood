@@ -1,4 +1,4 @@
-/// One match whose middle seats are played by programs or by the game's own bots, and the same match again from what
+/// One match whose seats are played by programs or by the game's own bots, and the same match again from what
 /// was said in it.
 namespace headless
 
@@ -9,13 +9,19 @@ const MINUTE: u64 = 3600
 const GLANCE: u64 = 100000000
 pub const JADE_SEAT: u64 = 1
 pub const CINDER_SEAT: u64 = 4
+/// Jade has the seats before this one.
+const CINDER_FIRST: u64 = 3
 
 pub struct Setup {
     seed: u64 = 5
     champion: u64 = 4
-    /// What plays each side's middle seat: a command, or nothing for a bot.
+    /// What plays for each side: a command, or nothing for bots.
     jade: str = ""
     cinder: str = ""
+    /// Whether a command plays its whole side, once for every seat, and not just the middle seat.
+    all: bool = false
+    /// Seats that were given a player of their own, which counts for more. The last one named for a seat has it.
+    own: Vec<(u64, str)> = []
     /// Whether the match runs by the clock and leaves the slow behind, as it does in the window.
     live: bool = false
     minutes: u64 = LONGEST
@@ -31,6 +37,8 @@ Usage: headless [MATCHES [SEED]]                plays bots against each other an
            --champion 0-5  who Jade's middle seat is (4, Han Lian)
            --minutes N     ends the match early (45)
            --patience S    how long the match waits for an answer (60)
+           --all           a command plays all three seats of its side, not just the middle one
+           --seat N PLAYER who plays one seat, \"bot\" or a command: 0-2 are Jade's by road, 3-5 Cinder's
            --live          by the clock, instead of waiting for whoever thinks
        headless replay                          plays a match again from its record on standard input
        headless player                          the example player: reads sights, writes answers
@@ -49,12 +57,38 @@ fn read_setup(args: Vec<str>) -> Option<Setup> {
             k += 1
             continue
         }
+        if args[k] == "--all" {
+            s.all = true
+            k += 1
+            continue
+        }
         if k + 1 == args.len() { return .None }
+        if args[k] == "--seat" {
+            let seat = std.num.parse_u64(args[k + 1]) ?? sim.HEROES
+            if seat >= sim.HEROES || k + 2 == args.len() { return .None }
+            s.own.push((seat, if args[k + 2] == "bot" { "" } else { args[k + 2].clone() }))
+            k += 3
+            continue
+        }
         let n = std.num.parse_u64(args[k + 1]) ?? std.u64.MAX
         if args[k] == "--seed" && n <= 4294967295 { s.seed = n } else if args[k] == "--champion" && n < sim.HEROES { s.champion = n } else if args[k] == "--minutes" && n > 0 && n <= LONGEST { s.minutes = n } else if args[k] == "--patience" && n > 0 && n <= 86400 { s.patience = n } else { return .None }
         k += 2
     }
     .Some(s)
+}
+
+/// What plays a seat: a command, or nothing for a bot.
+fn Setup.player(s: Setup, seat: u64) -> str {
+    let out = if !s.all && seat != JADE_SEAT && seat != CINDER_SEAT { "" } else if seat < CINDER_FIRST { s.jade.clone() } else { s.cinder.clone() }
+    for (at, command) in s.own { if at == seat { out = command.clone() } }
+    out
+}
+
+/// The seats that programs play.
+fn Setup.seats(s: Setup) -> Vec<u64> {
+    let seats: Vec<u64> = []
+    for seat in 0..sim.HEROES { if s.player(seat).len() > 0 { seats.push(seat) } }
+    seats
 }
 
 /// `last` is the tick at which it ends if nobody has won.
@@ -80,7 +114,10 @@ fn Duel.ending(d: Duel) -> str { "end ${d.w.tick} ${match d.w.winner { .Some(t) 
 
 priv fn Duel.score(d: Duel) -> str {
     let out = "${clock(d.w.time)}  ${match d.w.winner { .Some(t) => agent.side_name(t), .None => "nobody" }} wins"
-    for h in d.w.heroes { out.push("\n  ${agent.side_name(h.team)} ${sim.hero_name(h.id.to_u64())} lv${h.level} ${h.kills}/${h.deaths}/${h.assists} gold ${h.gold.to_u64()}") }
+    for s in 0..sim.HEROES {
+        let h = d.w.heroes[s]
+        out.push("\n  ${agent.side_name(h.team)} ${sim.player_kind(d.w.cast.who[s]).lower()} ${d.w.player_as(s)} lv${h.level} ${h.kills}/${h.deaths}/${h.assists} gold ${h.gold.to_u64()}")
+    }
     out
 }
 
@@ -92,16 +129,14 @@ priv fn stopped(d: Duel) -> u8 needs { std.sys.Stdio } {
 
 /// Plays the match and writes its record to standard output, a line for every answer. Returns the exit status.
 fn duel(s: Setup) -> u8 needs { std.sys.Stdio, std.sys.Threads, std.sys.Process, std.sys.Clock, std.sys.Signals } fails { std.sys.IoError } {
-    let seats: Vec<u64> = []
-    if s.jade.len() > 0 { seats.push(JADE_SEAT) }
-    if s.cinder.len() > 0 { seats.push(CINDER_SEAT) }
+    let seats = s.seats()
     let stop = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer std.sys.Signals.close(move stop)?
     let d = Duel.new(s.seed, s.champion, seats, s.minutes * MINUTE)
     let crew = agent.Crew.new()
     defer agent.Crew.close(move crew)
     for seat in seats {
-        crew.join(seat, if seat == JADE_SEAT { s.jade } else { s.cinder })
+        crew.join(seat, s.player(seat))
         crew.tell(seat, std.json.encode<agent.Welcome>(agent.welcome(d.w, seat)))
     }
     let head = "match ${s.seed} ${s.champion}"
@@ -112,29 +147,32 @@ fn duel(s: Setup) -> u8 needs { std.sys.Stdio, std.sys.Threads, std.sys.Process,
         if std.sys.Signals.try_recv(stop)? is .Some(_) { return stopped(d) }
         for c in mut d.chairs { if c.ask(d.w) is .Some(line) { crew.tell(c.seat, line) } }
         for c in mut d.chairs {
-            if c.asked is .None { continue }
-            let word = crew.hear(c.seat, if s.live { 0 } else { GLANCE })
-            let glances: u64 = 1
-            while !s.live && word is .Quiet && glances * GLANCE < s.patience * 1000000000 {
-                if std.sys.Signals.try_recv(stop)? is .Some(_) { return stopped(d) }
-                word = crew.hear(c.seat, GLANCE)
-                glances += 1
-            }
-            match word {
-                .Line(line) => {
-                    let said: Option<str> = try {
-                        c.hear(line, d.w)?
-                        .None
-                    } catch { agent.Unclear { why } => .Some(why) }
-                    if said is .Some(why) { std.sys.Stdio.eprintln("seat ${c.seat} at tick ${d.w.tick}: $why") } else { std.sys.Stdio.write_out("${d.w.tick} ${c.seat} $line\n")? }
+            // A name comes before the first answer, and isn't one.
+            while c.asked is .Some(_) {
+                let word = crew.hear(c.seat, if s.live { 0 } else { GLANCE })
+                let glances: u64 = 1
+                while !s.live && word is .Quiet && glances * GLANCE < s.patience * 1000000000 {
+                    if std.sys.Signals.try_recv(stop)? is .Some(_) { return stopped(d) }
+                    word = crew.hear(c.seat, GLANCE)
+                    glances += 1
                 }
-                .Quiet => if !s.live {
-                    std.sys.Stdio.eprintln("seat ${c.seat} at tick ${d.w.tick}: no answer in ${s.patience} seconds")
-                    return 1
-                }
-                .Gone(why) => {
-                    std.sys.Stdio.eprintln("seat ${c.seat} at tick ${d.w.tick}: $why")
-                    return 1
+                match word {
+                    .Line(line) => {
+                        let said: Option<str> = try {
+                            c.hear(line, mut d.w)?
+                            .None
+                        } catch { agent.Unclear { why } => .Some(why) }
+                        if said is .Some(why) { std.sys.Stdio.eprintln("seat ${c.seat} at tick ${d.w.tick}: $why") } else { std.sys.Stdio.write_out("${d.w.tick} ${c.seat} $line\n")? }
+                    }
+                    .Quiet => {
+                        if s.live { break }
+                        std.sys.Stdio.eprintln("seat ${c.seat} at tick ${d.w.tick}: no answer in ${s.patience} seconds")
+                        return 1
+                    }
+                    .Gone(why) => {
+                        std.sys.Stdio.eprintln("seat ${c.seat} at tick ${d.w.tick}: $why")
+                        return 1
+                    }
                 }
             }
         }
@@ -179,7 +217,7 @@ fn replay(record: str) -> Result<str, str> {
             for c in mut d.chairs {
                 if c.seat != seat { continue }
                 let bad: Option<str> = try {
-                    c.hear(said, d.w)?
+                    c.hear(said, mut d.w)?
                     .None
                 } catch { agent.Unclear { why } => .Some(why) }
                 if bad is .Some(why) { return .Err("line ${k + 1}: $why") }

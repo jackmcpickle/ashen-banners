@@ -1,6 +1,10 @@
 /// What a program answers: one line for each sight, of what it would hold and press.
 ///
 ///     TICK [look X Y] [go] [back] [left] [right] [guard] [PRESS]
+///
+/// Before its first answer it may say what it's called:
+///
+///     name WORDS
 namespace agent
 
 /// The longest line that is read.
@@ -96,11 +100,14 @@ pub struct Chair {
     /// The sight it hasn't answered yet.
     asked: Option<u64> = Option.None
     next: u64 = 0
+    /// Whether it has answered anything, which settles its name.
+    met: bool = false
 }
 
 /// Seats a program. The bot there gets up.
 pub fn Chair.new(mut w: sim.World, seat: u64) -> Chair {
     w.heroes[seat].bot = false
+    w.cast.give(seat, .Agent, "")
     let yaw = w.units[w.heroes[seat].unit.ix.to_u64()].facing
     Chair { seat, hands: sim.Hands.new(yaw), yaw }
 }
@@ -114,8 +121,17 @@ pub fn Chair.ask(mut c: Chair, w: sim.World) -> Option<str> {
     .Some(std.json.encode<Sight>(look(w, c.seat)))
 }
 
-/// Takes the answer to the last sight. An unclear one changes nothing, and the next sight comes all the same.
-pub fn Chair.hear(mut c: Chair, line: str, w: sim.World) fails { Unclear } {
+/// Takes the answer to the last sight, or the program's name. An unclear line changes nothing, and the next sight comes
+/// all the same.
+pub fn Chair.hear(mut c: Chair, line: str, mut w: sim.World) fails { Unclear } {
+    if !c.met && line.starts_with("name ") {
+        c.met = true
+        let name = sim.clean_name(line[5..line.len()])
+        if name.len() == 0 { fail Unclear { why: "a name has 1 to ${sim.NAME_MAX} plain letters" } }
+        w.cast.give(c.seat, .Agent, name)
+        return
+    }
+    c.met = true
     let .Some(asked) = c.asked else { fail Unclear { why: "one line to a sight" } }
     c.asked = .None
     let (seen, pad) = parse(line, w.units[w.heroes[c.seat].unit.ix.to_u64()].pos, c.yaw)?

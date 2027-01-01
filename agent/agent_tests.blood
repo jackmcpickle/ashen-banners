@@ -56,7 +56,7 @@ test "the map a program is given keeps the secrets that the one on the screen ke
 test "a sight survives the way to a program and back" {
     let w = bots()
     let s = try { std.json.decode<Sight>(std.json.encode<Sight>(look(w, 1)))? } catch { std.json.Bad { .. } => { assert false; return } }
-    assert s.me.can_trade && s.me.can_buy.len() > 0 && s.scores[1].name == "Han Lian"
+    assert s.me.can_trade && s.me.can_buy.len() > 0 && s.scores[1].champion == "Han Lian" && s.scores[1].player == "Bot 2" && s.scores[1].played_by == "bot"
     let hail = try { std.json.decode<Welcome>(std.json.encode<Welcome>(welcome(w, 1)))? } catch { std.json.Bad { .. } => { assert false; return } }
     assert hail.shop.len() == sim.ITEMS
 }
@@ -65,12 +65,12 @@ test "a program gets one sight at a time, and its answer waits as long as a pers
     let w = bots()
     let c = Chair.new(mut w, 1)
     assert !w.heroes[1].bot && c.ask(w) is .Some(_) && c.ask(w) is .None
-    assert (c.hear("7 go", w) ?? ()) == () && c.asked is .None
+    assert (c.hear("7 go", mut w) ?? ()) == () && c.asked is .None
     // It answered another tick, so nothing was meant.
     c.next = 0
     assert c.ask(w) is .Some(_)
     let ok = try {
-        c.hear("0 look 112 112 go light", w)?
+        c.hear("0 look 112 112 go light", mut w)?
         true
     } catch { Unclear { .. } => false }
     assert ok
@@ -83,6 +83,26 @@ test "a program gets one sight at a time, and its answer waits as long as a pers
     assert first == sim.REACT
     // Whoever says nothing more walks on.
     assert w.heroes[1].orders.walk.x > 0.0
+}
+
+/// Whether a line is taken.
+priv fn say(mut c: Chair, mut w: sim.World, line: str) -> bool {
+    try {
+        c.hear(line, mut w)?
+        true
+    } catch { Unclear { .. } => false }
+}
+
+test "a program says what it's called once, before it plays" {
+    let w = bots()
+    let c = Chair.new(mut w, 1)
+    assert w.cast.name(1) == "Agent 2" && !w.cast.needs_tag(1)
+    // It needn't wait to be asked, and the sight it was shown still wants its answer.
+    assert c.ask(w) is .Some(_) && say(mut c, mut w, "name  Old  Reed the Patient One") && c.asked is .Some(_)
+    assert w.cast.name(1) == "Old Reed the Pat" && look(w, 4).scores[1].player == "Old Reed the Pat" && look(w, 4).scores[1].played_by == "agent"
+    assert !say(mut c, mut w, "name Other") && w.cast.name(1) == "Old Reed the Pat"
+    let d = Chair.new(mut w, 4)
+    assert !say(mut d, mut w, "name \u{1}") && w.cast.name(4) == "Agent 5"
 }
 
 /// Hears what `seat` says until it says something, for ten seconds at most.

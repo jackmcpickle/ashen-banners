@@ -7,12 +7,12 @@ test "a program takes the seat across the road, one sees to itself, and a bot ta
     provide { Host, std.sys.Host } {
         // As for a capture.
         assert Host.open(1280, 720, 1) == 0
-        let g = Game.load(0, .Jade, 5, "/dev/null/no-diary")?
+        let g = Game.load(0, .Jade, 5, "/dev/null/no-diary", "/dev/null/no-name")?
         g.begin(true)
         g.agents = true
         // Against: an agent.
-        let _ = g.frame(mut frame_of(KEY_1 << 1, 0), 5)
-        assert g.who.rival is .Agent && g.who.mine is .You
+        let _ = g.frame(mut frame_of(KEY_1 << 4, 0), 5)
+        assert g.who.at == [.Bot, .Human, .Bot, .Bot, .Agent, .Bot]
         let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
         assert g.screen is .Play && g.matches == 1 && g.seat == 1 && g.chairs.len() == 1 && g.chairs[0].seat == 4
         assert !g.w.heroes[1].bot && !g.w.heroes[4].bot && g.w.heroes[0].bot
@@ -27,20 +27,106 @@ test "a program takes the seat across the road, one sees to itself, and a bot ta
         for _ in 0..12u64 { let _ = g.frame(mut frame_of(0, KEY_W), 5) }
         // Both walk, each by their own hand, towards each other.
         assert g.w.heroes[1].orders.walk.x > 0.0 && g.w.heroes[4].orders.walk.x < 0.0
+        assert g.w.cast.name(4) == "Agent 5"
         g.lost(4)
-        assert g.chairs.is_empty() && g.w.heroes[4].bot
+        assert g.chairs.is_empty() && g.w.heroes[4].bot && g.w.cast.name(4) == "Bot 5"
+        assert g.stage.notes.any(|n| n.text == "Agent 5 has left. Bot 5 plays on")
         // Leaving the match sends everyone home.
         let _ = g.frame(mut frame_of(KEY_ESC, 0), 5)
         let _ = g.frame(mut frame_of(KEY_BACK, 0), 5)
         assert g.screen is .Select && g.chairs.is_empty() && g.asks.is_empty()
         // Two programs, and nobody at the keys: they don't answer to them.
-        let _ = g.frame(mut frame_of(KEY_1, 0), 5)
-        let _ = g.frame(mut frame_of(KEY_1, 0), 5)
-        assert g.who.mine is .Agent
+        let _ = g.frame(mut frame_of(KEY_1 << 1, 0), 5)
+        let _ = g.frame(mut frame_of(KEY_1 << 1, 0), 5)
+        assert g.who.at[scene.MINE] is .Agent
         let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
         assert g.chairs.len() == 2
         for _ in 0..12u64 { let _ = g.frame(mut frame_of(KEY_B | KEY_N, KEY_W), 5) }
         assert g.screen is .Play && !g.shop.open && g.w.heroes[1].orders.walk.len2() == 0.0
+    }
+}
+
+test "every line-up seats whom it says, whichever side is yours" {
+    provide { Host, std.sys.Host } {
+        assert Host.open(1280, 720, 1) == 0
+        let g = Game.load(0, .Jade, 5, "/dev/null/no-diary", "/dev/null/no-name")?
+        g.begin(true)
+        g.agents = true
+        for side in [sim.Team.Jade, sim.Team.Cinder] {
+            g.side = side
+            // You with a program and a bot, against two programs and a bot; then three programs against three bots, and six.
+            for words in ["agent you bot bot agent agent", "agent agent agent bot bot bot", "agent agent agent agent agent agent", "bot bot bot bot bot bot"] {
+                g.who = scene.Seats.read(words) ?? scene.Seats {}
+                let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
+                assert g.screen is .Play && g.w.heroes[g.seat].team == side
+                for at in 0..sim.HEROES {
+                    let seat = scene.seat_at(at, side)
+                    assert g.w.heroes[seat].bot == (g.who.at[at] is .Bot) && g.chairs.any(|c| c.seat == seat) == (g.who.at[at] is .Agent)
+                    assert (g.w.heroes[seat].team == side) == (at < 3) && g.w.heroes[seat].lane.to_u64() == at % 3
+                }
+                // All are greeted and shown the match, and one that leaves gives up only its own seat.
+                let _ = g.frame(mut frame_of(0, 0), 5)
+                assert g.asks.len() == g.chairs.len() * 2
+                if g.chairs.len() > 1 {
+                    let (gone, left) = (g.chairs[0].seat, g.chairs.len() - 1)
+                    g.lost(gone)
+                    assert g.w.heroes[gone].bot && g.chairs.len() == left && !g.w.heroes[g.chairs[0].seat].bot
+                }
+                let _ = g.frame(mut frame_of(KEY_ESC, 0), 5)
+                let _ = g.frame(mut frame_of(KEY_BACK, 0), 5)
+                assert g.screen is .Select
+            }
+        }
+    }
+}
+
+/// The letters as a host tells them.
+priv fn typed(word: str) -> u64 {
+    let out: u64 = 0
+    for k in 0..word.len() { out |= word.byte(k).to_u64() << (k * 8).to_u32() }
+    out
+}
+
+test "your name is typed once, kept, and the same whichever champion you play" {
+    provide { Host, std.sys.Host } {
+        assert Host.open(1280, 720, 1) == 0
+        let g = Game.load(0, .Jade, 5, "/dev/null/no-diary", "/dev/null/no-name")?
+        g.begin(true)
+        provide { std.sys.MemFs } {
+            g.name_file = "home/deep/name.txt"
+            let _ = g.frame(mut frame_of(KEY_N, 0), 5)
+            assert g.box.typing && g.box.text == ""
+            // The letters of a name do nothing else: no other champion, no side, no sound off.
+            let i = frame_of(KEY_D | KEY_T | KEY_M | KEY_1, 0)
+            i.typed = typed("Mad T.Dx")
+            let _ = g.frame(mut i, 5)
+            let back = frame_of(KEY_BACK, 0)
+            back.typed = 8
+            let _ = g.frame(mut back, 5)
+            assert g.box.text == "Mad T.D" && g.id == 0 && g.side is .Jade && g.volumes.muted && g.who.at[1] is .Human
+            // Return keeps it, and begins no match.
+            let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
+            assert g.screen is .Select && !g.box.typing && g.name == "Mad T.D" && remembered("home/deep/name.txt") is .Some(kept) && kept == "Mad T.D" && remembered("home/other.txt") is .None
+            // Escape doesn't.
+            let _ = g.frame(mut frame_of(KEY_N, 0), 5)
+            let more = frame_of(0, 0)
+            more.typed = typed("zzzzzzzz")
+            for _ in 0..4u64 { let _ = g.frame(mut more, 5) }
+            assert g.box.text.len() == sim.NAME_MAX
+            assert g.frame(mut frame_of(KEY_ESC, 0), 5) is .Some(_) && !g.box.typing && g.name == "Mad T.D"
+            for id in [2u64, 4] {
+                g.id = id
+                let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
+                assert g.w.cast.name(g.seat) == "Mad T.D" && g.w.cast.who[g.seat] is .Human && g.w.heroes[g.seat].id.to_u64() == id
+                assert g.w.player_as(g.seat) == "Mad T.D (${sim.hero_name(id)})" && g.w.cast.name(0) == "Bot 1"
+                let _ = g.frame(mut frame_of(KEY_ESC, 0), 5)
+                let _ = g.frame(mut frame_of(KEY_BACK, 0), 5)
+            }
+            // A bot that plays your champion doesn't play under your name.
+            g.who.at[scene.MINE] = .Bot
+            let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
+            assert g.w.cast.name(g.seat) == "Bot 2"
+        }
     }
 }
 

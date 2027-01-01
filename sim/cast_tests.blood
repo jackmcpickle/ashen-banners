@@ -1,0 +1,33 @@
+/// Players and their names.
+namespace sim
+
+test "a name keeps what can be drawn, and no more than fits" {
+    assert clean_name("  Jade  Fox \n") == "Jade Fox" && clean_name("") == "" && clean_name("   ") == ""
+    assert clean_name("Zoë\tK") == "ZoK" && clean_name("abcdefghijklmnopqrstuvwxyz") == "abcdefghijklmnop"
+    assert clean_name("abcdefghijklmno pq") == "abcdefghijklmno"
+    for s in ["Jade Fox", "a b c d e f g h i j", "x"] { assert clean_name(clean_name(s)) == clean_name(s) && clean_name(s).len() <= NAME_MAX }
+}
+
+test "the nameless are told apart by what they are and where they sit" {
+    let c = Cast.new(1)
+    assert c.name(1) == "Player" && c.name(0) == "Bot 1" && c.name(5) == "Bot 6"
+    assert c.needs_tag(1) && !c.needs_tag(0)
+    c.give(1, .Human, "Bot 2")
+    c.give(4, .Agent, "")
+    c.give(3, .Agent, "Deep  Reed")
+    assert c.name(1) == "Bot 2" && c.needs_tag(1) && c.name(4) == "Agent 5" && !c.needs_tag(4) && c.name(3) == "Deep Reed" && c.needs_tag(3)
+    // A bot that takes over brings its own name.
+    c.give(3, .Bot, "")
+    assert c.name(3) == "Bot 4" && c.name(5) == "Bot 6"
+}
+
+test "names have no say in a match" {
+    let picks: [u8; 6] = [0, 1, 2, 3, 4, 5]
+    let (a, b) = (World.new(3, picks, HEROES), World.new(3, picks, HEROES))
+    for s in 0..HEROES { b.cast.give(s, .Agent, "Someone $s") }
+    for _ in 0..900u64 {
+        a.step()
+        b.step()
+    }
+    assert a.digest() == b.digest() && b.player_as(2) == "Someone 2 (${hero_name(2)})"
+}

@@ -109,6 +109,8 @@ pub struct Call { by: u8 = 255, t: f32 = 0.0 }
 
 pub struct World {
     map: Map
+    /// Who plays, for whoever shows the match.
+    cast: Cast
     units: Vec<Unit>
     heroes: Vec<Hero>
     shots: Vec<Shot>
@@ -241,7 +243,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
         }
     }
     let w = World {
-        map: move map,
+        map: move map, cast: Cast.new(player),
         units: Vec.filled<Unit>(MAX_UNITS, Unit {}),
         heroes: [], shots: [], zones: [], events: [], camps: [],
         fields: move fields,

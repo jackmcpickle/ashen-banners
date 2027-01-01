@@ -99,7 +99,7 @@ fn Player.answer(mut p: Player, s: agent.Sight) -> str {
 
 /// The number of the champion a line of the scores is about.
 priv fn agent.Score.name_id(s: agent.Score) -> u64 {
-    for id in 0..sim.HEROES { if sim.hero_name(id) == s.name { return id } }
+    for id in 0..sim.HEROES { if sim.hero_name(id) == s.champion { return id } }
     0
 }
 
@@ -123,7 +123,10 @@ fn play_along() needs { std.sys.Stdio } fails { std.sys.IoError } {
                 if said is .Some(out) { std.sys.Stdio.write_out(out)? }
             } else {
                 let hail: Option<agent.Welcome> = try { .Some(std.json.decode<agent.Welcome>(line)?) } catch { std.json.Bad { .. } => .None }
-                if move hail is .Some(h) { hall.push(Player { hail: move h }) }
+                if move hail is .Some(h) {
+                    std.sys.Stdio.write_out("name Example ${h.road + 1}\n")?
+                    hall.push(Player { hail: move h })
+                }
             }
         }
         let rest = text.view_of()[begin..text.len()].to_vec()

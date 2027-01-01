@@ -12,4 +12,4 @@ glow = "0.18"
 bytemuck = { version = "1", features = ["derive"] }
 bcdec_rs = "0.2"
 console_error_panic_hook = "0.1"
-web-sys = { version = "0.3", features = ["console", "Window", "Location", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "WebGl2RenderingContext", "WebGlContextAttributes", "MouseEvent", "WheelEvent", "KeyboardEvent", "Event", "DomTokenList", "Response", "Performance", "AudioContext", "AudioContextOptions", "AudioContextState", "AudioBuffer", "AudioBufferSourceNode", "AudioDestinationNode", "AudioNode"] }
+web-sys = { version = "0.3", features = ["console", "Window", "Location", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "WebGl2RenderingContext", "WebGlContextAttributes", "MouseEvent", "WheelEvent", "KeyboardEvent", "Event", "DomTokenList", "Response", "Performance", "Storage", "AudioContext", "AudioContextOptions", "AudioContextState", "AudioBuffer", "AudioBufferSourceNode", "AudioDestinationNode", "AudioNode"] }

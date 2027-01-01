@@ -19,6 +19,48 @@ pub fn clock(t: f32) -> str {
     if s % 60 < 10 { "${s / 60}:0${s % 60}" } else { "${s / 60}:${s % 60}" }
 }
 
+/// A small plate that says whether a player is a human, a bot or an agent. Returns where it ends.
+pub fn Frame.kind_tag(mut fr: Frame, f: Fonts, p: sim.Player, x: f32, y: f32, px: f32) -> f32 {
+    let w = tag_width(f, p, px)
+    let col = kind_ui(p)
+    fr.panel(x, y, w, px * 1.25, NIGHT.mix(col, 0.12), 0.9, px * 0.3, 0.0, 0.0)
+    fr.panel(x, y, w, px * 1.25, col, 0.9, px * 0.3, px * 0.08, 0.0)
+    fr.text_mid(f, BODY, sim.player_kind(p), x + w * 0.5, y + px * 0.06, px, paint(col.mix(BONE, 0.5), 1.0))
+    x + w
+}
+priv fn tag_width(f: Fonts, p: sim.Player, px: f32) -> f32 { f.measure(BODY, sim.player_kind(p), px) + px * 0.8 }
+
+/// How wide a player's name is over their champion, with its plate.
+priv fn player_width(f: Fonts, c: sim.Cast, seat: u64, k: f32) -> f32 {
+    f.measure(BODY, c.name(seat), 17.0 * k) + (if c.needs_tag(seat) { 6.0 * k + tag_width(f, c.who[seat], 12.0 * k) } else { 0.0 })
+}
+
+/// The room that a champion's bar at `p` takes, `bar` wide, with the names over it. Your own has only the bar.
+pub fn player_plate(f: Fonts, c: sim.Cast, seat: u64, p: sim.V2, bar: f32, yours: bool, k: f32) -> Rect {
+    let w = if yours { bar } else { sim.fmax(bar, player_width(f, c, seat, k)) }
+    let over = (if yours { 2.0 } else { 38.0 }) * k
+    Rect { x: p.x - w * 0.5, y: p.y - over, w, h: over + 10.0 * k }
+}
+
+/// How far `r` has to move to be clear of the plates in `taken`: up, so never more than 0. Champions in a crowd stand
+/// closer than their names are wide.
+pub fn clear_of(taken: Vec<Rect>, r: Rect) -> f32 {
+    let q = r
+    while taken.find_index(|o| q.x < o.x + o.w && o.x < q.x + q.w && q.y < o.y + o.h && o.y < q.y + q.h) is .Some(n) { q.y = taken[n].y - q.h - 0.5 }
+    q.y - r.y
+}
+
+/// Over another champion's head: the player, and the champion under them.
+pub fn draw_player(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, p: sim.V2, k: f32) {
+    let name = w.cast.name(seat)
+    let px = 17.0 * k
+    let tagged = w.cast.needs_tag(seat)
+    let end = fr.text(f, BODY, name, p.x - player_width(f, w.cast, seat, k) * 0.5, p.y - 37.0 * k, px, ink(0.90, 0.84, 0.72))
+    if tagged { let _ = fr.kind_tag(f, w.cast.who[seat], end + 6.0 * k, p.y - 34.0 * k, 12.0 * k) }
+    let h = w.heroes[seat]
+    fr.text_mid(f, BODY, "${sim.hero_name(h.id.to_u64())}  ${h.level}", p.x, p.y - 19.0 * k, 15.0 * k, ink(0.70, 0.65, 0.55))
+}
+
 /// A line of news that fades on its own.
 pub struct Note { text: str, col: V3, t: f32 }
 
@@ -38,8 +80,8 @@ pub fn listen_news(mut notes: Vec<Note>, w: sim.World, team: sim.Team, seat: u8)
             .TombOpen => "Both seals are broken. The Sleeper stirs in the north-west"
             .BossDown => if e.ix == 0 { "${team_name(e.team)} has felled the Sleeper" } else { "${team_name(e.team)} has slain the Mire Serpent" }
             .HeroDown => {
-                let who = sim.hero_name(w.heroes[e.hero.to_u64()].id.to_u64())
-                if e.ix != sim.NO_HERO { "${sim.hero_name(w.heroes[e.ix.to_u64()].id.to_u64())} has defeated $who" } else { "$who has fallen" }
+                let who = w.player_as(e.hero.to_u64())
+                if e.ix != sim.NO_HERO { "${w.player_as(e.ix.to_u64())} has defeated $who" } else { "$who has fallen" }
             }
             .Shrine => if e.hero == seat { "The Moonwell blesses you" } else { "" }
             .LevelUp => if e.hero != seat { "" } else if e.value.to_u64().to_u32() % sim.TALENT_EVERY == 0 { "Level ${e.value.to_u64()}. Press N to choose a talent" } else { "Level ${e.value.to_u64()}" }
@@ -50,8 +92,8 @@ pub fn listen_news(mut notes: Vec<Note>, w: sim.World, team: sim.Team, seat: u8)
             .Fury => if e.hero == seat { "Fury is full. Press F" } else { "" }
             // `value` counts how often it has been tempered; a new thing hasn't been.
             .Bought => if e.hero != seat { "" } else if e.value > 0.0 { "${sim.item_name(e.ix.to_u64())} tempered, ${e.value.to_u64()} of ${sim.TEMPERS}" } else { "${sim.item_name(e.ix.to_u64())} is yours" }
-            .Call => if e.team != team { "" } else if e.value > 0.0 { "${sim.hero_name(w.heroes[e.hero.to_u64()].id.to_u64())} calls everyone together" } else { "Everyone goes back to their own road" }
-            .Buyback => "${sim.hero_name(w.heroes[e.hero.to_u64()].id.to_u64())} pays to fight on"
+            .Call => if e.team != team { "" } else if e.value > 0.0 { "${w.player_as(e.hero.to_u64())} calls everyone together" } else { "Everyone goes back to their own road" }
+            .Buyback => "${w.player_as(e.hero.to_u64())} pays to fight on"
             .Sold => if e.hero == seat { "${sim.item_name(e.ix.to_u64())} sold" } else { "" }
             _ => ""
         }
@@ -64,7 +106,9 @@ pub fn draw_notes(mut fr: Frame, f: Fonts, notes: Vec<Note>, w: f32, k: f32) {
     let y = 92.0 * k
     for n in notes {
         let a = sim.clampf(n.t * 6.0, 0.0, 1.0) * sim.clampf((4.2 - n.t) * 1.5, 0.0, 1.0)
-        fr.text_mid(f, TITLE, n.text, w * 0.5, y, 21.0 * k, Ink { col: n.col.mix(BONE, 0.45), a, edge: 0.9 })
+        // Two long names in one line give a little.
+        let px = 21.0 * k * sim.fmin(w * 0.94 / sim.fmax(f.measure(TITLE, n.text, 21.0 * k), 1.0), 1.0)
+        fr.text_mid(f, TITLE, n.text, w * 0.5, y, px, Ink { col: n.col.mix(BONE, 0.45), a, edge: 0.9 })
         y += 27.0 * k
     }
 }
@@ -215,8 +259,9 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
     let x = 26.0 * k
     let y = sh - 104.0 * k
     fr.panel(x - 8.0 * k, y - 10.0 * k, 344.0 * k, 92.0 * k, NIGHT, 0.62, 7.0 * k, 0.0, 0.0)
-    let nx = fr.text(f, TITLE, sim.hero_name(id), x + 50.0 * k, y - 6.0 * k, 24.0 * k, paint(BONE, 1.0))
-    let _ = fr.text(f, BODY, sim.hero_title(id), nx + 9.0 * k, y + 2.0 * k, 15.0 * k, paint(DIM.mul(1.5), 1.0))
+    let nx = fr.text(f, BODY, w.cast.name(seat), x + 50.0 * k, y - 9.0 * k, 20.0 * k, paint(BONE, 1.0))
+    if w.cast.needs_tag(seat) { let _ = fr.kind_tag(f, w.cast.who[seat], nx + 7.0 * k, y - 5.0 * k, 12.0 * k) }
+    let _ = fr.text(f, BODY, "${sim.hero_name(id)}, ${sim.hero_title(id)}", x + 50.0 * k, y + 8.5 * k, 14.0 * k, paint(DIM.mul(1.7), 1.0))
     fr.dial(x + 21.0 * k, y + 21.0 * k, 21.0 * k, 1.0, 0.0, NIGHT, 0.9)
     fr.dial(x + 21.0 * k, y + 21.0 * k, 21.0 * k, if h.level >= sim.MAX_LEVEL { 1.0 } else { h.xp / sim.xp_need(h.level) }, 0.84, GOLD, 1.0)
     fr.text_mid(f, BODY, "${h.level}", x + 21.0 * k, y + 7.0 * k, 25.0 * k, paint(BONE, 1.0))
@@ -375,7 +420,7 @@ pub fn draw_board(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh:
     let x = sw * 0.5 - 450.0 * k
     let y = sh * 0.5 - 190.0 * k
     fr.panel(x, y, 900.0 * k, 372.0 * k, NIGHT, 0.88, 9.0 * k, 0.0, 0.0)
-    let heads: [str; 7] = ["Champion", "Level", "Defeats", "Deaths", "Assists", "Routed", "Gold"]
+    let heads: [str; 7] = ["Player", "Level", "Defeats", "Deaths", "Assists", "Routed", "Gold"]
     let cols: [f32; 7] = [28.0, 300.0, 370.0, 448.0, 520.0, 594.0, 662.0]
     for t in 0..2u64 {
         let team: sim.Team = if t == 0 { .Jade } else { .Cinder }
@@ -388,8 +433,10 @@ pub fn draw_board(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh:
             let ry = ty + (38.0 + n.to_f32() * 40.0) * k
             if t * 3 + n == seat { fr.panel(x + 14.0 * k, ry - 2.0 * k, 872.0 * k, 35.0 * k, GOLD, 0.13, 5.0 * k, 0.0, 0.0) }
             let id = h.id.to_u64()
-            let e = fr.text(f, TITLE, sim.hero_name(id), x + 28.0 * k, ry + 1.0 * k, 22.0 * k, paint(BONE, 1.0))
-            let _ = fr.text(f, BODY, sim.hero_title(id), e + 9.0 * k, ry + 7.0 * k, 15.0 * k, paint(DIM.mul(1.4), 1.0))
+            let who = w.cast.who[t * 3 + n]
+            let _ = fr.kind_tag(f, who, x + 28.0 * k, ry + 8.0 * k, 13.0 * k)
+            fr.text_fit(f, BODY, w.cast.name(t * 3 + n), x + 82.0 * k, ry - 2.0 * k, 20.0 * k, 185.0 * k, paint(BONE, 1.0))
+            fr.text_fit(f, BODY, "${sim.hero_name(id)}, ${sim.hero_title(id)}", x + 82.0 * k, ry + 17.0 * k, 14.0 * k, 185.0 * k, paint(DIM.mul(1.7), 1.0))
             let vals: [u32; 6] = [h.level, h.kills, h.deaths, h.assists, h.kos, h.gold.to_u32()]
             for c in 0..6u64 { fr.text_mid(f, BODY, "${vals[c]}", x + cols[c + 1] * k, ry + 2.0 * k, 23.0 * k, paint(BONE, 1.0)) }
             // No waits here: the other side's timers are theirs to keep.

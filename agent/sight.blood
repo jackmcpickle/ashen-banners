@@ -48,7 +48,10 @@ pub struct Me {
 @derive(std.Json)
 pub struct Score {
     seat: u64
-    name: str
+    /// What the player is called, and whether they are a "human", a "bot" or an "agent".
+    player: str
+    played_by: str
+    champion: str
     side: str
     level: u32
     kills: u32
@@ -193,7 +196,7 @@ pub fn look(w: sim.World, seat: u64) -> Sight {
         let items: Vec<i64> = []
         for id in h.items { items.push(if id == sim.NO_ITEM { -1 } else { id.to_i64() }) }
         scores.push(Score {
-            seat: s, name: sim.hero_name(h.id.to_u64()), side: side_name(h.team), level: h.level, kills: h.kills, deaths: h.deaths,
+            seat: s, player: w.cast.name(s), played_by: sim.player_kind(w.cast.who[s]).lower(), champion: sim.hero_name(h.id.to_u64()), side: side_name(h.team), level: h.level, kills: h.kills, deaths: h.deaths,
             assists: h.assists, routed: h.kos, gold: h.gold.to_u64(), items: move items,
         })
     }
