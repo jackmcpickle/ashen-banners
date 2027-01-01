@@ -268,15 +268,18 @@ void main(){
             stoneRough=.10;
         } else {
             // Rain streaks run down limestone. Moss gathers on the shelves.
-            float cut=mottling(p*vec3(2.4,.26,2.4));
-            float grain=mottling(p*vec3(9.,2.4,9.));
-            float seam=mottling(p*vec3(4.8,.65,4.8)+.46*grain);
+            float cliff=smoothstep(26.,42.,length(p.xz));
+            vec3 rock=p*mix(1.,.34,cliff);
+            float cut=mottling(rock*vec3(2.4,.26,2.4));
+            float grain=mottling(rock*vec3(9.,2.4,9.));
+            float seam=mottling(rock*vec3(4.8,.65,4.8)+.46*grain);
             base*=.55+.57*smoothstep(.25,.7,seam)+.25*grain;
             float ledge=smoothstep(.50,.93,N.y+.86*(cut-.5)+.42*(grain-.5));
             float wet=1.-smoothstep(.02,.36,p.y-WATER);
             base*=stone*(.95+1.82*cut+.62*grain)*vec3(1.07,1.,.92);
             base=mix(base,vec3(.083,.151,.021)*(.16+cut+.62*grain),.69*ledge);
             base*=1.-.52*wet;
+            base*=mix(vec3(1.),vec3(.54,.64,.76)*(.65+.55*cut),cliff);
             stoneRough=-.28*wet;
         }
     }
