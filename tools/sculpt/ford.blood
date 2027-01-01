@@ -53,22 +53,15 @@ priv fn peak_at(seed: f32) -> Raw {
     let m = solid(room, { p =>
         let q = v(p.x - lean * p.y * 0.4, p.y, p.z)
         // A main tower, a shoulder and an outlier, run together.
-        let tall = limb(q, v(0.0, 0.0, 0.0), v(0.05, 4.0, 0.0), 1.16, 0.74)
-        let shoulder = limb(q, v(0.95, 0.0, 0.35), v(0.80, 2.0 + std.f32.sin(seed) * 0.5, 0.30), 0.80, 0.52)
-        let spur = limb(q, v(-0.85, 0.0, -0.75), v(-0.80, 1.2 + std.f32.cos(seed) * 0.4, -0.72), 0.66, 0.40)
+        let tall = tower(q, v(0.0, 0.0, 0.0), v(0.05, 3.72, 0.0), 1.23, 0.61)
+        let shoulder = tower(q, v(0.95, 0.0, 0.35), v(0.80, 2.0 + std.f32.sin(seed) * 0.5, 0.30), 0.80, 0.52)
+        let spur = tower(q, v(-0.85, 0.0, -0.75), v(-0.80, 1.2 + std.f32.cos(seed) * 0.4, -0.72), 0.66, 0.40)
         let d = blend(blend(tall, shoulder, 0.22), spur, 0.20)
-        // Joints run up the rock, and ledges round it.
-        let (seam, id) = cells(v(q.x * 2.1 + seed, q.y * 0.42, q.z * 2.1))
-        let (_, ledge) = every(q.y + noise(q.mul(1.3)) * 0.5, 0.78)
-        d += hi(0.12 - seam * 0.75, 0.0) - id * 0.15 * step(0.0, 0.16, seam) - bump(0.0, 0.16, ledge) * 0.045
-        d += (rough(q.mul(3.0), 3) - 0.5) * 0.16
-        // Woods on the crowns.
-        let crown = step(0.30, 0.95, noise(q.mul(4.4).add(v(3.0, seed, 1.0))))
-        d - crown * 0.15 * step(3.5, 4.4, q.y)
+        d + limestone(q, seed) * 1.35
     })
     m.paint({ s =>
         let g = rough(v(s.p.x * 3.0, s.p.y * 0.8, s.p.z * 3.0), 3)
-        let rock = v(0.200, 0.222, 0.245).mul(0.62 + g * 0.75).mul(1.0 - 0.55 * s.dent + 0.35 * s.edge)
+        let rock = v(0.142, 0.170, 0.213).mul(0.62 + g * 0.75).mul(1.0 - 0.55 * s.dent + 0.35 * s.edge)
         let green = sat(step(0.25, 0.62, s.n.y + (g - 0.5) * 0.8) + step(4.0, 4.7, s.p.y) * 0.8)
         let wood = v(0.062, 0.135, 0.048).mul(0.55 + noise(s.p.mul(7.0)) * 0.9)
         Paint { col: rock.mix(wood, green), mat: scene.STONE, gloss: 0.4 }
@@ -82,77 +75,51 @@ priv fn peak_at(seed: f32) -> Raw {
 priv fn columns(which: f32) -> Vec<(scene.V3, scene.V3, f32, f32)> {
     let out: Vec<(scene.V3, scene.V3, f32, f32)> = []
     let turn = which * 2.1
-    for (a, d, high, r0, r1) in [(0.0f32, 0.0f32, 4.55f32, 0.86f32, 0.40f32), (0.6, 0.62, 3.35, 0.60, 0.31), (2.9, 0.74, 2.35, 0.56, 0.29), (4.6, 0.80, 1.55, 0.54, 0.30), (1.8, 1.05, 0.95, 0.44, 0.27)] {
+    for (a, d, high, r0, r1) in [(0.0f32, 0.0f32, 4.55f32, 0.98f32, 0.33f32), (0.6, 0.74, 3.30, 0.59, 0.27), (2.9, 0.89, 2.27, 0.53, 0.26), (4.6, 0.99, 1.72, 0.51, 0.28), (1.8, 1.05, 0.95, 0.44, 0.27)] {
         let (s, c) = std.f32.sin_cos(a + turn)
-        let h = high * (0.90 + 0.20 * noise(v(a * 3.0, which * 5.0, 1.0)))
+        let h = high * (0.82 + 0.31 * noise(v(a * 3.0, which * 5.0, 1.0)))
         out.push((v(c * d, -0.8, s * d), v(c * d * 0.82 + std.f32.sin(which + a) * 0.10, h, s * d * 0.82), r0, r1))
     }
     move out
 }
 
-/// Trees that cling to it: where, and how big. Crowded on the heads, sparse down the sides.
-priv fn clinging(which: f32, cols: [(scene.V3, scene.V3, f32, f32)]) -> Vec<(scene.V3, f32)> {
-    let out: Vec<(scene.V3, f32)> = []
-    for k in 0..cols.len() {
-        let (foot, head, r0, r1) = cols[k]
-        for i in 0..13u64 {
-            let t = i.to_f32()
-            let (s, c) = std.f32.sin_cos(t * 2.4 + which)
-            let chance = noise(v(t * 1.7, k.to_f32() * 3.1, which * 7.0))
-            // The first seven sit on the head, the rest on ledges below it.
-            let at = if i < 7 { 1.0 } else { 0.25 + chance * 0.65 }
-            let r = mix(r0, r1, at)
-            let p = foot.mix(head, at)
-            let out_r = if i < 7 { std.f32.sqrt(t / 7.0) * r * 0.92 } else { r * 1.02 }
-            let up = if i < 7 { (1.0 - out_r / r) * r * 1.30 } else { 0.0 }
-            // Not one round crown but a handful, of all sizes, that spill down from where they hold.
-            let at_ = p.add(v(c * out_r, up + 0.02, s * out_r))
-            let size = (0.105 + chance * 0.105) * (if i < 7 { 0.90 } else { 1.0 })
-            out.push((at_, size))
-            for j in 0..3u64 {
-                let q = noise(v(t * 2.9 + j.to_f32() * 5.1, k.to_f32(), which * 3.0))
-                let (s2, c2) = std.f32.sin_cos(t * 1.3 + j.to_f32() * 2.2)
-                let drop = if i < 7 { q * 0.10 } else { 0.05 + j.to_f32() * 0.085 + q * 0.06 }
-                out.push((at_.add(v(c2 * size * 1.05 * (if i < 7 { 1.0 } else { 0.7 }), 0.02 - drop, s2 * size * 1.05 * (if i < 7 { 1.0 } else { 0.7 }))), size * (0.42 + q * 0.45)))
-            }
-        }
-    }
-    move out
+/// Water rounds the joints into vertical flutes. Use broad, continuous folds
+/// here so thinning the mesh does not turn narrow fissures into spikes.
+priv fn limestone(p: scene.V3, seed: f32) -> f32 {
+    let bend = noise(v(p.x, p.y * 0.85, p.z + seed)) - 0.5
+    let q = v(p.x + seed * 1.7 + bend * 0.14, p.y, p.z - bend * 0.08)
+    let rib = rough(v(q.x * 2.7, q.y * 0.38, q.z * 2.7), 2)
+    let shelf = noise(v(q.x * 1.38, q.y * 2.35 + seed, q.z * 1.38))
+    (rib - 0.5) * 0.34 + (shelf - 0.5) * 0.125 + bend * 0.18
 }
 
-/// A cluster of limestone columns, fluted by rain and round-headed, with trees wherever they can hold.
+/// An eroded shoulder sweeps up into a narrower, off-centre dome.
+priv fn tower(p: scene.V3, a: scene.V3, b: scene.V3, ra: f32, rb: f32) -> f32 {
+    let waist = a.mix(b, 0.62)
+    let foot = blend(limb(p, a, waist, ra, mix(ra, rb, 0.48)), limb(p, waist, b, mix(ra, rb, 0.48), rb), 0.055)
+    let crown = limb(p, b.sub(v(0.0, rb * 0.65, 0.0)), b.add(v(rb * 0.21, rb * 0.94, rb * 0.12)), rb * 1.02, rb * 0.59)
+    blend(foot, crown, rb * 0.36)
+}
+
+/// A cluster of limestone columns, fluted by rain and round-headed, with moss on the ledges.
 /// At a twentieth of its size. Number 2 has a gully down its +x side for a waterfall to leap from.
 priv fn spire_at(which: f32) -> Raw {
     let cols = columns(which)
-    let trees = clinging(which, cols)
     let two = which > 1.5 && which < 2.5
-    let room = Room { lo: v(-2.2, -1.9, -2.2), hi: v(2.2, 5.9, 2.2), cell: 0.046, slack: 2.6 }
+    let room = Room { lo: v(-2.2, -1.9, -2.2), hi: v(2.2, 6.1, 2.2), cell: 0.046, slack: 2.6 }
     let m = solid(room, { p =>
         let d: f32 = 9.0
         for (a, b, ra, rb) in cols {
-            d = blend(d, limb(p, a, b, ra, rb), 0.13)
-            // Each narrows to a summit a little off its middle, instead of ending flat.
-            d = blend(d, limb(p, b, b.add(v(rb * 0.20, rb * 1.15, rb * 0.08)), rb * 0.92, rb * 0.36), 0.10)
+            d = blend(d, tower(p, a, b, ra, rb), 0.18)
         }
-        // Shelves come and go; joints run up and down.
-        d += (rough(v(p.x * 1.1 + which, p.y * 2.1, p.z * 1.1), 3) - 0.5) * 0.36
-        let (seam, _) = cells(v(p.x * 2.4 + which * 4.0, p.y * 0.55, p.z * 2.4))
-        d += hi(0.15 - seam * 0.55, 0.0) * 0.75 + (rough(p.mul(4.2), 3) - 0.5) * 0.09
+        d += limestone(p, which)
         if two { d = carve(d, limb(p, v(1.12, -1.0, 0.0), v(0.66, 3.05, 0.0), 0.34, 0.20), 0.08) }
-        for (at, r) in trees {
-            let q = p.sub(at)
-            if two && at.x > 0.35 && ab(at.z) < 0.42 && at.y < 3.2 { continue }
-            if q.dot(q) > r * r * 9.0 { continue }
-            d = join(d, egg(q, v(r, r * 0.72, r)) + (noise(p.mul(15.0)) - 0.5) * 0.075)
-        }
         d
     })
     m.paint({ s =>
         let g = rough(v(s.p.x * 3.4, s.p.y * 0.9, s.p.z * 3.4), 3)
-        let rock = v(0.235, 0.256, 0.272).mul(0.55 + g * 0.85).mul(1.0 - 0.62 * s.dent + 0.40 * s.edge)
-        let leafy: f32 = 0.0
-        for (at, r) in trees { leafy = hi(leafy, step(1.30, 1.02, s.p.sub(at).length() / r)) }
-        let green = sat(leafy + step(0.35, 0.75, s.n.y + (g - 0.5) * 0.5) * 0.85)
+        let rock = v(0.148, 0.179, 0.213).mul(0.55 + g * 0.85).mul(1.0 - 0.62 * s.dent + 0.40 * s.edge)
+        let green = step(0.08, 0.64, s.n.y + (g - 0.5) * 0.78)
         let wood = v(0.072, 0.155, 0.050).mul((0.45 + 0.55 * sat(s.n.y * 0.8 + 0.5)) * (0.70 + noise(s.p.mul(9.0)) * 0.7)).mul(1.0 - 0.45 * s.dent)
         Paint { col: rock.mix(wood, green), mat: scene.STONE, gloss: 0.4 }
     })
