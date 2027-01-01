@@ -1,5 +1,5 @@
 /// Sculpts the jungle's inhabitants.
-///   blood run --release tools.sculpt.beast.main -- bake KIND OUT.abm [quick]     KIND is wolf, bandit or clay
+///   blood run --release tools.sculpt.beast.main -- bake KIND OUT.abm [quick|portrait]
 ///   ... -- show KIND IN.abm OUT.png VIEW LEVEL    VIEW holds body, face or levels, and grey or gaps
 ///   ... -- check KIND IN.abm, or strip KIND IN.abm DIR run light light2 stagger launched death death2, and for the serpent heavy, turn and rise
 ///   blood run --release tools.sculpt.beast.main -- sheet OUT.png    all of them in grey beside Wei Shan, to scale
@@ -81,11 +81,24 @@ fn beast_plan(kind: u64) -> (Plan, u64) {
     (Plan { counts: [7200, 1640, 620, 0], tell: true }, 512)
 }
 
-fn beast_bake(kind: u64, path: str, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+fn beast_bake(kind: u64, path: str, mode: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let (plan, texels) = beast_plan(kind)
+    // The browser shows just one inhabitant, close enough to see the teeth.
+    if mode == "portrait" {
+        plan.counts = [if kind == scene.BEAST_WOLF { 34000 } else if kind == scene.BEAST_SERPENT || kind == scene.BEAST_SLEEPER { 62000 } else { 44000 }, 0, 0, 0]
+        texels = 1024
+    }
     let which: Vec<u64> = [k for k in 0..beast_part_count(kind)]
     let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(beast_part(kind, k), plan.unit) })
-    let poses = if quick { [] } else { beast_samples(kind) }
+    let poses: Vec<Vec<scene.Mat>> = []
+    if mode == "portrait" {
+        // Wind-up, contact and recovery for each attack. The bosses strike only once.
+        let drill = tools.ford.jungle_drill(kind)
+        let moments: Vec<u64> = if kind == scene.BEAST_SLEEPER || kind == scene.BEAST_SERPENT {
+            [0, 38, 47, 55, 60, 62, 71, 84]
+        } else { [0, 37, 43, 49, 56, 110, 116, 122] }
+        for frame in moments { poses.push(troop_list(drill[frame])) }
+    } else if mode != "quick" { poses = beast_samples(kind) }
     let a = dress("beast $kind", pieces, poses, plan, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
@@ -236,7 +249,7 @@ namespace tools.sculpt.beast
 pub fn main() fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if args[0] == "bake" { tools.sculpt.beast_bake(tools.sculpt.beast_kind(args[1]), args[2], args.len() > 3 && args[3] == "quick")? }
+        if args[0] == "bake" { tools.sculpt.beast_bake(tools.sculpt.beast_kind(args[1]), args[2], if args.len() > 3 { args[3] } else { "" })? }
         if args[0] == "check" { tools.sculpt.beast_check(tools.sculpt.beast_kind(args[1]), args[2])? }
         if args[0] == "show" { tools.sculpt.beast_show(tools.sculpt.beast_kind(args[1]), args[2], args[3], args[4], std.num.parse_u64(args[5])?)? }
         if args[0] == "strip" { for k in 4..args.len() { tools.sculpt.beast_strip(tools.sculpt.beast_kind(args[1]), args[2], "${args[3]}/${args[1]}-${args[k]}.png", args[k])? } }

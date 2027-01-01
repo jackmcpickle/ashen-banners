@@ -378,6 +378,7 @@ pub fn start() {
                 for p in [lit, hair] {
                     g.use_program(Some(p));
                     matrix(&g, p, "movingLight[0]", m);
+                    g.uniform_1_i32(g.get_uniform_location(p, "bestiary").as_ref(), 1);
                 }
                 heading.set_text_content(Some(
                     [
@@ -392,6 +393,7 @@ pub fn start() {
                 for p in [lit, hair] {
                     g.use_program(Some(p));
                     matrix(&g, p, "movingLight[0]", moving_light[0]);
+                    g.uniform_1_i32(g.get_uniform_location(p, "bestiary").as_ref(), 0);
                 }
                 heading.set_text_content(Some("Jade Ford"));
             }

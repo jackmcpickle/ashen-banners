@@ -17,7 +17,7 @@ fn scalar(data: &[u8], offset: usize) -> f32 {
 
 #[test]
 #[ignore = "requires build/ford.bin"]
-fn exported_champions_fit_the_view_bounds_throughout_the_drill() {
+fn exported_champions_and_creatures_fit_their_views() {
     let banks = std::fs::read("../build/bank.r8").unwrap();
     assert_eq!(banks.len(), 640 * 640);
     assert!(banks.contains(&0) && banks.contains(&255));
@@ -131,21 +131,28 @@ fn exported_champions_fit_the_view_bounds_throughout_the_drill() {
         let count = word(&mut data);
         let indices = word(&mut data);
         assert!(count > 0 && indices > 0 && indices.is_multiple_of(3));
-        let verts = data.split_off(..count * 64).unwrap();
+        let verts = data.split_off(..count * 32).unwrap();
         let rest = motion.jungle_pose(0.);
         let end = motion.jungle_pose(motion.duration() - 0.001);
         assert!(rest.iter().zip(end).all(|(a, b)| (a - b).abs() < 1e-4));
         let mut bottom = f32::INFINITY;
         let mut top = f32::NEG_INFINITY;
-        for v in verts.chunks_exact(64) {
-            assert!(v[56..60].iter().all(|&bone| bone < 60));
-            assert_eq!(v[60..].iter().map(|&b| b as u32).sum::<u32>(), 255);
-            assert!((0..56).step_by(4).all(|i| scalar(v, i).is_finite()));
+        for v in verts.chunks_exact(32) {
+            // Signed normal, occlusion and the two unsigned texture coordinates.
+            let normal = Vec3::from_array(std::array::from_fn(|i| v[12 + i] as i8 as f32 / 127.));
+            assert!(
+                (normal.length() - 1.).abs() < 0.02,
+                "creature {id}: {normal:?}"
+            );
+            assert!(v[15] <= 127);
+            assert!(v[24..28].iter().all(|&bone| bone < 60));
+            assert_eq!(v[28..].iter().map(|&b| b as u32).sum::<u32>(), 255);
+            assert!((0..12).step_by(4).all(|i| scalar(v, i).is_finite()));
             let p = Vec3::new(scalar(v, 0), scalar(v, 4), scalar(v, 8));
             let mut y = 0.;
             for i in 0..4 {
-                let bone = Mat4::from_cols_slice(&rest[v[56 + i] as usize * 16..]);
-                y += bone.transform_point3(p).y * (v[60 + i] as f32 / 255.);
+                let bone = Mat4::from_cols_slice(&rest[v[24 + i] as usize * 16..]);
+                y += bone.transform_point3(p).y * (v[28 + i] as f32 / 255.);
             }
             bottom = bottom.min(y);
             top = top.max(y);

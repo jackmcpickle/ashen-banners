@@ -108,13 +108,14 @@ impl Camera {
     /// The beasts face down the bridge. Follow the moving skull for portraits.
     pub(super) fn study(&mut self, id: usize, face: Option<Vec3>, seconds: f32) {
         let (mut height, mut gap, portrait) = [
-            (0.65, 2.45, 1.43),
+            (0.65, 1.7, 1.24),
             (1.02, 2.85, 1.08),
             (1.38, 3.9, 2.0),
             (2.72, 7.4, 3.24),
             (1.94, 5.8, 3.85),
         ][id];
-        let mut aim = 0.;
+        // Leave space in front of the wolf for the last step of the bite.
+        let mut aim = if id == 0 { -0.36 } else { 0. };
         if id == 4 {
             // Leave space for the crest at full height and the head at the end of the dive.
             use crate::spells::smooth;
@@ -127,12 +128,20 @@ impl Camera {
         let target = face.unwrap_or(Vec3::new(aim, 1.065 + height, 0.));
         let distance = if face.is_some() { portrait } else { gap };
         self.x = target.x - distance;
-        self.z =
-            (target.z + distance * if face.is_some() { 0.30 } else { 0.42 }).clamp(-2.65, 2.65);
+        // Show the profile of a long muzzle and leave the wolf's tail in view.
+        let side = match (id, face.is_some()) {
+            (0, false) => 1.12,
+            (0 | 4, true) => 0.82,
+            (_, true) => 0.30,
+            _ => 0.42,
+        };
+        self.z = (target.z + distance * side).clamp(-2.65, 2.65);
         self.fov = if face.is_some() { 0.54 } else { 1.04 };
         self.height = 1.57;
         if face.is_some() {
             self.height += target.y - self.eye_height();
+        } else if id == 0 {
+            self.height = 1.02;
         }
         let to = target - Vec3::new(self.x, self.eye_height(), self.z);
         self.yaw = to.x.atan2(-to.z);
@@ -286,7 +295,7 @@ mod tests {
             cam.jungle = Some(id);
             cam.study(id, None, 2.1);
             let (eye, look) = cam.step(0.);
-            assert!(eye.x < 0. && look.x > 0.7);
+            assert!(eye.x < 0. && look.x > 0.6);
             let wide = cam.fov;
             for x in [-0.5, -1.] {
                 let skull = Vec3::new(x, 1.9 + id as f32, 0.);

@@ -180,10 +180,10 @@ impl Stage {
             while !data.is_empty() {
                 let material = word(&mut data);
                 let vertices = word(&mut data);
-                let stride = if !(6..JUNGLE).contains(&material) {
-                    64
-                } else {
-                    56
+                let stride = match material {
+                    JUNGLE.. => 32,
+                    0..6 => 64,
+                    _ => 56,
                 };
                 let count = word(&mut data);
                 let scenery = (6..FIBRES)
@@ -206,25 +206,26 @@ impl Stage {
                     g.bind_buffer(target, Some(buffer));
                     g.buffer_data_u8_slice(target, take(&mut data, n as usize), STATIC_DRAW);
                 }
-                for (i, (offset, n)) in [(0, 3), (12, 3), (24, 2), (32, 3), (44, 3)]
-                    .into_iter()
-                    .enumerate()
-                {
-                    g.enable_vertex_attrib_array(i as u32);
-                    g.vertex_attrib_pointer_f32(i as u32, n, FLOAT, false, stride, offset);
+                let attribute = |slot, n, ty, normalized, offset| {
+                    g.enable_vertex_attrib_array(slot);
+                    g.vertex_attrib_pointer_f32(slot, n, ty, normalized, stride, offset);
+                };
+                attribute(0, 3, FLOAT, false, 0);
+                if material >= JUNGLE {
+                    // scene.Point stores occlusion in the fourth normal byte and UVs
+                    // in the colour field. Finish, dye, gloss and glow share slot 3.
+                    attribute(1, 4, BYTE, true, 12);
+                    attribute(2, 2, UNSIGNED_SHORT, true, 16);
+                    attribute(3, 4, UNSIGNED_BYTE, false, 20);
+                } else {
+                    attribute(1, 3, FLOAT, false, 12);
+                    attribute(2, 2, FLOAT, false, 24);
+                    attribute(3, 3, FLOAT, false, 32);
+                    attribute(4, 3, FLOAT, false, 44);
                 }
-                if stride == 64 {
-                    for (slot, offset) in [(5, 56), (6, 60)] {
-                        g.enable_vertex_attrib_array(slot);
-                        g.vertex_attrib_pointer_f32(
-                            slot,
-                            4,
-                            UNSIGNED_BYTE,
-                            slot == 6,
-                            stride,
-                            offset,
-                        );
-                    }
+                if scenery.is_none() {
+                    attribute(5, 4, UNSIGNED_BYTE, false, stride - 8);
+                    attribute(6, 4, UNSIGNED_BYTE, true, stride - 4);
                 }
                 draws.push(Draw {
                     scenery,
@@ -234,7 +235,7 @@ impl Stage {
                     strands: 0,
                     lengths: 1,
                 });
-                if stride == 64 {
+                if scenery.is_none() {
                     for _ in 0..if material == 5 { 4 } else { 1 } {
                         maps.push(map(g, &mut data, false));
                         maps.push(map(g, &mut data, true));
