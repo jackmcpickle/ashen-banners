@@ -314,6 +314,7 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     emit(mut out, pine, landing.move_by(4.5, 2.9, 2.4), 7, true, scene.v3(0.095, 0.235, 0.054))
     let water = kit(scene.K_FALLS)
     let bush = scene.grown(scene.K_BUSH, 2)
+    let ledge_pine = scene.grown(scene.K_CLOUD_PINE, 1)
     for i in 0..26u64 {
         // Slender karst near the river, and broader mountains behind it.
         let near = i % 2 == 0
@@ -322,12 +323,12 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(k)}.abm")?)?
         let angle = if i == 2 { 1.42 } else { i.to_f32() * 2.4 }
         let r = (if near { 48.0 } else { 78.0f32 }) + (i % 5).to_f32() * 9.0
-        let high = if near { 0.24 + (i % 7).to_f32() * 0.032 } else { r * 0.0036 }
-        let wide = if near { 0.47 + (i % 7).to_f32() * 0.024 } else { 0.67f32 }
+        let high = if near { 0.17 + (i % 7).to_f32() * 0.022 } else { r * (0.0025 + (i % 5).to_f32() * 0.00033) }
+        let wide = if near { 0.39 + (i % 7).to_f32() * 0.021 } else { 0.67f32 }
         // The gully of the second spire looks back at the bridge.
         let m = scene.Mat.id().rot_y(angle).move_by(r, -2.0, 0.0).rot_y(if near && which == 1 { sim.PI } else { angle }).scale(wide, high, wide)
         emit(mut out, a.levels[if near { 0u64 } else { 1 }], m, 9, a.maps.len() > 0, PLAIN)
-        if near { ledges(mut out, a.levels[0], m, bush, i, which == 1) }
+        if near { ledges(mut out, a.levels[0], m, bush, ledge_pine, i, which == 1) }
         if near && which == 1 { emit(mut out, water, m, 8, false, PLAIN) }
     }
     std.sys.Fs.write("build/ford.bin", out)?

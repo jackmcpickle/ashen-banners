@@ -24,8 +24,8 @@ priv fn beast_part_of(kind: u64, k: u64) -> Raw {
             _ => serpent_fin(k - 11)
          }
         _ => match k {
-            0 => troop_on_head(face(bandit_face_of())), 1 => troop_on_head(eyes(bandit_face_of())), 2 => bandit_scarf(), 3 => bandit_hair(), 4 => troop_tunic(0.255, true), 5 => troop_both(troop_hand(0.205, true)), 6 => troop_trousers()
-            7 => troop_boot(true), 8 => troop_sash(), 9 => troop_ends(), 10 => troop_hem(0.330), 11 => bandit_pelt(), 12 => bandit_blade(), 13 => troop_both(troop_bracer(0.400, 0.545)), 14 => troop_strap(), 15 => beast_left(troop_boot(false)), 16 => troop_flap_of(1, false), 17 => troop_jerkin(), 18 => bandit_hide(), 19 => bandit_plate(), _ => bandit_sack()
+            0 => troop_on_head(face(bandit_face_of())), 1 => troop_on_head(eyes(bandit_face_of())), 2 => bandit_scarf(), 3 => bandit_hair(), 4 => bandit_tunic(), 5 => troop_both(troop_hand(0.205, true)), 6 => troop_trousers()
+            7 => troop_boot(true), 8 => bandit_sash(false), 9 => bandit_sash(true), 10 => bandit_hem(), 11 => bandit_pelt(), 12 => bandit_blade(), 13 => troop_both(bandit_bracer()), 14 => troop_strap(), 15 => beast_left(troop_boot(false)), 16 => troop_flap_of(1, false), 17 => troop_jerkin(), 18 => bandit_hide(), 19 => bandit_plate(), _ => bandit_sack()
         }
     }
 }
