@@ -14,25 +14,9 @@ priv fn apart(ax: f32, ay: f32, bx: f32, by: f32) -> f32 { sim.v2(ax, ay).dist(s
 
 /// The next place to walk to along the road, out or home.
 priv fn Player.along(p: Player, x: f32, y: f32) -> agent.Point {
-    let road = p.hail.roads[p.hail.road]
-    let end = if p.going_home { p.hail.fountain } else { p.hail.enemy_citadel }
-    // The stretch it stands on is the one it is least far beside.
-    let best: f32 = 1.0e9
-    let at: u64 = 1
-    for k in 1..road.len() {
-        let d = sim.seg_dist(sim.v2(x, y), sim.v2(road[k - 1].x, road[k - 1].y), sim.v2(road[k].x, road[k].y))
-        if d < best {
-            best = d
-            at = k
-        }
-    }
-    if p.going_home {
-        let k = at - 1
-        if apart(x, y, road[k].x, road[k].y) > 3.0 { return road[k] }
-        return if k == 0 { end } else { road[k - 1] }
-    }
-    if apart(x, y, road[at].x, road[at].y) > 3.0 { return road[at] }
-    if at + 1 == road.len() { end } else { road[at + 1] }
+    let here = sim.v2(x, y)
+    let to = agent.corner(p.hail, p.hail.road, here, p.going_home) ?? agent.beside(p.hail.roads[p.hail.road], here).1
+    agent.Point { x: to.x, y: to.y }
 }
 
 priv fn spot(p: agent.Point) -> str { "look ${p.x} ${p.y}" }

@@ -1,0 +1,296 @@
+/// The two ends of a scripted player. The pilot sits in the match and never waits for anyone. Whoever coaches it reads
+/// how things go with `watch`, and says what to do with `script` and `order`. Between them is a folder, the desk, with
+/// one inside it for every seat, so that the coach can be anything that runs a command, and can come and go.
+namespace headless
+
+/// After this long without a word the match has ended, or holds still.
+const SILENCE: u64 = 3000000000
+const SECOND: u64 = 1000000000
+
+/// Writes a file so that nobody ever reads half of it. It needn't outlive a power cut, so nothing waits for the disk.
+fn put(dir: str, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open("$dir/.$name.new", .Truncate)?
+    let wrote = try std.sys.Fs.write_all(fd, std.bytes.of_str(text))
+    std.sys.Fs.close(move fd)?
+    wrote?
+    std.sys.Fs.rename_os(std.path.OsPath.from_str("$dir/.$name.new"), std.path.OsPath.from_str("$dir/$name"))?
+}
+
+fn get(dir: str, name: str) -> Option<str> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read_text("$dir/$name")?) } catch {
+        std.sys.IoError { .. } => .None
+        std.Malformed { .. } => .None
+    }
+}
+
+/// A number for a text, to tell whether the pilot has read the same one.
+priv fn stamp(text: str) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for k in 0..text.len() { h = (h ^ text.byte(k).to_u64()).wrapping_mul(0x100000001b3) }
+    h
+}
+
+/// Everything the pilot knows between two sights.
+struct Helm {
+    dir: str
+    pilot: agent.Pilot
+    news: agent.News
+    /// What the files said when it last looked.
+    script: str
+    order: str = ""
+    /// What is wrong with the script in the file, when it isn't the one that is played.
+    refused: str = ""
+    told: u64 = 0
+}
+
+/// Sits down: takes the script of this seat, or the one for the whole desk, or the plain one.
+fn Helm.new(desk: str, hail: agent.Welcome, file: str) -> Helm needs { std.sys.Fs, std.sys.Stdio } fails { Wrong, std.sys.IoError } {
+    let dir = "$desk/${hail.seat}"
+    std.sys.Fs.make_dir_all(dir)?
+    let text = if file.len() > 0 { read_file(file)? } else { get(dir, "script.txt") ?? get(desk, "script.txt") ?? agent.STARTER.clone() }
+    let script = parsed(text)?
+    put(dir, "script.txt", text)?
+    put(dir, "order.txt", "")?
+    put(dir, "news.txt", "")?
+    put(dir, "welcome.json", std.json.encode<agent.Welcome>(hail))?
+    let news = agent.News {}
+    news.add(0.0, "the match begins, with a script of ${script.rules.len()} rules")
+    Helm { dir, pilot: agent.Pilot.new(hail.clone(), move script), news: move news, script: text }
+}
+
+/// Looks whether the coach has left something.
+fn Helm.check(mut h: Helm, s: agent.Sight) needs { std.sys.Fs } {
+    if get(h.dir, "script.txt") is .Some(text) { if text != h.script {
+        h.script = text.clone()
+        match agent.read_script(text) {
+            .Ok(script) => {
+                h.refused = ""
+                h.news.add(s.time, "a new script of ${script.rules.len()} rules")
+                h.pilot.follow(s, script)
+            }
+            .Err(bad) => {
+                h.refused = std.text.join(bad, "\n")
+                h.news.add(s.time, "the new script was refused, and the old one plays on: ${bad[0]}")
+            }
+        }
+    } }
+    if get(h.dir, "order.txt") is .Some(text) { if text != h.order {
+        h.order = text.clone()
+        // A number to tell it from the last one, the seconds, and the actions.
+        let words = text.split(" ")
+        if words.len() == 2 && words[1] == "stop" {
+            h.news.add(s.time, "the order is called off")
+            h.pilot.release()
+            return
+        }
+        if words.len() < 3 { return }
+        let seconds = std.num.parse_u64(words[1]) ?? 0
+        let what = text[words[0].len() + words[1].len() + 2..text.len()].trim().clone()
+        let deeds: Option<Vec<agent.Deed>> = try { .Some(agent.read_deeds(what)?) } catch { agent.Unclear { .. } => .None }
+        if deeds is .Some(d) {
+            h.news.add(s.time, "an order for $seconds s: $what")
+            h.pilot.obey(s, what, d, seconds.to_f32())
+        }
+    } }
+}
+
+/// Leaves word of how things are.
+priv fn Helm.tell(mut h: Helm, line: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    put(h.dir, "sight.json", line)?
+    if h.news.lines.len() != h.told {
+        h.told = h.news.lines.len()
+        put(h.dir, "news.txt", std.text.join(h.news.lines, "\n"))?
+    }
+    let out = "${std.sys.Clock.now()} ${stamp(h.script)} ${stamp(h.order)}\n"
+    if h.refused.len() > 0 { out.push("THE LAST SCRIPT WAS REFUSED, and the one before it plays on:\n${h.refused}\n") }
+    out.push(h.pilot.report())
+    put(h.dir, "report.txt", out)?
+}
+
+/// Plays in a match by a script: reads sights, writes answers.
+fn pilot(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Wrong, std.sys.IoError } {
+    if args.len() < 2 || args.len() > 3 { fail Wrong { why: USAGE.clone() } }
+    let text = std.bytes.Bytes.new()
+    let helm: Vec<Helm> = []
+    let start: u64 = 0
+    while std.sys.Stdio.read_in(mut text)? > 0 {
+        let begin: u64 = 0
+        for k in start..text.len() {
+            if text.view_of()[k] != 10 { continue }
+            let line = std.text.from_utf8_slice(text.view_of()[begin..k]) ?? ""
+            begin = k + 1
+            if helm.is_empty() {
+                let hail: Option<agent.Welcome> = try { .Some(std.json.decode<agent.Welcome>(line)?) } catch { std.json.Bad { .. } => .None }
+                let .Some(w) = hail else { fail Wrong { why: "the match began with something else than a welcome" } }
+                let h = Helm.new(args[1], w, if args.len() == 3 { args[2] } else { "" })?
+                if h.pilot.script.name.len() > 0 { std.sys.Stdio.write_out("name ${h.pilot.script.name}\n")? }
+                helm.push(move h)
+                continue
+            }
+            let seen: Option<agent.Sight> = try { .Some(std.json.decode<agent.Sight>(line)?) } catch { std.json.Bad { .. } => .None }
+            let .Some(s) = seen else { continue }
+            helm[0].check(s)
+            // The match first, and then the paperwork.
+            if s.winner.len() == 0 { std.sys.Stdio.write_out("${s.tick} ${helm[0].pilot.answer(s)}\n")? }
+            let hail = helm[0].pilot.hail.clone()
+            helm[0].news.see(hail, s)
+            helm[0].tell(line)?
+        }
+        let rest = text.view_of()[begin..text.len()].to_vec()
+        text.clear()
+        text.push_bytes(rest)
+        start = text.len()
+    }
+    0
+}
+
+/// The folder of a seat: the one asked for, or the only one there is.
+fn seat_dir(desk: str, seat: u64) -> str needs { std.sys.Fs } fails { Wrong } {
+    let found: Vec<u64> = []
+    for s in 0..sim.HEROES { if get("$desk/$s", "welcome.json") is .Some(_) { found.push(s) } }
+    if seat < sim.HEROES {
+        if !found.contains(seat) { fail Wrong { why: "nobody has played seat $seat from $desk yet" } }
+        return "$desk/$seat"
+    }
+    if found.len() == 0 { fail Wrong { why: "nobody has played from $desk yet. Start a match with \"headless pilot $desk\" in a seat" } }
+    if found.len() > 1 { fail Wrong { why: "$desk has the seats ${std.text.join(found.map(|s| "$s"), ", ")}: say which with --seat" } }
+    "$desk/${found[0]}"
+}
+
+/// When the pilot last wrote, and the stamps of the script and the order it has read.
+priv fn heard(dir: str) -> (u64, u64, u64) needs { std.sys.Fs } {
+    let first = (get(dir, "report.txt") ?? "").split("\n")[0].split(" ")
+    if first.len() != 3 { return (0, 0, 0) }
+    (std.num.parse_u64(first[0]) ?? 0, std.num.parse_u64(first[1]) ?? 0, std.num.parse_u64(first[2]) ?? 0)
+}
+
+/// Takes --seat out of the arguments.
+priv fn seat_option(mut args: Vec<str>) -> u64 fails { Wrong } {
+    for k in 0..args.len() {
+        if args[k] != "--seat" { continue }
+        let n = number_after(args, k, sim.HEROES - 1)?
+        let rest = args.slice(k + 2, args.len()).clone()
+        args = args.slice(0, k).clone()
+        for a in rest { args.push(a.clone()) }
+        return n
+    }
+    sim.HEROES
+}
+
+/// Tells how the match goes, at once or when something is worth telling.
+fn watch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Wrong, std.sys.IoError } {
+    if args.len() < 2 { fail Wrong { why: USAGE.clone() } }
+    let (seat, wait, since, news, patient) = (sim.HEROES, 30u64, std.u64.MAX, false, false)
+    let until: Vec<Vec<agent.Test>> = []
+    let asked: Vec<str> = []
+    let k: u64 = 2
+    while k < args.len() {
+        if args[k] == "--news" {
+            news = true
+            k += 1
+            continue
+        }
+        match args[k] {
+            "--seat" => { seat = number_after(args, k, sim.HEROES - 1)? }
+            "--wait" => {
+                wait = number_after(args, k, 3600)?
+                patient = true
+            }
+            "--since" => { since = number_after(args, k, 1000000)? }
+            "--until" => {
+                if k + 1 == args.len() { fail Wrong { why: "--until takes conditions, such as \"health < 40%\"" } }
+                try { until.push(agent.read_tests(args[k + 1])?) } catch { agent.Unclear { why } => { fail Wrong { why: "--until \"${args[k + 1]}\": $why" } } }
+                asked.push(args[k + 1].clone())
+            }
+            other => { fail Wrong { why: "no option $other" } }
+        }
+        k += 2
+    }
+    let dir = seat_dir(args[1], seat)?
+    let hail = try { std.json.decode<agent.Welcome>(get(dir, "welcome.json") ?? "")? } catch { std.json.Bad { .. } => { fail Wrong { why: "$dir/welcome.json is damaged, or from another version of the game" } } }
+    let began = std.sys.Clock.now()
+    let known = (get(dir, "news.txt") ?? "").lines().len()
+    let from = if since == std.u64.MAX { known } else { since }
+    let why = ""
+    loop {
+        let sight: Option<agent.Sight> = try { .Some(std.json.decode<agent.Sight>(get(dir, "sight.json") ?? "")?) } catch { std.json.Bad { .. } => .None }
+        let lines = (get(dir, "news.txt") ?? "").lines()
+        let now = std.sys.Clock.now()
+        let quiet = now - std.num.min(heard(dir).0, now)
+        if sight is .Some(s) {
+            for n in 0..until.len() { if why.len() == 0 && agent.all_hold(hail, s, until[n]) { why = "because: ${asked[n]}" } }
+            if s.winner.len() > 0 { why = "the match is over" }
+        }
+        if news && lines.len() > from { why = "because something happened" }
+        if quiet > SILENCE { why = "the pilot has been silent for ${quiet / SECOND} s: the match is over, or holds still" }
+        if why.len() == 0 && until.is_empty() && !news && !patient { why = "now" }
+        if why.len() == 0 && now - began >= wait * SECOND { why = "after $wait s" }
+        if why.len() == 0 {
+            std.sys.Clock.sleep(std.time.nanos(50000000))
+            continue
+        }
+        let out = "[$why]\n"
+        if sight is .Some(s) { out.push(agent.summary(hail, s)) }
+        let report = get(dir, "report.txt") ?? ""
+        out.push("rules, and their part of the last half minute:\n")
+        let body = report.split("\n")
+        for n in 1..body.len() { if body[n].len() > 0 { out.push("${body[n]}\n") } }
+        // Without a number, the last few.
+        let first = if since != std.u64.MAX { since } else { lines.len() - std.num.min(lines.len(), 8) }
+        out.push("news:\n")
+        for n in first..std.num.max(lines.len(), first) { out.push("  ${lines[n]}\n") }
+        out.push("next time: --since ${lines.len()}\n")
+        std.sys.Stdio.write_out(out)?
+        return 0
+    }
+}
+
+/// Waits a moment for the pilot to take what was left for it. `which` picks the stamp from what it says.
+priv fn taken(dir: str, script: u64, order: u64) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let began = std.sys.Clock.now()
+    while std.sys.Clock.now() - began < SILENCE {
+        let (at, a, b) = heard(dir)
+        if at >= began && (a == script || b == order) { return true }
+        std.sys.Clock.sleep(std.time.nanos(20000000))
+    }
+    false
+}
+
+/// Leaves another script, unless something is wrong with it.
+fn push_script(given: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Wrong, std.sys.IoError } {
+    let args = given.clone()
+    let seat = seat_option(mut args)?
+    if args.len() != 3 { fail Wrong { why: USAGE.clone() } }
+    let text = read_file(args[2])?
+    let script = try parsed(text)
+    if script is .Err(e) { fail Wrong { why: "refused, and the old script plays on:\n${e.why}" } }
+    let dir = seat_dir(args[1], seat)?
+    put(dir, "script.txt", text)?
+    std.sys.Stdio.write_out(if taken(dir, stamp(text), 0) { "it plays now\n" } else { "saved for the next match: nobody is playing from $dir now\n" })?
+    0
+}
+
+/// Leaves an order that goes before the script for a while.
+fn push_order(given: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Wrong, std.sys.IoError } {
+    let args = given.clone()
+    let seat = seat_option(mut args)?
+    if args.len() == 3 && args[2] == "stop" {
+        let dir = seat_dir(args[1], seat)?
+        let text = "${std.sys.Clock.now()} stop"
+        put(dir, "order.txt", text)?
+        if !taken(dir, 0, stamp(text)) { fail Wrong { why: "nobody is playing from $dir now" } }
+        std.sys.Stdio.write_out("back to the script\n")?
+        return 0
+    }
+    if args.len() < 4 { fail Wrong { why: USAGE.clone() } }
+    let seconds = number_after(args, 1, 600) ?? 0
+    if seconds == 0 { fail Wrong { why: "an order takes 1 to 600 seconds" } }
+    let what = std.text.join(args.slice(3, args.len()), " ")
+    try { let _ = agent.read_deeds(what)? } catch { agent.Unclear { why } => { fail Wrong { why: "refused: $why" } } }
+    let dir = seat_dir(args[1], seat)?
+    let text = "${std.sys.Clock.now()} $seconds $what"
+    put(dir, "order.txt", text)?
+    if !taken(dir, 0, stamp(text)) { fail Wrong { why: "nobody is playing from $dir now" } }
+    std.sys.Stdio.write_out("it obeys for $seconds s\n")?
+    0
+}

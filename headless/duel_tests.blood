@@ -38,7 +38,7 @@ test "a record says what was played, and nothing else will do" {
     assert replay(record) is .Ok(_)
     // One answer that was never given, or one left out, and it is another match.
     assert replay(record.replace("6 1 6 look", "6 1 6 guard look")) is .Err(_)
-    assert replay(record.replace("\n6 1 6 look 44.0 40.6 go", "")) is .Err(_)
+    assert replay(record.replace("\n6 1 6 look 22.0 22.0 go", "")) is .Err(_)
 }
 
 test "the arguments say who plays" {

@@ -1,0 +1,26 @@
+/// What a person learns about a champion and the shop from the game's own screens, for whoever writes a script.
+namespace headless
+
+priv fn champion_of(s: str) -> u64 fails { Wrong } {
+    for id in 0..sim.HEROES { if s.lower() == sim.hero_name(id).lower() || s == "$id" { return id } }
+    fail Wrong { why: "the champions are ${std.text.join(Vec.from_fn(sim.HEROES, |id| "$id ${sim.hero_name(id)}"), ", ")}" }
+}
+
+fn facts(id: u64) -> str {
+    let (picks, seat) = sim.match_picks(id, .Jade, 1)
+    let h = agent.welcome(sim.World.new(1, picks, sim.HEROES), seat)
+    let out = "${h.champion}, champion $id. Light and heavy blows reach ${agent.size_of(h, .Reach)} m\n"
+    for k in h.skills { out.push("  ${k.key}  ${k.name}: reaches ${k.range} m, ${if k.key == "f" { "takes 100 fury" } else { "ready again after ${k.cooldown} s" }}\n") }
+    out.push("usually buys ${std.text.join(sim.build_of(id).to_vec().map(|k| sim.item_name(k.to_u64())), ", ")}\n")
+    out.push("the shop:\n")
+    for d in h.shop {
+        let parts = if d.parts.is_empty() { "" } else { ", from ${std.text.join(d.parts.map(|k| sim.item_name(k)), " and ")}" }
+        out.push("  ${d.id}  ${d.name}, ${d.price} gold$parts: ${std.text.join(d.gives, ", ")}${if d.effect.len() > 0 { ". ${d.effect}" } else { "" }}${if d.has_key { " [has a key]" } else { "" }}\n")
+    }
+    out
+}
+
+fn tell_facts(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { Wrong, std.sys.IoError } {
+    std.sys.Stdio.write_out(facts(champion_of(std.text.join(args.slice(1, args.len()), " "))?))?
+    0
+}

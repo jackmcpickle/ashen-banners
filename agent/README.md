@@ -4,6 +4,9 @@ A program can play a champion: beside you or against you, with the game's own bo
 Each of the six seats can have any of them, and one can have you. It sees what a person sees, holds the same controller, and
 is no quicker.
 
+**For an AI model**, start with [Play by script](SCRIPTS.md): a script plays, and the model watches and improves it. This page is for
+programs that answer every sight themselves.
+
 ## Try it
 
 After the setup in the [README](../README.md#build-it-yourself), build the command and use its example player.

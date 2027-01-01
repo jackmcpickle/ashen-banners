@@ -112,12 +112,18 @@ pub fn Chair.new(mut w: sim.World, seat: u64) -> Chair {
     Chair { seat, hands: sim.Hands.new(yaw), yaw }
 }
 
-/// The next sight, once it's time and the last one has been answered. A program that thinks for long misses what
+/// Whether it's time for the next sight, and the last one has been answered. A program that thinks for long misses what
 /// passes meanwhile, as anyone would.
-pub fn Chair.ask(mut c: Chair, w: sim.World) -> Option<str> {
-    if c.asked is .Some(_) || w.tick < c.next { return .None }
+pub fn Chair.due(mut c: Chair, w: sim.World) -> bool {
+    if c.asked is .Some(_) || w.tick < c.next { return false }
     c.asked = .Some(w.tick)
     c.next = w.tick + sim.LOOK_GAP
+    true
+}
+
+/// The next sight, if it's due.
+pub fn Chair.ask(mut c: Chair, w: sim.World) -> Option<str> {
+    if !c.due(w) { return .None }
     .Some(std.json.encode<Sight>(look(w, c.seat)))
 }
 

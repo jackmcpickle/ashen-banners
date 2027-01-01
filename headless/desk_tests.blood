@@ -1,0 +1,49 @@
+/// The folder between a pilot and its coach, in memory, and practice.
+namespace headless
+
+test "what the coach leaves is taken, a bad script isn't, and an order is heard once" {
+    provide { std.sys.Host } { provide { std.sys.MemFs } {
+        let d = Duel.new(5, 4, [JADE_SEAT], 600)
+        let hail = agent.welcome(d.w, JADE_SEAT)
+        std.sys.Fs.make_dir_all("desk")?
+        put("desk", "script.txt", "otherwise: guard")?
+        // The one for the whole desk, as this seat has none of its own.
+        let h = Helm.new("desk", hail, "") ?? { assert false; return }
+        assert get("desk/1", "script.txt") is .Some(t) && t == "otherwise: guard" && h.pilot.script.rules.len() == 1
+        let s = agent.look(d.w, JADE_SEAT)
+        put("desk/1", "script.txt", "otherwise: fly")?
+        h.check(s)
+        assert h.refused.contains("fly") && h.pilot.answer(s).contains("guard")
+        put("desk/1", "script.txt", "when alive: left\notherwise: stay")?
+        h.check(s)
+        assert h.refused == "" && h.pilot.answer(s).contains("left")
+        put("desk/1", "order.txt", "77 5 right")?
+        h.check(s)
+        assert h.pilot.answer(s).contains("right")
+        let n = h.news.lines.len()
+        h.check(s)
+        assert h.news.lines.len() == n && n == 4
+        put("desk/1", "order.txt", "78 stop")?
+        h.check(s)
+        assert h.pilot.answer(s).contains("left")
+        let args: Vec<str> = ["script", "desk", "--seat", "1", "file"]
+        assert seat_option(mut args)? == 1 && args == ["script", "desk", "file"]
+        assert seat_dir("desk", sim.HEROES)? == "desk/1" && (seat_dir("desk", 2) ?? "none") == "none"
+    } }
+}
+
+test "practice plays a whole side the same way every time" {
+    let a = bout("when health < 50%: go home\notherwise: go front", 3, 2, CINDER_SEAT, true, 2 * MINUTE) ?? { assert false; return }
+    let b = bout("when health < 50%: go home\notherwise: go front", 3, 2, CINDER_SEAT, true, 2 * MINUTE) ?? { assert false; return }
+    assert a.line == b.line && a.line.contains("nobody won") && a.fates.len() == 2 && a.fates[1].done > 100
+    assert a.fates[0].done == b.fates[0].done && a.fates[1].done == b.fates[1].done
+}
+
+test "every champion's skills and the whole shop are told, by name or number" {
+    for id in 0..sim.HEROES {
+        let t = facts(champion_of(sim.hero_name(id))?)
+        assert t == facts(champion_of("$id")?) && t.contains(sim.skill_name(id, 1))
+        for k in 0..sim.ITEMS { assert t.contains(sim.item_name(k)) }
+    }
+    assert (champion_of("nobody") ?? 99) == 99
+}
