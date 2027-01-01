@@ -116,25 +116,26 @@ otherwise: play
 
 /// What plays instead when programs have a whole side, by road: each then has a part of the work.
 pub const TEAM: [str; 3] = ["""
-# The top road's part: help where a road is nearly lost, and late in the match push where ours are furthest.
+# The top road's part: hold it and earn there. Only a middle that is truly falling calls it away. Late in the match, join the middle.
 when enemy front 1 < 15%: play road 1
-when enemy front 2 < 15%: play road 2
-when enemy front 3 < 15%: play road 3
-when time > 14:00 and front 2 > 70%: play road 2
-when time > 14:00 and front 1 > 70%: play road 1
-when time > 14:00 and front 3 > 70%: play road 3
+when enemy front 2 < 10%: play road 2
 when time > 22:00: play road 2
 otherwise: play
 """, """
-# The middle road's part: stay there and fight.
+# The middle road's part: it has the shortest way to either side, so it helps where a road is in danger, and then where ours is deepest.
+when enemy front 2 < 20%: play road 2
+when enemy front 1 < 18%: play road 1
+when enemy front 3 < 18%: play road 3
+when time > 14:00 and front 1 > 70%: play road 1
+when time > 14:00 and front 3 > 70%: play road 3
 otherwise: play
 """, """
-# The bottom road's part: take care, and help where a road is nearly lost.
+# The bottom road's part: hold it with care and earn there, and late in the match join the middle.
 retreat 50%
 odds 130%
 when enemy front 3 < 18%: play road 3
-when enemy front 2 < 15%: play road 2
-when enemy front 1 < 15%: play road 1
+when enemy front 2 < 10%: play road 2
+when time > 22:00: play road 2
 otherwise: play
 """]
 

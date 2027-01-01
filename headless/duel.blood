@@ -55,6 +55,7 @@ Usage: headless [MATCHES [SEED]]                plays bots against each other an
        headless champion 0-5                    tells a champion's skills and how far they reach, and what the shop sells
        headless practice FILE [FILE FILE] [OPTIONS]  plays a script against bots, as fast as it goes, and tells how its
                                                 rules did. Three files play a whole side, by road from the top
+           --against FILE [FILE FILE]  other scripts take the place of the bots, and every second match swaps the sides
            --matches N     how many (6)
            --seed N        the first one (1)
            --champion 0-5  always this one, and not each in turn

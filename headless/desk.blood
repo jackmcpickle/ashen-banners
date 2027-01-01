@@ -221,13 +221,15 @@ fn watch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock 
     let known = (get(dir, "news.txt") ?? "").lines().len()
     let from = if since == std.u64.MAX { known } else { since }
     let why = ""
+    let lay = agent.Lay.new()
     loop {
         let sight: Option<agent.Sight> = try { .Some(std.json.decode<agent.Sight>(get(dir, "sight.json") ?? "")?) } catch { std.json.Bad { .. } => .None }
         let lines = (get(dir, "news.txt") ?? "").lines()
         let now = std.sys.Clock.now()
         let quiet = now - std.num.min(heard(dir).0, now)
         if sight is .Some(s) {
-            for n in 0..until.len() { if why.len() == 0 && agent.all_hold(hail, s, until[n]) { why = "because: ${asked[n]}" } }
+            let f = lay.fronts(hail, s)
+            for n in 0..until.len() { if why.len() == 0 && agent.all_hold(hail, s, f, until[n]) { why = "because: ${asked[n]}" } }
             if s.winner.len() > 0 { why = "the match is over" }
         }
         if news && lines.len() > from { why = "because something happened" }

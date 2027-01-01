@@ -26,34 +26,53 @@ fn parsed(text: str) -> agent.Script fails { Wrong } {
     }
 }
 
+/// Minutes after which a match shows which way it goes.
+const HALFWAY: u64 = 12
+
+priv fn hundredth(v: f32) -> f32 { std.f32.floor(v * 100.0 + 0.5) / 100.0 }
+
 /// How one match went for the scripted seats.
 struct Bout {
     line: str
     won: bool
     kills: u32
     deaths: u32
+    /// Levels and towers of both sides after `HALFWAY`: ours, theirs, ours, theirs.
+    stand: [f32; 4]
     /// How the rules of each seat's script fared.
     fates: Vec<Vec<agent.Fate>>
 }
 
-/// Plays until a side has won, or until the tick `last`. One text plays `seat`, and three play that side, by road.
-fn bout(texts: Vec<str>, seed: u64, champion: u64, seat: u64, last: u64) -> Bout fails { Wrong } {
+/// Plays until a side has won, or until the tick `last`. One text plays `seat`, and three play that side, by road. So do
+/// the rivals the other side, or bots if there are none.
+fn bout(texts: Vec<str>, rivals: Vec<str>, seed: u64, champion: u64, seat: u64, last: u64) -> Bout fails { Wrong } {
     let side: sim.Team = if seat < CINDER_FIRST { .Jade } else { .Cinder }
-    let (picks, middle) = sim.match_picks(champion, side, seed)
+    // Rivals meet twice with the same champions in the same seats, once from either side.
+    let (picks, middle) = sim.match_picks(champion, if rivals.is_empty() { side } else { .Jade }, seed)
     // The champion goes where the script sits.
-    let there = picks[seat]
-    picks[seat] = picks[middle]
-    picks[middle] = there
+    if rivals.is_empty() {
+        let there = picks[seat]
+        picks[seat] = picks[middle]
+        picks[middle] = there
+    }
     let w = sim.World.new(seed, picks, sim.HEROES)
     let first = seat / sim.LANES * sim.LANES
     let chairs: Vec<agent.Chair> = []
     let pilots: Vec<agent.Pilot> = []
-    for s in first..first + sim.LANES {
-        if s != seat && texts.len() == 1 { continue }
+    for s in 0..sim.HEROES {
+        let ours = s >= first && s < first + sim.LANES
+        let text = if !ours { if rivals.is_empty() { "" } else { rivals[s % sim.LANES] } } else if texts.len() > 1 { texts[s % sim.LANES] } else if s == seat { texts[0] } else { "" }
+        if text.len() == 0 { continue }
         chairs.push(agent.Chair.new(mut w, s))
-        pilots.push(agent.Pilot.new(agent.welcome(w, s), parsed(texts[if texts.len() == 1 { 0 } else { s - first }])?))
+        pilots.push(agent.Pilot.new(agent.welcome(w, s), parsed(text)?))
     }
+    let stand: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
     while w.winner is .None && w.tick < last {
+        if w.tick == HALFWAY * MINUTE {
+            for h in w.heroes { let k: u64 = if h.team == side { 0 } else { 1 }; stand[k] = stand[k] + h.level.to_f32() / sim.LANES.to_f32() }
+            stand[2] = w.count(side, .Tower).to_f32()
+            stand[3] = w.count(side.foe(), .Tower).to_f32()
+        }
         for k in 0..chairs.len() {
             if chairs[k].due(w) {
                 let pad = pilots[k].answer(agent.look(w, chairs[k].seat))
@@ -63,17 +82,19 @@ fn bout(texts: Vec<str>, seed: u64, champion: u64, seat: u64, last: u64) -> Bout
         }
         w.step()
     }
-    let fates = pilots.map(|p| p.fates.clone())
+    let fates: Vec<Vec<agent.Fate>> = []
     let won = w.winner is .Some(t) && t == side
     let (kills, deaths) = (0u32, 0u32)
     let who: Vec<str> = []
-    for c in chairs {
-        let h = w.heroes[c.seat]
+    for n in 0..chairs.len() {
+        let h = w.heroes[chairs[n].seat]
+        if h.team != side { continue }
+        fates.push(pilots[n].fates.clone())
         kills += h.kills
         deaths += h.deaths
         who.push("${sim.hero_name(h.id.to_u64())} level ${h.level} ${h.kills}/${h.deaths}/${h.assists}")
     }
-    Bout { line: "seed $seed: ${if won { "won " } else if w.winner is .None { "nobody won by" } else { "lost" }} ${clock(w.time)}  ${std.text.join(who, ", ")}", won, kills, deaths, fates: move fates }
+    Bout { line: "seed $seed: ${if won { "won " } else if w.winner is .None { "nobody won by" } else { "lost" }} ${clock(w.time)}  ${std.text.join(who, ", ")}", won, kills, deaths, stand, fates: move fates }
 }
 
 priv fn tally(mut f: agent.Fate, g: agent.Fate) {
@@ -92,7 +113,18 @@ fn practice(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.T
     }
     if files.len() != 1 && files.len() != sim.LANES { fail Wrong { why: "practice takes one script, or three for a whole side, by road from the top" } }
     let (matches, seed, champion, seat, all) = (6u64, 1u64, sim.HEROES, sim.HEROES, files.len() > 1)
+    let against: Vec<str> = []
     while k < args.len() {
+        if args[k] == "--against" {
+            k += 1
+            while k < args.len() && !args[k].starts_with("--") {
+                against.push(args[k].clone())
+                k += 1
+            }
+            if against.len() != 1 && against.len() != sim.LANES { fail Wrong { why: "--against takes one script, or three for a whole side, by road from the top" } }
+            all = true
+            continue
+        }
         if args[k] == "--all" {
             all = true
             k += 1
@@ -107,6 +139,12 @@ fn practice(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.T
         }
         k += 2
     }
+    let rivals: Vec<str> = []
+    for f in against {
+        rivals.push(read_file(f)?)
+        let _ = parsed(rivals[rivals.len() - 1])?
+    }
+    if rivals.len() == 1 { for _ in 1..sim.LANES { rivals.push(rivals[0].clone()) } }
     let texts: Vec<str> = []
     for f in files { texts.push(read_file(f)?) }
     let scripts: Vec<agent.Script> = []
@@ -120,12 +158,14 @@ fn practice(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.T
     for c in scripts { fates.push(c.rules.map(|_| agent.Fate {})) }
     if all && texts.len() == 1 { for _ in 1..sim.LANES { texts.push(texts[0].clone()) } }
     let (won, kills, deaths) = (0u64, 0u32, 0u32)
+    let stand: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
     let numbers: Vec<u64> = []
-    for n in 0..matches { numbers.push(seed + n) }
+    for n in 0..matches { numbers.push(n) }
     // Each on a core of its own, for they have nothing to do with each other. A whole side is each side in turn.
     let bouts = std.tasks.par_map_dynamic(numbers, 1, { n =>
         let there = if seat < sim.HEROES { seat } else if all && n % 2 == 1 { CINDER_SEAT } else { JADE_SEAT }
-        try bout(texts, n, if champion < sim.HEROES { champion } else { n % sim.HEROES }, there, LONGEST * MINUTE)
+        let which = seed + (if rivals.is_empty() { n } else { n / 2 })
+        try bout(texts, rivals, which, if champion < sim.HEROES { champion } else { which % sim.HEROES }, there, LONGEST * MINUTE)
     })
     for got in bouts {
         let b = match got {
@@ -136,12 +176,13 @@ fn practice(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.T
         if b.won { won += 1 }
         kills += b.kills
         deaths += b.deaths
+        for k in 0..4u64 { stand[k] = stand[k] + b.stand[k] / matches.to_f32() }
         for p in 0..b.fates.len() {
             let of = if scripts.len() == 1 { 0 } else { p }
             for r in 0..b.fates[p].len() { tally(mut fates[of][r], b.fates[p][r]) }
         }
     }
-    std.sys.Stdio.write_out("won $won of $matches, $kills kills, $deaths deaths\n")?
+    std.sys.Stdio.write_out("won $won of $matches, $kills kills, $deaths deaths; after $HALFWAY minutes level ${hundredth(stand[0])} to ${hundredth(stand[1])}, towers ${hundredth(stand[2])} to ${hundredth(stand[3])}\n")?
     for n in 0..scripts.len() {
         if scripts.len() > 1 { std.sys.Stdio.write_out("${files[n]}\n")? }
         let done: u64 = 0

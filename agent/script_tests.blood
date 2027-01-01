@@ -13,6 +13,11 @@ priv fn script(text: str) -> Script {
 
 priv fn complaint(text: str) -> str { match read_script(text) { .Ok(_) => "", .Err(bad) => std.text.join(bad, "; ") } }
 
+priv fn sees(h: Welcome, s: Sight, tests: Vec<Test>) -> bool {
+    let lay = Lay.new()
+    all_hold(h, s, lay.fronts(h, s), tests)
+}
+
 /// A quiet match, and what seat 1 sees of it. Everyone stands where the match put them.
 priv fn field() -> sim.World { sim.World.new(5, [0, 4, 2, 3, 5, 1], sim.HEROES) }
 
@@ -261,7 +266,7 @@ test "two items with keys can't be had, and it's said" {
     assert p.answer(s) == "buy 0" && p.report().contains("only one item with a key can be carried")
 }
 
-priv fn yes(h: Welcome, s: Sight, t: str) -> bool { all_hold(h, s, read_tests(t) ?? []) }
+priv fn yes(h: Welcome, s: Sight, t: str) -> bool { sees(h, s, read_tests(t) ?? []) }
 
 test "one value is held against another, gold against a price, and a road is known from afar" {
     let w = field()
@@ -320,7 +325,7 @@ test "a tower that aims is seen, and practice gets out from under it" {
     let s = look(w, 1)
     s.me.can_learn = []
     assert s.me.tower_aims && !look(w, 0).me.tower_aims
-    assert all_hold(welcome(w, 1), s, read_tests("aimed")?) && !all_hold(welcome(w, 0), look(w, 0), read_tests("aimed")?)
+    assert sees(welcome(w, 1), s, read_tests("aimed")?) && !sees(welcome(w, 0), look(w, 0), read_tests("aimed")?)
     let out = says(w, s, "otherwise: play").split(" ")
     assert out.contains("go") && std.num.parse_f64(out[1])? < s.me.x.to_f64()
 }

@@ -109,17 +109,17 @@ pub fn unsold(h: Welcome, s: Sight, id: u64) -> Option<str> {
     .Some(if s.me.gold < price { "it costs $price gold" } else { "there is no room for it, or no use in a second one" })
 }
 
-fn bar_of(h: Welcome, s: Sight, b: Bar) -> Option<f32> {
-    match b { .Fixed { size } => .Some(size_of(h, size)), .Other { value } => value_of(h, s, value), .Price { id } => .Some(lacking(h, s, id).1.to_f32()) }
+fn bar_of(h: Welcome, s: Sight, f: [(f32, f32); 3], b: Bar) -> Option<f32> {
+    match b { .Fixed { size } => .Some(size_of(h, size)), .Other { value } => value_of(h, s, f, value), .Price { id } => .Some(lacking(h, s, id).1.to_f32()) }
 }
 
 /// A value now, or nothing when there is nobody it could be about.
-fn value_of(h: Welcome, s: Sight, v: Value) -> Option<f32> {
+fn value_of(h: Welcome, s: Sight, f: [(f32, f32); 3], v: Value) -> Option<f32> {
     match v {
         .Health => .Some(s.me.hp / sim.fmax(s.me.max_hp, 1.0) * 100.0), .Fury => .Some(s.me.fury), .Gold => .Some(s.me.gold.to_f32()), .Level => .Some(s.me.level.to_f32())
         .Time => .Some(s.time), .Kills => .Some(s.scores[h.seat].kills.to_f32()), .Deaths => .Some(s.scores[h.seat].deaths.to_f32())
         .Front { ally, n } => {
-            let (ours, theirs) = fronts(h, s, if n == 0 { h.road } else { n - 1 })
+            let (ours, theirs) = f[if n == 0 { h.road } else { n - 1 }]
             .Some((if ally { ours } else { theirs }) * 100.0)
         }
         .Distance { who } => .Some(if find(h, s, who) is .Some(k) { gap(s, s.near[k]) } else { NOWHERE })
@@ -155,7 +155,8 @@ pub fn waits(h: Welcome, s: Sight, key: Key) -> Option<str> {
     }
 }
 
-pub fn holds(h: Welcome, s: Sight, t: Test) -> bool {
+/// `f` is what `Lay.fronts` says of this sight.
+pub fn holds(h: Welcome, s: Sight, f: [(f32, f32); 3], t: Test) -> bool {
     let yes = match t.check {
         .Alive => s.me.alive
         .Aimed => s.me.tower_aims
@@ -164,15 +165,15 @@ pub fn holds(h: Welcome, s: Sight, t: Test) -> bool {
         .Attacking { who } => if find(h, s, who) is .Some(k) { s.near[k].act == "light" || s.near[k].act == "heavy" || s.near[k].act == "skill" } else { false }
         .Compare { value, op, than } => {
             // What is asked of nobody is never so, and "not" doesn't make it so.
-            let .Some(v) = value_of(h, s, value) else { return false }
-            let .Some(n) = bar_of(h, s, than) else { return false }
+            let .Some(v) = value_of(h, s, f, value) else { return false }
+            let .Some(n) = bar_of(h, s, f, than) else { return false }
             match op { .Less => v < n, .LessEq => v <= n, .More => v > n, .MoreEq => v >= n, .Same => sim.fabs(v - n) < 0.5 }
         }
     }
     yes != t.not
 }
 
-pub fn all_hold(h: Welcome, s: Sight, tests: Vec<Test>) -> bool {
-    for t in tests { if !holds(h, s, t) { return false } }
+pub fn all_hold(h: Welcome, s: Sight, f: [(f32, f32); 3], tests: Vec<Test>) -> bool {
+    for t in tests { if !holds(h, s, f, t) { return false } }
     true
 }

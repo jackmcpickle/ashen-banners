@@ -48,6 +48,7 @@ pub struct Pilot {
     step: Option<Step> = Option.None
     /// Made when a rule first wants it.
     instinct: Option<Instinct> = Option.None
+    lay: Lay
     /// Whether the gold is worth a walk to the shop.
     rich: bool = false
     /// The branch that the last talent came from, as `learn` numbers it.
@@ -60,7 +61,7 @@ struct Act { look: Option<sim.V2> = Option.None, hold: str = "", press: str = ""
 
 pub fn Pilot.new(move hail: Welcome, move script: Script) -> Pilot {
     let n = script.rules.len()
-    Pilot { hail: move hail, script: move script, fates: fresh(n), pressed: Vec.filled<u64>(KEYS, 0) }
+    Pilot { lay: Lay.new(), hail: move hail, script: move script, fates: fresh(n), pressed: Vec.filled<u64>(KEYS, 0) }
 }
 
 priv fn fresh(n: u64) -> Vec<Fate> {
@@ -345,8 +346,9 @@ pub fn Pilot.answer(mut p: Pilot, s: Sight) -> str {
             }
         }
     }
+    let f = p.lay.fronts(p.hail, s)
     for k in 0..p.script.rules.len() {
-        let on = if p.fates[k].on && p.script.rules[k].until.len() > 0 { !all_hold(p.hail, s, p.script.rules[k].until) } else { all_hold(p.hail, s, p.script.rules[k].tests) }
+        let on = if p.fates[k].on && p.script.rules[k].until.len() > 0 { !all_hold(p.hail, s, f, p.script.rules[k].until) } else { all_hold(p.hail, s, f, p.script.rules[k].tests) }
         // A rule that lasts goes on counting while others are ahead of it.
         p.fates[k].on = on
         // The dead can only trade, and that says nothing about a rule.
