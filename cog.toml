@@ -4,7 +4,8 @@ ignore_merge_commits = true
 ignore_fixup_commits = true
 
 # Releases: tools/release.sh runs `cog bump --auto` on main. feat raises the minor version, fix the
-# patch version, and a breaking change the major one (the minor one before 1.0).
+# patch version, and a breaking change the major one (the minor one before 1.0). Anything else gets a patch
+# version from `cog bump --patch`.
 tag_prefix = "v"
 branch_whitelist = ["main"]
 

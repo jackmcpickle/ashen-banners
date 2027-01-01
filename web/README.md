@@ -6,12 +6,10 @@ From the repository root, after the normal Blood setup, install Rust via rustup 
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.130 --locked
-brew install trunk
 sh web/run.sh
 ```
 
-Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 190 MB. For a static build, run `trunk build --release` inside web after exporting the scene and serve web/dist over HTTP.
+Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 190 MB. Run `mise run web` for a static build in web/dist. Merging to main publishes it on [GitHub Pages](https://jackmcpickle.github.io/ashen-banners/ford/).
 
 The first launch sculpts all six champions for the close camera. That takes four to eight minutes each, two at a time. After that a champion is sculpted again only when their own files change: see `bake.sh`. BLOOD_THREADS sets the cores for each, three unless you say otherwise.
 

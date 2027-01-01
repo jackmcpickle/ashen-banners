@@ -12,7 +12,9 @@ gitleaks = "8.30.1"
 jq = "1.8.2"
 prek = "0.6.2"
 shellcheck = "0.12.0"
+trunk-rs = "0.22.3"
 typos = "1.53.0"
+"github:wasm-bindgen/wasm-bindgen" = "0.2.130" # keep equal to web/Cargo.toml
 zizmor = "1.33.1"
 
 [env]
@@ -35,6 +37,21 @@ run = "blood test"
 [tasks.dmg]
 description = "Build the app and its disk image"
 run = "sh tools/dmg.sh"
+
+[tasks.web]
+description = "Build the Jade Ford scene as a static page in web/dist"
+run = "sh web/run.sh build"
+
+[tasks.play]
+description = "Build the game as a static page in play/dist"
+# Side by side on a cold cache, one Blood command can evict the other.
+wait_for = ["web"]
+run = "sh play/run.sh build"
+
+[tasks.site]
+description = "Build the whole website in build/site: the game, with the Jade Ford scene in ford"
+depends = ["web", "play"]
+run = ["rm -rf build/site", "cp -R play/dist build/site", "cp -R web/dist build/site/ford"]
 
 [tasks."lint:blood"]
 description = "Strict Blood lint: no advice and no dead code"

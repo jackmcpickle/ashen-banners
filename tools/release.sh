@@ -1,5 +1,5 @@
 #!/bin/sh
-# release.sh: releases the commit at the tip of main, when it holds a feat, a fix or a breaking change.
+# release.sh: releases the commit at the tip of main. Commits that call for no version get a patch one.
 # Run by the release workflow, which provides GH_TOKEN. The version, changelog and tag come from
 # cocogitto. Nothing public changes until the disk image is built and uploaded to a draft.
 set -eu
@@ -11,14 +11,21 @@ if [ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]; then
   exit 0
 fi
 
+# A release made by hand pushes its own commit, which needs no second one.
+if git describe --exact-match --tags --match 'v[0-9]*' HEAD >/dev/null 2>&1; then
+  echo "this commit is already released"
+  exit 0
+fi
+
+bump=--auto
 tag=$(cog bump --auto --dry-run)
 # With nothing to release, cog prints a sentence here instead of a tag, and still succeeds.
 case $tag in
   v[0-9]*) ;;
-  "No conventional commits"*) echo "nothing to release since the last version"; exit 0 ;;
+  "No conventional commits"*) bump=--patch; tag=$(cog bump --patch --dry-run) ;;
   *) echo "cog gave no version: $tag" >&2; exit 1 ;;
 esac
-cog bump --auto
+cog bump "$bump"
 version=${tag#v}
 [ "$(git describe --exact-match --tags HEAD)" = "$tag" ] || { echo "HEAD is not tagged $tag" >&2; exit 1; }
 
@@ -26,6 +33,7 @@ sh tools/dmg.sh "$version"
 dmg="Ashen-Banners-$version.dmg"
 (cd build && shasum -a 256 "$dmg" > "$dmg.sha256")
 cog changelog --at "$tag" > build/notes.md
+[ "$bump" = --auto ] || printf '\nNothing a player would notice.\n' >> build/notes.md
 
 # The tag is still local, and gh refuses that unless it is told the branch.
 gh release create "$tag" --draft --target main --title "Ashen Banners $version" --notes-file build/notes.md \

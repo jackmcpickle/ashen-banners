@@ -27,6 +27,8 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 | `scene/` | a match turned into meshes, animation, effects and HUD |
 | `sound/` | effects, instruments, score and mixer, and which events play what |
 | `game/` | the program; native hosts in `game/native` |
+| `play/` | the game as a web page: its Blood entry point, and a WebGL host in Rust |
+| `web/` | the Jade Ford scene, a page of its own |
 | `headless/` | bot matches without graphics |
 | `tools/` | picture gate, contact sheets, font baker, sound check; `tools/sculpt` makes every model, and `tools/blender` the heads that the browser demo wears |
 | `assets/` | what those tools made; the game only loads it |
@@ -39,6 +41,8 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 - `ASHEN_SMOKE=secs` opens a real window on the user's screen and plays itself.
 
 `game/main.blood` documents the other capture settings.
+
+`sh play/run.sh` serves the game to a browser. A change to the Metal host usually needs its twin in `play/src`: see `play/README.md`.
 
 The game keeps the player's last five matches in `$TMPDIR/ashen-banners-matches.txt` (`game/diary.blood`). Read it when they ask about a match they played.
 
@@ -60,4 +64,4 @@ Blood first. Rust where Blood can't do the job. Swift only if macOS requires it.
 
 [Conventional commits](https://www.conventionalcommits.org), for commit messages and pull request titles.
 
-A merge to `main` that holds a `feat`, `fix` or breaking change publishes a release, and those commits become the player-facing changelog. Use them only for changes a player can notice; use `build`, `ci`, `refactor` and the like for the rest. Never edit `CHANGELOG.md`, tag or bump a version by hand.
+Every merge to `main` publishes a release and puts the website (`play/`, with `web/` in its `ford` folder) on GitHub Pages. `feat`, `fix` and breaking changes set the version and become the player-facing changelog; a merge without any gets a patch version. Use them only for changes a player can notice; use `build`, `ci`, `refactor` and the like for the rest. Never edit `CHANGELOG.md`, tag or bump a version by hand.

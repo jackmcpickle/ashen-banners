@@ -217,6 +217,7 @@ pub fn start() {
     canvas.set_onmousemove(Some(motion.as_ref().unchecked_ref()));
     motion.forget();
     status.set_text_content(Some("Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  0 river  ·  8 face  ·  9 full figure  ·  Space pause  ·  C crouch  ·  G bounce light  ·  H hide  ·  Esc release"));
+    web_sys::console::info_1(&"Jade Ford is ready".into());
     let mut hdr = None::<Target>;
     let mut prev = 0.;
     let measure = win.location().search().unwrap_or_default() == "?fps";

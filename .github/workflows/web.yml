@@ -1,0 +1,42 @@
+# Builds the website, which is the game and the Jade Ford scene, opens both in Chrome and keeps them for GitHub Pages.
+name: web
+on:
+  pull_request:
+  workflow_call: # release.yml runs it on main, then publishes the site
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "web-${{ github.ref }}", cancel-in-progress: true }
+env:
+  MISE_AUTO_INSTALL: "false"
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          version: 2026.12.12
+          sha256: cc98a038f7c1cc65842e94f2f6640c030f992482163f50cdb86f38232b6a7a7b
+          install_args: --locked github:anomalyco/blood trunk-rs github:wasm-bindgen/wasm-bindgen
+          cache: false
+      - run: rustup target add wasm32-unknown-unknown
+      - run: blood pkg fetch
+      - name: Bake the scene and build the website
+        run: mise run site
+      - name: Test and lint the browser code
+        run: |
+          for part in play web; do
+            (cd "$part" && cargo test --locked && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings)
+          done
+      # A page only says it is ready once every shader has compiled and everything has loaded.
+      - name: Both pages open in Chrome
+        run: |
+          sh tools/opens.sh build/site "Ashen Banners is ready"
+          sh tools/opens.sh build/site/ford "Jade Ford is ready"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: build/site

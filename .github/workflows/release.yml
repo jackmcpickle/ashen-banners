@@ -1,4 +1,5 @@
-# Every push to main: all the checks, then a release when there's a feat, a fix or a breaking change.
+# Every push to main: all the checks, then a tagged release with the Mac disk image, and the browser
+# scene on GitHub Pages.
 name: release
 on:
   push: { branches: [main] }
@@ -17,9 +18,14 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/mac.yml # zizmor: ignore[self-repository]
+  web:
+    name: web
+    permissions:
+      contents: read
+    uses: ./.github/workflows/web.yml # zizmor: ignore[self-repository]
   release:
     name: release
-    needs: [lint, mac]
+    needs: [lint, mac, web]
     runs-on: macos-15
     timeout-minutes: 20
     permissions:
@@ -45,3 +51,17 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           gh auth setup-git
           sh tools/release.sh
+  pages:
+    name: pages
+    needs: [lint, mac, web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write # publishes the site that the web job built
+      id-token: write # lets Pages verify where it came from
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy

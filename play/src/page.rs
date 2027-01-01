@@ -1,0 +1,461 @@
+//! The page: fetches the game and its files, answers what the game asks of its host, and runs its frames.
+use crate::{abi::*, draw::Host, keys, keys::Keys};
+use bytemuck::{Pod, Zeroable};
+use glow::HasContext;
+use js_sys::{Array, Function, Object, Reflect, Uint8Array, WebAssembly};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+use wasm_bindgen::{JsCast, JsValue, closure::Closure, convert::FromWasmAbi};
+use wasm_bindgen_futures::JsFuture;
+use web_sys::*;
+
+const FILES: &str = include_str!(concat!(env!("OUT_DIR"), "/files.txt"));
+const RATE: f32 = 48000.;
+/// Frames of sound made at a time, and how many seconds are kept in hand.
+const BLOCK: u32 = 1024;
+const AHEAD: f64 = 0.10;
+
+fn window() -> Window {
+    web_sys::window().unwrap()
+}
+fn document() -> Document {
+    window().document().unwrap()
+}
+fn text(e: &JsValue) -> String {
+    e.as_string().or_else(|| Reflect::get(e, &"message".into()).ok()?.as_string()).unwrap_or_else(|| format!("{e:?}"))
+}
+
+/// Shows words over the picture, or takes them away.
+fn say(what: &str) {
+    let e = document().get_element_by_id("status").unwrap();
+    e.set_text_content(Some(what));
+    let _ = e.class_list().toggle_with_force("hidden", what.is_empty());
+}
+
+type Frame = RefCell<Option<Closure<dyn FnMut(f64)>>>;
+
+struct Page {
+    host: RefCell<Host>,
+    keys: RefCell<Keys>,
+    canvas: HtmlCanvasElement,
+    /// The game's exports, once it runs.
+    game: RefCell<Option<Object>>,
+    input: RefCell<Input>,
+    trouble: RefCell<Option<String>>,
+}
+
+impl Page {
+    fn memory(&self) -> JsValue {
+        let game = self.game.borrow();
+        let memory: WebAssembly::Memory = Reflect::get(game.as_ref().unwrap(), &"memory".into()).unwrap().unchecked_into();
+        memory.buffer()
+    }
+    fn bytes(&self, at: u32, n: u32) -> Uint8Array {
+        Uint8Array::new_with_byte_offset_and_length(&self.memory(), at, n)
+    }
+    /// Copies a slice that the game passed: its address, then its length.
+    fn read<T: Pod>(&self, args: &Array, k: u32) -> Vec<T> {
+        let mut out = vec![T::zeroed(); num(args, k + 1) as usize];
+        let to: &mut [u8] = bytemuck::cast_slice_mut(&mut out);
+        if !to.is_empty() {
+            self.bytes(num(args, k), to.len() as u32).copy_to(to);
+        }
+        out
+    }
+    fn call(&self, name: &str, args: &[JsValue]) -> Result<JsValue, JsValue> {
+        let f: Function = Reflect::get(self.game.borrow().as_ref().unwrap(), &name.into())?.dyn_into()?;
+        f.apply(&JsValue::NULL, &args.iter().collect())
+    }
+
+    fn globals(&self, args: &Array) -> Globals {
+        let mut g = Globals::zeroed();
+        self.bytes(num(args, 0), size_of::<Globals>() as u32).copy_to(bytemuck::bytes_of_mut(&mut g));
+        g
+    }
+
+    /// Everything in game/native/host.h that the game calls. See there for the arguments.
+    fn answer(&self, name: &str, a: &Array) -> i32 {
+        let n = |k| num(a, k);
+        let mut host = self.host.borrow_mut();
+        match name {
+            "ab_mesh" => {
+                let v = self.verts(a, 1, MESH_VERT);
+                host.mesh(n(0), &v, self.read(a, 3))
+            }
+            "ab_model" => {
+                let v = self.verts(a, 3, MODEL_VERT);
+                host.model(n(0), n(1), real(a, 2), &v, self.read(a, 5))
+            }
+            "ab_paint" => return host.paint(n(0), n(1) as usize, n(2), n(3), n(4), &self.read::<u8>(a, 5)),
+            "ab_dress" => host.dress(n(0), n(1), real(a, 2)),
+            "ab_painted" => host.painted(n(0)),
+            "ab_cutout" => host.cutout(n(0)),
+            "ab_texture" => host.slot(n(0), n(1), n(2), n(3), &self.read::<u8>(a, 4)),
+            "ab_poll" => {
+                let input = bytemuck::bytes_of(&*self.input.borrow()).to_vec();
+                self.bytes(n(0), input.len() as u32).copy_from(&input);
+            }
+            "ab_grab" => {
+                let on = n(0) != 0;
+                self.keys.borrow_mut().want = on;
+                if on {
+                    self.canvas.request_pointer_lock();
+                } else {
+                    document().exit_pointer_lock();
+                }
+            }
+            "ab_full" if n(0) != 0 => {
+                let _ = document().document_element().unwrap().request_fullscreen();
+            }
+            "ab_full" => document().exit_fullscreen(),
+            "ab_scenery" => host.scenery(&self.globals(a), &self.read(a, 1), &self.read(a, 3), &self.read(a, 5), &self.read(a, 7)),
+            "ab_present" => {
+                let quads: Vec<[f32; 16]> = self.read(a, 5);
+                let g = self.globals(a);
+                let drawn = host.present(&g, &self.read(a, 1), &self.read(a, 3), quads.concat(), &self.read(a, 7), &self.read(a, 9));
+                if let Err(e) = drawn {
+                    *self.trouble.borrow_mut() = Some(e);
+                    return -1;
+                }
+            }
+            _ => {}
+        }
+        0
+    }
+    /// Vertices as bytes, since a mesh keeps them as they are.
+    fn verts(&self, a: &Array, k: u32, size: usize) -> Vec<u8> {
+        self.bytes(num(a, k), num(a, k + 1) * size as u32).to_vec()
+    }
+}
+
+fn real(args: &Array, k: u32) -> f32 {
+    args.get(k).as_f64().unwrap() as f32
+}
+/// WebAssembly hands over a u32 as if it were signed.
+fn num(args: &Array, k: u32) -> u32 {
+    args.get(k).as_f64().unwrap() as i64 as u32
+}
+
+/// Lets the page do other things for a while.
+async fn wait(ms: i32) -> Result<(), JsValue> {
+    let pause = js_sys::Promise::new(&mut |done, _| {
+        let _ = window().set_timeout_with_callback_and_timeout_and_arguments_0(&done, ms);
+    });
+    JsFuture::from(pause).await.map(|_| ())
+}
+
+/// A file on its way, with where to ask for it again.
+struct Asked(String, JsFuture);
+
+fn ask(name: &str) -> Asked {
+    let url = format!("{name}?{}", env!("GAME_STAMP"));
+    let answer = JsFuture::from(window().fetch_with_str(&url));
+    Asked(url, answer)
+}
+
+async fn arrived(answer: JsFuture) -> Result<Uint8Array, JsValue> {
+    let r: Response = answer.await?.dyn_into()?;
+    if !r.ok() {
+        return Err(format!("{} gave {}", r.url(), r.status()).into());
+    }
+    Ok(Uint8Array::new(&JsFuture::from(r.array_buffer()?).await?))
+}
+
+/// Waits for a file, and asks again twice if the line drops.
+async fn fetch(Asked(url, first): Asked) -> Result<Uint8Array, JsValue> {
+    let mut got = arrived(first).await;
+    for _ in 0..2 {
+        if got.is_err() {
+            wait(500).await?;
+            got = arrived(window().fetch_with_str(&url).into()).await;
+        }
+    }
+    got
+}
+
+/// Fetches the game's files, packed the way `play.open` reads them.
+async fn files() -> Result<Vec<u8>, JsValue> {
+    let list: Vec<(usize, &str)> = FILES.lines().map(|l| l.split_once(' ').unwrap()).map(|(n, f)| (n.parse().unwrap(), f)).collect();
+    let all: usize = list.iter().map(|f| f.0).sum();
+    // A few at a time, taken in turn.
+    let mut later = list.iter().map(|(_, f)| ask(f));
+    let mut asked: VecDeque<Asked> = later.by_ref().take(5).collect();
+    let mut out = Vec::with_capacity(all + list.len() * 64);
+    for (_, name) in &list {
+        say(&format!("Loading {} of {} MB", out.len() / 1_000_000, all / 1_000_000));
+        asked.extend(later.next());
+        let data = fetch(asked.pop_front().unwrap()).await?;
+        out.extend((name.len() as u32).to_le_bytes());
+        out.extend(name.as_bytes());
+        out.extend(data.length().to_le_bytes());
+        let from = out.len();
+        out.resize(from + data.length() as usize, 0);
+        data.copy_to(&mut out[from..]);
+    }
+    Ok(out)
+}
+
+fn on<E: FromWasmAbi + 'static>(target: &EventTarget, name: &str, f: impl FnMut(E) + 'static) {
+    let f = Closure::<dyn FnMut(E)>::new(f);
+    // Not passive, so that a wheel or a key can be kept from the browser.
+    let options = Object::new();
+    let _ = Reflect::set(&options, &"passive".into(), &false.into());
+    let add: Function = Reflect::get(target, &"addEventListener".into()).unwrap().unchecked_into();
+    add.call3(target, &name.into(), f.as_ref(), &options).unwrap();
+    f.forget();
+}
+
+fn listen(page: &Rc<Page>) {
+    let locked = || document().pointer_lock_element().is_some();
+    let p = page.clone();
+    on(&window(), "keydown", move |e: KeyboardEvent| {
+        let bit = keys::bit(&e.code());
+        if bit == 0 || e.meta_key() || e.ctrl_key() || e.alt_key() {
+            return;
+        }
+        e.prevent_default();
+        if !e.repeat() {
+            p.keys.borrow_mut().press(bit);
+        }
+    });
+    let p = page.clone();
+    on(&window(), "keyup", move |e: KeyboardEvent| p.keys.borrow_mut().lift(keys::bit(&e.code())));
+    let p = page.clone();
+    on(&window(), "blur", move |_: Event| p.keys.borrow_mut().lift_all());
+    let p = page.clone();
+    on(&page.canvas, "mousedown", move |e: MouseEvent| {
+        e.prevent_default();
+        let mut keys = p.keys.borrow_mut();
+        // A browser may refuse the pointer right after Escape. Then the next click only takes it back.
+        if keys.want && !locked() {
+            p.canvas.request_pointer_lock();
+        } else if e.button() == 2 || e.ctrl_key() {
+            keys.press(keys::RIGHT);
+        } else if e.button() == 0 {
+            keys.press(keys::LEFT);
+        }
+    });
+    let p = page.clone();
+    on(&window(), "mouseup", move |_: MouseEvent| p.keys.borrow_mut().lift(keys::LEFT | keys::RIGHT));
+    let p = page.clone();
+    on(&window(), "mousemove", move |e: MouseEvent| {
+        let mut keys = p.keys.borrow_mut();
+        if locked() {
+            keys.turn(e.movement_x() as f32, e.movement_y() as f32);
+        } else {
+            keys.point(e.client_x() as f32, e.client_y() as f32);
+        }
+    });
+    let p = page.clone();
+    on(&page.canvas, "wheel", move |e: WheelEvent| {
+        e.prevent_default();
+        let notches = if e.delta_mode() == 0 { e.delta_y() / 100. } else { e.delta_y() / 3. };
+        p.keys.borrow_mut().roll(-notches as f32);
+    });
+    on(&page.canvas, "contextmenu", |e: Event| e.prevent_default());
+    let p = page.clone();
+    on(&document(), "pointerlockchange", move |_: Event| {
+        if !locked() {
+            p.keys.borrow_mut().lost_pointer();
+        }
+    });
+    on(&page.canvas, "webglcontextlost", |_: Event| say("The GPU stopped drawing. Reload the page to go on."));
+}
+
+/// Plays what the game mixes, a block after another. Browsers keep it silent until the first click or key.
+struct Sound {
+    ctx: AudioContext,
+    until: f64,
+    at: u32,
+    owed: f64,
+}
+
+impl Sound {
+    fn new(page: &Page) -> Option<Self> {
+        let options = AudioContextOptions::new();
+        options.set_sample_rate(RATE);
+        let ctx = AudioContext::new_with_context_options(&options).ok()?;
+        for name in ["keydown", "mousedown"] {
+            let ctx = ctx.clone();
+            on(&window(), name, move |_: Event| {
+                if ctx.state() == AudioContextState::Suspended {
+                    let _ = ctx.resume();
+                }
+            });
+        }
+        let at = page.call("blood_alloc", &[(BLOCK * 8).into(), 16.into()]).ok()?.as_f64()? as i64 as u32;
+        (at != 0).then_some(Self { ctx, until: 0., at, owed: 0. })
+    }
+    fn block(&self, page: &Page, handle: &JsValue) -> Result<Vec<f32>, JsValue> {
+        page.call("play_sound", &[handle.clone(), self.at.into(), (BLOCK * 2).into()])?;
+        let mut lr = vec![0f32; BLOCK as usize * 2];
+        page.bytes(self.at, BLOCK * 8).copy_to(bytemuck::cast_slice_mut(&mut lr));
+        Ok(lr)
+    }
+    fn keep_up(&mut self, page: &Page, handle: &JsValue, dt: f64) -> Result<(), JsValue> {
+        let long = BLOCK as f64 / RATE as f64;
+        if self.ctx.state() != AudioContextState::Running {
+            // Nobody is listening, but the band keeps time.
+            self.owed = (self.owed + dt).min(0.2);
+            while self.owed > long {
+                self.owed -= long;
+                self.block(page, handle)?;
+            }
+            return Ok(());
+        }
+        let now = self.ctx.current_time();
+        if self.until < now {
+            self.until = now + 0.03;
+        }
+        while self.until < now + AHEAD {
+            let lr = self.block(page, handle)?;
+            let buffer = self.ctx.create_buffer(2, BLOCK, RATE)?;
+            for side in 0..2 {
+                let one: Vec<f32> = lr.iter().skip(side).step_by(2).copied().collect();
+                buffer.copy_to_channel(&one, side as i32)?;
+            }
+            let source = self.ctx.create_buffer_source()?;
+            source.set_buffer(Some(&buffer));
+            source.connect_with_audio_node(&self.ctx.destination())?;
+            source.start_with_when(self.until)?;
+            self.until += long;
+        }
+        Ok(())
+    }
+}
+
+fn context(canvas: &HtmlCanvasElement) -> Result<glow::Context, JsValue> {
+    let how = WebGlContextAttributes::new();
+    how.set_alpha(false);
+    how.set_antialias(false);
+    how.set_depth(false);
+    let ctx = canvas.get_context_with_context_options("webgl2", &how)?.ok_or("The game needs WebGL 2, which this browser doesn't offer.")?;
+    let g = glow::Context::from_webgl2_context(ctx.dyn_into()?);
+    // Asking for the list also turns the extensions on.
+    if !g.supported_extensions().contains("EXT_color_buffer_float") {
+        return Err("The game needs a GPU that can draw in floating point. Turn on hardware acceleration in the browser's settings.".into());
+    }
+    Ok(g)
+}
+
+fn random() -> u32 {
+    (js_sys::Math::random() * u32::MAX as f64) as u32
+}
+
+pub async fn run() -> Result<(), JsValue> {
+    let canvas: HtmlCanvasElement = document().get_element_by_id("view").unwrap().dyn_into()?;
+    let g = context(&canvas)?;
+    say("Loading");
+    let game = ask("game.wasm");
+    let files = files().await?;
+    let game = fetch(game).await?;
+    say("Raising the battlefield");
+    // Lets the words appear before the work that holds the page up.
+    wait(50).await?;
+    let page = Rc::new(Page {
+        host: Host::new(g).map_err(|e| JsValue::from(format!("The shaders don't compile here. {e}")))?.into(),
+        keys: Default::default(),
+        canvas,
+        game: None.into(),
+        input: Default::default(),
+        trouble: None.into(),
+    });
+    // The module names what it needs of the host. Each becomes a function that passes all its arguments on.
+    let module = WebAssembly::Module::new(&game)?;
+    let env = Object::new();
+    for import in WebAssembly::Module::imports(&module) {
+        let name = Reflect::get(&import, &"name".into())?.as_string().unwrap();
+        let (p, key) = (page.clone(), JsValue::from(&name));
+        let answer = Closure::<dyn Fn(JsValue, JsValue, Array) -> i32>::new(move |_, _, args: Array| p.answer(&name, &args));
+        let handler = Object::new();
+        Reflect::set(&handler, &"apply".into(), answer.as_ref())?;
+        answer.forget();
+        Reflect::set(&env, &key, &js_sys::Proxy::new(&Function::new_no_args(""), &handler))?;
+    }
+    let imports = Object::new();
+    Reflect::set(&imports, &"env".into(), &env)?;
+    let instance = WebAssembly::Instance::new(&module, &imports)?;
+    *page.game.borrow_mut() = Some(instance.exports());
+    page.call("__wasm_call_ctors", &[])?;
+
+    let size = files.len() as u32;
+    let at = page.call("blood_alloc", &[size.into(), 16.into()])?;
+    let place = at.as_f64().unwrap() as i64 as u32;
+    if place == 0 {
+        return Err("There isn't enough memory for the game.".into());
+    }
+    page.bytes(place, size).copy_from(&files);
+    drop(files);
+    let query = window().location().search()?;
+    let watch = query.strip_prefix("?han=").or(option_env!("ASHEN_HAN")).and_then(|s| s.parse::<u32>().ok());
+    let seed = watch.unwrap_or_else(random);
+    let handle = page.call("play_open", &[at.clone(), size.into(), seed.into(), watch.is_some().into()])?;
+    page.call("blood_free", &[at, size.into()])?;
+    if handle.loose_eq(&0.into()) {
+        return Err("One of the game's files is missing or damaged.".into());
+    }
+    listen(&page);
+    let mut sound = Sound::new(&page);
+    let mut last = 0.;
+    let mut shown = 0u64;
+    let next = Rc::new(RefCell::new(None::<Closure<dyn FnMut(f64)>>));
+    let again = next.clone();
+    let next_frame = |f: &Frame| {
+        window().request_animation_frame(f.borrow().as_ref().unwrap().as_ref().unchecked_ref()).unwrap();
+    };
+    *next.borrow_mut() = Some(Closure::new(move |ms: f64| {
+        let dt = if last > 0. { (ms - last) / 1000. } else { 1. / 60. };
+        last = ms;
+        let (w, h) = (page.canvas.client_width().max(1), page.canvas.client_height().max(1));
+        let scale = window().device_pixel_ratio();
+        let px = ((w as f64 * scale) as i32, (h as f64 * scale) as i32);
+        {
+            let mut host = page.host.borrow_mut();
+            // A long gap is a page that was hidden, not a slow GPU.
+            if dt < 0.5 {
+                host.pace.keep(dt * 1000.);
+            }
+            if host.size != px {
+                host.size = px;
+                page.canvas.set_width(px.0 as u32);
+                page.canvas.set_height(px.1 as u32);
+            }
+        }
+        let full = document().fullscreen_element().is_some();
+        *page.input.borrow_mut() = page.keys.borrow_mut().take(dt, w as f32, h as f32, full);
+        let drawn = page.call("play_frame", &[handle.clone(), random().into()]);
+        let sounded = sound.as_mut().map_or(Ok(()), |s| s.keep_up(&page, &handle, dt));
+        let ended = match (drawn.and_then(|d| sounded.map(|_| d)), page.trouble.borrow_mut().take()) {
+            (_, Some(why)) => Some(why),
+            (Err(e), _) => Some(text(&e)),
+            (Ok(d), _) => d.is_falsy().then(|| "the picture failed".into()),
+        };
+        shown += 1;
+        // Asking stalls the GPU, so only while the first pictures are drawn.
+        let error = if shown <= 3 { page.host.borrow().error() } else { None };
+        if let Some(why) = ended.or(error.map(|e| format!("WebGL error {e:#x}"))) {
+            console::error_1(&format!("stopped: {why}").into());
+            say(&format!("The game stopped: {why}. Reload the page to start again."));
+            return;
+        }
+        if shown == 3 {
+            say("");
+            console::info_1(&"Ashen Banners is ready".into());
+        }
+        next_frame(&again);
+    }));
+    next_frame(&next);
+    Ok(())
+}
+
+pub fn start() {
+    std::panic::set_hook(Box::new(|why| {
+        console_error_panic_hook::hook(why);
+        say(&format!("The game stopped: {why}. Reload the page to start again."));
+    }));
+    wasm_bindgen_futures::spawn_local(async {
+        if let Err(e) = run().await {
+            console::error_1(&e);
+            say(&text(&e));
+        }
+    });
+}

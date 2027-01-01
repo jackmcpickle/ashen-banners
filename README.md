@@ -16,9 +16,15 @@ Last Bell to win. Written in [Blood](https://github.com/anomalyco/blood), drawn 
 
 ## Play
 
+Play it [in a desktop browser](https://jackmcpickle.github.io/ashen-banners/), with a keyboard and a mouse. It loads about 40 MB. You can also
+[walk among the champions at Jade Ford](https://jackmcpickle.github.io/ashen-banners/ford/) (88 MB).
+
 Download the disk image from [Releases](https://github.com/jackmcpickle/ashen-banners/releases), open it and drag the
 game to Applications. It needs an Apple Silicon Mac with macOS 15 or later. The app isn't notarized, so the
 first time macOS refuses to open it: allow it under System Settings > Privacy & Security > Open Anyway.
+
+Watch Han Lian play with `sh tools/han.sh live`, or [drive a match from a terminal or an agent](headless/README.md).
+[Play against a local agent or run two agents head to head](tools/arena/README.md).
 
 ### Build it yourself
 

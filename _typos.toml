@@ -5,6 +5,7 @@ extend-exclude = [".git/", "mise.lock", "CHANGELOG.md"]
 
 [default.extend-identifiers]
 PNGs = "PNGs"
+textureLod = "textureLod" # GLSL
 
 [default.extend-words]
 criticals = "criticals"

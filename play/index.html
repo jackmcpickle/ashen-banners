@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Ashen Banners</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link data-trunk rel="rust" data-wasm-opt="0">
+<link data-trunk rel="copy-file" href="../build/play/game.wasm">
+<link data-trunk rel="copy-dir" href="../build/play/assets">
+<link data-trunk rel="icon" href="../docs/icon.png">
+<style>
+html,body{margin:0;height:100%;background:#0d1114;color:#fff6db;font:16px system-ui;overflow:hidden}
+canvas{width:100%;height:100%;display:block;outline:0}
+#status{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:10vw;background:#0d1114;letter-spacing:.04em}
+#status.hidden{display:none}
+</style></head>
+<body><canvas id="view"></canvas><div id="status">Loading</div></body></html>
