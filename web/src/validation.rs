@@ -15,6 +15,29 @@ fn scalar(data: &[u8], offset: usize) -> f32 {
     f32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
 }
 
+fn check_indices(data: &mut &[u8], vertices: usize, count: usize) {
+    for _ in 0..count {
+        let i = if vertices <= u16::MAX as usize {
+            u16::from_le_bytes(data.split_off(..2).unwrap().try_into().unwrap()) as usize
+        } else {
+            word(data)
+        };
+        assert!(i < vertices);
+    }
+}
+
+fn check_maps(data: &mut &[u8], pairs: usize) {
+    for _ in 0..pairs {
+        for block in [8, 16] {
+            let side = word(data);
+            let bytes = word(data);
+            assert!(side.is_power_of_two());
+            assert_eq!(bytes, side.div_ceil(4).pow(2) * block);
+            *data = &data[bytes..];
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires build/ford.bin"]
 fn exported_champions_and_creatures_fit_their_views() {
@@ -74,14 +97,8 @@ fn exported_champions_and_creatures_fit_their_views() {
                 assert_eq!(count % indices, 0);
             } else {
                 assert_eq!(indices % 3, 0);
-                for _ in 0..indices {
-                    assert!(word(&mut data) < count);
-                }
-                for _ in 0..if id == 5 { 8 } else { 2 } {
-                    let _side = word(&mut data);
-                    let bytes = word(&mut data);
-                    data = &data[bytes..];
-                }
+                check_indices(&mut data, count, indices);
+                check_maps(&mut data, if id == 5 { 4 } else { 1 });
             }
             for v in vertices.chunks_exact(64) {
                 assert_eq!(v[60..].iter().map(|&b| b as u32).sum::<u32>(), 255);
@@ -165,15 +182,8 @@ fn exported_champions_and_creatures_fit_their_views() {
             assert!(pose.iter().all(|v| v.is_finite()));
         }
         assert_ne!(motion.sample(0.), motion.sample(1.65));
-        for _ in 0..indices {
-            assert!(word(&mut data) < count);
-        }
-        for _ in 0..2 {
-            let side = word(&mut data);
-            let bytes = word(&mut data);
-            assert!(side.is_power_of_two() && bytes > 0);
-            data = &data[bytes..];
-        }
+        check_indices(&mut data, count, indices);
+        check_maps(&mut data, 1);
     }
     let mut triangles = [0usize; 4];
     while !data.is_empty() {
@@ -191,9 +201,7 @@ fn exported_champions_and_creatures_fit_their_views() {
                 "material {material}, normal {normal:?}"
             );
         }
-        for _ in 0..count {
-            assert!(word(&mut data) < vertices);
-        }
+        check_indices(&mut data, vertices, count);
     }
     assert!(triangles.iter().all(|n| *n > 0));
     println!("terrain triangles by material {triangles:?}");

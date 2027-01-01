@@ -25,6 +25,7 @@ pub struct Draw {
     scenery: Option<(Vec3, f32)>,
     vao: VertexArray,
     count: i32,
+    index_type: u32,
     material: i32,
     /// How many ribbons, where this is hair, and how many of them make one hair.
     strands: i32,
@@ -152,6 +153,7 @@ fn hair(g: &Context, data: &mut &[u8], material: i32, strands: i32, lengths: i32
             scenery: None,
             vao,
             count: 0,
+            index_type: UNSIGNED_INT,
             material,
             strands,
             lengths,
@@ -198,9 +200,14 @@ impl Stage {
                 }
                 let vao = g.create_vertex_array().unwrap();
                 g.bind_vertex_array(Some(vao));
+                let (index_type, width) = if vertices <= u16::MAX as i32 {
+                    (UNSIGNED_SHORT, 2)
+                } else {
+                    (UNSIGNED_INT, 4)
+                };
                 for (target, n) in [
                     (ARRAY_BUFFER, vertices * stride),
-                    (ELEMENT_ARRAY_BUFFER, count * 4),
+                    (ELEMENT_ARRAY_BUFFER, count * width),
                 ] {
                     let buffer = g.create_buffer().unwrap();
                     g.bind_buffer(target, Some(buffer));
@@ -231,6 +238,7 @@ impl Stage {
                     scenery,
                     vao,
                     count,
+                    index_type,
                     material,
                     strands: 0,
                     lengths: 1,
@@ -417,7 +425,7 @@ impl Stage {
                     if worn {
                         g.enable(CULL_FACE);
                     }
-                    g.draw_elements(TRIANGLES, d.count, UNSIGNED_INT, 0);
+                    g.draw_elements(TRIANGLES, d.count, d.index_type, 0);
                     if worn {
                         g.disable(CULL_FACE);
                     }

@@ -53,7 +53,7 @@ fn jungle_meshes(mut out: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError,
             for b in v.surface { out.push(b) }
             weights(mut out, v)
         }
-        for i in mesh.idx { out.push_u32_le(i) }
-        for pic in a.maps { blocks(mut out, pic.w, pic.blocks) }
+        indices(mut out, mesh)
+        for pic in a.maps { blocks(mut out, pic.w, pic.blocks, pic.kind == 1) }
     }
 }

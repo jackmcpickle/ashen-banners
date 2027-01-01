@@ -9,7 +9,7 @@ rustup target add wasm32-unknown-unknown
 sh web/run.sh
 ```
 
-Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 201 MiB. Run `mise run web` for a static build in web/dist. Merging to main publishes it on [GitHub Pages](https://jackmcpickle.github.io/ashen-banners/ford/).
+Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 181 MiB. Run `mise run web` for a static build in web/dist. Merging to main publishes it on [GitHub Pages](https://jackmcpickle.github.io/ashen-banners/ford/).
 
 The first launch sculpts six champions and five jungle creatures for the close camera, two at a time. The scripts `bake.sh` and `jungle.sh` cache the results under `build/`. BLOOD_THREADS sets the cores per sculpt, three by default. The native game keeps its three levels of detail. The browser bakes one detailed level per creature and animates only the selected one.
 
