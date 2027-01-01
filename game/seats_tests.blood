@@ -137,3 +137,35 @@ test "one program named for one side is enough" {
     assert programs("a", "", "c") == ["a", "c"]
     assert programs("a", "j", "c") == ["j", "c"]
 }
+
+test "the match waits a moment for programs to choose, and never takes your champion" {
+    provide { Host, std.sys.Host } {
+        assert Host.open(1280, 720, 1) == 0
+        let g = Game.load(0, .Jade, 5, "/dev/null/no-diary", "/dev/null/no-name")?
+        g.begin(true)
+        g.agents = true
+        g.who = scene.Seats.read("bot you bot bot agent bot") ?? scene.Seats {}
+        let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
+        for _ in 0..10u64 { let _ = g.frame(mut frame_of(0, 0), 5) }
+        assert g.w.tick == 0 && g.asks.len() == 2
+        // Wei Shan is yours, so it's the second wish. The program is told, and shown the start once more.
+        g.asks.clear()
+        assert g.answer(4, "champion Wei Shan, Bao Tie") is .None && g.w.heroes[4].id == 2 && g.w.heroes[1].id == 0
+        assert g.asks.len() == 2 && g.asks[0].1.contains("Bao Tie") && g.asks[1].1.starts_with("{\"tick\":0,")
+        let _ = g.frame(mut frame_of(0, 0), 5)
+        assert g.w.tick == 0 && g.answer(4, "0 go") is .None
+        provide { std.sys.MemFs } {
+            g.diary = Diary.new("diary.txt")
+            let _ = g.frame(mut frame_of(0, 0), 5)
+            // The diary is opened once everyone has chosen.
+            assert g.w.tick > 0 && std.sys.Fs.read_text("diary.txt")?.contains("Agent 5 (Bao Tie)")
+        }
+        g.diary = Diary.new("/dev/null/no-diary")
+        // Nobody waits for ever.
+        let _ = g.frame(mut frame_of(KEY_ESC, 0), 5)
+        let _ = g.frame(mut frame_of(KEY_BACK, 0), 5)
+        let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
+        for _ in 0..70u64 { let _ = g.frame(mut frame_of(0, 0), 5) }
+        assert g.w.tick > 0 && g.answer(4, "champion Bao Tie") is .Some(_)
+    }
+}

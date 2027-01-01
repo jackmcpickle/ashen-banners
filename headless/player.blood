@@ -104,6 +104,11 @@ fn play_along() needs { std.sys.Stdio } fails { std.sys.IoError } {
                     let s = std.json.decode<agent.Sight>(line)?
                     if s.winner.len() > 0 { .None } else { .Some("${s.tick} ${hall[0].answer(s)}\n") }
                 } catch { std.json.Bad { .. } => .None }
+                // Another program has chosen the champion that this one was dealt, and there is a new welcome.
+                if said is .None {
+                    let hail: Option<agent.Welcome> = try { .Some(std.json.decode<agent.Welcome>(line)?) } catch { std.json.Bad { .. } => .None }
+                    if move hail is .Some(h) { hall[0].hail = move h }
+                }
                 if said is .Some(out) { std.sys.Stdio.write_out(out)? }
             } else {
                 let hail: Option<agent.Welcome> = try { .Some(std.json.decode<agent.Welcome>(line)?) } catch { std.json.Bad { .. } => .None }

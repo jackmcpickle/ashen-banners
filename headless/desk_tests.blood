@@ -34,8 +34,8 @@ test "what the coach leaves is taken, a bad script isn't, and an order is heard 
 
 test "practice plays a whole side the same way every time" {
     let plan: Vec<str> = ["when health < 50%: go home\notherwise: go front", "otherwise: play", "otherwise: go road"]
-    let a = bout(plan, [], 3, 2, CINDER_SEAT, MINUTE) ?? { assert false; return }
-    let b = bout(plan, [], 3, 2, CINDER_SEAT, MINUTE) ?? { assert false; return }
+    let a = bout(plan, [], 3, 2, true, CINDER_SEAT, MINUTE) ?? { assert false; return }
+    let b = bout(plan, [], 3, 2, true, CINDER_SEAT, MINUTE) ?? { assert false; return }
     assert a.line == b.line && a.line.contains("nobody won") && a.fates.len() == 3 && a.fates[1].len() == 1 && a.fates[1][0].done > 100
     for p in 0..3u64 { assert a.fates[p][0].done == b.fates[p][0].done }
 }
@@ -71,9 +71,36 @@ test "programs with a whole side to themselves share out the work, unless someon
 
 test "scripts play against scripts, and nobody is counted twice" {
     let (a, b): (Vec<str>, Vec<str>) = (["otherwise: play", "otherwise: stay", "otherwise: stay"], ["otherwise: stay", "otherwise: go road", "otherwise: stay"])
-    let one = bout(a, b, 3, 2, JADE_SEAT, 30 * 60) ?? { assert false; return }
-    let other = bout(b, a, 3, 2, CINDER_SEAT, 30 * 60) ?? { assert false; return }
+    let one = bout(a, b, 3, 2, true, JADE_SEAT, 30 * 60) ?? { assert false; return }
+    let other = bout(b, a, 3, 2, true, CINDER_SEAT, 30 * 60) ?? { assert false; return }
     assert one.fates.len() == 3 && other.fates.len() == 3 && one.won == other.won
     // The same match, seen from either side.
     assert one.fates[1][0].done == 300 && other.fates[0][0].done == 300
+}
+
+test "a script says whom it's for, and the pilot asks for them once and begins anew" {
+    provide { std.sys.Host } { provide { std.sys.MemFs } {
+        let d = Duel.new(5, 4, [JADE_SEAT], 600)
+        std.sys.Fs.make_dir_all("pick")?
+        put("pick", "script.txt", "champion Shen Yu, Luo Qing\nbuy 3\notherwise: guard")?
+        let h = Helm.new("pick", agent.welcome(d.w, JADE_SEAT), "") ?? { assert false; return }
+        assert h.wants() is .Some(ask) && ask == "champion Shen Yu, Luo Qing" && h.wants() is .None
+        let _ = d.chairs[0].ask(d.w)
+        let news = agent.hear(mut d.chairs, 0, "champion Shen Yu, Luo Qing", mut d.w) ?? []
+        assert news.len() == 2
+        h.greet(std.json.decode<agent.Welcome>(news[0].1)?)?
+        assert h.pilot.hail.champion == "Shen Yu" && h.pilot.script.buy == [3] && (get("pick/1", "welcome.json") ?? "").contains("Shen Yu")
+        assert h.news.lines.any(|l| l.contains("you play Shen Yu"))
+        // Without the line, whoever was dealt will do.
+        put("pick", "script.txt", "otherwise: guard")?
+        let plain = Helm.new("pick", agent.welcome(d.w, CINDER_SEAT), "") ?? { assert false; return }
+        assert plain.wants() is .None
+    } }
+}
+
+test "practice plays as the champion the script is for" {
+    let plan: Vec<str> = ["champion Shen Yu\notherwise: play"]
+    let a = bout(plan, [], 3, 2, true, JADE_SEAT, 60) ?? { assert false; return }
+    let b = bout(plan, [], 3, 2, false, JADE_SEAT, 60) ?? { assert false; return }
+    assert a.cast.len() == 1 && a.cast[0].0 == 3 && b.cast[0].0 == 2
 }

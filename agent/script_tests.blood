@@ -56,6 +56,7 @@ test "everything the guide shows can be read" {
 # a comment, and an empty line
 
 name  Old  Reed
+champion Luo Qing, shen yu
 buy Whetstone Charm, 1, leech-silk wraps
 learn 3, 1 4
 retreat 35%
@@ -88,7 +89,7 @@ when time > 10:00: play
 otherwise: stay
 """)
     assert all.name == "Old Reed" && all.buy == [0, 1, 6] && all.learn == [3, 1, 4] && all.rules.len() == 26 && all.temper == (Temper { retreat: 0.35, odds: 1.2 })
-    assert all.rules[0].until.len() == 2 && all.rules[0].deeds.len() == 2 && all.rules[0].line == 8
+    assert all.rules[0].until.len() == 2 && all.rules[0].deeds.len() == 2 && all.rules[0].line == 9 && all.champions == [1, 3]
 }
 
 test "whatever is wrong is told with its line, all of it at once" {
@@ -96,7 +97,7 @@ test "whatever is wrong is told with its line, all of it at once" {
         ("when hp < 3: stay", "\"hp\" is no condition"), ("when health < 30: fly", "\"fly\" is no action"), ("when health 30: stay", "should be one of"), ("stay", "a rule is")
         ("if health < 3: stay", "starts with"), ("when champion near 3: stay", "needs \"enemy\" or \"ally\""), ("when q: stay", "comes \"ready\""), ("when enemy near q: stay", "q range")
         ("otherwise: go road, face enemy", "one way"), ("otherwise: q, light", "one press"), ("otherwise: go road 4", "1 to 3"), ("otherwise: go to 500 3", "X Y"), ("otherwise: buy sword", "no \"sword\""), ("when gold > sword: stay", "no \"sword\""), ("when enemy tower front > 3: stay", "all the soldiers"), ("when health < enemy champion: stay", "life, level")
-        ("when health < 30 or gold > 3: stay", "should be \"and\""), ("otherwise: go home now", "doesn't belong"), ("learn 9", "1 to 7"), ("otherwise: play, q", "stands alone"), ("otherwise: play road 7", "1 to 3"), ("retreat 101", "0 to 100"), ("odds much", "50 to 1000"), ("odds 90 or so", "doesn't belong"), ("when health < 30:", "missing"), ("# nothing", "at least one rule")
+        ("when health < 30 or gold > 3: stay", "should be \"and\""), ("otherwise: go home now", "doesn't belong"), ("learn 9", "1 to 7"), ("otherwise: play, q", "stands alone"), ("otherwise: play road 7", "1 to 3"), ("retreat 101", "0 to 100"), ("odds much", "50 to 1000"), ("odds 90 or so", "doesn't belong"), ("when health < 30:", "missing"), ("# nothing", "at least one rule"), ("champion Old Reed\notherwise: stay", "no champion is called \"Old Reed\"")
     ] { assert complaint(line).contains(why) }
     assert complaint("otherwise: fly\notherwise: stay\nwhen x: stay") == "line 1: \"fly\" is no action; line 3: \"x\" is no condition"
     let long = ""

@@ -98,6 +98,8 @@ pub struct Temper { retreat: f32 = 0.45, odds: f32 = 1.6 }
 
 pub struct Script {
     name: str = ""
+    /// Whom it is for, the dearest first. Empty for whoever is dealt.
+    champions: Vec<u64> = []
     temper: Temper = Temper {}
     /// What to buy, in this order, and what to learn first. Empty for the champion's usual.
     buy: Vec<u64> = []
@@ -443,6 +445,10 @@ priv fn read_rule(text: str, line: u64) -> Rule fails { Unclear } {
 priv fn read_line(mut s: Script, line: str, n: u64) fails { Unclear } {
     if line.starts_with("name ") {
         s.name = sim.clean_name(line[5..line.len()])
+        return
+    }
+    if line.starts_with("champion ") {
+        s.champions = champions_in(line[9..line.len()])?
         return
     }
     if line.starts_with("buy ") {

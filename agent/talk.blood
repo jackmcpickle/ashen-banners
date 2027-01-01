@@ -5,10 +5,16 @@
 /// Before its first answer it may say what it's called:
 ///
 ///     name WORDS
+///
+/// And in place of its first answer, whom it wants to play, the dearest first:
+///
+///     champion NAME[, NAME]...
 namespace agent
 
 /// The longest line that is read.
 pub const LINE: u64 = 200
+/// Seconds that a match which runs by the clock waits before its first step, for programs to start and choose.
+pub const GATHER: f32 = 3.0
 
 /// Why a line can't be followed.
 pub struct Unclear { why: str }
@@ -102,6 +108,9 @@ pub struct Chair {
     next: u64 = 0
     /// Whether it has answered anything, which settles its name.
     met: bool = false
+    /// Whether it has asked for a champion, which it can do once, and whether it has one that it asked for.
+    picky: bool = false
+    chose: bool = false
 }
 
 /// Seats a program. The bot there gets up.
@@ -144,6 +153,58 @@ pub fn Chair.hear(mut c: Chair, line: str, mut w: sim.World) fails { Unclear } {
     if seen != asked { fail Unclear { why: "that answers tick $seen, not $asked" } }
     c.yaw = pad.yaw
     c.hands.mean(seen, pad)
+}
+
+/// The champions in a list of names, with commas between them.
+pub fn champions_in(list: str) -> Vec<u64> fails { Unclear } {
+    let out: Vec<u64> = []
+    for part in list.split(",") {
+        let who: Option<u64> = .None
+        for id in 0..sim.HEROES { if sim.hero_name(id).lower() == part.trim().lower() { who = .Some(id) } }
+        let .Some(id) = who else { fail Unclear { why: "no champion is called \"${part.trim()}\". They are ${std.text.join(Vec.from_fn(sim.HEROES, |k| sim.hero_name(k)), ", ")}" } }
+        out.push(id)
+    }
+    out
+}
+
+/// Gives chair `at` the first of these champions that no person and no other program has chosen. Whoever was dealt them
+/// gets this seat's in return. Returns the seats with another champion than before.
+pub fn choose(mut chairs: Vec<Chair>, at: u64, wanted: Vec<u64>, mut w: sim.World) -> Vec<u64> {
+    let seat = chairs[at].seat
+    for id in wanted {
+        let has = 0u64
+        for s in 0..sim.HEROES { if w.heroes[s].id.to_u64() == id { has = s } }
+        if has != seat && (w.cast.who[has] is .Human || chairs.any(|c| c.seat == has && c.chose)) { continue }
+        chairs[at].chose = true
+        if has == seat { return [] }
+        w.trade(seat, has)
+        return [seat, has]
+    }
+    []
+}
+
+/// The chairs in the order that they choose: one of Jade's, two of Cinder's, two of Jade's and one of Cinder's, so that
+/// neither side has the first pick of everyone.
+pub fn turns(chairs: Vec<Chair>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for seat in [0u64, 3, 4, 1, 2, 5] { for n in 0..chairs.len() { if chairs[n].seat == seat { out.push(n) } } }
+    out
+}
+
+/// Takes a line from the program in chair `at`. Returns what there is to say to whom: when one chooses a champion, a new
+/// welcome to each program that plays another than before, and then the first sight again to the one that chose.
+pub fn hear(mut chairs: Vec<Chair>, at: u64, line: str, mut w: sim.World) -> Vec<(u64, str)> fails { Unclear } {
+    if !line.starts_with("champion ") {
+        chairs[at].hear(line, mut w)?
+        return []
+    }
+    if w.tick > 0 || chairs[at].asked is .None || chairs[at].picky { fail Unclear { why: "a champion is chosen once, in place of the first answer" } }
+    let wanted = champions_in(line[9..line.len()])?
+    chairs[at].picky = true
+    let out: Vec<(u64, str)> = []
+    for seat in choose(mut chairs, at, wanted, mut w) { if chairs.any(|c| c.seat == seat) { out.push((seat, std.json.encode<Welcome>(welcome(w, seat)))) } }
+    out.push((chairs[at].seat, std.json.encode<Sight>(look(w, chairs[at].seat))))
+    out
 }
 
 /// Gives the champion their orders for the coming step.

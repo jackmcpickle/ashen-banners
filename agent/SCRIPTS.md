@@ -28,10 +28,11 @@ Without `--live`, `match` goes as fast as it can, too fast to coach. The path of
 
 ## Coach
 
-1. **Know the champion.** `headless champion "Han Lian"` tells how far blows and skills reach, and what the shop sells.
-2. **Practise.** `headless practice my-script.txt` plays six matches against bots, and tells for every rule
-   how much of the time it had, how often the champion fell while doing it, and why it was passed over. `--champion 4 --seat 1`
-   plays as the one you will have.
+1. **Pick a champion**, and write the script for that one. `headless champion "Han Lian"` tells how far blows and skills reach, and
+   what the shop sells. Put `champion Han Lian` at the top of the script and the pilot asks for them when a match begins.
+2. **Practise.** `headless practice my-script.txt` plays six matches against bots as that champion, and tells for every rule
+   how much of the time it had, how often the champion fell while doing it, and why it was passed over. A script that names
+   nobody plays as each champion in turn, and the result says how each of them did: a way to find the one that suits it.
 3. **Watch.** `headless watch DESK` tells how things stand, how the rules fare and what has happened. It can also wait:
 
    | Option | Does |
@@ -56,6 +57,7 @@ Three scripts can play as a team, each with its own coach or all with one: `head
 ## Write a script
 
 ```text
+champion Han Lian, Shen Yu
 name Old Reed
 buy Whetstone Charm, Quilted Coat, 6
 learn 3, 1, 4
@@ -79,6 +81,9 @@ it still goes first.
 
 `retreat` and `odds` are how careful `play` is: under what part of its health it leaves a champion, and how much stronger the others
 nearby may be before it does, once it is hurt. 45% and 160% if you don't say.
+
+`champion` is whom the script is for. Name more than one, the dearest first, in case someone else has chosen them already. Without it
+you play whoever you are dealt. It counts when a match begins, so a script sent later doesn't change who you are.
 
 `name` is what other players see. `learn` is what to learn first, as in [an answer](README.md#an-answer). `buy` is the shopping list,
 by name or number, in order: the champion's usual one if there is none. Both are done by themselves, without a rule, but the shop is
@@ -153,5 +158,6 @@ Separate them with commas. A rule goes or looks one way, and has one press.
 - Some woods are too thick to enter, and nobody can tell them from the others. Whoever walks into them goes round after half a second.
 - A script that is changed for what just happened suits that moment. Practise it again before you start the next match with it.
 - `watch` and `practice` count what a rule was doing when the champion fell. Start there.
-- The plain script, `STARTER` in `script.blood`, is `play` and nothing else. It won 38 of 108 matches from one
-  seat: the bots' hands are faster than anyone's. What is missing is what you bring.
+- Whom you play matters more than how careful you are. The plain script, `STARTER` in `script.blood`, is `play` and nothing else.
+  From one seat, with and against bots, it won this many of 96 matches as each champion: Shen Yu 60, Han Lian 52, Bao Tie 50, Wei Shan
+  37, Gu Moran 29 and Luo Qing 13. Other values of `retreat` and `odds` changed how often they fell, and hardly how often they won.

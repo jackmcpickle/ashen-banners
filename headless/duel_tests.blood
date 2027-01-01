@@ -55,3 +55,17 @@ test "the arguments say who plays" {
     assert s.jade == "" && s.cinder == "./me --deep" && s.seed == 7 && s.live && s.champion == 2 && s.minutes == 3
     for bad in ["match bot", "match bot bot --seed", "match bot bot --champion 6", "match bot bot --what 1", "match bot bot --minutes 0"] { assert read_setup(bad.split(" ")) is .None }
 }
+
+test "a champion that was chosen is in the record" {
+    let d = Duel.new(5, 4, [JADE_SEAT], 300)
+    let record = "match 5 4 1\n0 1 champion Bao Tie\n0 1 0 go\n"
+    for line in ["champion Bao Tie", "0 go"] {
+        let _ = d.chairs[0].ask(d.w)
+        let _ = agent.hear(mut d.chairs, 0, line, mut d.w) ?? []
+    }
+    while !d.over() {
+        let _ = d.chairs[0].ask(d.w)
+        d.step()
+    }
+    assert d.w.heroes[JADE_SEAT].id == 2 && replay("$record${d.ending()}\n") is .Ok(_) && replay("match 5 4 1\n0 1 0 go\n${d.ending()}\n") is .Err(_)
+}
