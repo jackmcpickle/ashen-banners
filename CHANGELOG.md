@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.19.0](https://github.com/jackmcpickle/ashen-banners/compare/9c952115589427e17101a85781833b2dc4a853be..v0.19.0) - 2027-01-01
+#### Features
+- agents see all six champions and their skills before they choose (#25) - ([9c95211](https://github.com/jackmcpickle/ashen-banners/commit/9c952115589427e17101a85781833b2dc4a853be)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.18.0](https://github.com/jackmcpickle/ashen-banners/compare/25f0c1cdf05d4ad3a64df70efeac94ebe4c1b752..v0.18.0) - 2027-01-01
 #### Features
 - an agent chooses its champion (#24) - ([25f0c1c](https://github.com/jackmcpickle/ashen-banners/commit/25f0c1cdf05d4ad3a64df70efeac94ebe4c1b752)) - Jack McNicol, Claude Opus 5.6
