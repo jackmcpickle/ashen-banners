@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.16.0](https://github.com/jackmcpickle/ashen-banners/compare/bcadfc0c0c6ac1328f9a7202704857abf7d9fcbd..v0.16.0) - 2027-01-01
+#### Features
+- agents start from a skilled player, and a coach adds the strategy (#20) - ([6ace6ab](https://github.com/jackmcpickle/ashen-banners/commit/6ace6ab2bb727a4360e95a668c189910527821f3)) - Jack McNicol, Claude Opus 5.6
+#### Performance Improvements
+- load Jade Ford faster with a smaller HDR download (#22) - ([bcadfc0](https://github.com/jackmcpickle/ashen-banners/commit/bcadfc0c0c6ac1328f9a7202704857abf7d9fcbd)) - Jack McNicol
+
+- - -
+
 ## [v0.15.0](https://github.com/jackmcpickle/ashen-banners/compare/e9144b966e11db3a756922aacffac849edcf5cc1..v0.15.0) - 2027-01-01
 #### Features
 - refine all five jungle creatures and add the first-person bestiary (#19) - ([e9144b9](https://github.com/jackmcpickle/ashen-banners/commit/e9144b966e11db3a756922aacffac849edcf5cc1)) - Jack McNicol
