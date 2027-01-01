@@ -1,0 +1,198 @@
+/// People who are far apart play one match, and only one place decides it.
+namespace net
+
+const PEOPLE: [Grip; 6] = [.Person, .Person, .Bot, .Person, .Bot, .Bot]
+
+priv fn deal(grips: [Grip; 6]) -> Deal { Deal { seed: 5, picks: [0, 4, 2, 3, 5, 1], grips } }
+
+/// Someone who walks about, looks round and presses whatever comes to mind.
+priv fn restless(mut r: sim.Rng, mut p: sim.Pad) -> sim.Pad {
+    if r.next() % 12 == 0 { p = sim.Pad { yaw: (r.next() % 628).to_f32() * 0.01, ahead: (r.next() % 3).to_f32() - 1.0, right: (r.next() % 3).to_f32() - 1.0, guard: r.next() % 9 == 0 } }
+    let what = r.next() % 60
+    sim.Pad { light: what < 4, heavy: what == 5, dash: what == 6, skill: if what > 6 && what < 11 { (what - 6).to_u8() } else { 0 }, buy: if what == 12 { 1 } else { 0 }, learn: if what == 13 { 1 } else { 0 }, ..p }
+}
+
+priv fn press(seat: u8, at: u64, pad: sim.Pad) -> Vec<u8> { pack_said(Said { seat, at: at.to_u32(), pad }) }
+
+/// Puts a champion somewhere in every copy of the match, as nothing in a match could.
+priv fn place(mut r: Rig, seat: u64, p: sim.V2, facing: f32) {
+    put(mut r.m.w, seat, p, facing)
+    for s in mut r.seats {
+        put(mut s.guest.w, seat, p, facing)
+        put(mut s.guest.shown, seat, p, facing)
+    }
+}
+priv fn put(mut w: sim.World, seat: u64, p: sim.V2, facing: f32) {
+    let i = w.heroes[seat].unit.ix.to_u64()
+    w.units[i].pos = p
+    w.units[i].prev = p
+    w.units[i].facing = facing
+}
+
+test "a controller arrives as it was sent, and nonsense doesn't arrive at all" {
+    let p = sim.Pad { yaw: -2.5, ahead: -1.0, right: 1.0, guard: true, dash: true, use_item: true, buyback: true, skill: 4, buy: 22, sell: 6, learn: 7, portal: 4 }
+    let b = press(5, 70000, p)
+    let s = read_said(b)?
+    assert b.len() == SAID_BYTES && s.seat == 5 && s.at == 70000 && s.pad.yaw == -2.5 && s.pad.ahead == -1.0 && s.pad.right == 1.0 && s.pad.guard && s.pad.dash && !s.pad.light
+    assert s.pad.use_item && s.pad.buyback && !s.pad.call && s.pad.skill == 4 && s.pad.buy == 22 && s.pad.sell == 6 && s.pad.learn == 7 && s.pad.portal == 4
+    // A seat, a pair of keys, a skill, an item, a slot, a lesson and a portal that don't exist.
+    for (at, v) in [(0u64, 6u8), (10, 9), (11, 5), (12, 23), (13, 7), (14, 8), (15, 5)] {
+        let bad = b.clone()
+        bad[at] = v
+        assert (try read_said(bad)) is .Err(_)
+    }
+    for yaw in [std.f32.from_bits(0x7fc00000), std.f32.from_bits(0x7f800000), 1.0e9f32] { assert (try read_said(press(1, 1, sim.Pad { yaw }))) is .Err(_) }
+    assert (try read_said(b.view_of()[0..15])) is .Err(_) && (try read_said([])) is .Err(_)
+}
+
+test "however bad the lines are, everyone ends up with the match that counts" {
+    let r = Rig.new(deal(PEOPLE))
+    for (seat, way, uneven, lost) in [(0u64, 0u64, 0u64, 0u64), (1, 5, 3, 30), (3, 12, 8, 60)] { r.join(seat, Weather { way, uneven, lost }) }
+    let g = sim.Rng.new(9)
+    let held = [sim.Pad {}, sim.Pad {}, sim.Pad {}]
+    for _ in 0..1500u64 {
+        let pads: Vec<sim.Pad> = []
+        for k in 0..3u64 {
+            let h = held[k]
+            pads.push(restless(mut g, mut h))
+            held[k] = h
+        }
+        r.step(pads)?
+    }
+    // Everything that is still under way arrives.
+    let rest = r.m.news()
+    for s in mut r.seats {
+        for b in s.down.take(100000) { s.guest.hear(b)? }
+        s.guest.hear(r.m.letter(s.seat, rest))?
+        assert !s.guest.lost && s.guest.w.tick == r.m.w.tick && s.guest.w.digest() == r.m.w.digest()
+    }
+    // Their controllers did something.
+    for s in [0u64, 1, 3] { assert !r.m.w.heroes[s].bot && r.m.w.units[r.m.w.heroes[s].unit.ix.to_u64()].pos.dist(sim.hero_spawn(r.m.w.heroes[s].team, s % 3)) > 3.0 }
+    // Whoever comes late is told the whole story, and has the same match.
+    let late = Guest.new(r.m.deal, sim.HEROES)
+    late.hear(r.m.letter(sim.HEROES, r.m.story()))?
+    assert !late.lost && late.w.digest() == r.m.w.digest()
+}
+
+/// Seat 1 walks east for `n` steps while seat 0 presses this and that. With `cut`, seat 0 hears and says nothing for a
+/// while. Returns when each of seat 1's steps counted, and how far behind the match they ever were.
+priv fn beside_a_lagger(cut: bool) -> (Vec<u64>, u64, Rig) fails { Garbled } {
+    let r = Rig.new(deal(PEOPLE))
+    r.join(0, Weather { way: 4 })
+    r.join(1, Weather { way: 3 })
+    let moved: Vec<u64> = []
+    let behind: u64 = 0
+    let g = sim.Rng.new(3)
+    let held = sim.Pad {}
+    for t in 0..1100u64 {
+        if cut && t == 300 { for up in [true, false] { if up { r.seats[0].up.cut(1000) } else { r.seats[0].down.cut(1000) } } }
+        // Every second they turn round.
+        let pad = sim.Pad { yaw: if t / 60 % 2 == 0 { 0.0 } else { 2.0 }, ahead: 1.0 }
+        let was = r.m.w.heroes[1].orders.aim
+        r.step([restless(mut g, mut held), pad])?
+        if r.m.w.heroes[1].orders.aim != was { moved.push(r.m.w.tick) }
+        if t > 120 { behind = std.num.max(behind, r.m.w.tick - r.seats[1].guest.w.tick) }
+    }
+    (moved, behind, move r)
+}
+
+test "one who lags or drops out changes nothing for the others, and comes back to the same match" {
+    let (calm, near, _) = beside_a_lagger(false)?
+    let (rough, far, r) = beside_a_lagger(true)?
+    assert calm == rough && calm.len() > 10 && near == far && far <= 6
+    // The match never stood still, and the one who was away is back in it.
+    assert r.m.w.tick == 1100 && !r.m.w.heroes[0].bot && r.m.w.tick - r.seats[0].guest.w.tick <= 8 && !r.seats[0].guest.lost
+}
+
+test "who isn't heard of stands still, then a bot plays for them until they are back" {
+    let m = Match.new(deal(PEOPLE))
+    assert m.take(1, press(0, 0, sim.Pad { ahead: 1.0, guard: false }))
+    for _ in 0..QUIET { m.step() }
+    assert m.w.heroes[0].orders.walk.x > 0.9 && !m.w.heroes[0].bot
+    for _ in 0..3u64 { m.step() }
+    assert m.w.heroes[0].orders.walk.len2() == 0.0 && !m.w.heroes[0].bot
+    while m.w.tick < AWAY + 2 { m.step() }
+    assert m.w.heroes[0].bot
+    assert m.take(1, press(0, m.w.tick, sim.Pad { right: 1.0 }))
+    m.step()
+    assert !m.w.heroes[0].bot && m.w.heroes[0].orders.walk.y < -0.9
+}
+
+test "a seat answers only to its player, and to nobody from the future or the past" {
+    let m = Match.new(deal([.Person, .Program, .Bot, .Person, .Bot, .Bot]))
+    // The way they look already, as a look takes time.
+    let walk = sim.Pad { yaw: 0.78, ahead: 1.0 }
+    assert !m.take(1, press(3, 0, walk)) && !m.take(0xff, press(2, 0, walk)) && !m.take(1, press(0, 1000, walk)) && !m.take(1, [1, 2, 3])
+    // However much someone sends, only so much is kept.
+    for n in 0..500u64 { assert m.take(1, press(0, 0, walk)) == (n < WAITING) }
+    for _ in 0..40u64 { m.step() }
+    // A person's press from a second ago is let go, though what they hold counts.
+    for _ in 0..40u64 { m.step() }
+    assert m.take(1, press(0, 10, sim.Pad { ahead: 1.0, dash: true }))
+    m.step()
+    assert !m.w.heroes[0].orders.dash && m.w.heroes[0].orders.walk.x > 0.9
+    // A program can't answer a sight that isn't there yet, nor two at once, and never acts sooner than a person could.
+    let now = m.w.tick
+    assert !m.take(2, press(1, now + 1, walk)) && m.take(2, press(1, now, walk)) && !m.take(2, press(1, now + 1, walk)) && !m.take(2, press(1, now, walk))
+    while m.w.tick <= now + sim.REACT {
+        assert m.w.heroes[1].orders.walk.len2() == 0.0
+        m.step()
+    }
+    assert m.w.heroes[1].orders.walk.len2() > 0.9
+}
+
+/// The gold that each of two seats earned by the last blow on one soldier, here and in both their copies.
+priv fn last_hit(first: u64) -> Vec<(f32, f32)> fails { Garbled } {
+    let r = Rig.new(Deal { seed: 5, picks: [4, 0, 2, 1, 3, 5], grips: [.Person, .Person, .Bot, .Person, .Bot, .Bot] })
+    r.join(0, Weather { way: 1 })
+    r.join(1, Weather { way: 9 })
+    // The same soldier in every copy, with one blow of life left, between an archer and a glaive.
+    let at = sim.v2(112.0, 112.0)
+    place(mut r, 0, at.sub(sim.v2(9.0, 0.0)), 0.0)
+    place(mut r, 1, at.sub(sim.v2(2.4, 0.0)), 0.0)
+    let soldier = sim.Unit { speed: 0.0, power: 0.0, hp: 1.0, ..sim.troop(.Spear, .Cinder, 1, at, 1.0, false) }
+    let _ = r.m.w.spawn(soldier)
+    for s in mut r.seats {
+        let _ = s.guest.w.spawn(soldier)
+        let _ = s.guest.shown.spawn(soldier)
+    }
+    // Both strike, one of them a little sooner.
+    for t in 0..260u64 {
+        let pads: Vec<sim.Pad> = []
+        for k in 0..2u64 { pads.push(sim.Pad { light: t == (if k == first { 150 } else { 168 }) }) }
+        r.step(pads)?
+    }
+    let rest = r.m.news()
+    let out = [(r.m.w.heroes[0].gold, r.m.w.heroes[1].gold)]
+    for s in mut r.seats {
+        for b in s.down.take(100000) { s.guest.hear(b)? }
+        s.guest.hear(r.m.letter(s.seat, rest))?
+        let _ = s.guest.steer(sim.Pad {})
+        out.push((s.guest.w.heroes[0].gold, s.guest.w.heroes[1].gold))
+    }
+    out
+}
+
+test "the last hit is one player's, and everyone agrees whose" {
+    for first in [0u64, 1] {
+        let gold = last_hit(first)?
+        let (a, b) = gold[0]
+        assert if first == 0 { a > b + 5.0 } else { b > a + 5.0 }
+        for (x, y) in gold { assert x == a && y == b }
+    }
+}
+
+test "a player's champion answers at once, however far away the match is" {
+    let r = Rig.new(deal(PEOPLE))
+    r.join(1, Weather { way: 9 })
+    for _ in 0..200u64 { r.step([sim.Pad {}])? }
+    let i = r.m.w.heroes[1].unit.ix.to_u64()
+    let was = r.seats[0].guest.shown.units[i].pos
+    for _ in 0..3u64 { r.step([sim.Pad { ahead: 1.0 }])? }
+    // Here they walk already. In the match they don't yet, and they will from the same step on.
+    let g = r.seats[0].guest
+    assert g.shown.units[i].pos.dist(was) > 0.1 && r.m.w.units[i].pos.dist(was) < 0.001 && g.shown.tick > r.m.w.tick
+    let (when, where) = (g.shown.tick, g.shown.units[i].pos)
+    while r.m.w.tick < when { r.step([sim.Pad { ahead: 1.0 }])? }
+    assert r.m.w.units[i].pos.dist(where) < 0.01
+}

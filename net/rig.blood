@@ -1,0 +1,28 @@
+/// A whole match in one place: the one that counts, and players who are as far away as you like.
+namespace net
+
+/// Steps between two messages to everyone.
+pub const POST: u64 = 3
+
+pub struct Seat { guest: Guest, seat: u64, up: Line, down: Line }
+
+pub struct Rig { m: Match, seats: Vec<Seat> = [], now: u64 = 0 }
+
+pub fn Rig.new(deal: Deal) -> Rig { Rig { m: Match.new(deal) } }
+
+pub fn Rig.join(mut r: Rig, seat: u64, weather: Weather) { r.seats.push(Seat { guest: Guest.new(r.m.deal, seat), seat, up: Line.new(weather, seat * 2 + 1), down: Line.new(weather, seat * 2 + 2) }) }
+
+/// Everyone's clock moves on by one step. `pads` is what each of `seats` holds, in their order.
+pub fn Rig.step(mut r: Rig, pads: Vec<sim.Pad>) fails { Garbled } {
+    for s in mut r.seats { for bytes in s.up.take(r.now) { let _ = r.m.take(1u8 << s.seat.to_u8(), bytes) } }
+    r.m.step()
+    if r.now % POST == 0 {
+        let steps = r.m.news()
+        for s in mut r.seats { s.down.send(r.now, r.m.letter(s.seat, steps)) }
+    }
+    for n in 0..r.seats.len() {
+        for bytes in r.seats[n].down.take(r.now) { r.seats[n].guest.hear(bytes)? }
+        if r.seats[n].guest.steer(pads[n]) is .Some(out) { r.seats[n].up.send(r.now, out) }
+    }
+    r.now += 1
+}

@@ -1,0 +1,42 @@
+/// A line between two places that is as bad as you like, and the same every time: to find out what a slow one does to a
+/// match. What is sent arrives whole and in order, as over a WebSocket, so that one late message holds up the next.
+namespace net
+
+/// Steps that a message takes, up to how many more, and how often in a thousand one is lost and sent again.
+@derive(Copy)
+pub struct Weather { way: u64 = 0, uneven: u64 = 0, lost: u64 = 0 }
+
+struct Parcel { at: u64, bytes: Vec<u8> }
+
+pub struct Line { weather: Weather, rng: sim.Rng, under_way: Vec<Parcel> = [], last: u64 = 0, cut_until: u64 = 0 }
+
+pub fn Line.new(weather: Weather, seed: u64) -> Line { Line { weather, rng: sim.Rng.new(seed) } }
+
+pub fn Line.send(mut l: Line, now: u64, move bytes: Vec<u8>) {
+    let w = l.weather
+    let at = now + w.way
+    if w.uneven > 0 { at += l.rng.next() % (w.uneven + 1) }
+    // It takes a round trip and a while to notice.
+    if w.lost > 0 && l.rng.next() % 1000 < w.lost { at += w.way * 2 + 12 }
+    l.last = std.num.max(std.num.max(l.last, at), l.cut_until)
+    l.under_way.push(Parcel { at: l.last, bytes: move bytes })
+}
+
+/// Nothing arrives until then.
+pub fn Line.cut(mut l: Line, until: u64) {
+    l.cut_until = until
+    for p in mut l.under_way { p.at = std.num.max(p.at, until) }
+    l.last = std.num.max(l.last, until)
+}
+
+/// What has arrived.
+pub fn Line.take(mut l: Line, now: u64) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    let n: u64 = 0
+    while n < l.under_way.len() && l.under_way[n].at <= now {
+        out.push(l.under_way[n].bytes.clone())
+        n += 1
+    }
+    l.under_way.drop_front(n)
+    out
+}

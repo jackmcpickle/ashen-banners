@@ -1,0 +1,101 @@
+/// What travels between a player and the match: a controller one way, and the orders of each step the other.
+namespace net
+
+/// Bytes that make no sense. Nothing in them is believed.
+@derive(Copy)
+pub struct Garbled {}
+
+/// A controller at a moment. For a person `at` is the step it is meant for, and for a program the sight it answers.
+@derive(Copy)
+pub struct Said { seat: u8, at: u32, pad: sim.Pad }
+
+const GUARD: u32 = 1
+const LIGHT: u32 = 2
+const HEAVY: u32 = 4
+const DASH: u32 = 8
+const ITEM: u32 = 16
+const CALL: u32 = 32
+const BUYBACK: u32 = 64
+
+priv fn flag(on: bool, bit: u32) -> u32 { if on { bit } else { 0 } }
+
+/// 0, 1 or 2 for a pair of keys.
+priv fn keys(v: f32) -> u32 { if v > 0.5 { 2 } else if v < -0.5 { 0 } else { 1 } }
+priv fn pull(n: u32) -> f32 { if n > 1 { 1.0 } else if n == 0 { -1.0 } else { 0.0 } }
+
+pub fn pack_said(s: Said) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    let p = s.pad
+    b.push_byte(s.seat)
+    b.push_u32_le(s.at)
+    b.push_u32_le(std.f32.to_bits(p.yaw))
+    b.push_byte((flag(p.guard, GUARD) | flag(p.light, LIGHT) | flag(p.heavy, HEAVY) | flag(p.dash, DASH) | flag(p.use_item, ITEM) | flag(p.call, CALL) | flag(p.buyback, BUYBACK)).to_u8())
+    b.push_byte((keys(p.ahead) * 3 + keys(p.right)).to_u8())
+    for v in [p.skill, p.buy, p.sell, p.learn, p.portal] { b.push_byte(v) }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Reads a controller, and refuses one that nobody could hold.
+pub fn read_said(bytes: [u8]) -> Said fails { Garbled } {
+    let r = std.bytes.Reader.new(bytes)
+    let seat = r.u8() ?? fail Garbled {}
+    let at = r.u32_le() ?? fail Garbled {}
+    let yaw = std.f32.from_bits(r.u32_le() ?? fail Garbled {})
+    let f = (r.u8() ?? fail Garbled {}).to_u32()
+    let k = (r.u8() ?? fail Garbled {}).to_u32()
+    let v: [u8; 5] = [0, 0, 0, 0, 0]
+    for n in 0..5u64 { v[n] = r.u8() ?? fail Garbled {} }
+    if bytes.len() != SAID_BYTES || seat.to_u64() >= sim.HEROES || !std.f32.is_finite(yaw) || sim.fabs(yaw) > 100.0 || k > 8 { fail Garbled {} }
+    if v[0].to_u64() > sim.SKILLS || v[1].to_u64() > sim.ITEMS || v[2].to_u64() > sim.SLOTS || v[3] > sim.learn_branch(sim.BRANCHES - 1) || v[4] > sim.PORTAL_HOME { fail Garbled {} }
+    let pad = sim.Pad {
+        yaw, ahead: pull(k / 3), right: pull(k % 3), guard: f & GUARD != 0, light: f & LIGHT != 0, heavy: f & HEAVY != 0, dash: f & DASH != 0,
+        use_item: f & ITEM != 0, call: f & CALL != 0, buyback: f & BUYBACK != 0, skill: v[0], buy: v[1], sell: v[2], learn: v[3], portal: v[4],
+    }
+    Said { seat, at, pad }
+}
+pub const SAID_BYTES: u64 = 16
+
+/// What one step was made of: who was a bot, a bit for each seat, and the orders of the others.
+@derive(Copy)
+pub struct Beat { bots: u8, orders: [sim.Orders; 6] }
+
+/// Writes a step, given the one before it. What hasn't changed takes one byte for all.
+pub fn pack_beat(mut b: std.bytes.Bytes, was: Beat, now: Beat) {
+    let other: u8 = if now.bots != was.bots { 64 } else { 0 }
+    for s in 0..sim.HEROES { if !same(now.orders[s], was.orders[s].held()) { other = other | (1u8 << s.to_u8()) } }
+    b.push_byte(other)
+    if other & 64 != 0 { b.push_byte(now.bots) }
+    for s in 0..sim.HEROES {
+        if other >> s.to_u8() & 1 == 0 { continue }
+        let o = now.orders[s]
+        b.push_byte((flag(o.guard, GUARD) | flag(o.light, LIGHT) | flag(o.heavy, HEAVY) | flag(o.dash, DASH) | flag(o.use_item, ITEM) | flag(o.call, CALL) | flag(o.buyback, BUYBACK) | flag(numbers(o), 128)).to_u8())
+        for v in [o.walk.x, o.walk.y, o.aim] { b.push_u32_le(std.f32.to_bits(v)) }
+        if numbers(o) { for v in [o.skill, o.buy, o.sell, o.learn, o.portal] { b.push_byte(v) } }
+    }
+}
+
+priv fn numbers(o: sim.Orders) -> bool { o.skill > 0 || o.buy > 0 || o.sell > 0 || o.learn > 0 || o.portal > 0 }
+
+priv fn same(a: sim.Orders, b: sim.Orders) -> bool {
+    std.f32.to_bits(a.walk.x) == std.f32.to_bits(b.walk.x) && std.f32.to_bits(a.walk.y) == std.f32.to_bits(b.walk.y) && std.f32.to_bits(a.aim) == std.f32.to_bits(b.aim) && a.guard == b.guard
+        && a.light == b.light && a.heavy == b.heavy && a.dash == b.dash && a.use_item == b.use_item && a.call == b.call && a.buyback == b.buyback && !numbers(a) && !numbers(b)
+}
+
+pub fn read_beat(mut r: std.bytes.Reader, was: Beat) -> Beat fails { Garbled } {
+    let now = Beat { bots: was.bots, orders: was.orders }
+    for s in 0..sim.HEROES { now.orders[s] = was.orders[s].held() }
+    let other = r.u8() ?? fail Garbled {}
+    if other & 64 != 0 { now.bots = r.u8() ?? fail Garbled {} }
+    for s in 0..sim.HEROES {
+        if other >> s.to_u8() & 1 == 0 { continue }
+        let f = (r.u8() ?? fail Garbled {}).to_u32()
+        let (x, y, aim) = (r.u32_le() ?? fail Garbled {}, r.u32_le() ?? fail Garbled {}, r.u32_le() ?? fail Garbled {})
+        let v: [u8; 5] = [0, 0, 0, 0, 0]
+        if f & 128 != 0 { for n in 0..5u64 { v[n] = r.u8() ?? fail Garbled {} } }
+        now.orders[s] = sim.Orders {
+            walk: sim.v2(std.f32.from_bits(x), std.f32.from_bits(y)), aim: std.f32.from_bits(aim), guard: f & GUARD != 0, light: f & LIGHT != 0, heavy: f & HEAVY != 0, dash: f & DASH != 0,
+            use_item: f & ITEM != 0, call: f & CALL != 0, buyback: f & BUYBACK != 0, skill: v[0], buy: v[1], sell: v[2], learn: v[3], portal: v[4],
+        }
+    }
+    now
+}

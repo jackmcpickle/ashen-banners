@@ -1,0 +1,128 @@
+/// A player's own copy of a match that is decided elsewhere. `w` is the match as far as it has been told. `shown` runs
+/// ahead of it, by as long as a word takes to get there and the step takes to come back: it's the moment in which what
+/// the player does now will count. Whatever is under way, such as an arrow, is then where it will be in that moment, and
+/// only what others have done since is missing. Once that is known, it is worked out again.
+namespace net
+
+/// Steps that the picture runs ahead at most. Whoever is further away sees their champion answer late.
+const AHEAD: u64 = 45
+/// Steps by which a controller should come early, for the days when the line is uneven.
+const MARGIN: i64 = 2
+/// Steps over which the margin is watched before it's made smaller.
+const WATCH: u64 = 180
+/// Steps after which a controller is told again though nothing has changed.
+const BEAT: u64 = 10
+
+@derive(Copy)
+struct Mine { at: u64, pad: sim.Pad }
+
+pub struct Guest {
+    w: sim.World
+    shown: sim.World
+    was: Beat
+    /// The seat that the person here has, or `sim.HEROES` for none.
+    seat: u64
+    /// What they did, step by step, since what has been told.
+    mine: Vec<Mine> = []
+    last: sim.Pad = sim.Pad {}
+    told_at: u64 = 0
+    /// Steps to skip or, when negative, to wait.
+    owe: i64 = 0
+    /// What was said before this step says nothing about the pace that is kept now.
+    since: u64 = 0
+    least: i64 = 1000
+    watched: u64 = 0
+    /// Whether `w` has moved since `shown` was made from it.
+    stale: bool = false
+    /// The match here isn't the one that counts any more, which should never be.
+    lost: bool = false
+}
+
+pub fn Guest.new(deal: Deal, seat: u64) -> Guest { Guest { w: deal.world(), shown: deal.world(), was: deal.first(), seat } }
+
+/// Takes a message from the match, as `Match.letter` writes it.
+pub fn Guest.hear(mut g: Guest, letter: [u8]) fails { Garbled } {
+    let r = std.bytes.Reader.new(letter)
+    let of = r.u32_le() ?? fail Garbled {}
+    let slack = (r.u16_le() ?? fail Garbled {}).to_i64() - 32768
+    g.pace(of.to_u64(), slack)
+    while r.peek_u8() is .Some(_) {
+        let b = read_beat(mut r, g.was)?
+        g.was = b
+        play(mut g.w, b)
+        if g.w.tick % CHECK == 0 { if (r.u64_le() ?? fail Garbled {}) != g.w.digest() { g.lost = true } }
+    }
+    g.stale = true
+    let due: u64 = 0
+    while due < g.mine.len() && g.mine[due].at < g.w.tick { due += 1 }
+    g.mine.drop_front(due)
+}
+
+/// Takes how early or late the last word came to the match, and goes faster or slower by it.
+priv fn Guest.pace(mut g: Guest, of: u64, slack: i64) {
+    if of < g.since || of == 0 { return }
+    if slack < 0 {
+        // Late. Everything from now on must come sooner.
+        g.owe = MARGIN - slack
+        g.least = 1000
+        g.watched = 0
+        g.since = g.shown.tick + 1
+        return
+    }
+    g.least = std.num.min(g.least, slack)
+    if g.watched < WATCH { return }
+    if g.least > MARGIN + 1 {
+        g.owe = MARGIN - g.least
+        g.since = g.shown.tick + 1
+    }
+    g.least = 1000
+    g.watched = 0
+}
+
+priv fn Guest.orders_at(g: Guest, at: u64) -> sim.Orders {
+    for m in g.mine { if m.at == at { return m.pad.orders() } }
+    // Whoever has stopped telling goes on as they were.
+    g.last.orders().held()
+}
+
+/// Moves the picture on by a step, with what is known.
+priv fn Guest.foresee(mut g: Guest) {
+    let b = g.was
+    for s in 0..sim.HEROES { b.orders[s] = b.orders[s].held() }
+    if g.seat < sim.HEROES { b.orders[g.seat] = g.orders_at(g.shown.tick) }
+    play(mut g.shown, b)
+}
+
+/// One step of the player's own clock, with what they hold and press. Returns what to tell the match, if anything.
+pub fn Guest.steer(mut g: Guest, pad: sim.Pad) -> Option<Vec<u8>> {
+    g.watched += 1
+    let now = std.num.max(g.shown.tick, g.w.tick)
+    let goal = now + 1
+    if g.owe > 0 {
+        goal += g.owe.to_u64()
+        g.owe = 0
+    } else if g.owe < 0 && g.watched % 4 == 0 && !pad.presses() {
+        goal = now
+        g.owe += 1
+    }
+    goal = std.num.max(std.num.min(goal, g.w.tick + AHEAD), g.w.tick)
+    let out: Option<Vec<u8>> = .None
+    if goal > now && g.seat < sim.HEROES {
+        for at in now..goal { g.mine.push(Mine { at, pad: if at == now { pad } else { unpressed(pad) } }) }
+        let news = pad.presses() || pad.yaw != g.last.yaw || pad.ahead != g.last.ahead || pad.right != g.last.right || pad.guard != g.last.guard
+        if news || now >= g.told_at + BEAT {
+            g.told_at = now
+            out = .Some(pack_said(Said { seat: g.seat.to_u8(), at: now.to_u32(), pad }))
+        }
+        g.last = unpressed(pad)
+    }
+    if g.stale || g.shown.tick < g.w.tick {
+        g.shown.become(g.w)
+        g.stale = false
+    }
+    while g.shown.tick < goal { g.foresee() }
+    out
+}
+
+/// What is still held once the presses are over.
+priv fn unpressed(p: sim.Pad) -> sim.Pad { sim.Pad { yaw: p.yaw, ahead: p.ahead, right: p.right, guard: p.guard } }
