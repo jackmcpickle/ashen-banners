@@ -7,7 +7,7 @@ namespace tools.sculpt
 priv fn wolf_lock(a: scene.V3, b: scene.V3, fat: f32, up: scene.V3) -> Curve {
     curve([
         Knot { p: a.sub(up.mul(fat * 0.5)), r: fat * 0.70, q: fat * 0.60, up }, Knot { p: a.mix(b, 0.22).add(up.mul(fat * 0.10)), r: fat, q: fat * 0.62, up }
-        Knot { p: a.mix(b, 0.60).add(up.mul(fat * 0.30)), r: fat * 0.66, q: fat * 0.44, up }, Knot { p: b, r: 0.0025, q: 0.0025, up }
+        Knot { p: a.mix(b, 0.57).add(up.mul(fat * 0.52)), r: fat * 0.84, q: fat * 0.48, up }, Knot { p: b, r: 0.0035, q: 0.0035, up }
     ], 5)
 }
 /// Streaks that run back and down along the coat.
@@ -34,7 +34,7 @@ priv fn wolf_locks() -> Vec<Curve> {
             // stands up against the back, peaking above the shoulder.
             let crest = step(0.32, 0.88, c)
             let long = 0.110 + 0.110 * crest + 0.105 * dice(n, r, 3)
-            let fall = mix(-0.145, 0.04, crest) + 0.065 * (dice(n, r, 2) - 0.5)
+            let fall = mix(-0.148, 0.04, crest) + 0.088 * (dice(n, r, 2) - 0.5)
             locks.push(wolf_lock(at, at.add(out.mul(0.067 - 0.005 * f)).add(v(0.0 - long, fall, 0.060 * (dice(n, 5, r) - 0.5))), 0.053 + 0.014 * dice(n, 2, r), out))
         }
     }
@@ -63,8 +63,8 @@ fn wolf_body() -> Raw {
             }
         }
         if best < 0.010 {
-            let frost = step(0.90, 0.58, q.x + q.y * 0.45)
-            c.col = c.col.mul(0.62 + 0.32 * along).add(v(0.085, 0.127, 0.172).mul(frost * step(0.35, 1.0, along)))
+            let frost = step(1.06, 0.62, q.y) * step(0.19, 0.61, q.x)
+            c.col = c.col.mul(0.38 + 0.82 * along).add(v(0.138, 0.122, 0.121).mul(frost * step(0.35, 1.0, along)))
         }
         c
     })
@@ -184,15 +184,16 @@ fn wolf_tail() -> Raw {
     let locks: Vec<Curve> = []
     let line = curve([
         Knot { p: v(-0.690, 0.890, 0.0), r: 0.050, q: 0.050 }, Knot { p: v(-0.860, 0.790, 0.0), r: 0.078, q: 0.072 }
-        Knot { p: v(-1.020, 0.600, 0.0), r: 0.116, q: 0.106 }, Knot { p: v(-1.160, 0.440, 0.0), r: 0.082, q: 0.080 }, Knot { p: v(-1.320, 0.390, 0.0), r: 0.006, q: 0.006 }
+        Knot { p: v(-1.020, 0.600, 0.0), r: 0.115, q: 0.108 }, Knot { p: v(-1.170, 0.354, 0.0), r: 0.097, q: 0.088 }, Knot { p: v(-1.363, 0.206, 0.0), r: 0.006, q: 0.006 }
     ], 6)
     for k in 0..7u64 {
         let t = 0.18 + k.to_f32() * 0.10
         let at = line.k[(t * 24.0).to_u64()]
         let z: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
-        locks.push(wolf_lock(at.p.add(v(0.0, -0.040, z * 0.030)), at.p.add(v(-0.170, -0.165, z * 0.055)), 0.036, v(-0.5, -0.7, z * 0.5)))
+        locks.push(wolf_lock(at.p.add(v(0.024, -0.043, z * 0.052)), at.p.add(v(-0.109, -0.221, z * 0.087)), 0.055, v(0.6, -0.4, z * 0.7)))
+        locks.push(wolf_lock(at.p.add(v(-0.045, 0.047, z * 0.027)), at.p.add(v(-0.213, -0.105, z * 0.034)), 0.053, v(-0.7, 0.6, z * 0.3)))
     }
-    let m = solid(Room { lo: v(-1.38, 0.24, -0.16), hi: v(-0.60, 0.98, 0.16), cell: 0.0075, slack: 1.8 }, { p =>
+    let m = solid(Room { lo: v(-1.44, 0.075, -0.17), hi: v(-0.60, 0.98, 0.17), cell: 0.0075, slack: 1.8 }, { p =>
         let d = line.oval(p)
         for c in locks { d = blend(d, c.oval(p), 0.015) }
         d + wolf_coat(p)
@@ -206,27 +207,22 @@ fn wolf_tail() -> Raw {
     })
     move m
 }
-/// Ash-grey fur: near black along the back, pale under the belly and at the tips of its locks, with the bare lines
-/// of old wounds across the flank.
+/// The dark saddle grades into cool silver on the flanks and warm grey
+/// along the belly, matching the pelt worn over the deserter's shoulder.
 priv fn wolf_fur(s: Spot) -> Paint {
     let q = half(s.p)
     let up = step(0.72, 1.00, q.y) * step(-0.7, 0.4, s.n.y)
-    let hair = noise(v(s.p.x * 14.0 + s.p.y * 8.0, s.p.y * 52.0 - s.p.x * 18.0, s.p.z * 52.0))
+    let flow = step(-0.62, -0.85, q.x)
+    let hair = noise(v(q.x * 9.0 + q.y * 8.0, q.y * 68.0 - q.x * (21.0 + flow * 59.0), q.z * 78.0))
     let streak = hair * 0.055 + 0.035 * std.f32.sin(q.x * 16.0)
     let bib = step(0.85, 0.72, q.y + streak) * step(0.31, 0.51, q.x) * step(0.40, 0.58, q.y)
-    let c = v(0.048, 0.069, 0.105).mix(v(0.010, 0.016, 0.030), up)
-    c = c.mix(v(0.315, 0.314, 0.281), hi(bib, step(-1.10, -1.22, q.x + streak)))
-    // A dark stocking ends in a pale sock. Keep the claws dark.
+    let belly = bump(0.697, 0.125, q.y + streak) * bump(-0.063, 0.406, q.x)
+    let c = v(0.032, 0.036, 0.058).mix(v(0.009, 0.012, 0.023), up)
+    c = c.mix(v(0.140, 0.127, 0.124), hi(hi(bib, belly), step(-1.019, -1.256, q.x + streak)))
     let legs = step(-0.85, -0.72, q.x)
-    c = c.mix(v(0.012, 0.017, 0.024), step(0.58, 0.33, q.y + streak) * legs)
-    c = c.mix(v(0.245, 0.217, 0.187), step(0.235, 0.130, q.y + streak) * legs)
+    c = c.mix(v(0.206, 0.187, 0.166), step(0.506, 0.115, q.y + streak) * legs)
     c = c.mix(v(0.025, 0.017, 0.012), step(0.039, 0.015, q.y))
-    c = c.mul((0.68 + 0.70 * hair) * (1.0 - 0.75 * s.dent) + 0.95 * s.edge)
-    for k in 0..3u64 {
-        let x = s.p.x + 0.050 + 0.055 * k.to_f32() + 0.45 * (s.p.y - 0.85)
-        let cut_ = step(0.0085, 0.0040, ab(x)) * step(0.11, 0.085, ab(s.p.y - 0.87 - 0.012 * k.to_f32())) * step(0.02, 0.06, s.p.z)
-        c = c.mix(v(0.200, 0.085, 0.070), cut_)
-    }
+    c = c.mul((0.48 + 1.04 * hair) * (1.0 - 0.85 * s.dent) + 0.85 * s.edge)
     Paint { col: c, mat: scene.PLAIN, gloss: 0.06 }
 }
 /// Its face: a dark mask round pale cheeks, wet nose and gums, and a scar through one eye.
@@ -240,21 +236,26 @@ priv fn wolf_face(s: Spot) -> Paint {
     if ab(q.y - 0.914) < 0.010 && q.x > 0.905 { return Paint { col: v(0.075, 0.022, 0.022), mat: scene.PLAIN, gloss: 0.55 } }
     let hair = noise(v(q.x * 24.0, q.y * 70.0, q.z * 70.0))
     let cheek = step(0.998, 0.972, q.y + hair * 0.018 + (q.x - 0.93) * 0.10)
-    let c = v(0.042, 0.066, 0.102).mix(v(0.295, 0.288, 0.250), cheek)
+    let c = v(0.024, 0.027, 0.042).mix(v(0.151, 0.138, 0.132), cheek)
     c = c.mix(v(0.010, 0.015, 0.025), step(1.033, 1.081, q.y))
     let blaze = step(0.032, 0.010, z + 0.006 * hair) * step(0.938, 0.984, q.y) * step(0.822, 0.899, q.x)
-    c = c.mix(v(0.235, 0.262, 0.295), blaze)
+    c = c.mix(v(0.136, 0.128, 0.122), blaze * step(0.902, 1.022, q.x))
     let mask = ab(q.y - 0.99 + 0.22 * (q.x - 0.95))
     c = c.mix(v(0.006, 0.008, 0.011), step(0.028, 0.012, mask) * step(0.090, 0.041, ab(q.x - 0.936)) * step(0.019, 0.035, z))
-    c = c.mul((0.65 + 1.60 * hair) * (1.0 - 0.7 * s.dent) + 0.6 * s.edge)
+    c = c.mul((0.50 + 1.04 * hair) * (1.0 - 0.7 * s.dent) + 0.6 * s.edge)
     let scar = step(0.0065, 0.0030, ab(q.x - 0.945 - 0.35 * (q.y - 0.99))) * step(0.020, 0.030, q.z) * step(0.935, 0.950, q.y) * step(1.065, 1.050, q.y)
-    Paint { col: c.mix(v(0.260, 0.120, 0.100), scar), mat: scene.PLAIN, gloss: 0.08 }
+    Paint { col: c.mix(v(0.122, 0.078, 0.067), scar * 0.46), mat: scene.PLAIN, gloss: 0.08 }
 }
 fn wolf_eyes() -> Raw {
     let m = wolf_low(solid(Room { lo: v(0.920, 0.970, -0.080), hi: v(0.980, 1.022, 0.080), cell: 0.0024 }, { p => ball(half(p).sub(v(0.944, 0.996, 0.0525)), 0.0115) }))
-    m.paint({ _ => Paint { col: v(0.850, 0.360, 0.050), mat: scene.PLAIN, gloss: 0.9, glow: 0.35 } })
+    m.paint({ s =>
+        let radial = len2(s.n.y, 0.83 * ab(s.n.z) - 0.55 * s.n.x)
+        let iris = step(0.235, 0.415, radial) * step(1.0, 0.73, radial)
+        Paint { col: v(0.018, 0.008, 0.003).mix(v(0.64, 0.249, 0.023), iris), mat: scene.PLAIN, gloss: 0.9, glow: 0.17 }
+    })
     m.bind(scene.B_HEAD)
     m.care = 2.5
+    m.fine = 5.8
     move m
 }
 priv fn wolf_trunk_skin(p: scene.V3) -> Skin {
