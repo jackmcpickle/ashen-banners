@@ -33,7 +33,7 @@ pub fn open(files: [u8], seed: u32, watch: bool) -> u64 {
                 at += size
             }
             let g = game.Game.load(0, .Jade, seed.to_u64(), "matches.txt", "name.txt")?
-            provide { std.sys.Clock.Fixed } { if watch { g.watch(seed.to_u64()) } else { g.begin(false) } }
+            if watch { g.watch(seed.to_u64())? } else { g.open_title(false)? }
             let name = g.name.clone()
             std.hot.box_new<Page>(Page { game: move g, desk: sound.Desk.new(sound.Bank.new(), 11), name: move name })
         } catch {

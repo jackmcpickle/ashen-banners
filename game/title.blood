@@ -1,0 +1,37 @@
+/// Two paintings share one texture. A change of side only changes the blend.
+namespace game
+
+fn title_art() needs { Host, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let data = std.bytes.Bytes.new()
+    for side in ["jade", "cinder"] {
+        let bytes = std.sys.Fs.read("web/titles/$side.webp")?
+        let pic = try { image.decode(bytes, image.Caps.default())? } catch { _ => fail std.Malformed { at: 0 } }
+        if pic.w != 1536 || pic.h != 1024 { fail std.Malformed { at: 0 } }
+        data.push_bytes(pic.pixels)
+    }
+    Host.texture(3, 1536, 2048, 4, data.view_of())
+}
+
+pub fn Game.open_title(mut g: Game, muted: bool) needs { Host, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    title_art()?
+    g.begin(muted)
+    g.screen = .Title
+    g.cinder = if g.side is .Cinder { 1.0 } else { 0.0 }
+}
+
+fn Game.cover(mut g: Game, input: Input, sw: f32, sh: f32, dt: f32) {
+    let over = scene.title_spot(input.mouse_x, input.mouse_y, sw, sh)
+    let click = input.hit(KEY_LEFT_CLICK)
+    let old = g.side
+    if input.hit(KEY_LEFT | KEY_A) || (click && over is .Jade) { g.side = .Jade }
+    if input.hit(KEY_RIGHT | KEY_D) || (click && over is .Cinder) { g.side = .Cinder }
+    if input.hit(KEY_T) { g.side = g.side.foe() }
+    if old != g.side { g.director.ui(sound.UI_MOVE) }
+    g.cinder = sim.clampf(g.cinder + (if g.side is .Cinder { 3.0 } else { -3.0 }) * dt, 0.0, 1.0)
+    scene.draw_title(mut g.stage.frame, g.stage.fonts, g.side, g.cinder, over, sw, sh)
+    if input.hit(KEY_RETURN | KEY_SPACE) || (click && over is .Enter) {
+        g.screen = .Select
+        g.demo.reset(g.id, g.side)
+        g.director.ui(sound.UI_OK)
+    }
+}

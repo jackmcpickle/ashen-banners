@@ -824,7 +824,7 @@ FN float3 shade_final(TEX scene, TEX air, TEX glow, TEX streaks, DEPTH d, float2
     return clamp(k, 0.0f, 1.0f);
 }
 
-// `s` is the sampled texture: the font's distance field, or the battlefield map.
+// `s` is the sampled texture: the font's distance field, the battlefield map, or a faction painting.
 FN float4 shade_quad(float2 px, float2 size, float4 color, float4 misc, float4 s) {
     int kind = (int)(misc.x + 0.5f);
     float2 c = px - size * 0.5f;
@@ -834,6 +834,12 @@ FN float4 shade_quad(float2 px, float2 size, float4 color, float4 misc, float4 s
         float o = smoothstep(0.5f - w - misc.z, 0.5f + w - misc.z, s.x) * misc.w;
         float t = max(a, o);
         return V4(color.xyz * (a / max(t, 0.001f)), t * color.w);
+    }
+    if (kind == 4) {
+        float veil = smoothstep(0.22f, 0.65f, px.x / size.x);
+        float foot = smoothstep(0.79f, 1.0f, px.y / size.y);
+        float light = (0.045f + 0.955f * veil) * (1.0f - 0.78f * foot);
+        return V4(s.xyz * s.xyz * light + color.xyz * (1.0f - light), color.w);
     }
     if (kind == 3) { return V4(s.xyz * color.xyz, color.w); }
     if (kind == 2) {

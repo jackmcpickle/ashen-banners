@@ -1004,6 +1004,18 @@ static void draw_glow(id<MTLCommandBuffer> cb, const AbGlobals *g) {
 }
 
 // The finished picture, with the HUD on top.
+static void draw_quads(id<MTLRenderCommandEncoder> e, const AbGlobals *g, id<MTLBuffer> qb, size_t nq, int slot) {
+    if (nq && slots[0] && slots[slot]) {
+        [e setRenderPipelineState:p_quad];
+        [e setVertexBytes:g length:sizeof *g atIndex:2];
+        [e setVertexBuffer:qb offset:0 atIndex:0];
+        [e setFragmentTexture:slots[0] atIndex:0];
+        [e setFragmentTexture:slots[slot] atIndex:1];
+        [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:nq];
+    }
+    [e endEncoding];
+}
+
 static void draw_final(id<MTLCommandBuffer> cb, const AbGlobals *g, id<MTLTexture> out, id<MTLBuffer> qb, size_t nq) {
     id<MTLRenderCommandEncoder> e = fill_screen(cb, g->weather[2] > 0 ? p_final_court : p_final, out, t_scene, g);
     float size[4] = {out.width, out.height, 2 * t_air.width, 2 * t_air.height};
@@ -1013,15 +1025,7 @@ static void draw_final(id<MTLCommandBuffer> cb, const AbGlobals *g, id<MTLTextur
     [e setFragmentTexture:t_flat atIndex:3];
     [e setFragmentTexture:t_streaks atIndex:4];
     [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-    if (nq && slots[0] && slots[1]) {
-        [e setRenderPipelineState:p_quad];
-        [e setVertexBytes:g length:sizeof *g atIndex:2];
-        [e setVertexBuffer:qb offset:0 atIndex:0];
-        [e setFragmentTexture:slots[0] atIndex:0];
-        [e setFragmentTexture:slots[1] atIndex:1];
-        [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:nq];
-    }
-    [e endEncoding];
+    draw_quads(e, g, qb, nq, 1);
 }
 
 static int by_size(const void *a, const void *b) {
@@ -1214,7 +1218,11 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
             if (ended.error && !atomic_fetch_add(&refused, 1)) complain(@"the GPU refused a frame", ended.error);
             dispatch_semaphore_signal(done);
         }];
-        for (int k = 0; k < STAGE_COUNT; k++) draw(cb, k);
+        if (nq && q[0].misc[0] == 4) {
+            draw_quads(fill_screen(cb, p_quad, out, slots[3], g), g, qb, nq, 3);
+        } else {
+            for (int k = 0; k < STAGE_COUNT; k++) draw(cb, k);
+        }
         id<MTLBuffer> back = nil;
         NSUInteger stride = (w * 4 + 255) & ~(NSUInteger)255;
         if (shot_mode && shot_path) {

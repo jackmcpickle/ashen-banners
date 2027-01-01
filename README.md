@@ -65,6 +65,9 @@ Use `mise run test:dev` for the development build used in CI, or `blood test -k 
 | G | on the pause screen: show or hide what each kill earns you |
 | F | on the pause screen: fill the screen, or go back to a window; ⌃⌘F does it at any time |
 
+Click Jade Court or Cinder Host on the title screen, or press T to switch sides. Choose Champion or Return opens
+champion selection. Escape brings you back to the paintings.
+
 On the champion screen, point at a skill or press its key to see it cast, click a name to choose a champion, and click
 March or press Return to begin. 1 to 6 choose who plays each of the six champions.
 N, or a click on your name, changes what you are called: it stays yours whichever champion you play. In the match every
