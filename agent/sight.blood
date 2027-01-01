@@ -19,6 +19,8 @@ pub struct Me {
     facing: f32
     alive: bool
     act: str
+    /// Seconds they have been at it.
+    since: f32
     hp: f32
     max_hp: f32
     shield: f32
@@ -42,6 +44,9 @@ pub struct Me {
     respawn: f32
     buyback: u64
     can_buy_back: bool
+    /// Whether a tower or citadel is aiming at them, and its shots in a row so far: each hits harder than the last.
+    tower_aims: bool
+    tower_shots: u8
 }
 
 /// A line of the scores.
@@ -164,6 +169,7 @@ priv fn point(p: sim.V2) -> Point { Point { x: tenth(p.x), y: tenth(p.y) } }
 priv fn look_at_me(w: sim.World, seat: u64) -> Me {
     let h = w.heroes[seat]
     let u = w.units[h.unit.ix.to_u64()]
+    let aim = w.aimed_by(seat)
     let cooldowns: Vec<f32> = []
     let ranks: Vec<u8> = []
     let can_learn: Vec<u8> = []
@@ -176,12 +182,13 @@ priv fn look_at_me(w: sim.World, seat: u64) -> Me {
     let can_buy: Vec<u64> = []
     for id in 0..sim.ITEMS { if w.deal(seat, id) is .Fine { can_buy.push(id) } }
     Me {
-        x: tenth(u.pos.x), y: tenth(u.pos.y), facing: degrees(u.facing), alive: !(u.act is .Dead), act: act_name(u.act),
+        x: tenth(u.pos.x), y: tenth(u.pos.y), facing: degrees(u.facing), alive: !(u.act is .Dead), act: act_name(u.act), since: tenth(u.act_t),
         hp: tenth(sim.fmax(u.hp, 0.0)), max_hp: tenth(u.max_hp), shield: if u.shield_t > 0.0 { tenth(u.shield) } else { 0.0 },
         level: h.level, gold: h.gold.to_u64(), fury: tenth(h.fury), dash: tenth(h.dash_cool), cooldowns: move cooldowns,
         item_wait: tenth(h.item_cool), portal_wait: tenth(h.portal_cool), portal_opens: tenth(h.portal_t),
         ranks: move ranks, can_learn: move can_learn, can_buy: move can_buy, can_trade: w.can_trade(seat),
         respawn: tenth(sim.fmax(h.respawn, 0.0)), buyback: w.buyback_price(seat).to_u64(), can_buy_back: w.can_buy_back(seat),
+        tower_aims: aim is .Some(_), tower_shots: match aim { .Some(t) => w.units[t].hits, .None => 0 },
     }
 }
 

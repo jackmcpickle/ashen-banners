@@ -53,12 +53,13 @@ Usage: headless [MATCHES [SEED]]                plays bots against each other an
        headless order DESK SECONDS ACTIONS [--seat N]  has it do something else for a while
        headless order DESK stop [--seat N]      back to the script before that
        headless champion 0-5                    tells a champion's skills and how far they reach, and what the shop sells
-       headless practice FILE [OPTIONS]         plays a script against bots, as fast as it goes, and tells how its rules did
+       headless practice FILE [FILE FILE] [OPTIONS]  plays a script against bots, as fast as it goes, and tells how its
+                                                rules did. Three files play a whole side, by road from the top
            --matches N     how many (6)
            --seed N        the first one (1)
            --champion 0-5  always this one, and not each in turn
-           --seat N        where it sits (1)
-           --all           it plays all three of that side
+           --seat N        where it sits (1). A whole side is each side in turn without this
+           --all           one script plays all three of its side
 """
 
 /// Reads the arguments after `match`.
@@ -200,6 +201,9 @@ fn duel(s: Setup) -> u8 needs { std.sys.Stdio, std.sys.Threads, std.sys.Process,
             if due > now { std.sys.Clock.sleep(std.time.nanos(due - now)) }
         }
     }
+    // Everyone sees how it ended before they are sent away.
+    for seat in seats { crew.tell(seat, std.json.encode<agent.Sight>(agent.look(d.w, seat))) }
+    std.sys.Clock.sleep(std.time.nanos(GLANCE))
     std.sys.Stdio.write_out("${d.ending()}\n")?
     std.sys.Stdio.eprintln(d.score())
     0

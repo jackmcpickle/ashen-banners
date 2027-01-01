@@ -201,22 +201,6 @@ pub fn Frame.rank_pips(mut fr: Frame, rank: u8, most: u8, cx: f32, y: f32, k: f3
     }
 }
 
-/// The tower or citadel that is aiming at this champion, the most heated one if there are several.
-pub fn aimed_by(w: sim.World, seat: u64) -> Option<u64> {
-    let who = w.heroes[seat].unit
-    let .Some(i) = w.live(who) else { return .None }
-    let best: Option<u64> = .None
-    for n in 0..sim.MAX_UNITS {
-        let t = w.units[n]
-        if !t.alive || t.act is .Dead || !(t.kind is .Tower | .Citadel) || t.target != who { continue }
-        // It looks again only a few times a second; whoever is out of reach is already safe.
-        if t.pos.dist(w.units[i].pos) - t.radius - w.units[i].radius > t.reach { continue }
-        let hotter = match best { .Some(b) => t.hits > w.units[b].hits, .None => true }
-        if hotter { best = .Some(n) }
-    }
-    best
-}
-
 const ALARM: V3 = V3 { x: 1.0, y: 0.16, z: 0.07 }
 
 /// Where the tower warning stands: under the score and above the news.
@@ -341,7 +325,7 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
         }
     }
 
-    if aimed_by(w, seat) is .Some(t) { fr.alarm(f, w, t, sw, sh, k) }
+    if w.aimed_by(seat) is .Some(t) { fr.alarm(f, w, t, sw, sh, k) }
 
     // Score, clock and towers left, top centre.
     let score: [u32; 2] = [0, 0]

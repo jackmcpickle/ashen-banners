@@ -46,13 +46,15 @@ priv fn walk_as(seat: u64, mut w: sim.World, text: str, seconds: u64) {
 
 test "everything the guide shows can be read" {
     let s = script(STARTER)
-    assert s.rules.len() > 8
+    assert s.rules.len() == 1 && s.temper == Temper {}
     let all = script("""
 # a comment, and an empty line
 
 name  Old  Reed
 buy Whetstone Charm, 1, leech-silk wraps
 learn 3, 1 4
+retreat 35%
+odds 120
 when health < 30% until health > 90% and not enemy champion near 20: go home, dash   # why
 when fury >= 100 and weakest enemy champion near q range: face weakest enemy champion, f
 when time > 2:30 and gold>=700 and portal ready: portal home
@@ -75,10 +77,13 @@ when level = 1: learn 2
 when level = 2: sell 0
 when level = 3: go road 3
 when level = 4: go front 1
+when aimed and not home: play road 2
+when enemy Luo Qing near 14 and enemy Luo Qing level > level: flee enemy Luo Qing
+when time > 10:00: play
 otherwise: stay
 """)
-    assert all.name == "Old Reed" && all.buy == [0, 1, 6] && all.learn == [3, 1, 4] && all.rules.len() == 23
-    assert all.rules[0].until.len() == 2 && all.rules[0].deeds.len() == 2 && all.rules[0].line == 6
+    assert all.name == "Old Reed" && all.buy == [0, 1, 6] && all.learn == [3, 1, 4] && all.rules.len() == 26 && all.temper == (Temper { retreat: 0.35, odds: 1.2 })
+    assert all.rules[0].until.len() == 2 && all.rules[0].deeds.len() == 2 && all.rules[0].line == 8
 }
 
 test "whatever is wrong is told with its line, all of it at once" {
@@ -86,7 +91,7 @@ test "whatever is wrong is told with its line, all of it at once" {
         ("when hp < 3: stay", "\"hp\" is no condition"), ("when health < 30: fly", "\"fly\" is no action"), ("when health 30: stay", "should be one of"), ("stay", "a rule is")
         ("if health < 3: stay", "starts with"), ("when champion near 3: stay", "needs \"enemy\" or \"ally\""), ("when q: stay", "comes \"ready\""), ("when enemy near q: stay", "q range")
         ("otherwise: go road, face enemy", "one way"), ("otherwise: q, light", "one press"), ("otherwise: go road 4", "1 to 3"), ("otherwise: go to 500 3", "X Y"), ("otherwise: buy sword", "no \"sword\""), ("when gold > sword: stay", "no \"sword\""), ("when enemy tower front > 3: stay", "all the soldiers"), ("when health < enemy champion: stay", "life, level")
-        ("when health < 30 or gold > 3: stay", "should be \"and\""), ("otherwise: go home now", "doesn't belong"), ("learn 9", "1 to 7"), ("when health < 30:", "missing"), ("# nothing", "at least one rule")
+        ("when health < 30 or gold > 3: stay", "should be \"and\""), ("otherwise: go home now", "doesn't belong"), ("learn 9", "1 to 7"), ("otherwise: play, q", "stands alone"), ("otherwise: play road 7", "1 to 3"), ("retreat 101", "0 to 100"), ("odds much", "50 to 1000"), ("odds 90 or so", "doesn't belong"), ("when health < 30:", "missing"), ("# nothing", "at least one rule")
     ] { assert complaint(line).contains(why) }
     assert complaint("otherwise: fly\notherwise: stay\nwhen x: stay") == "line 1: \"fly\" is no action; line 3: \"x\" is no condition"
     let long = ""
@@ -210,7 +215,7 @@ test "the news tells what a person would have noticed" {
     n.see(h, back)
     assert n.lines[2].contains("you are back") && n.lines.len() > 3 && n.lines[3].contains("jade's tower on the")
     let tells = summary(h, look(w, 1))
-    for word in ["You are Bot 2 (Han Lian), jade, seat 1, on the middle road", "health 100%", "q ready", "top road: towers 3 yours, 3 theirs", "cinder:"] { assert tells.contains(word) }
+    for word in ["You are Bot 2 (Han Lian), jade, seat 1, on the middle road", "health 100%", "q ready", "top road: towers 3 yours, 3 theirs", "cinder:", "1 ally citadel"] { assert tells.contains(word) }
 }
 
 test "woods too thick to enter are found out by walking into them, and walked round" {
@@ -270,8 +275,75 @@ test "one value is held against another, gold against a price, and a road is kno
     assert !yes(h, s, "gold >= widow's moon")
     s.scores[1].items[0] = h.shop[14].parts[0].to_i64()
     assert yes(h, s, "gold >= widow's moon and time < 1:00")
+    assert yes(h, s, "enemy gu moran near 7") && !yes(h, s, "enemy luo qing near 7") && !yes(h, s, "ally gu moran near 7")
     assert yes(h, s, "enemy front 1 = 100 and front = 0")
     let at = h.roads[0][2]
     s.map.push(Dot { kind: "spear", side: "cinder", x: at.x, y: at.y })
     assert yes(h, s, "enemy front 1 < 60 and enemy front 1 > 20 and enemy front 2 = 100")
+}
+
+/// What a fresh pilot with this script answers to a sight.
+priv fn says(w: sim.World, s: Sight, text: str) -> str {
+    let p = pilot_of(w, text)
+    p.answer(s)
+}
+
+test "practice strikes who is in reach, goes by what is seen alone, and leaves a fight it would lose" {
+    let w = field()
+    place(mut w, 1, sim.v2(112.0, 112.0))
+    place(mut w, 4, sim.v2(118.0, 112.0))
+    let s = look(w, 1)
+    s.me.can_learn = []
+    let fights = says(w, s, "otherwise: play")
+    assert fights.starts_with("look 118") && (fights.ends_with("light") || fights.ends_with("heavy") || fights.ends_with("q") || fights.ends_with("e") || fights.ends_with("r"))
+    // The match moves on, and the same sight still gets the same answer.
+    for _ in 0..120u64 { w.step() }
+    assert says(w, s, "otherwise: play") == fights
+    // Hurt, it goes home, which is the other way.
+    s.me.hp = s.me.max_hp * 0.4
+    let off = says(w, s, "otherwise: play").split(" ")
+    assert off.contains("go") && std.num.parse_f64(off[1])? < 112.0
+    // Not if it was told to stay whatever its health and the odds.
+    assert says(w, s, "retreat 10\nodds 1000\notherwise: play").starts_with("look 118")
+    // Against two who are far stronger it doesn't stay either.
+    s.me.hp = s.me.max_hp * 0.65
+    s.scores[4].level = 9
+    assert !says(w, s, "retreat 10\notherwise: play").starts_with("look 118")
+    assert says(w, s, "retreat 10\nodds 1000\notherwise: play").starts_with("look 118")
+}
+
+test "a tower that aims is seen, and practice gets out from under it" {
+    let w = field()
+    let tower = sim.tower_pos(.Cinder, 1)
+    place(mut w, 1, tower.sub(sim.v2(7.0, 7.0)))
+    for _ in 0..30u64 { if !look(w, 1).me.tower_aims { w.step() } }
+    let s = look(w, 1)
+    s.me.can_learn = []
+    assert s.me.tower_aims && !look(w, 0).me.tower_aims
+    assert all_hold(welcome(w, 1), s, read_tests("aimed")?) && !all_hold(welcome(w, 0), look(w, 0), read_tests("aimed")?)
+    let out = says(w, s, "otherwise: play").split(" ")
+    assert out.contains("go") && std.num.parse_f64(out[1])? < s.me.x.to_f64()
+}
+
+test "practice walks a whole road by itself, and learns and shops on the way" {
+    let w = field()
+    walk(mut w, "otherwise: play", 60)
+    let h = w.heroes[1]
+    assert w.units[h.unit.ix.to_u64()].pos.dist(sim.fountain(.Jade)) > 40.0 && h.items.any(|i| i != sim.NO_ITEM)
+}
+
+test "room is made for something better, and spare gold tempers" {
+    let w = field()
+    let s = look(w, 1)
+    s.me.can_learn = []
+    s.me.can_buy = []
+    s.me.gold = 9000
+    for k in 0..sim.SLOTS { s.scores[1].items[k] = [14i64, 2, 20, 21, 12, 13][k] }
+    let p = pilot_of(w, "otherwise: stay")
+    p.follow(s, script("buy Thunderhead Seal\notherwise: stay"))
+    assert p.answer(s) == "sell 1"
+    p.follow(s, script("buy Widow's Moon\notherwise: stay"))
+    s.tick = 600
+    s.me.can_buy = [2, 14]
+    assert p.answer(s) == "buy 14"
 }

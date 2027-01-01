@@ -1,0 +1,267 @@
+/// What a practised player does without thinking about it: the bots' own judgement, behind a person's eyes and hands.
+/// It pictures the match from what a sight tells and nothing else, and then asks what a bot would do there. Two things
+/// make up for hands that are a quarter of a second late: it goes by where everyone is about to be, and it weighs a
+/// fight before it stays in one.
+namespace agent
+
+/// Seconds between a sight and what comes of it.
+const LATE: f32 = sim.REACT.to_f32() * sim.DT
+/// Two sights further apart than this say nothing about how fast someone moves.
+const LAPSE: u64 = 4 * sim.LOOK_GAP
+/// Within this many metres champions count as being in the same fight, and an enemy champion as near.
+const FRAY: f32 = 18.0
+const NEAR_FOE: f32 = 15.0
+/// Who is healthier than this stays and fights whatever the odds.
+const BOLD: f32 = 0.7
+/// A champion counts for this much more than their level, and for a bit even when nearly down.
+const LEVEL_BASE: f32 = 4.0
+const LAST_BREATH: f32 = 0.15
+/// After this long without a blow the next one starts a new chain.
+const CHAIN_LAPSE: f32 = 1.0
+/// Within this many metres of a tower its enemies are at it.
+const SIEGE: f32 = 11.0
+/// A change of place that no legs account for.
+const JUMP: f32 = 12.0
+
+@derive(Copy)
+struct Stride { at: u64, dir: sim.V2 }
+
+pub struct Instinct {
+    /// The match as far as it can be told. Nothing in it ever takes a step.
+    w: sim.World
+    seat: u64
+    seen: u64 = 0
+    was: Vec<sim.V2>
+    /// Steps that the hands haven't got to yet.
+    ahead: Vec<Stride> = []
+    hp: f32 = 0.0
+    /// What the champion was doing, and for how long, when last seen.
+    act: sim.Act = sim.Act.Idle
+    since: f32 = 0.0
+    /// Seconds since their last blow began.
+    rest: f32 = 100.0
+}
+
+priv fn id_of(name: str) -> u8 {
+    for id in 0..sim.HEROES { if sim.hero_name(id) == name { return id.to_u8() } }
+    0
+}
+
+priv fn team_of(side: str) -> sim.Team { match side { "jade" => .Jade, "cinder" => .Cinder, _ => .Wild } }
+
+priv fn act_of(name: str) -> sim.Act {
+    match name {
+        "run" => .Run, "light" => .Light, "heavy" => .Heavy, "skill" => .Skill, "dash" => .Dash, "guard" => .Guard
+        "stagger" => .Stagger, "launched" => .Launched, "down" => .Down, "dead" => .Dead, _ => .Idle
+    }
+}
+
+pub fn Instinct.new(h: Welcome, s: Sight) -> Instinct {
+    let picks: [u8; 6] = [0, 0, 0, 0, 0, 0]
+    for k in 0..sim.HEROES { picks[k] = id_of(s.scores[k].champion) }
+    let w = sim.World.new(h.seat + 1, picks, sim.HEROES)
+    Instinct { w: move w, seat: h.seat, was: Vec.filled<sim.V2>(sim.HEROES, sim.v2(0.0, 0.0)) }
+}
+
+/// Puts someone who was seen into the picture.
+priv fn Instinct.place(mut n: Instinct, h: Welcome, s: Sight, b: Body) {
+    let team = team_of(b.side)
+    let at = spot(b.x, b.y)
+    let minute = s.time / 60.0
+    let here = sim.Unit { team, pos: at }
+    let u: sim.Unit = match b.kind {
+        "spear" | "archer" | "captain" => {
+            let kind: sim.Kind = match b.kind { "spear" => .Spear, "archer" => .Archer, _ => .Captain }
+            sim.troop(kind, team, if b.side == h.side { road_of(h, at).to_u8() } else { 0 }, at, n.w.march_level(), false)
+        }
+        "wolf" | "bandit" | "clay" | "sleeper" | "serpent" => {
+            let kind: sim.Kind = match b.kind { "wolf" => .Wolf, "bandit" => .Bandit, "clay" => .Clay, "sleeper" => .Sleeper, _ => .Serpent }
+            let camp = 0u64
+            for c in 0..n.w.camps.len() { if n.w.camps[c].pos.dist(at) < n.w.camps[camp].pos.dist(at) { camp = c } }
+            n.w.camps[camp].wait = 0.0
+            n.w.camps[camp].level = if kind.boss() { b.level } else { sim.camp_level(n.w.camps[camp].tier.to_u64(), minute) }
+            sim.beast(kind, camp.to_u8(), at, minute)
+        }
+        "tower" => {
+            let slot = 0u64
+            for k in 0..8u64 { if sim.tower_pos(team, k).dist(at) < 1.0 { slot = k } }
+            n.w.towers[team.ix()] = n.w.towers[team.ix()] | (1u32 << slot.to_u32())
+            sim.Unit { kind: .Tower, hide: .Stone, lane: if slot < 6 { (slot % 3).to_u8() } else { 9 }, slot: slot.to_u8(), radius: 1.7, max_hp: 10000.0, speed: 0.0, reach: 13.0, ..here }
+        }
+        "citadel" => sim.Unit { kind: .Citadel, hide: .Stone, lane: 9, radius: 3.6, max_hp: 13000.0, speed: 0.0, reach: 12.0, ..here }
+        "wall" => sim.Unit { kind: .Wall, hide: .Stone, radius: 1.9, max_hp: 420.0, speed: 0.0, ..here }
+        "seal" => sim.Unit { kind: .Seal, hide: .Stone, radius: 0.8, max_hp: 500.0, speed: 0.0, ..here }
+        _ => { return }
+    }
+    let facing = b.facing * sim.PI / 180.0
+    let act = act_of(b.act)
+    let vel = if act is .Run { sim.from_angle(facing).mul(u.speed) } else { sim.v2(0.0, 0.0) }
+    let _ = n.w.spawn(sim.Unit { hp: u.max_hp * b.life, facing, act, act_t: b.since, vel, ..u })
+}
+
+/// Puts a champion where they were seen.
+priv fn Instinct.meet(mut n: Instinct, s: Sight, seat: u64, at: sim.V2, life: f32, act: sim.Act, since: f32, facing: f32) {
+    let i = n.w.heroes[seat].unit.ix.to_u64()
+    let lapse = s.tick - std.num.min(n.seen, s.tick)
+    let went = at.sub(n.was[seat])
+    n.w.units[i].alive = true
+    n.w.units[i].act = act
+    n.w.units[i].act_t = since
+    n.w.units[i].facing = facing
+    n.w.units[i].pos = at
+    n.w.units[i].vel = if lapse == 0 || lapse > LAPSE || went.length() > 3.0 { sim.v2(0.0, 0.0) } else { went.mul(1.0 / (lapse.to_f32() * sim.DT)) }
+    n.w.units[i].hp = n.w.units[i].max_hp * life
+    n.was[seat] = at
+}
+
+/// A tower with enemies at its foot is being struck, which the map shows from anywhere.
+priv fn Instinct.besiege(mut n: Instinct) {
+    for t in 0..n.w.units.len() {
+        let u = n.w.units[t]
+        if !u.alive || !(u.kind is .Tower) { continue }
+        for v in n.w.units { if v.alive && !(v.act is .Dead) && v.team != u.team && !(v.team is .Wild) && !v.kind.fixed() && v.pos.dist(u.pos) < SIEGE {
+            n.w.units[t].since_hit = 0.0
+            break
+        } }
+    }
+}
+
+/// Pictures the match as it is in this sight.
+priv fn Instinct.picture(mut n: Instinct, h: Welcome, s: Sight) {
+    let gone = (s.tick - std.num.min(n.seen, s.tick)).to_f32() * sim.DT
+    n.w.tick = s.tick
+    n.w.time = s.time
+    n.w.towers = [0, 0]
+    n.w.free_from = 0
+    for c in mut n.w.camps { c.wait = 1.0 }
+    for u in mut n.w.units { u.alive = false }
+    for k in 0..sim.HEROES {
+        let c = s.scores[k]
+        n.w.heroes[k].level = c.level
+        for slot in 0..sim.SLOTS { n.w.heroes[k].items[slot] = if c.items[slot] < 0 { sim.NO_ITEM } else { c.items[slot].to_u8() } }
+        n.w.refresh_hero(k)
+        // Until they are seen they are down.
+        n.w.units[n.w.heroes[k].unit.ix.to_u64()].act = .Dead
+        n.w.units[n.w.heroes[k].unit.ix.to_u64()].alive = true
+    }
+    for b in s.near { if b.seat >= 0 { n.meet(s, b.seat.to_u64(), spot(b.x, b.y), b.life, act_of(b.act), b.since, b.facing * sim.PI / 180.0) } else { n.place(h, s, b) } }
+    for d in s.map {
+        if d.kind == "champion" {
+            // A dot doesn't say who it is. The one of that side who was last nearest to it will do.
+            let who: Option<u64> = .None
+            for k in 0..sim.HEROES {
+                if s.scores[k].side != d.side || k == n.seat || !(n.w.units[n.w.heroes[k].unit.ix.to_u64()].act is .Dead) { continue }
+                let nearer = match who { .Some(o) => n.was[k].dist(spot(d.x, d.y)) < n.was[o].dist(spot(d.x, d.y)), .None => true }
+                if nearer { who = .Some(k) }
+            }
+            if who is .Some(k) { n.meet(s, k, spot(d.x, d.y), 1.0, .Idle, 0.0, 0.0) }
+            continue
+        }
+        n.place(h, s, Body { kind: d.kind, side: d.side, seat: -1, x: d.x, y: d.y, facing: 0.0, life: 1.0, act: "stand", since: 0.0, level: 1, open: true })
+    }
+    n.besiege()
+    let m = s.me
+    let i = n.w.heroes[n.seat].unit.ix.to_u64()
+    let here = spot(m.x, m.y)
+    // The springs carry whoever steps in, and then want a moment.
+    n.w.heroes[n.seat].spring_cool = if n.seen > 0 && here.dist(n.was[n.seat]) > JUMP { sim.SPRING_WAIT } else { sim.fmax(n.w.heroes[n.seat].spring_cool - gone, 0.0) }
+    n.meet(s, n.seat, here, 1.0, if m.alive { act_of(m.act) } else { .Dead }, 0.0, m.facing * sim.PI / 180.0)
+    n.w.units[i].hp = m.hp
+    n.w.units[i].max_hp = sim.fmax(m.max_hp, 1.0)
+    n.w.units[i].since_hit = if m.hp < n.hp { 0.0 } else { n.w.units[i].since_hit + gone }
+    n.hp = m.hp
+    n.w.heroes[n.seat].fury = m.fury
+    n.w.heroes[n.seat].dash_cool = m.dash
+    n.w.heroes[n.seat].item_cool = m.item_wait
+    n.w.heroes[n.seat].portal_cool = m.portal_wait
+    n.w.heroes[n.seat].portal_t = m.portal_opens
+    n.w.heroes[n.seat].respawn = m.respawn
+    for k in 0..sim.SKILLS {
+        n.w.heroes[n.seat].cool[k] = m.cooldowns[k]
+        n.w.heroes[n.seat].ranks[k] = m.ranks[k]
+    }
+    // A blow that has only just begun is the next of its chain, and a heavy one or a skill ends it.
+    let act = act_of(m.act)
+    let fresh = act != n.act || m.since < n.since
+    n.rest += gone
+    if fresh && act is .Light {
+        n.w.heroes[n.seat].combo = (n.w.heroes[n.seat].combo + 1) % sim.chain_len(n.w.heroes[n.seat].id.to_u64())
+        n.rest = 0.0
+    } else if act is .Heavy | .Skill || n.rest > CHAIN_LAPSE { n.w.heroes[n.seat].combo = 0 }
+    n.act = act
+    n.since = m.since
+    n.w.units[i].act_t = m.since
+    if m.tower_aims {
+        let best: Option<u64> = .None
+        for k in 0..n.w.units.len() {
+            let u = n.w.units[k]
+            if !u.alive || !(u.kind is .Tower | .Citadel) || u.team == n.w.units[i].team { continue }
+            let nearer = match best { .Some(o) => u.pos.dist(here) < n.w.units[o].pos.dist(here), .None => true }
+            if nearer { best = .Some(k) }
+        }
+        if best is .Some(k) { n.w.units[k].target = n.w.heroes[n.seat].unit }
+    }
+    n.seen = s.tick
+}
+
+/// Moves everyone to where they will be when the hands get round to it.
+priv fn Instinct.foresee(mut n: Instinct) {
+    let me = n.w.heroes[n.seat].unit.ix.to_u64()
+    for i in 0..n.w.units.len() {
+        let u = n.w.units[i]
+        if !u.alive || u.kind.fixed() || i == me { continue }
+        // Too late to step out of a blow that will have landed by then.
+        n.w.units[i].act_t += LATE
+        let to = u.pos.add(u.vel.mul(LATE))
+        if n.w.map.open_at(to) { n.w.units[i].pos = to }
+    }
+    n.ahead.retain(|a| a.at > n.seen)
+    if n.w.units[me].act is .Idle | .Run {
+        for a in n.ahead {
+            let to = n.w.units[me].pos.add(a.dir.mul(n.w.units[me].speed * sim.LOOK_GAP.to_f32() * sim.DT))
+            if n.w.map.fits(to, 0.45) { n.w.units[me].pos = to }
+        }
+    }
+    for c in mut n.w.heroes[n.seat].cool { c -= LATE }
+    n.w.heroes[n.seat].dash_cool -= LATE
+}
+
+/// Whether to leave the champions around alone: too hurt, or too few and too weak.
+priv fn Instinct.outmatched(n: Instinct, temper: Temper) -> bool {
+    let me = n.w.heroes[n.seat].unit.ix.to_u64()
+    let life = n.w.units[me].hp / n.w.units[me].max_hp
+    let (ours, theirs, nearest) = (0.0f32, 0.0f32, NOWHERE)
+    for o in n.w.heroes {
+        let .Some(i) = n.w.live(o.unit) else { continue }
+        let u = n.w.units[i]
+        let d = u.pos.dist(n.w.units[me].pos)
+        if d > FRAY { continue }
+        let force = (o.level.to_f32() + LEVEL_BASE) * (u.hp / u.max_hp + LAST_BREATH)
+        if u.team == n.w.units[me].team { ours += force } else {
+            theirs += force
+            nearest = sim.fmin(nearest, d)
+        }
+    }
+    nearest < NEAR_FOE && (life < temper.retreat || (life < BOLD && theirs > ours * temper.odds))
+}
+
+/// What a practised player would do now, on road `lane`. `rich` says that a walk to the shop is worth it. What to buy and
+/// to learn is left to the script.
+pub fn Instinct.think(mut n: Instinct, h: Welcome, s: Sight, lane: u64, temper: Temper, rich: bool) -> sim.Orders {
+    n.picture(h, s)
+    n.foresee()
+    n.w.index()
+    let me = n.w.heroes[n.seat].unit.ix.to_u64()
+    n.w.units[me].lane = lane.to_u8()
+    // The bots' own list is never looked at, only whether there is gold for it.
+    n.w.heroes[n.seat].build_at = 0
+    n.w.heroes[n.seat].gold = if rich { 1.0e6 } else { -1.0e6 }
+    if s.me.alive && n.outmatched(temper) { n.w.heroes[n.seat].plan = .Retreat }
+    n.w.heroes[n.seat].think = 0.0
+    let found: Vec<u64> = []
+    n.w.think_bot(n.seat, mut found)
+    n.w.heroes[n.seat].orders
+}
+
+/// Remembers where the champion was told to walk, or that they were told to stand.
+pub fn Instinct.told(mut n: Instinct, tick: u64, dir: sim.V2) { n.ahead.push(Stride { at: tick + sim.REACT, dir }) }

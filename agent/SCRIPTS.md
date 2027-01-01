@@ -29,7 +29,7 @@ Without `--live`, `match` goes as fast as it can, too fast to coach. The path of
 ## Coach
 
 1. **Know the champion.** `headless champion "Han Lian"` tells how far blows and skills reach, and what the shop sells.
-2. **Practise.** `headless practice my-script.txt` plays six matches against bots in seconds, and tells for every rule
+2. **Practise.** `headless practice my-script.txt` plays six matches against bots, and tells for every rule
    how much of the time it had, how often the champion fell while doing it, and why it was passed over. `--champion 4 --seat 1`
    plays as the one you will have.
 3. **Watch.** `headless watch DESK` tells how things stand, how the rules fare and what has happened. It can also wait:
@@ -48,7 +48,8 @@ Without `--live`, `match` goes as fast as it can, too fast to coach. The path of
    `headless order DESK stop` ends it.
 
 Each seat has a folder of its own in the desk, and keeps its script for the next match. A `script.txt` in the desk itself is for
-every seat that has none yet. `headless pilot DESK FILE` starts with a certain one. Without any, a plain script plays.
+every seat that has none yet. `headless pilot DESK FILE` starts with a certain one. Without any, a plain script plays, and three that
+share out the work (`TEAM` in `script.blood`) when programs have the whole side.
 
 Three scripts can play as a team, each with its own coach or all with one: `headless match "$pilot" bot --all --live`.
 
@@ -58,18 +59,26 @@ Three scripts can play as a team, each with its own coach or all with one: `head
 name Old Reed
 buy Whetstone Charm, Quilted Coat, 6
 learn 3, 1, 4
+retreat 45%
+odds 160%
 
-when health < 50% until health > 90%: go home
-when enemy tower near 16 and ally soldier count 14 < 3: go home
-when enemy champion near 8: face enemy champion, q
-when enemy near reach: face enemy, strike
-otherwise: go front      # with the soldiers
+when enemy front 2 < 15%: play road 2      # our gate is in danger
+when health < 60% and enemy champion count 16 >= 2: go home
+otherwise: play                            # as a practised player would
 ```
+
+**Start from `play`.** It does all that the game's own bots know: it fights, backs off, farms, hunts in the woods, besieges towers,
+takes portals and goes shopping, with the eyes and hands of any other program. Ten times a second is too fast for you and not for it.
+So leave the fighting to it, and write rules above it for what you see and it doesn't: which road matters now, whom to avoid, when to
+defend, what to buy. A rule that is wrong costs more than one that is missing, so practise with and without it.
 
 Ten times a second the **first rule that holds and can be done** is done. A rule whose skill isn't ready, or that is about someone
 who isn't there, is passed over, so there is no need to ask for either. `until` keeps a rule going until those conditions hold, though any rule above
 it still goes first.
 `#` starts a comment.
+
+`retreat` and `odds` are how careful `play` is: under what part of its health it leaves a champion, and how much stronger the others
+nearby may be before it does, once it is hurt. 45% and 160% if you don't say.
 
 `name` is what other players see. `learn` is what to learn first, as in [an answer](README.md#an-answer). `buy` is the shopping list,
 by name or number, in order: the champion's usual one if there is none. Both are done by themselves, without a rule, but the shop is
@@ -77,7 +86,8 @@ at the fountain, and only a rule takes the champion there.
 
 The list saves for its first item and buys the parts of it on the way, as soon as there is gold for one. In a new list, what is
 carried already counts as bought. Only one item with a key can be carried, so a second is skipped. An item such as Widow's Moon,
-named twice, is tempered: 1000 gold or more makes the one you have stronger.
+named twice, is tempered: 1000 gold or more makes the one you have stronger. Once the list is done, spare gold does that by itself. When
+there is no room for what comes next, the cheapest thing is sold.
 
 ### Conditions
 
@@ -87,14 +97,15 @@ Join them with `and`. Put `not` before one to turn it round. For "or", write two
 |---|---|
 | `health < 30%`, `fury >= 100`, `gold`, `level`, `kills`, `deaths`, `time > 2:30` | you, with `<` `<=` `>` `>=` `=` |
 | `q ready`, also `e` `r` `f` `dash` `item` `portal` `buyback` | a key that would work now |
-| `home`, `alive` | being at the fountain, being alive |
+| `home`, `alive`, `aimed` | being at the fountain, being alive, a tower or citadel aiming at you |
 | `WHO near 8` | someone within 8 metres |
 | `WHO distance > 12`, `WHO life < 40%`, `WHO level > 5` | the nearest of them |
 | `WHO count 14 >= 3` | how many of them are within 14 metres |
 | `WHO attacking` | the nearest is in the middle of a blow or a skill |
 | `front > 60%`, `enemy front 2 < 20%` | how far the foremost soldiers are on your road, or on road 1 to 3, wherever you are: 0% is your gate and 100% theirs |
 
-`WHO` is `enemy` or `ally`, and then `champion`, `soldier`, `tower`, `citadel`, `building`, or nothing for anyone; or `beast` or `boss`.
+`WHO` is `enemy` or `ally`, and then `champion`, `soldier`, `tower`, `citadel`, `building`, or nothing for anyone; or `beast` or `boss`. After `enemy` and `ally`
+a champion's name does too, as in `enemy Luo Qing near 14`.
 `enemy` alone leaves out towers that can't be hurt yet. `open` before it means only those that can be hurt, and `weakest` the one with
 the least life within 14 metres. Instead of metres, `reach` is how far a blow goes and `q range` how far a skill does.
 
@@ -111,6 +122,7 @@ Separate them with commas. A rule goes or looks one way, and has one press.
 
 | Action | Does |
 |---|---|
+| `play`, `play road 2` | all that a practised player would do, on your road or another. It stands alone in a rule |
 | `go road`, `go road 1` | along your road, or road 1 to 3 from the top, towards their citadel |
 | `go front`, `go front 3` | to the foremost of your soldiers there |
 | `go home` | to the fountain |
@@ -126,9 +138,15 @@ Separate them with commas. A rule goes or looks one way, and has one press.
 - A champion who walks into a fight at half health rarely walks out. Scripts that go home early fall far less.
 - A tower takes most of a champion's health in a few seconds. Go near one only with soldiers in front, and leave early.
 - A portal takes 3 seconds to open, during which you must stand still, and 60 until the next. Don't open one where a tower reaches.
-- Gold does nothing until it's spent. `when gold >= Widow's Moon and not enemy near 25 and portal ready until home: portal home`
-  goes shopping, and `when home and health > 95%: portal road` comes back.
+- Gold does nothing until it's spent. `play` goes shopping by itself. Without it, `when gold >= Widow's Moon and not enemy near 25
+  and portal ready until home: portal home` does, and `when home and health > 95%: portal road` comes back.
+- Three scripts that share out the work beat three of the same. `TEAM` in `script.blood` won 20 of 48 matches against bots, and the plain script
+  in all three seats 8 of the same 48. All of them use `play`: one is more careful, two go wherever `enemy front` falls under 15%, and
+  one of those joins the road that is furthest ahead after 14 minutes. `headless practice TOP MIDDLE BOTTOM` plays three together.
+  Six or eighteen matches are soon won by luck: try what looks good again with another `--seed`.
+- Three champions on one road share what they learn there, and fall behind three who keep a road each.
 - Some woods are too thick to enter, and nobody can tell them from the others. Whoever walks into them goes round after half a second.
 - A script that is changed for what just happened suits that moment. Practise it again before you start the next match with it.
 - `watch` and `practice` count what a rule was doing when the champion fell. Start there.
-- The plain script, `STARTER` in `script.blood`, isn't good: it stays alive but hardly ever wins against bots.
+- The plain script, `STARTER` in `script.blood`, is `play` and nothing else. It won 38 of 108 matches from one
+  seat: the bots' hands are faster than anyone's. What is missing is what you bring.

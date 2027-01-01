@@ -19,10 +19,10 @@ test "the warning comes before the first shot lands, from either side, and only 
         let (w, tower) = dared(seat)
         let i = w.heroes[seat].unit.ix.to_u64()
         let full = w.units[i].hp
-        while aimed_by(w, seat) is .None && w.time < 3.0 { w.step() }
-        assert aimed_by(w, seat) == .Some(tower)
+        while w.aimed_by(seat) is .None && w.time < 3.0 { w.step() }
+        assert w.aimed_by(seat) == .Some(tower)
         assert w.units[i].hp == full
-        for other in 0..sim.HEROES { assert other == seat || aimed_by(w, other) is .None }
+        for other in 0..sim.HEROES { assert other == seat || w.aimed_by(other) is .None }
     }
 }
 
@@ -30,17 +30,17 @@ test "the warning ends when the champion gets away, or falls, or the tower does"
     let (w, tower) = dared(0)
     let i = w.heroes[0].unit.ix.to_u64()
     for _ in 0..30u64 { w.step() }
-    assert aimed_by(w, 0) is .Some(_)
+    assert w.aimed_by(0) is .Some(_)
     let here = w.units[i].pos
     w.units[i].pos = sim.v2(20.0, 20.0)
-    assert aimed_by(w, 0) is .None
+    assert w.aimed_by(0) is .None
     w.units[i].pos = here
     w.units[tower].act = .Dead
-    assert aimed_by(w, 0) is .None
+    assert w.aimed_by(0) is .None
     w.units[tower].act = .Idle
-    assert aimed_by(w, 0) is .Some(_)
+    assert w.aimed_by(0) is .Some(_)
     w.units[i].act = .Dead
-    assert aimed_by(w, 0) is .None
+    assert w.aimed_by(0) is .None
 }
 
 test "the warning fits between the score and the news at every size" {

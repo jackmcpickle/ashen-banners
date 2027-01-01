@@ -108,16 +108,17 @@ pub fn summary(h: Welcome, s: Sight) -> str {
     for id in s.scores[h.seat].items { if id >= 0 { bag.push(sim.item_name(id.to_u64())) } }
     out.push("carrying ${if bag.is_empty() { "nothing" } else { std.text.join(bag, ", ") }}\n")
     for b in s.near { if b.kind == "champion" { out.push("  near: ${if b.side == h.side { "ally" } else { "enemy" }} ${who_is(s, b.seat.to_u64())}, level ${b.level}, ${tenth(gap(s, b))} m, life ${(b.life * 100.0).to_u64()}%, ${b.act}\n") } }
-    let crowd: [(str, Who); 5] = [
+    let crowd: [(str, Who); 7] = [
         ("ally soldier", Who { ally: true, kind: .Soldier }), ("enemy soldier", Who { kind: .Soldier }), ("ally tower", Who { ally: true, kind: .Tower })
-        ("enemy tower", Who { kind: .Tower }), ("beast", Who { kind: .Beast })
+        ("enemy tower", Who { kind: .Tower }), ("ally citadel", Who { ally: true, kind: .Citadel }), ("enemy citadel", Who { kind: .Citadel })
+        ("beast", Who { kind: .Beast })
     ]
     for (name, who) in crowd {
         let count = 0u64
-        for b in s.near { if fits(h, who, b) { count += 1 } }
+        for b in s.near { if fits(h, s, who, b) { count += 1 } }
         if find(h, s, who) is .Some(k) {
             let b = s.near[k]
-            out.push("  near: $count $name${if count > 1 { "s" } else { "" }}, the nearest ${tenth(gap(s, b))} m, life ${(b.life * 100.0).to_u64()}%${if b.kind == "tower" && !b.open { ", can't be hurt yet" } else { "" }}\n")
+            out.push("  near: $count $name${if count > 1 { "s" } else { "" }}, the nearest ${tenth(gap(s, b))} m, life ${(b.life * 100.0).to_u64()}%${if (b.kind == "tower" || b.kind == "citadel") && !b.open { ", can't be hurt yet" } else { "" }}\n")
         }
     }
     let stand = towers(s)
