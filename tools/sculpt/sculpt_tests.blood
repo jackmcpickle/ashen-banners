@@ -182,3 +182,18 @@ test "a helmet and a shield come whole out of the infantry's model, and nothing 
         }
     }
 }
+
+test "every match champion fits three decreasing geometry budgets" {
+    provide { std.sys.Host } {
+        for id in 0..sim.HEROES {
+            let a = scene.Asset.parse(std.sys.Fs.read(scene.model_file(id))?)?
+            assert a.levels.len() == 3 && a.maps.len() == 2
+            for l in 0..3u64 {
+                let mesh = a.levels[l]
+                assert mesh.idx.len() > 0 && mesh.idx.len() / 3 <= [50000u64, 14000, 6000][l]
+                assert mesh.verts.len() <= [52000u64, 20000, 11000][l]
+                if l > 0 { assert mesh.idx.len() < a.levels[l - 1].idx.len() }
+            }
+        }
+    }
+}

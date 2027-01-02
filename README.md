@@ -173,6 +173,8 @@ harder with every shot in a row, so go in with your troops, and leave its reach 
 
 ### Assets
 
+The match and hero selection use the same Blender heads, clothing and weapons. The match bake tests combat poses and packs three levels of detail into one file per champion for both Mac and browser. Hero selection loads a separate close-up model.
+
 Everything is made by the project's own code. After changing a sculpture, make its file again and commit it:
 
 | Files | Made by |

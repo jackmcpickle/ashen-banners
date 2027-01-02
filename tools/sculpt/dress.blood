@@ -89,7 +89,7 @@ priv fn thinned(p: Piece, err: f32, crumb: f32, level: u64) -> Raw {
 }
 
 /// Smooth normals for the corners of every triangle. Only edges sharper than a right angle part them.
-priv fn soften(m: Raw) -> Vec<scene.V3> {
+priv fn soften(m: Raw, fine: bool) -> Vec<scene.V3> {
     let n = m.tri.len() / 3
     let fan: Vec<Vec<u32>> = []
     for _ in 0..m.spot.len() { fan.push([]) }
@@ -103,10 +103,10 @@ priv fn soften(m: Raw) -> Vec<scene.V3> {
     for t in 0..n {
         for e in 0..3u64 {
             let sum = v(0.0, 0.0, 0.0)
-            let me = face[t].norm()
+            let me = if fine { face[t].mul(1.0e6).norm() } else { face[t].norm() }
             for f in fan[m.tri[t * 3 + e].to_u64()] {
                 let k = face[f.to_u64()]
-                if k.norm().dot(me) > -0.10 { sum = sum.add(k.mul(1.0 / std.f32.sqrt(hi(k.length(), 1.0e-14)))) }
+                if (if fine { k.mul(1.0e6).norm().dot(me) > 0.0 } else { k.norm().dot(me) > -0.10 }) { sum = sum.add(k.mul(1.0 / std.f32.sqrt(hi(k.length(), 1.0e-14)))) }
             }
             // Along the middle, the other half pulls as hard the other way.
             if m.twin && m.spot[m.tri[t * 3 + e].to_u64()].p.z == 0.0 { sum.z = 0.0 }
@@ -248,7 +248,7 @@ priv fn whittle(pieces: [Piece], level: u64, count: u64, poses: [Vec<scene.Mat>]
             let from: Vec<u64> = []
             for m in raws {
                 from.push(all.idx.len() / 3)
-                spread(backed(m), mut all)
+                spread(backed(m, plan), mut all)
             }
             let seen = in_sight(all, poses, plan)
             total = 0
@@ -308,12 +308,12 @@ pub fn dress(name: str, pieces: [Piece], poses: [Vec<scene.Mat>], plan: Plan, te
         let which: Vec<u64> = [k for k in 0..raws.len()]
         next = std.tasks.par_map_dynamic(which, 1, { k => begin(if l == 0 && !pieces[k].full.inner.is_empty() { unlined(pieces[k].full, lining(raws[k]) > 0.12) } else { raws[k].clone() }, plan.unit) })
         for m in raws {
-            let whole = backed(m)
+            let whole = backed(m, plan)
             if l > 0 && m.puff > 0.0 { for s in mut whole.spot { s.p = s.p.add(s.n.mul(lo(err, RAGS) * m.puff)) } }
             let first = charts.len()
             let chart = cut_out(whole, lows.len(), mut charts)
             for c in first..charts.len() { charts[c].dense *= SHARE[l] }
-            let soft = soften(whole)
+            let soft = soften(whole, plan.fine_normals)
             lows.push(Low { raw: move whole, chart: move chart, soft: move soft })
         }
     }
@@ -446,7 +446,7 @@ priv fn unlined(m: Raw, back: bool) -> Raw {
 
 /// Gives a sheet, or a plate without its inside, its back: a little way behind its front and turned
 /// over, and joined to it along the border, so that nobody sees between them.
-priv fn backed(m: Raw) -> Raw {
+priv fn backed(m: Raw, plan: Plan) -> Raw {
     let o = m.clone()
     if m.sheet.x == 0.0 && !m.backs { return move o }
     // The way each place faces, by the triangles it has now.
@@ -456,15 +456,25 @@ priv fn backed(m: Raw) -> Raw {
         let k = m.spot[q[1]].p.sub(m.spot[q[0]].p).cross(m.spot[q[2]].p.sub(m.spot[q[0]].p)).norm()
         for i in q { way[i] = way[i].add(k) }
     }
+    let border = open_edges(m)
+    // Thicken only long hems. Leave the folds inside the panel at their sculpted depth.
+    let rim = Vec.filled<f32>(m.spot.len(), plan.lining_depth)
+    if plan.hem_depth > plan.lining_depth {
+        for edge in border {
+            let (a, b) = (edge.0.to_u64(), edge.1.to_u64())
+            let width = lo(plan.hem_depth, m.spot[a].p.sub(m.spot[b].p).length() * 0.027)
+            rim[a] = hi(rim[a], width)
+            rim[b] = hi(rim[b], width)
+        }
+    }
     let first = m.spot.len().to_u32()
     for k in 0..m.spot.len() {
         let s = m.spot[k]
-        o.spot.push(Spot { p: s.p.sub(way[k].norm().mul(0.0040)), n: way[k].norm().mul(-1.0), face: -1.0, ..s })
+        o.spot.push(Spot { p: s.p.sub(way[k].norm().mul(rim[k])), n: way[k].norm().mul(-1.0), face: -1.0, ..s })
         o.coat.push(m.coat[k])
         o.skin.push(m.skin[k])
     }
     for t in 0..m.tri.len() / 3 { for e in [0u64, 2, 1] { o.tri.push(first + m.tri[t * 3 + e]) } }
-    let border = open_edges(m)
     for t in 0..m.tri.len() / 3 {
         for e in 0..3u64 {
             let (a, b) = (m.tri[t * 3 + e], m.tri[t * 3 + (e + 1) % 3])

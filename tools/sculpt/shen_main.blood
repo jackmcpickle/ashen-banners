@@ -84,10 +84,10 @@ fn shen_draft(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fa
 fn shen_settled(s: scene.Stance, now_: scene.Doing, wind: scene.V3) -> Vec<scene.Mat> {
     let swing = scene.Swing.new()
     let strands = scene.shen_strands()
-    let now = s.solve_as(scene.SHEN)
+    let now = s.solve_as(scene.hero_build(3))
     for _ in 0..240u64 {
-        now = s.solve_as(scene.SHEN)
-        swing.step(strands, mut now, scene.SHEN, wind, 0.0, 1.0 / 60.0)
+        now = s.solve_as(scene.hero_build(3))
+        swing.step(strands, mut now, scene.hero_build(3), wind, 0.0, 1.0 / 60.0)
     }
     scene.shen_hands(now_, mut now)
     let out: Vec<scene.Mat> = []
@@ -122,11 +122,10 @@ fn shen_show(model: str, path: str, what: str, level: u64, reference: str) needs
     std.sys.Fs.write(path, image.png_encode(strip(pics, 2))?)?
 }
 
-fn shen_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    let which: Vec<u64> = [k for k in 0..SHEN_PARTS + 1]
-    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(shen_raw(k), 1.0) })
+fn shen_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let pieces = champion_pieces(3)?
     let poses = if quick { eye_poses(scene.SHEN_EYES) } else { shen_poses() }
-    let a = dress("shen", pieces, poses, Plan { counts: [43000, 10800, 3700, 0], tell: true }, texels)?
+    let a = dress("shen", pieces, poses, Plan { counts: [43000, 10800, 4550, 0], tell: true }, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
     std.sys.Fs.write(path, bytes)?

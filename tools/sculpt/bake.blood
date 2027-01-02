@@ -15,6 +15,12 @@ pub struct Plan {
     /// How far off a thing can be and still darken a corner, in metres.
     reach: f32 = 0.35
     rays: u64 = 96
+    /// Depth of the lining. Long cloth edges need wider rims to avoid slivers.
+    lining_depth: f32 = 0.004
+    /// Maximum thickness at long open edges, in metres.
+    hem_depth: f32 = 0.004
+    /// Keep tiny triangles around eyes from smoothing into the opposite side.
+    fine_normals: bool = false
     /// Prints how many triangles each part gets, to see what starves the rest.
     tell: bool = false
 }

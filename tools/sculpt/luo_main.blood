@@ -109,19 +109,18 @@ fn luo_poses() -> Vec<Vec<scene.Mat>> {
 fn luo_settled(s: scene.Stance, wind: scene.V3) -> Vec<scene.Mat> {
     let swing = scene.Swing.new()
     let strands = scene.luo_strands()
-    let now = s.solve_as(scene.luo_build())
+    let now = s.solve_as(scene.hero_build(1))
     for _ in 0..240u64 {
-        now = s.solve_as(scene.luo_build())
-        swing.step(strands, mut now, scene.luo_build(), wind, 0.0, 1.0 / 60.0)
+        now = s.solve_as(scene.hero_build(1))
+        swing.step(strands, mut now, scene.hero_build(1), wind, 0.0, 1.0 / 60.0)
     }
     [m for m in now]
 }
 
-fn luo_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    let which: Vec<u64> = [k for k in 0..LUO_PARTS]
-    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(luo_piece(k), 1.0) })
+fn luo_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let pieces = champion_pieces(1)?
     let poses = if quick { eye_poses(scene.LUO_EYES) } else { luo_poses() }
-    let a = dress("luo", pieces, poses, Plan { counts: [45000, 12000, 4500, 0], tell: quick }, texels)?
+    let a = dress("luo", pieces, poses, Plan { counts: [45000, 12000, 4500, 0], fine_normals: true, lining_depth: 0.007, tell: quick }, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
     std.sys.Fs.write(path, bytes)?

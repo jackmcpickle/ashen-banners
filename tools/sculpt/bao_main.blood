@@ -90,10 +90,10 @@ fn bao_draft(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
 fn bao_settled(s: scene.Stance, wind: scene.V3) -> Vec<scene.Mat> {
     let swing = scene.Swing.new()
     let strands = scene.bao_strands()
-    let now = s.solve_as(scene.BAO)
+    let now = s.solve_as(scene.hero_build(2))
     for _ in 0..240u64 {
-        now = s.solve_as(scene.BAO)
-        swing.step(strands, mut now, scene.BAO, wind, 0.0, 1.0 / 60.0)
+        now = s.solve_as(scene.hero_build(2))
+        swing.step(strands, mut now, scene.hero_build(2), wind, 0.0, 1.0 / 60.0)
     }
     let out: Vec<scene.Mat> = []
     for m in now { out.push(m) }
@@ -139,9 +139,8 @@ fn bao_poses() -> Vec<Vec<scene.Mat>> {
     move out
 }
 
-fn bao_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    let which: Vec<u64> = [k for k in 0..BAO_PARTS + 1]
-    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(bao_raw(k), 1.0) })
+fn bao_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let pieces = champion_pieces(2)?
     let poses = if quick { eye_poses(scene.BAO_EYES) } else { bao_poses() }
     let a = dress("bao", pieces, poses, Plan { counts: [44500, 10950, 3950, 0], tell: true }, texels)?
     let bytes = pack(a)
