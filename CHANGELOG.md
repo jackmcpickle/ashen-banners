@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.20.0](https://github.com/jackmcpickle/ashen-banners/compare/3956580017ca27f896dfedb30d66dbbe732123ad..v0.20.0) - 2027-01-01
+#### Features
+- choose Jade Court or Cinder Host on illustrated title screens (#23) - ([3956580](https://github.com/jackmcpickle/ashen-banners/commit/3956580017ca27f896dfedb30d66dbbe732123ad)) - Jack McNicol
+
+- - -
+
 ## [v0.19.0](https://github.com/jackmcpickle/ashen-banners/compare/9c952115589427e17101a85781833b2dc4a853be..v0.19.0) - 2027-01-01
 #### Features
 - agents see all six champions and their skills before they choose (#25) - ([9c95211](https://github.com/jackmcpickle/ashen-banners/commit/9c952115589427e17101a85781833b2dc4a853be)) - Jack McNicol, Claude Opus 5.6
