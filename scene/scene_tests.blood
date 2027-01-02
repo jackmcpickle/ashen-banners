@@ -455,7 +455,7 @@ test "a match in full swing always makes a drawable frame" {
         view(mut s, w, (t / 300) % 6)
         for id in 0..MESHES { assert s.frame.solid[id].is_empty() || !spare_mesh(id) }
         draw_hud(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
-        draw_minimap(mut s.frame, w, 0, SW, SH, 1.0, 0.0)
+        draw_minimap(mut s.frame, w, 0, SW, SH, 1.0, 0.0, s.veil)
         draw_notes(mut s.frame, s.fonts, s.notes, SW, 1.0)
         draw_board(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
         s.frame.seal()
@@ -900,7 +900,7 @@ test "the water of a skill reaches as far as its blow, and no further" {
             q.carry(0, at, 0.0)
             q.step(sim.DT)
             s.frame.clear()
-            q.draw(mut s.frame, s.ground, c)
+            q.draw(mut s.frame, s.ground, c, Veil.new(.None))
             far = sim.fmax(far, water_reach(s.frame, at))
         }
         let reach = sim.skill_move(0, skill).range
@@ -920,14 +920,14 @@ test "a charge leaves water along its whole way, within its reach on both sides,
         q.step(sim.DT)
     }
     s.frame.clear()
-    q.draw(mut s.frame, s.ground, c)
+    q.draw(mut s.frame, s.ground, c, Veil.new(.None))
     assert s.frame.fx.len() > 40
     let reach = sim.skill_move(0, 2).range
     for i in s.frame.fx { assert sim.fabs(i.row0[2] + 60.0) + sim.fabs(i.row2[3]) < reach + 0.05 }
     q.stop(2)
     for _ in 0..60u64 { q.step(sim.DT) }
     s.frame.clear()
-    q.draw(mut s.frame, s.ground, c)
+    q.draw(mut s.frame, s.ground, c, Veil.new(.None))
     assert s.frame.fx.is_empty()
 }
 

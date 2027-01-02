@@ -373,16 +373,21 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
     }
 }
 
-pub fn draw_minimap(mut fr: Frame, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32, yaw: f32) {
+pub fn draw_minimap(mut fr: Frame, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32, yaw: f32, v: Veil) {
     let s = 190.0 * k
     let x = sw - s - 24.0 * k
     let y = sh - s - 24.0 * k
     fr.panel(x - 4.0 * k, y - 4.0 * k, s + 8.0 * k, s + 8.0 * k, NIGHT, 0.85, 5.0 * k, 0.0, 0.0)
     fr.quads.push(Quad { rect: [x, y, s, s], uv: [0.0, 0.0, 1.0, 1.0], color: [1.6, 1.6, 1.6, 0.95], misc: [3.0, 0.0, 0.0, 0.0] })
+    // A breath of shade where the side has nobody to see. Its picture begins in the south.
+    if !(v.side is .None) { fr.quads.push(Quad { rect: [x, y, s, s], uv: [0.0, 1.0, 1.0, 0.0], color: [0.010, 0.013, 0.022, 0.20], misc: [5.0, 0.0, 0.0, 0.0] }) }
     let team = w.heroes[seat].team
     fr.map_ways(w, team, x, y, s, k)
-    for u in w.units {
-        if !w.on_map(team, u) { continue }
+    for i in 0..sim.MAX_UNITS {
+        let u = w.units[i]
+        let seen = v.mark(i)
+        if !u.alive || u.act is .Dead || seen <= 0.0 { continue }
+        let first = fr.quads.len()
         let r: f32 = match u.kind { .Citadel => 6.0, .Tower => 3.6, .Hero => 4.6, .Captain => 1.9, .Sleeper | .Serpent => 4.5, .Seal => 3.0, .Wall => 0.0, .Clay => 2.0, _ => 1.4 }
         let px = x + u.pos.x / sim.SIZEF * s
         let py = y + (1.0 - u.pos.y / sim.SIZEF) * s
@@ -397,6 +402,7 @@ pub fn draw_minimap(mut fr: Frame, w: sim.World, seat: u64, sw: f32, sh: f32, k:
             }
         } else if u.kind.fixed() { fr.panel(px - r * k, py - r * k, r * 2.0 * k, r * 2.0 * k, c, 1.0, 1.0 * k, 0.0, 0.3) }
         else { fr.dial(px, py, r * k, 1.0, 0.0, c, 0.95) }
+        fr.dim_quads(first, seen)
     }
 }
 

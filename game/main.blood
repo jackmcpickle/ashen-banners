@@ -190,6 +190,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
     let sh: f32 = 720.0
     let crowd = env_num("ASHEN_CROWD", if what == "crowd" { 60.0 } else { 0.0 }).to_u64()
     stage.time = 3.0
+    stage.veil = scene.Veil.new(.Some(side))
     if crowd > 0 {
         for level in 0..3u64 {
             let (verts, idx) = scene.dummy(scene.HERO_CUTS[level], false)
@@ -308,7 +309,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
             if what == "talents" { scene.draw_talents(mut stage.frame, stage.fonts, w, seat, scene.TalentView { at: env_num("ASHEN_TALENT", sim.TALENTS.to_f64()).to_u64() }, sw, sh, 1.0) } else {
                 stage.labels(w, seat, 1.0, sw, sh, 1.0)
                 scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0)
-                scene.draw_minimap(mut stage.frame, w, seat, sw, sh, 1.0, yaw)
+                scene.draw_minimap(mut stage.frame, w, seat, sw, sh, 1.0, yaw, stage.veil)
                 scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, 1.0)
                 if ask == 1 { scene.draw_gates(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
                 if what == "board" { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }

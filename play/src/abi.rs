@@ -44,7 +44,7 @@ pub struct Globals {
     pub sun: [[f32; 4]; 5], // direction, colour, sky, ground, fog
     pub right: [f32; 4],
     pub up: [f32; 4],
-    pub fwd: [f32; 4],
+    pub fwd: [f32; 4], // w: how much fog of war there is
     pub screen: [f32; 4],
     pub weather: [f32; 4],
     pub lamps: [[f32; 32]; 8],

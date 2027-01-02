@@ -137,6 +137,9 @@ priv fn Game.march(mut g: Game, seed: u64) needs { Host } {
     g.asks.clear()
     for at in 0..sim.HEROES { if g.who.at[at] is .Agent { g.sit(scene.seat_at(at, g.side)) } }
     g.stage.fx = scene.Effects.new()
+    // Whoever only looks on sees both sides.
+    g.stage.veil = scene.Veil.new(if g.watching() { .None } else { .Some(g.side) })
+    g.director.fogged = !g.watching()
     g.stage.notes.clear()
     upload_map(g.w, g.side)
     g.known = 0
@@ -316,7 +319,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             g.stage.labels(g.w, g.seat, alpha, sw, sh, k)
             if g.screen is .Play {
                 scene.draw_hud(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k)
-                scene.draw_minimap(mut g.stage.frame, g.w, g.seat, sw, sh, k, g.yaw)
+                scene.draw_minimap(mut g.stage.frame, g.w, g.seat, sw, sh, k, g.yaw, g.stage.veil)
                 scene.draw_notes(mut g.stage.frame, g.stage.fonts, g.stage.notes, sw, k)
                 if g.asking { scene.draw_gates(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k) }
                 if g.shop.open { scene.draw_shop(mut g.stage.frame, g.stage.fonts, g.w, g.seat, g.shop, sw, sh, k) }
@@ -583,5 +586,9 @@ priv fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } 
     stage.frame.seal()
     let g = scene.globals(stage.cam, stage.time, sw, sh, stage.focus, 1.0)
     g.lamps = stage.frame.lamps(stage.focus)
+    if stage.frame.fogged {
+        g.fwd[3] = 1.0
+        if stage.veil.picture() is .Some(px) { Host.texture(4, sim.FOG_SIZE.to_u32(), sim.FOG_SIZE.to_u32(), 1, px) }
+    }
     Host.present(g, stage.frame.insts, stage.frame.ranges, stage.frame.quads, stage.frame.bodies, stage.frame.bones)
 }

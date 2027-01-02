@@ -162,12 +162,15 @@ vertex Solid solid_v(uint id [[vertex_id]], uint n [[instance_id]], const device
 constant bool FOR_PERSON [[function_constant(0)]];
 constant bool FOR_PLACE [[function_constant(1)]];
 
-static inline float3 lit(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, WORLD) {
+// Bodies come and go as a whole, so the fog of war lies on everything else.
+static inline float3 fogged(Solid v, TEX veil, WORLD, float3 c) { return FOR_PLACE && v.misc.z < 0.5f ? veiled(c, veil_at(veil, v.world, AIR), AIR) : c; }
+
+static inline float3 lit(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, TEX veil, WORLD) {
     float3 n = normalize(v.normal);
-    return shade_surface(v.kind, v.color, n, v.local, v.world, v.misc, v.finish, 1.0f, FOR_PERSON, FOR_PLACE, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, cells, ways, AIR);
+    return fogged(v, veil, AIR, shade_surface(v.kind, v.color, n, v.local, v.world, v.misc, v.finish, 1.0f, FOR_PERSON, FOR_PLACE, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, cells, ways, AIR));
 }
 
-fragment float4 solid_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) { return float4(lit(v, a, b, cells, ways, AIR), 1.0f); }
+fragment float4 solid_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX veil [[texture(12)]]) { return float4(lit(v, a, b, cells, ways, veil, AIR), 1.0f); }
 
 // Fading by the samples of a pixel: a quarter of it at a time, and the screen door only settles what lies between two
 // quarters, so that its pattern is four times fainter.
@@ -179,13 +182,13 @@ static inline uint thinned(Solid v) {
 }
 
 // On its own because a shader that can discard costs the GPU its hidden surface removal.
-fragment Thin fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]]) {
+fragment Thin fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX veil [[texture(12)]]) {
     uint mask = thinned(v);
-    return { float4(lit(v, a, b, cells, ways, AIR), 1.0f), mask };
+    return { float4(lit(v, a, b, cells, ways, veil, AIR), 1.0f), mask };
 }
 
 
-static inline float3 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, TEX paint, TEX bumps, TEX open, WORLD) {
+static inline float3 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, TEX paint, TEX bumps, TEX open, TEX veil, WORLD) {
     constexpr sampler s(coord::normalized, filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
     float3 n = normalize(v.normal);
     float2 tilt = bumps.sample(s, v.uv).xy * 2.0f - 1.0f;
@@ -194,16 +197,16 @@ static inline float3 dressed(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS c
     float4 t = paint.sample(s, v.uv);
     // Snow lies on the leaves of a far crown and not between them.
     if (v.kind == 8) { v.finish.x *= 0.45f + 0.55f * t.w; }
-    return shade_surface(v.kind, mossy(v.color * (v.kind == 8 ? crown_color(t) : t.xyz), v.moss), bent, v.local, v.world, v.misc, v.finish, 0.0f, FOR_PERSON, FOR_PLACE, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, cells, ways, AIR);
+    return fogged(v, veil, AIR, shade_surface(v.kind, mossy(v.color * (v.kind == 8 ? crown_color(t) : t.xyz), v.moss), bent, v.local, v.world, v.misc, v.finish, 0.0f, FOR_PERSON, FOR_PLACE, meets_sun(v.kind, n, AIR) ? sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR) : 1.0f, cells, ways, AIR));
 }
 
-fragment float4 dressed_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
-                          TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) { return float4(dressed(v, a, b, cells, ways, paint, bumps, open, AIR), 1.0f); }
+fragment float4 dressed_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX veil [[texture(12)]],
+                          TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) { return float4(dressed(v, a, b, cells, ways, paint, bumps, open, veil, AIR), 1.0f); }
 
-fragment Thin dressed_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
+fragment Thin dressed_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX veil [[texture(12)]],
                                TEX paint [[texture(6)]], TEX bumps [[texture(7)]], TEX open [[texture(8)]]) {
     uint mask = thinned(v);
-    return { float4(dressed(v, a, b, cells, ways, paint, bumps, open, AIR), 1.0f), mask };
+    return { float4(dressed(v, a, b, cells, ways, paint, bumps, open, veil, AIR), 1.0f), mask };
 }
 
 // Cut-outs. In the shadow maps a hole is a hole; on screen the edge is spread over the samples of a pixel.
@@ -222,22 +225,22 @@ fragment void shadow_cut_f(Hole v [[stage_in]], TEX paint [[texture(6)]]) {
     if (paint.sample(s, v.uv).w < 0.5f) { discard_fragment(); }
 }
 
-static inline float4 cut(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, TEX paint, WORLD) {
+static inline float4 cut(Solid v, SHADOWS near_map, SHADOWS far_map, CELLS cells, CELLS ways, TEX paint, TEX veil, WORLD) {
     constexpr sampler s(coord::normalized, filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
     float4 t = paint.sample(s, v.uv);
     float a = saturate((t.w - 0.5f) / max(fwidth(t.w), 0.001f) + 0.5f);
     if (a < 0.1f) { discard_fragment(); }
     float3 n = normalize(v.normal);
-    return float4(shade_surface(v.kind, mossy(v.color * leaf_color(t), v.moss), n, v.local, v.world, v.misc, v.finish, 0.0f, false, true, sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR), cells, ways, AIR), a);
+    return float4(fogged(v, veil, AIR, shade_surface(v.kind, mossy(v.color * leaf_color(t), v.moss), n, v.local, v.world, v.misc, v.finish, 0.0f, false, true, sun_at(near_map, far_map, v.world, n, is_close(v.world, AIR), AIR), cells, ways, AIR)), a);
 }
-fragment float4 cut_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
-                      TEX paint [[texture(6)]]) { return cut(v, a, b, cells, ways, paint, AIR); }
+fragment float4 cut_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX veil [[texture(12)]],
+                      TEX paint [[texture(6)]]) { return cut(v, a, b, cells, ways, paint, veil, AIR); }
 // Its edges are spread over the samples by its alpha already, so its fading goes the same way.
-fragment float4 cut_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]],
+fragment float4 cut_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX veil [[texture(12)]],
                            TEX paint [[texture(6)]]) {
     float show = v.opacity + (0.5f - screen_door(v.clip.xy)) * 0.25f * saturate(4.0f * (1.0f - v.opacity));
     if (show <= 0.0f) { discard_fragment(); }
-    float4 c = cut(v, a, b, cells, ways, paint, AIR);
+    float4 c = cut(v, a, b, cells, ways, paint, veil, AIR);
     return float4(c.xyz, c.w * saturate(show));
 }
 
@@ -245,13 +248,14 @@ fragment float4 cut_fade_f(Solid v [[stage_in]], constant Globals &G [[buffer(2)
 // compare depths themselves. `size` starts with the width and height of the scene. BENEATH is the colour
 // under the water: metal_host.m defines it as the pixel itself, or a copy where a GPU can't read that.
 fragment float4 water_f(Solid v [[stage_in]], BENEATH, constant Globals &G [[buffer(2)]], TEX grain [[texture(5)]], CELLS cells [[texture(9)]], CELLS ways [[texture(10)]], constant float4 &size [[buffer(3)]],
-                        SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX heights [[texture(2)]], DEPTH d [[texture(3)]]) {
+                        SHADOWS a [[texture(0)]], SHADOWS b [[texture(1)]], TEX heights [[texture(2)]], DEPTH d [[texture(3)]], TEX veil [[texture(12)]]) {
     float2 uv = v.clip.xy / size.xy;
     float z = view_depth(d, uv, AIR);
     float4 under = BENEATH_AT(v.clip.xy);
     if (dot(v.world - G.eye.xyz, G.fwd.xyz) > z) { return under; }
     float s = sun_at(a, b, v.world, float3(0.0f, 1.0f, 0.0f), false, AIR);
-    return float4(shade_water(v.world, under.xyz, G.eye.xyz + view_ray(uv, AIR) * z, bed_depth(heights, v.world, AIR), s, cells, ways, AIR), 1.0f);
+    float fog = veil_at(veil, v.world, AIR);
+    return float4(veiled(shade_water(v.world, unveiled(under.xyz, fog, AIR), G.eye.xyz + view_ray(uv, AIR) * z, bed_depth(heights, v.world, AIR), s, cells, ways, AIR), fog, AIR), 1.0f);
 }
 
 vertex Fx fx_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vert *vs [[buffer(0)]],
@@ -293,9 +297,9 @@ vertex Flat quad_v(uint id [[vertex_id]], uint n [[instance_id]], const device Q
     return o;
 }
 
-fragment float4 quad_f(Flat v [[stage_in]], texture2d<float> font [[texture(0)]], texture2d<float> chart [[texture(1)]]) {
+fragment float4 quad_f(Flat v [[stage_in]], texture2d<float> font [[texture(0)]], texture2d<float> chart [[texture(1)]], texture2d<float> veil [[texture(2)]]) {
     constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
-    float4 t = v.misc.x > 2.5f ? chart.sample(s, v.uv) : font.sample(s, v.uv);
+    float4 t = v.misc.x > 4.5f ? veil.sample(s, v.uv) : v.misc.x > 2.5f ? chart.sample(s, v.uv) : font.sample(s, v.uv);
     float4 c = shade_quad(v.px, v.size, v.color, v.misc, t);
     float a = saturate(c.w);
     return float4(c.xyz * a, a);

@@ -164,6 +164,8 @@ pub struct Frame {
     /// Set while drawing a champion, so that the edge of light in shade.inc sets them apart from the
     /// crowd: 0 nobody, 1 jade, 2 cinder, 3 the player.
     rim: f32
+    /// Whether the picture has a fog of war: see `veiled` in shade.inc.
+    fogged: bool = false
 }
 
 pub fn Frame.new() -> Frame {
@@ -185,6 +187,7 @@ pub fn Frame.clear(mut f: Frame) {
     f.insts.clear()
     f.ranges.clear()
     f.quads.clear()
+    f.fogged = false
 }
 
 pub fn inst(m: Mat, col: V3, a: f32, misc: [f32; 4]) -> Inst {
