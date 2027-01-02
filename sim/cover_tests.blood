@@ -1,0 +1,23 @@
+namespace sim
+
+test "every side and side lane gets the same trees" {
+    let m = Map.new()
+    let n: u64 = 0
+    for c in 0..SIZE * SIZE {
+        if m.trees[c] == 0 { continue }
+        n += 1
+        assert m.tiles[c] is .Forest | .Dense
+        let other = cell_of(mirror(cell_center(c)))
+        // Round the hidden places the woods differ.
+        if m.tiles[other] is .Forest | .Dense { assert m.trees[other] > 0 }
+    }
+    assert n > 500
+}
+
+test "the bridge stands above the road, and the river below it" {
+    let m = Map.new()
+    assert m.level(MID) > 1.0
+    let wet = MID.add(from_angle(FORD_YAW + PI * 0.5).mul(7.0))
+    assert m.tile_at(wet) is .Water && m.level(wet) < -0.5
+    assert m.level(lane_points(0)[2]) == 0.0
+}

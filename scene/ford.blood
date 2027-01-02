@@ -87,9 +87,8 @@ pub const KIT: u64 = 73
 
 /// The bridge runs along x, `BRIDGE_L` to each side of the middle, and its road is `BRIDGE_W` to
 /// each side of the centre line.
-pub const BRIDGE_L: f32 = 10.6
+pub const BRIDGE_L: f32 = sim.DECK_LONG
 pub const BRIDGE_W: f32 = 3.15
-const CROWN: f32 = 1.02
 /// Where the water stands.
 pub const RIVER: f32 = -0.50
 
@@ -245,7 +244,7 @@ priv fn road(mut m: Mesh, close: bool) {
 // ---- The bridge
 
 /// Height of the road over the bridge's own frame, 0 at either end.
-pub fn bridge_rise(x: f32) -> f32 { if sim.fabs(x) >= BRIDGE_L { 0.0 } else { CROWN * (0.5 + 0.5 * std.f32.cos(x / BRIDGE_L * sim.PI)) } }
+pub fn bridge_rise(x: f32) -> f32 { sim.bridge_rise(x) }
 
 /// The underside of the three arches: where the stone starts, going up from the water.
 priv fn bridge_soffit(x: f32) -> f32 {

@@ -1,0 +1,73 @@
+/// What stands between two people: the trees of the woods, and how high the ground lies. The scenery is planted from
+/// the same numbers, so a tree that hides someone is a tree on the screen.
+namespace sim
+
+/// How wide a single tree blocks the view, and a clump deep in the woods, in tenths of a metre from the middle.
+pub const TREE_R: u8 = 7
+pub const CLUMP_R: u8 = 20
+/// Cells this deep in the woods, or deeper, hold clumps instead of single trees.
+pub const DEEP_WOODS: u8 = 5
+
+/// How far above the road the middle of the bridge rises, and how far below it wading feet stand.
+pub const BRIDGE_CROWN: f32 = 1.02
+pub const WADE: f32 = 0.86
+/// Half the deck of the bridge, along the road and across it.
+pub const DECK_LONG: f32 = 10.6
+pub const DECK_WIDE: f32 = 3.25
+
+/// How high the deck stands `x` metres along the road from its middle.
+pub fn bridge_rise(x: f32) -> f32 { if fabs(x) >= DECK_LONG { 0.0 } else { BRIDGE_CROWN * (0.5 + 0.5 * std.f32.cos(x / DECK_LONG * PI)) } }
+
+/// How high feet stand at `p`, in metres above the road. Small bumps of the ground are only drawn.
+pub fn Map.level(m: Map, p: V2) -> f32 {
+    let (along, across) = bridge_place(p.x, p.y)
+    if fabs(along) < DECK_LONG && fabs(across) < DECK_WIDE { return bridge_rise(along) }
+    match m.tile_at(p) { .Water => 0.0 - WADE, .Forest | .Dense => 0.8, .Cliff => 3.0, _ => 0.0 }
+}
+
+@overflow(wrap)
+priv fn scramble(x: u64, y: u64) -> u64 {
+    let h = (x * 0x9e3779b97f4a7c15) ^ (y * 0xc2b2ae3d27d4eb4f)
+    h = (h ^ (h >> 31)) * 0xbf58476d1ce4e5b9
+    h ^ (h >> 29)
+}
+
+/// How many cells each cell of the woods lies inside them: 0 outside, 1 along the edge, up to `DEEP_WOODS`.
+priv fn wood_depths(m: Map) -> Vec<u8> {
+    let d: Vec<u8> = []
+    for t in m.tiles { d.push(if t.wild() { DEEP_WOODS } else { 0 }) }
+    for ring in 1..DEEP_WOODS {
+        for y in 1..SIZE - 1 {
+            for x in 1..SIZE - 1 {
+                let c = cell(x, y)
+                if d[c] == DEEP_WOODS && (d[c - 1] == ring - 1 || d[c + 1] == ring - 1 || d[c - SIZE] == ring - 1 || d[c + SIZE] == ring - 1) { d[c] = ring }
+            }
+        }
+    }
+    move d
+}
+
+/// Plants the woods. All four quarters that answer to each other get the same trees, so no side and no side lane
+/// has better cover.
+fn plant_trees(m: Map) -> Vec<u8> {
+    let depth = wood_depths(m)
+    let out: Vec<u8> = Vec.with_capacity<u8>(SIZE * SIZE)
+    for c in 0..SIZE * SIZE {
+        if !(m.tiles[c] is .Forest | .Dense) {
+            out.push(0)
+            continue
+        }
+        let x = c % SIZE
+        let y = c / SIZE
+        // The one of the four answering cells that comes first stands for all.
+        let (fx, fy) = (SIZE - 1 - x, SIZE - 1 - y)
+        let (a, b) = if x + y < SIZE { (x, y) } else { (fx, fy) }
+        let (lo, hi) = if a < b { (a, b) } else { (b, a) }
+        // Stands of trees and lighter places between them, eight metres across.
+        let stand = scramble(lo / 8 + 91, hi / 8 + 17) % 1000
+        let roll = scramble(lo, hi) % 1000
+        let d = depth[c]
+        out.push(if d >= DEEP_WOODS { if roll < 30 { CLUMP_R } else { 0 } } else if roll < (if d == 1 { 30 } else { 45 + stand * 45 / 1000 }) { TREE_R } else { 0 })
+    }
+    move out
+}

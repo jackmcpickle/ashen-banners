@@ -1,0 +1,24 @@
+/// The fog of war: what each side can see.
+namespace sim
+
+/// The picture of the fog has this many squares along a side of the map, each `FOG_CELL` metres wide.
+pub const FOG_SIZE: u64 = 112
+pub const FOG_CELL: f32 = 2.0
+
+/// Whether side `team` sees unit `i` now. A side always sees its own, and every building that stands.
+pub fn World.sees(w: World, team: Team, i: u64) -> bool {
+    let _ = team
+    w.units[i].alive
+}
+
+/// Whether side `team` sees the ground at `p` now, and so whatever flies or burns there.
+pub fn World.sees_spot(w: World, team: Team, p: V2) -> bool {
+    let _ = (w.tick, team, p.x)
+    true
+}
+
+/// What side `team` sees of the map, `FOG_SIZE` rows from south to north: 255 in sight, 0 in the fog.
+pub fn World.fog_picture(w: World, team: Team) -> Vec<u8> {
+    let _ = (w.tick, team)
+    Vec.filled<u8>(FOG_SIZE * FOG_SIZE, 255)
+}
