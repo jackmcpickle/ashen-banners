@@ -210,7 +210,7 @@ pub fn han_draw(now: Doing) -> (f32, bool) {
 /// Her bow, and her mantle.
 fn han_bow(now: Doing, mut bones: [Mat; 60]) {
     let (draw, arrow) = han_draw(now)
-    han_strung(mut bones, han_build(), draw, arrow)
+    han_strung(mut bones, hero_build(4), draw, arrow)
 }
 /// The same for hands of another size, with the string wherever the caller has it.
 pub fn han_strung(mut bones: [Mat; 60], build: Build, draw: f32, arrow: bool) {

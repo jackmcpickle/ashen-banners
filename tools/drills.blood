@@ -2,16 +2,6 @@
 /// own art sheet and comes back, stepping one foot at a time, with the same springs as in a match.
 namespace tools.warden
 
-/// Ratio between the battle model's hands and the close camera's, per champion.
-pub fn hand_scale(id: u64) -> f32 { [0.78f32, 0.72, 0.68, 0.70, 0.72, 0.75][id] }
-
-/// The rig that fits the close camera's hands.
-pub fn drill_build(id: u64) -> scene.Build {
-    let b = scene.hero_build(id)
-    if id == 0 { return scene.Build { hand: SCALE * hand_scale(0) / 1.42 } }
-    scene.Build { hand: b.hand * hand_scale(id), ..b }
-}
-
 const LOOP: f32 = 6.0
 /// When they leave the resting stance, arrive in the other, leave that and are back.
 const LEAVE: f32 = 1.10
@@ -246,7 +236,7 @@ pub fn Show.new(id: u64) -> Show {
 pub fn Show.frame(mut d: Show, i: u64) -> [scene.Mat; 60] {
     let id = d.id
     let t = i.to_f32() * sim.DT
-    let build = drill_build(id)
+    let build = scene.hero_build(id)
     let bones = drilled(id, t).solve_grip(build, if id == 1 { 0.12 } else { 1.0 })
     if id == 3 { scene.shen_hands(scene.Doing {}, mut bones) }
     if id == 4 {
@@ -284,7 +274,7 @@ pub fn show_poses(id: u64) -> Vec<Vec<scene.Mat>> {
 /// Whether champion `id` keeps hold of the weapon and off the paving all through the loop, and the loop closes.
 priv fn holds(id: u64) -> bool {
     let d = Show.new(id)
-    let build = drill_build(id)
+    let build = scene.hero_build(id)
     let first = d.frame(0)
     for i in 1..FRAMES + 1 {
         let b = d.frame(i % FRAMES)

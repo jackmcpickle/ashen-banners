@@ -3,12 +3,12 @@ namespace tools.sculpt
 /// Work in the wrist frame before thinning, so the texture baker sees the
 /// shorter joints too. Leave the hidden forearm inside its bracer untouched.
 fn portrait_hand(mut m: Raw, id: u64, left: bool) {
-    let at = scene.hero_build(id).place(if left { scene.B_ARM_L + 3 } else { scene.B_ARM_R + 3 })
+    let at = scene.base_build(id).place(if left { scene.B_ARM_L + 3 } else { scene.B_ARM_R + 3 })
     let back = at.back()
-    let scale = tools.warden.hand_scale(id)
+    let scale = scene.hand_scale(id)
     let width = scale * 1.08
     // The fist is solid where a shaft would pass. In an empty hand that has to look like the dark inside it.
-    let life = scene.hero_build(id).hand * 1.42
+    let life = scene.base_build(id).hand * 1.42
     // The left hands made on their own are open ones, and have a palm there.
     for i in 0..(if left { 0 } else { m.spot.len() }) {
         let q = back.point(m.spot[i].p).mul(1.0 / life)
@@ -31,7 +31,7 @@ fn portrait_hand(mut m: Raw, id: u64, left: bool) {
     m.fine = 3.2
 }
 
-/// What each has on the head instead of the match's version of a part.
+/// Replace the draft head with the Blender face and its matching features.
 priv fn portrait_head(id: u64, k: u64, b: Bust) -> Option<Raw> {
     if k == 0 { return .Some(b.k.on_head(b.face(false))) }
     let eyes: [u64; 3] = match id { 0 => [1, 34, 35], 1 => [1, 30, 31], 2 => [1, 31, 32], 3 => [1, 37, 38], 4 => [1, 34, 35], _ => [1, 44, 45] }
@@ -50,7 +50,7 @@ priv fn portrait_head(id: u64, k: u64, b: Bust) -> Option<Raw> {
         _ => { return .None }
     })
 }
-/// Parts of the match's that the close camera does without: solid brows, teeth behind shut lips, and what the portraits don't have.
+/// Omit draft features and clothing covered by the new wardrobe.
 priv fn unseen(id: u64, k: u64) -> bool {
     match id {
         0 => k == 2 || k == 3
@@ -61,7 +61,7 @@ priv fn unseen(id: u64, k: u64) -> bool {
     }
 }
 
-/// Luo Qing's blades, whose edge the match's grid is too coarse for.
+/// Luo Qing's blades, whose edge the draft grid is too coarse for.
 priv fn portrait_blade() -> Raw {
     let m = luo_blade(true)
     m.pair()
@@ -91,22 +91,27 @@ priv fn portrait_part(id: u64, k: u64, b: Bust) -> Raw {
     if k == hand || (id == 3 && k == hand + 1) { portrait_hand(mut m, id, k != hand) }
     if id == 1 && (k == 26 || k == 27) {
         // Her swords are bound directly to the hands, including the mirrored one.
-        let offset = luo_place(scene.B_ARM_R + 3).dir(GRIP.mul(LUO_HAND * (tools.warden.hand_scale(id) - 1.0)))
+        let offset = luo_place(scene.B_ARM_R + 3).dir(GRIP.mul(LUO_HAND * (scene.hand_scale(id) - 1.0)))
         m.place(scene.Mat.at(offset))
     }
     move m
 }
 
-/// The parts that the close camera sees.
+/// The parts shared by the match and close camera.
 priv fn portrait_parts(id: u64) -> Vec<u64> {
     let count = [WEI_PARTS + 3, LUO_PARTS + 2, BAO_PARTS + 2, SHEN_PARTS + 2, HAN_PARTS, 56][id]
     [k for k in 0..count if !unseen(id, k)]
 }
 
-fn portrait_bake(id: u64, path: str) needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+fn champion_pieces(id: u64) -> Vec<Piece> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let b = bust(id)?
     let which = portrait_parts(id)
-    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(portrait_part(id, k, b), 1.0) })
+    std.tasks.par_map_dynamic(which, 1, { k => begin(portrait_part(id, k, b), 1.0) })
+}
+
+
+fn portrait_bake(id: u64, path: str) needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let pieces = champion_pieces(id)?
     let eyes = [scene.WEI_EYES, scene.LUO_EYES, scene.BAO_EYES, scene.SHEN_EYES, scene.HAN_EYES, scene.GU_EYES][id]
     let name = ["wei", "luo", "bao", "shen", "han", "gu"][id]
     // What the drill shows, and the eyes turned and shut.

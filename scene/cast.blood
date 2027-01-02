@@ -11,7 +11,17 @@ pub const HERO_UNTIL: [f32; 4] = [0.30, 0.10, 0.0, 0.0]
 // What a new champion adds: a line in each of these, and in `model_file` above.
 
 /// Their proportions.
-pub fn hero_build(id: u64) -> Build { match id { 1 => luo_build(), 2 => BAO, 3 => SHEN, 4 => han_build(), _ => Build {} } }
+pub fn base_build(id: u64) -> Build { match id { 1 => luo_build(), 2 => BAO, 3 => SHEN, 4 => han_build(), _ => Build {} } }
+/// Wei's fist starts smaller than the standard 1.42 before the final wrist adjustment.
+pub const WEI_FIST: f32 = 1.13
+pub fn hand_scale(id: u64) -> f32 { [0.78f32, 0.72, 0.68, 0.70, 0.72, 0.75][id] }
+
+/// Solve the arms to the same grips used to sculpt the hands.
+pub fn hero_build(id: u64) -> Build {
+    let b = base_build(id)
+    let hand = if id == 0 { WEI_FIST / 1.42 } else { b.hand }
+    Build { hand: hand * hand_scale(id), ..b }
+}
 /// Where their eyes are, if they can move.
 priv fn hero_eyes(id: u64) -> Option<Eyes> { match id { 0 => .Some(WEI_EYES), 1 => .Some(LUO_EYES), 2 => .Some(BAO_EYES), 3 => .Some(SHEN_EYES), 4 => .Some(HAN_EYES), 5 => .Some(GU_EYES), _ => .None } }
 /// What hangs from them.

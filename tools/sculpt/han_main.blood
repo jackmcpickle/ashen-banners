@@ -75,11 +75,11 @@ fn han_draft(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
 fn han_settled(s: scene.Stance, draw: f32, wind: scene.V3) -> Vec<scene.Mat> {
     let swing = scene.Swing.new()
     let strands = scene.han_strands()
-    let now = s.solve_as(scene.han_build())
+    let now = s.solve_as(scene.hero_build(4))
     for _ in 0..240u64 {
-        now = s.solve_as(scene.han_build())
+        now = s.solve_as(scene.hero_build(4))
         scene.HAN_BOW.string(mut now, scene.han_build(), draw, draw > 0.5)
-        swing.step(strands, mut now, scene.han_build(), wind, 0.0, 1.0 / 60.0)
+        swing.step(strands, mut now, scene.hero_build(4), wind, 0.0, 1.0 / 60.0)
     }
     [m for m in now]
 }
@@ -96,11 +96,12 @@ fn han_poses() -> Vec<Vec<scene.Mat>> {
     move out
 }
 
-fn han_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    let which: Vec<u64> = [k for k in 0..HAN_PARTS]
-    let pieces = std.tasks.par_map_dynamic(which, 1, { k => begin(han_raw(k), 1.0) })
+fn han_bake(path: str, texels: u64, quick: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let pieces = champion_pieces(4)?
+    // Keep the smallest folds around the eyes above the precision of the packed positions.
+    pieces[0].full.care = 2.5
     let poses = if quick { eye_poses(scene.HAN_EYES) } else { han_poses() }
-    let a = dress("han", pieces, poses, Plan { counts: [45000, 12000, 4500, 0], tell: quick }, texels)?
+    let a = dress("han", pieces, poses, Plan { counts: [44000, 12000, 5200, 0], fine_normals: true, lining_depth: 0.007, tell: quick }, texels)?
     let bytes = pack(a)
     std.sys.Stdio.write_out("${bytes.len()} bytes\n")?
     std.sys.Fs.write(path, bytes)?

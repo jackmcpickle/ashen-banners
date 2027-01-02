@@ -3,7 +3,6 @@
 namespace tools.warden
 
 pub const FRAMES: u64 = 360
-pub const SCALE: f32 = 1.13
 const HOLD: sim.V2 = sim.V2 { x: 0.17, y: -0.34 }
 
 priv fn stance(t: f32) -> scene.Stance {
@@ -44,7 +43,7 @@ pub fn Drill.new() -> Drill {
 
 pub fn Drill.frame(mut d: Drill, i: u64) -> [scene.Mat; 60] {
     let t = i.to_f32() * sim.DT
-    let build = drill_build(0)
+    let build = scene.hero_build(0)
     let bones = stance(t).solve_grip(build, 1.0)
     let breeze = std.f32.sin(t * sim.TAU / 6.0)
     let wind = scene.v3(-0.95 - 0.65 * breeze, 0.0, 0.48 + 0.22 * breeze)
@@ -79,7 +78,7 @@ test "both palms stay on the shaft and the tassel stays on the socket" {
             let hand = arm + 3
             let side: f32 = if arm == scene.B_ARM_R { 1.0 } else { -1.0 }
             let at = if arm == scene.B_ARM_R { HOLD.x } else { HOLD.y }
-            let palm = scene.first_place(hand).point(scene.v3(0.0, -0.094, -0.014 * side).mul(SCALE * hand_scale(0)))
+            let palm = scene.first_place(hand).point(scene.v3(0.0, -0.094, -0.014 * side).mul(scene.WEI_FIST * scene.hand_scale(0)))
             let miss = b[hand].point(palm).sub(tool.point(scene.v3(at, 0.0, 0.0)))
             assert miss.length() < 0.001
         }

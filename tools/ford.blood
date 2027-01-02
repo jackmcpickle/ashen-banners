@@ -51,12 +51,12 @@ priv fn animation(mut out: Vec<u8>, id: u64) {
 /// foot of his staff, for Han an arrow's nock and its point, and for Gu his open palm and the foot of the scythe.
 priv fn anchors(id: u64) -> [(u64, scene.V3); 4] {
     let tool = scene.first_place(scene.B_WEAPON)
-    let hand = scene.hero_build(id)
+    let hand = scene.base_build(id)
     match id {
         0 => [(scene.B_WEAPON, tool.point(scene.v3(1.120, -0.230, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(0.700, 0.0, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(1.120, -0.230, 0.0))), (scene.B_WEAPON, tool.point(scene.v3(0.700, 0.0, 0.0)))]
         1 => {
             // The grip is where the close camera's smaller hand has it: see portrait_part.
-            let grip = scene.v3(0.0, -0.094, -0.014).mul(1.16 * tools.warden.hand_scale(1))
+            let grip = scene.v3(0.0, -0.094, -0.014).mul(1.16 * scene.hand_scale(1))
             let (r, l) = (hand.place(scene.B_ARM_R + 3), hand.place(scene.B_ARM_L + 3))
             // Her blades: from the guard to the point.
             let (guard, point) = (grip.add(scene.v3(0.12, 0.0, 0.0)), grip.add(scene.v3(0.885, 0.120, 0.0)))
