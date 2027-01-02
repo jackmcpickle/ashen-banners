@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.22.0](https://github.com/jackmcpickle/ashen-banners/compare/039c0a911f003de790081b52594f91a1bced22a2..v0.22.0) - 2027-01-02
+#### Features
+- single player has a table, with any road for you, a champion for everyone and a seat for your own agent (#50) - ([9a7e357](https://github.com/jackmcpickle/ashen-banners/commit/9a7e35797c644511e3c2ed4446347d07a0965b51)) - Jack McNicol, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6
+#### Bug Fixes
+- a phone's keyboard comes up for the fields on the screen (#48) - ([039c0a9](https://github.com/jackmcpickle/ashen-banners/commit/039c0a911f003de790081b52594f91a1bced22a2)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.21.3](https://github.com/jackmcpickle/ashen-banners/compare/9f760384f6e1b7b7321b5f0cb94574cfe8f906c8..v0.21.3) - 2027-01-02
 #### Bug Fixes
 - the website opens again for players whose name or session it kept (#47) - ([9f76038](https://github.com/jackmcpickle/ashen-banners/commit/9f760384f6e1b7b7321b5f0cb94574cfe8f906c8)) - Jack McNicol, Claude Opus 5.6
