@@ -12,7 +12,7 @@ test "T asks where to, a number or a second T answers, and the answer raises no 
         i.pressed = key | KEY_Q
         let portal = ask_portal(mut i, mut asking, true)
         assert portal == to && !asking
-        let o = orders_from(i, 0.0, false, portal)
+        let o = pad_from(i, 0.0, false, portal).orders()
         assert o.portal == to && o.learn == 0 && o.skill == 1
     }
 }
@@ -30,12 +30,12 @@ test "Escape closes the question and nothing else, and it can't be asked while n
     // Left alone, the numbers raise skills as ever.
     i.pressed = KEY_1
     assert ask_portal(mut i, mut asking, true) == 0
-    assert orders_from(i, 0.0, false, 0).learn == 1
+    assert pad_from(i, 0.0, false, 0).orders().learn == 1
 }
 
 test "C calls and V buys back" {
-    assert orders_from(Input { pressed: KEY_C }, 0.0, false, 0).call && !orders_from(Input { down: KEY_C }, 0.0, false, 0).call
-    assert orders_from(Input { pressed: KEY_V }, 0.0, true, 0).buyback
+    assert pad_from(Input { pressed: KEY_C }, 0.0, false, 0).orders().call && !pad_from(Input { down: KEY_C }, 0.0, false, 0).orders().call
+    assert pad_from(Input { pressed: KEY_V }, 0.0, true, 0).orders().buyback
 }
 
 priv fn key_named(c: str) -> u64 {
@@ -60,15 +60,15 @@ test "each skill is cast by the key drawn on it, and 1 to 4 raise them in the or
     for at in 0..sim.SKILLS {
         let n = scene.SKILL_ORDER[at]
         assert scene.SKILL_KEYS[n] == ["Q", "E", "R", "F"][at]
-        assert orders_from(Input { pressed: key_named(scene.SKILL_KEYS[n]) }, 0.0, false, 0).skill.to_u64() == n + 1
-        assert orders_from(Input { pressed: KEY_1 << at.to_u32() }, 0.0, false, 0).learn.to_u64() == n + 1
+        assert pad_from(Input { pressed: key_named(scene.SKILL_KEYS[n]) }, 0.0, false, 0).orders().skill.to_u64() == n + 1
+        assert pad_from(Input { pressed: KEY_1 << at.to_u32() }, 0.0, false, 0).orders().learn.to_u64() == n + 1
     }
 }
 
 test "X uses the item, and F and C no longer do anything besides" {
-    let o = orders_from(Input { pressed: KEY_X }, 0.0, false, 0)
+    let o = pad_from(Input { pressed: KEY_X }, 0.0, false, 0).orders()
     assert o.use_item && o.skill == 0 && !o.call
-    let fury = orders_from(Input { pressed: KEY_F }, 0.0, false, 0)
+    let fury = pad_from(Input { pressed: KEY_F }, 0.0, false, 0).orders()
     assert fury.skill == 3 && !fury.use_item
-    assert orders_from(Input { pressed: KEY_C }, 0.0, false, 0).skill == 0
+    assert pad_from(Input { pressed: KEY_C }, 0.0, false, 0).orders().skill == 0
 }

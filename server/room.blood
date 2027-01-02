@@ -74,6 +74,18 @@ pub fn mail(desk: u64) -> f64 {
     n
 }
 
+/// What a match that has just ended came to, as JSON, to be fetched like the mail. Nothing if there is none, or it
+/// doesn't count.
+@export("room_result")
+pub fn result(desk: u64) -> f64 {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0.0 }
+    d.next = if d.room.result.is_empty() { [] } else { std.bytes.of_str(std.json.encode<Vec<net.Result>>(d.room.result)) }
+    d.room.result.clear()
+    let n = d.next.len().to_f64()
+    std.hot.box_put<Desk>(desk, move d)
+    n
+}
+
 /// How things stand, as JSON, to be fetched like the mail.
 @export("room_shown")
 pub fn shown(desk: u64) -> f64 {

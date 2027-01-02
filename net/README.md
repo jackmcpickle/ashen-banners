@@ -10,6 +10,7 @@ and orders has to travel: about 1.4 kB a second to each player and 0.6 kB back.
 | `match.blood` | the match that decides, and who may hold which controller |
 | `guest.blood` | a player's copy of it |
 | `wire.blood` | the bytes of a controller and of a step |
+| `room.blood` | a room: the table, the match, and the letters to everyone |
 | `line.blood`, `rig.blood` | lines as bad as you like, and a whole match over them, for tests |
 
 Nothing here opens a socket or reads a clock: whoever does that carries the bytes.

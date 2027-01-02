@@ -5,9 +5,11 @@ namespace play
 extern service Browser {
     /// Remembers the player's name for the next visit.
     fn keep(name: [u8]) = "ab_keep"
+    /// And what proves who they are to the server, or nothing once they have signed out.
+    fn keep_session(session: [u8]) = "ab_keep_session"
 }
 
-struct Page { game: game.Game, desk: sound.Desk, name: str }
+struct Page { game: game.Game, desk: sound.Desk, name: str, session: str, mail: Vec<u8> = [] }
 
 /// The next four bytes as a number, smallest first.
 priv fn word(b: [u8], mut at: u64) -> u64 {
@@ -35,7 +37,11 @@ pub fn open(files: [u8], seed: u32, watch: bool) -> u64 {
             let g = game.Game.load(0, .Jade, seed.to_u64(), "matches.txt", "name.txt")?
             if watch { g.watch(seed.to_u64())? } else { g.open_title(false)? }
             let name = g.name.clone()
-            std.hot.box_new<Page>(Page { game: move g, desk: sound.Desk.new(sound.Bank.new(), 11), name: move name })
+            // The page carries what is said to the server and back.
+            g.online.on = true
+            g.online.session = std.sys.Fs.read_text("session.txt") ?? ""
+            let session = g.online.session.clone()
+            std.hot.box_new<Page>(Page { game: move g, desk: sound.Desk.new(sound.Bank.new(), 11), name: move name, session: move session })
         } catch {
             std.sys.IoError { .. } => 0
             std.Malformed { .. } => 0
@@ -59,8 +65,55 @@ pub fn frame(page: u64, seed: u32) -> bool {
             p.name = p.game.name.clone()
             provide { Browser } { Browser.keep(std.bytes.of_str(p.name)) }
         }
+        if p.game.online.session != p.session {
+            p.session = p.game.online.session.clone()
+            provide { Browser } { Browser.keep_session(std.bytes.of_str(p.session)) }
+        }
         drawn >= 0
     }
+}
+
+/// Packs what is to be sent to the server, and returns how many bytes `play_fetch` has to fetch. Each has its kind in
+/// one byte, its length in four, and then what it is: 0 a call, as its number, its method and path, the session and the
+/// body on lines of their own, 1 a room to join, 2 text and 3 bytes for it, and 4 to leave it.
+@export("play_mail")
+pub fn mail(page: u64) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let b = std.bytes.Bytes.new()
+    for m in p.game.online.posts {
+        let (kind, what): (u8, Vec<u8>) = match m {
+            .Call { n, what, session, body } => (0, std.bytes.of_str("$n\n$what\n$session\n$body"))
+            .Join { room } => (1, std.bytes.of_str(room))
+            .Say(text) => (2, std.bytes.of_str(text))
+            .Hold(bytes) => (3, bytes.clone())
+            .Hang => (4, [])
+        }
+        b.push_byte(kind)
+        b.push_u32_le(what.len().to_u32())
+        b.push_bytes(what)
+    }
+    p.game.online.posts.clear()
+    p.mail = std.bytes.Bytes.into_vec(move b)
+    p.mail.len().to_u32()
+}
+
+@export("play_fetch")
+pub fn fetch(page: u64, mut out: [u8]) {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return }
+    defer { std.hot.box_put<Page>(page, move p) }
+    for k in 0..std.num.min(out.len(), p.mail.len()) { out[k] = p.mail[k] }
+    p.mail.clear()
+}
+
+/// Brings what the server has said: 0 the answer to call `n`, with `status`, 1 that a room is joined, 2 text and 3 bytes
+/// from it, and 4 that the connection is over, and why.
+@export("play_heard")
+pub fn heard(page: u64, kind: u32, n: u32, status: u32, what: [u8]) {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let text = std.text.from_utf8_slice(what) ?? ""
+    p.game.heard(match kind { 0 => .Answer { n, status: status.to_u64(), body: text }, 1 => .Joined, 2 => .Told(text), 3 => .Steps(what.to_vec()), _ => .Hung(text) })
 }
 
 /// Fills `lr` with the next sound, left and right by turns, a whole number of `sound.BLOCK`s long.

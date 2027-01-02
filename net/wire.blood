@@ -92,8 +92,10 @@ pub fn read_beat(mut r: std.bytes.Reader, was: Beat) -> Beat fails { Garbled } {
         let (x, y, aim) = (r.u32_le() ?? fail Garbled {}, r.u32_le() ?? fail Garbled {}, r.u32_le() ?? fail Garbled {})
         let v: [u8; 5] = [0, 0, 0, 0, 0]
         if f & 128 != 0 { for n in 0..5u64 { v[n] = r.u8() ?? fail Garbled {} } }
+        let (walk, aim) = (sim.v2(std.f32.from_bits(x), std.f32.from_bits(y)), std.f32.from_bits(aim))
+        if !std.f32.is_finite(walk.x) || !std.f32.is_finite(walk.y) || walk.len2() > 1.1 || !std.f32.is_finite(aim) || sim.fabs(aim) > 200.0 { fail Garbled {} }
         now.orders[s] = sim.Orders {
-            walk: sim.v2(std.f32.from_bits(x), std.f32.from_bits(y)), aim: std.f32.from_bits(aim), guard: f & GUARD != 0, light: f & LIGHT != 0, heavy: f & HEAVY != 0, dash: f & DASH != 0,
+            walk, aim, guard: f & GUARD != 0, light: f & LIGHT != 0, heavy: f & HEAVY != 0, dash: f & DASH != 0,
             use_item: f & ITEM != 0, call: f & CALL != 0, buyback: f & BUYBACK != 0, skill: v[0], buy: v[1], sell: v[2], learn: v[3], portal: v[4],
         }
     }

@@ -1,5 +1,7 @@
-//! Who has an account. Someone proves that an email address is theirs with a code that is sent to it, and gets a
-//! session for it. Addresses aren't kept, only what they come to with a key that never leaves this object.
+//! Who has an account, and how they have done. Someone proves that an email address is theirs with a code that is sent to
+//! it, and gets a session for it. One row of `people` has all there is of a player: the address, which nobody else is
+//! ever shown, the username, and what their matches came to. Codes and sessions are only kept as what they come to with a
+//! key that never leaves this object.
 use crate::say::{hash, refused, same};
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
@@ -41,10 +43,72 @@ pub struct Proof {
     pub place: String,
 }
 
-/// What a session stands for.
-#[derive(Serialize, Deserialize)]
+/// What a session stands for. The name is empty until one is chosen.
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Player {
     pub id: f64,
+    pub name: String,
+}
+
+/// A question about a name, or the wish for it, with the session of whoever asks.
+#[derive(Serialize, Deserialize)]
+pub struct Naming {
+    pub name: String,
+    #[serde(default)]
+    pub session: String,
+}
+
+/// How a match went for one person, as `net.Result`.
+#[derive(Serialize, Deserialize)]
+pub struct Deeds {
+    pub player: f64,
+    pub won: bool,
+    pub kills: f64,
+    pub deaths: f64,
+    pub assists: f64,
+}
+
+/// What a room tells when a match is over. `id` tells it from all others, so that none counts twice.
+#[derive(Serialize, Deserialize)]
+pub struct Outcome {
+    pub id: String,
+    pub people: Vec<Deeds>,
+}
+
+/// A line of the leaderboard.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Leader {
+    pub rank: f64,
+    pub name: String,
+    pub played: f64,
+    pub won: f64,
+    pub kills: f64,
+    pub deaths: f64,
+    pub assists: f64,
+}
+
+/// Lines of the leaderboard that are shown.
+const LEADERS: u32 = 10;
+/// Names looked up by one player in an hour. Typing one asks a few times.
+const LOOKS: f64 = 600.0;
+
+/// A username as it's shown, and as it's compared: what differs only in capitals, spaces or signs is the same name.
+/// Or why it can't be one.
+pub fn username(s: &str) -> std::result::Result<(String, String), &'static str> {
+    let shown = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !shown.bytes().all(|b| b.is_ascii_alphanumeric() || b" -_'".contains(&b)) {
+        return Err("only letters, numbers, spaces and - _ ' can be in a name");
+    }
+    let key: String = shown.bytes().filter(u8::is_ascii_alphanumeric).map(|b| b.to_ascii_lowercase() as char).collect();
+    if shown.len() > 16 || key.len() < 3 {
+        return Err("a name has 3 to 16 letters");
+    }
+    // Nobody is to be taken for the game, a bot or an agent.
+    let plain = key.trim_end_matches(|c: char| c.is_ascii_digit());
+    if ["bot", "agent", "player", "human", "admin", "server", "moderator", "nobody", "anyone", "you"].contains(&plain) {
+        return Err("that name is kept back");
+    }
+    Ok((shown, key))
 }
 
 #[durable_object]
@@ -154,14 +218,14 @@ impl Ledger {
             "INSERT OR REPLACE INTO codes (who, code, sent, wrong, hour, times) VALUES (?, ?, ?, 0, ?, ?)",
             vec![who.clone().into(), self.seal(&format!("{who} {code}"))?.into(), t.into(), hour.into(), (times + 1.0).into()],
         )?;
-        let from = EmailAddress::new("Ashen Banners", &self.env.var("MAIL_FROM")?.to_string());
+        let from = EmailAddress::new("Temple of the Last Bell", &self.env.var("MAIL_FROM")?.to_string());
         let text = format!(
-            "{code} is your code for Ashen Banners.\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.\n"
+            "{code} is your code for Temple of the Last Bell.\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.\n"
         );
         let html = format!(
-            "<p>Your code for Ashen Banners:</p><p style=\"font-size:28px;letter-spacing:4px\"><b>{code}</b></p><p>It works for 10 minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.</p>"
+            "<p>Your code for Temple of the Last Bell:</p><p style=\"font-size:28px;letter-spacing:4px\"><b>{code}</b></p><p>It works for 10 minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.</p>"
         );
-        let mail = SendEmailBuilder::builder_with_email_address_and_str(&from, &email, &format!("{code} is your code for Ashen Banners")).text(&text).html(&html).build();
+        let mail = SendEmailBuilder::builder_with_email_address_and_str(&from, &email, &format!("{code} is your code for Temple of the Last Bell")).text(&text).html(&html).build();
         if let Err(e) = self.env.send_email("EMAIL")?.send_with_builder(&mail).await {
             // Without the address, which is in nobody's logs.
             console_error!("a code couldn't be sent: {}", String::from(js_sys::Object::from(e).to_string()).replace(&email, "..."));
@@ -190,8 +254,10 @@ impl Ledger {
         }
         // It's good once. What was counted for the address stays.
         self.run("UPDATE codes SET code = '' WHERE who = ?", vec![who.clone().into()])?;
-        self.run("INSERT OR IGNORE INTO players (who, since) VALUES (?, ?)", vec![who.clone().into(), t.into()])?;
-        let id: Number = self.run("SELECT id AS v FROM players WHERE who = ?", vec![who.into()])?.one()?;
+        // Those who came before addresses were kept are known by what theirs comes to.
+        self.run("UPDATE people SET email = ? WHERE who = ? AND email IS NULL", vec![email.clone().into(), who.clone().into()])?;
+        self.run("INSERT OR IGNORE INTO people (who, email, since) VALUES (?, ?, ?)", vec![who.into(), email.clone().into(), t.into()])?;
+        let id: Number = self.run("SELECT id AS v FROM people WHERE email = ?", vec![email.into()])?.one()?;
         let session = random_hex()?;
         self.run("DELETE FROM sessions WHERE used < ?", vec![(t - SESSION).into()])?;
         self.run("INSERT INTO sessions (name, player, used) VALUES (?, ?, ?)", vec![self.seal(&session)?.into(), id.v.into(), t.into()])?;
@@ -204,10 +270,76 @@ impl Ledger {
         }
         let t = now();
         let name = self.seal(session)?;
-        let rows: Vec<Number> = self.run("SELECT player AS v FROM sessions WHERE name = ? AND used >= ?", vec![name.clone().into(), (t - SESSION).into()])?.to_array()?;
-        let Some(row) = rows.first() else { return Ok(None) };
+        let rows: Vec<Player> = self
+            .run(
+                "SELECT people.id AS id, COALESCE(people.name, '') AS name FROM sessions JOIN people ON people.id = sessions.player WHERE sessions.name = ? AND sessions.used >= ?",
+                vec![name.clone().into(), (t - SESSION).into()],
+            )?
+            .to_array()?;
+        let Some(player) = rows.first() else { return Ok(None) };
         self.run("UPDATE sessions SET used = ? WHERE name = ? AND used < ?", vec![t.into(), name.into(), (t - HOUR).into()])?;
-        Ok(Some(Player { id: row.v }))
+        Ok(Some(player.clone()))
+    }
+
+    /// Whether another player has the name that compares as `key`.
+    fn taken(&self, key: &str, by_other_than: f64) -> Result<bool> {
+        let n: Number = self.run("SELECT COUNT(*) AS v FROM people WHERE name_key = ? AND id <> ?", vec![key.into(), by_other_than.into()])?.one()?;
+        Ok(n.v > 0.0)
+    }
+
+    /// Tells whether a name is free, before anyone settles on it.
+    fn look_up(&self, ask: &Naming) -> Result<Response> {
+        let Some(me) = self.player(&ask.session)? else { return Ok(refused(401, "sign in first")) };
+        if self.too_many(&format!("look {}", me.id), LOOKS, HOUR)? {
+            return Ok(refused(429, "too many names. Try again in an hour"));
+        }
+        let (free, why) = match username(&ask.name) {
+            Err(why) => (false, why),
+            Ok((_, key)) if self.taken(&key, me.id)? => (false, "somebody has that name"),
+            Ok(_) => (true, ""),
+        };
+        Response::from_json(&serde_json::json!({ "name": ask.name, "free": free, "why": why }))
+    }
+
+    fn take_name(&self, ask: &Naming) -> Result<Response> {
+        let Some(me) = self.player(&ask.session)? else { return Ok(refused(401, "sign in first")) };
+        let (name, key) = match username(&ask.name) {
+            Ok(n) => n,
+            Err(why) => return Ok(refused(400, why)),
+        };
+        if self.taken(&key, me.id)? {
+            return Ok(refused(409, "somebody has that name"));
+        }
+        // The table itself refuses a second one, whatever happens above.
+        self.run("UPDATE people SET name = ?, name_key = ? WHERE id = ?", vec![name.clone().into(), key.into(), me.id.into()])?;
+        Response::from_json(&serde_json::json!({ "name": name }))
+    }
+
+    /// Adds a match to the rows of those who played it, once.
+    fn add(&self, o: &Outcome) -> Result<Response> {
+        let known: Number = self.run("SELECT COUNT(*) AS v FROM matches WHERE id = ?", vec![o.id.clone().into()])?.one()?;
+        if known.v > 0.0 {
+            return Response::empty();
+        }
+        self.run("INSERT INTO matches (id, at) VALUES (?, ?)", vec![o.id.clone().into(), now().into()])?;
+        for d in &o.people {
+            self.run(
+                "UPDATE people SET played = played + 1, won = won + ?, kills = kills + ?, deaths = deaths + ?, assists = assists + ? WHERE id = ?",
+                vec![f64::from(u8::from(d.won)).into(), d.kills.into(), d.deaths.into(), d.assists.into(), d.player.into()],
+            )?;
+        }
+        Response::empty()
+    }
+
+    /// The best players by matches won, and the one who asks, wherever they stand.
+    fn leaders(&self, session: &str) -> Result<Response> {
+        let ranked = "SELECT RANK() OVER (ORDER BY won DESC, played ASC) AS rank, id, name, played, won, kills, deaths, assists FROM people WHERE name IS NOT NULL AND played > 0";
+        let best: Vec<Leader> = self.run(&format!("SELECT * FROM ({ranked}) ORDER BY rank, name LIMIT {LEADERS}"), vec![])?.to_array()?;
+        let mine: Vec<Leader> = match self.player(session)? {
+            Some(me) => self.run(&format!("SELECT * FROM ({ranked}) WHERE id = ?"), vec![me.id.into()])?.to_array()?,
+            None => vec![],
+        };
+        Response::from_json(&serde_json::json!({ "leaders": best, "you": mine }))
     }
 }
 
@@ -217,7 +349,14 @@ impl DurableObject for Ledger {
         let made = (|| {
             for q in [
                 "CREATE TABLE IF NOT EXISTS keep (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL UNIQUE, email TEXT UNIQUE, name TEXT, name_key TEXT UNIQUE, since REAL NOT NULL, \
+                 played REAL NOT NULL DEFAULT 0, won REAL NOT NULL DEFAULT 0, kills REAL NOT NULL DEFAULT 0, deaths REAL NOT NULL DEFAULT 0, assists REAL NOT NULL DEFAULT 0)",
+                "CREATE INDEX IF NOT EXISTS best ON people (won DESC, played ASC)",
+                "CREATE TABLE IF NOT EXISTS matches (id TEXT PRIMARY KEY, at REAL NOT NULL)",
+                // The first accounts had a table without all this.
                 "CREATE TABLE IF NOT EXISTS players (id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL UNIQUE, since REAL NOT NULL)",
+                "INSERT OR IGNORE INTO people (id, who, since) SELECT id, who, since FROM players",
+                "DROP TABLE players",
                 "CREATE TABLE IF NOT EXISTS codes (who TEXT PRIMARY KEY, code TEXT NOT NULL, sent REAL NOT NULL, wrong REAL NOT NULL, hour REAL NOT NULL, times REAL NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS counts (what TEXT PRIMARY KEY, until REAL NOT NULL, n REAL NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS sessions (name TEXT PRIMARY KEY, player INTEGER NOT NULL, used REAL NOT NULL)",
@@ -247,6 +386,10 @@ impl DurableObject for Ledger {
                 Some(p) => Response::from_json(&p),
                 None => Ok(refused(401, "sign in first")),
             },
+            "/look" => self.look_up(&req.json().await?),
+            "/name" => self.take_name(&req.json().await?),
+            "/outcome" => self.add(&req.json().await?),
+            "/leaders" => self.leaders(&req.text().await?),
             "/sign-out" => {
                 let name = self.seal(&req.text().await?)?;
                 self.run("DELETE FROM sessions WHERE name = ?", vec![name.into()])?;
@@ -268,6 +411,18 @@ mod tests {
             assert_eq!(plain_email(bad), None, "{bad}");
         }
         assert_eq!(plain_email(&format!("{}@example.com", "x".repeat(65))), None);
+    }
+
+    #[test]
+    fn names_that_look_the_same_are_the_same() {
+        assert_eq!(username("  Mad   T  "), Ok(("Mad T".into(), "madt".into())));
+        for same in ["madt", "MAD-T", "m_a_d t", "Mad'T"] {
+            assert_eq!(username(same).unwrap().1, "madt", "{same}");
+        }
+        assert_eq!(username("Crane 7").unwrap().1, "crane7");
+        for bad in ["", "ab", "- - -", "a-b", "seventeen letters", "M\u{430}d T", "mad\u{200b}t", "<b>mad</b>", "Bot 4", "agent", "ADMIN", "Player 12"] {
+            assert!(username(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

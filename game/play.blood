@@ -3,7 +3,7 @@
 namespace game
 
 @derive(Copy, Eq)
-enum Screen { Title, Select, Play, Talents, Pause, End }
+enum Screen { Title, Select, Online, Play, Talents, Pause, End }
 
 /// Everything that lasts from one frame to the next.
 pub struct Game {
@@ -41,6 +41,8 @@ pub struct Game {
     waited: f32 = 0.0
     /// Counts the matches, so that whoever carries the lines can tell a new one.
     matches: u64 = 0
+    /// Matches with people who are somewhere else.
+    pub online: Online = Online {}
     held: sim.Orders = sim.Orders {}
     known: u32 = 0
     shop: scene.Shop = scene.Shop {}
@@ -121,7 +123,7 @@ pub fn Game.watch(mut g: Game, seed: u64) needs { Host, std.sys.Fs } fails { std
 }
 
 /// Whether you only look on.
-priv fn Game.watching(g: Game) -> bool { !(g.who.at[scene.MINE] is .Human) }
+priv fn Game.watching(g: Game) -> bool { !g.online.playing() && !(g.who.at[scene.MINE] is .Human) }
 
 /// Begins the match that the champion screen shows.
 priv fn Game.march(mut g: Game, seed: u64) needs { Host } {
@@ -136,6 +138,11 @@ priv fn Game.march(mut g: Game, seed: u64) needs { Host } {
     g.chairs.clear()
     g.asks.clear()
     for at in 0..sim.HEROES { if g.who.at[at] is .Agent { g.sit(scene.seat_at(at, g.side)) } }
+    g.raise()
+}
+
+/// Shows the match in `g.w` from its beginning.
+fn Game.raise(mut g: Game) needs { Host } {
     g.stage.fx = scene.Effects.new()
     // Whoever only looks on sees both sides.
     g.stage.veil = scene.Veil.new(if g.watching() { .None } else { .Some(g.side) })
@@ -177,6 +184,13 @@ priv fn Game.gathers(mut g: Game, dt: f32) -> bool {
 
 /// Back to the champion screen. The programs are done.
 priv fn Game.leave(mut g: Game) {
+    if g.online.playing() {
+        // From a match that is over back to the table, and from any other out of the room.
+        if g.w.winner is .Some(_) { g.online.guest = .None } else { g.online.leave() }
+        g.screen = .Online
+        g.director.leave()
+        return
+    }
     g.screen = .Select
     g.chairs.clear()
     g.asks.clear()
@@ -221,7 +235,18 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
         g.write_name(mut input, scene.select_spot(input.mouse_x, input.mouse_y, sw, sh, k) is .Name)
     }
     g.volumes.keys(input, g.screen is .Pause, mut g.director)
+    // The match that others are in too goes on whatever is on the screen, and ends when they say so.
+    if g.screen is .Play | .Talents | .Pause | .End && g.chairs.is_empty() && g.online.room.len() == 0 && g.online.ended() {
+        g.screen = .Online
+        g.director.leave()
+        Host.grab(0)
+    }
+    if g.screen is .Talents | .Pause && g.online.playing() { g.play_on(sim.Pad { yaw: g.yaw }, dt) }
     match g.screen {
+        .Online => {
+            g.lobby(mut input, sw, sh, k, dt)
+            if g.online.playing() { g.sit_down() }
+        }
         .Title => {
             if input.hit(KEY_ESC) { return .None }
             g.cover(input, sw, sh, dt)
@@ -254,7 +279,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                 g.cinder = if g.side is .Cinder { 1.0 } else { 0.0 }
                 g.choice = scene.SelectView {}
                 g.director.hush()
-                scene.draw_title(mut g.stage.frame, g.stage.fonts, g.side, g.cinder, .None, sw, sh)
+                scene.draw_title(mut g.stage.frame, g.stage.fonts, g.side, g.cinder, .None, g.online.on, sw, sh)
                 return .Some(present(mut g.stage, sw, sh))
             }
             if g.demo.want(g.id, g.side, g.choice.skill()) { g.director.hush() }
@@ -272,7 +297,8 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             let was_asking = g.asking
             let portal = ask_portal(mut input, mut g.asking, !watching && g.screen is .Play && !g.shop.open && scene.can_portal(g.w, g.seat))
             if g.asking != was_asking { g.director.ui(sound.UI_MOVE) }
-            let now = orders_from(input, g.yaw, g.shop.open, portal)
+            let pad = pad_from(input, g.yaw, g.shop.open, portal)
+            let now = pad.orders()
             if !watching && g.screen is .Play && (input.hit(KEY_B) || (g.shop.open && (input.hit(KEY_ESC) || g.w.winner is .Some(_)))) {
                 g.shop.open = !g.shop.open && g.w.winner is .None
                 g.director.ui(sound.UI_MOVE)
@@ -285,10 +311,12 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                 now.sell = trade.sell
             }
             g.held = g.held.join(now)
-            g.debt = if g.gathers(dt) { 0.0 } else { sim.fmin(g.debt + dt, 0.1) }
+            if g.online.playing() {
+                g.play_on(if g.screen is .Play { sim.Pad { buy: now.buy, sell: now.sell, ..pad } } else { sim.Pad { yaw: g.yaw } }, dt)
+            } else { g.debt = if g.gathers(dt) { 0.0 } else { sim.fmin(g.debt + dt, 0.1) } }
             // Only now is it settled who plays whom.
-            if g.w.tick == 0 && g.debt >= sim.DT && !watching { g.diary.begin(g.w, g.seat, g.seed, today()) }
-            while g.debt >= sim.DT {
+            if g.w.tick == 0 && g.debt >= sim.DT && !watching && !g.online.playing() { g.diary.begin(g.w, g.seat, g.seed, today()) }
+            while g.debt >= sim.DT && !g.online.playing() {
                 g.debt -= sim.DT
                 let given = g.held
                 if !watching { g.w.heroes[g.seat].orders = given }
@@ -304,7 +332,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                     g.diary.note(g.w, if g.w.heroes[g.seat].bot { g.w.heroes[g.seat].orders } else { given })
                 }
             }
-            if g.diary.due(g.w) { g.diary.save() }
+            if !g.online.playing() && g.diary.due(g.w) { g.diary.save() }
             alpha = g.debt / sim.DT
             if g.w.found[g.side.ix()] != g.known {
                 g.known = g.w.found[g.side.ix()]
@@ -329,12 +357,12 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                     g.shop.open = false
                     g.asking = false
                     g.talents = scene.TalentView {}
-                    g.director.pause(true)
+                    g.director.pause(!g.online.playing())
                     Host.grab(0)
                 } else if input.hit(KEY_ESC) {
                     g.screen = .Pause
-                    g.diary.save()
-                    g.director.pause(true)
+                    if !g.online.playing() { g.diary.save() }
+                    g.director.pause(!g.online.playing())
                     Host.grab(0)
                 }
                 if g.w.winner is .Some(_) {
@@ -354,7 +382,10 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
         // The match holds still, so that every key is free for a talent.
         .Talents => {
             let what = g.talents.steer(talent_input(input), g.w, g.seat, sw, sh, k)
-            if what > 0 {
+            if what > 0 && g.online.playing() {
+                g.online.pad.learn = what
+                g.director.ui(sound.UI_OK)
+            } else if what > 0 {
                 choose_talent(mut g.w, g.seat, what, mut g.diary)
                 g.director.ui(sound.UI_OK)
             }
@@ -387,7 +418,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                 g.take_pointer()
             }
             if input.hit(KEY_BACK) || spot is .Leave {
-                g.diary.save()
+                if !g.online.playing() { g.diary.save() }
                 g.leave()
             }
         }
@@ -480,8 +511,6 @@ priv fn pad_from(i: Input, yaw: f32, shopping: bool, portal: u8) -> sim.Pad {
         skill: skill_key(i), use_item: i.hit(KEY_X), learn: if shopping { 0 } else { learn_key(i) }, portal, call: i.hit(KEY_C), buyback: i.hit(KEY_V),
     }
 }
-
-priv fn orders_from(i: Input, yaw: f32, shopping: bool, portal: u8) -> sim.Orders { pad_from(i, yaw, shopping, portal).orders() }
 
 /// The day and the hour, for the diary.
 priv fn today() -> str needs { std.sys.Clock } {

@@ -1,5 +1,5 @@
 //! The page: fetches the game and its files, answers what the game asks of its host, and runs its frames.
-use crate::{abi::*, draw::Host, keys, keys::Keys};
+use crate::{abi::*, draw::Host, keys, keys::Keys, online};
 use bytemuck::{Pod, Zeroable};
 use glow::HasContext;
 use js_sys::{Array, Function, Object, Reflect, Uint8Array, WebAssembly};
@@ -16,13 +16,13 @@ const RATE: f32 = 48000.;
 const BLOCK: u32 = 1024;
 const AHEAD: f64 = 0.10;
 
-fn window() -> Window {
+pub fn window() -> Window {
     web_sys::window().unwrap()
 }
 fn document() -> Document {
     window().document().unwrap()
 }
-fn text(e: &JsValue) -> String {
+pub fn text(e: &JsValue) -> String {
     e.as_string().or_else(|| Reflect::get(e, &"message".into()).ok()?.as_string()).unwrap_or_else(|| format!("{e:?}"))
 }
 
@@ -35,7 +35,7 @@ fn say(what: &str) {
 
 type Frame = RefCell<Option<Closure<dyn FnMut(f64)>>>;
 
-struct Page {
+pub struct Page {
     host: RefCell<Host>,
     keys: RefCell<Keys>,
     canvas: HtmlCanvasElement,
@@ -63,9 +63,37 @@ impl Page {
         }
         out
     }
-    fn call(&self, name: &str, args: &[JsValue]) -> Result<JsValue, JsValue> {
+    pub fn call(&self, name: &str, args: &[JsValue]) -> Result<JsValue, JsValue> {
         let f: Function = Reflect::get(self.game.borrow().as_ref().unwrap(), &name.into())?.dyn_into()?;
         f.apply(&JsValue::NULL, &args.iter().collect())
+    }
+
+    /// Some of the game's memory for as long as `f` takes, which gets its address and its length.
+    fn room<T>(&self, n: u32, f: impl FnOnce(u32, JsValue) -> Result<T, JsValue>) -> Result<T, JsValue> {
+        let size = JsValue::from(n.max(1));
+        let at = self.call("blood_alloc", &[size.clone(), 16.into()])?;
+        let place = at.as_f64().unwrap_or(0.) as i64 as u32;
+        if place == 0 {
+            return Err("there is no memory left".into());
+        }
+        let done = f(place, at.clone());
+        self.call("blood_free", &[at, size])?;
+        done
+    }
+    /// Lends the game some bytes for a call.
+    pub fn lend(&self, what: &[u8], f: impl FnOnce(JsValue, JsValue) -> Result<JsValue, JsValue>) -> Result<(), JsValue> {
+        let n = what.len() as u32;
+        self.room(n, |place, at| {
+            self.bytes(place, n).copy_from(what);
+            f(at, n.into()).map(|_| ())
+        })
+    }
+    /// Has a call of the game write `n` bytes, and returns them.
+    pub fn borrow_out(&self, n: u32, f: impl FnOnce(JsValue, JsValue) -> Result<JsValue, JsValue>) -> Result<Vec<u8>, JsValue> {
+        self.room(n, |place, at| {
+            f(at, n.into())?;
+            Ok(self.bytes(place, n).to_vec())
+        })
     }
 
     fn globals(&self, args: &Array) -> Globals {
@@ -125,6 +153,7 @@ impl Page {
                     let _ = s.set_item(NAME, &String::from_utf8_lossy(&self.read::<u8>(a, 0)));
                 }
             }
+            "ab_keep_session" => online::keep(&String::from_utf8_lossy(&self.read::<u8>(a, 0))),
             _ => {}
         }
         0
@@ -210,10 +239,13 @@ async fn files() -> Result<Vec<u8>, JsValue> {
     if let Ok(Some(name)) = window().local_storage().and_then(|s| s.map_or(Ok(None), |s| s.get_item(NAME))) {
         pack(&mut out, "name.txt", name.as_bytes());
     }
+    if let Some(session) = online::kept() {
+        pack(&mut out, "session.txt", session.as_bytes());
+    }
     Ok(out)
 }
 
-fn on<E: FromWasmAbi + 'static>(target: &EventTarget, name: &str, f: impl FnMut(E) + 'static) {
+pub fn on<E: FromWasmAbi + 'static>(target: &EventTarget, name: &str, f: impl FnMut(E) + 'static) {
     let f = Closure::<dyn FnMut(E)>::new(f);
     // Not passive, so that a wheel or a key can be kept from the browser.
     let options = Object::new();
@@ -418,6 +450,7 @@ pub async fn run() -> Result<(), JsValue> {
     }
     listen(&page);
     let mut sound = Sound::new(&page);
+    let line = online::Line::new(page.clone(), handle.clone());
     let mut last = 0.;
     let mut shown = 0u64;
     let next = Rc::new(RefCell::new(None::<Closure<dyn FnMut(f64)>>));
@@ -446,6 +479,9 @@ pub async fn run() -> Result<(), JsValue> {
         let full = document().fullscreen_element().is_some();
         *page.input.borrow_mut() = page.keys.borrow_mut().take(dt, w as f32, h as f32, full);
         let drawn = page.call("play_frame", &[handle.clone(), random().into()]);
+        if let Err(e) = line.carry() {
+            console::error_1(&e);
+        }
         let sounded = sound.as_mut().map_or(Ok(()), |s| s.keep_up(&page, &handle, dt));
         let ended = match (drawn.and_then(|d| sounded.map(|_| d)), page.trouble.borrow_mut().take()) {
             (_, Some(why)) => Some(why),

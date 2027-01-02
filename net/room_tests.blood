@@ -92,3 +92,27 @@ test "a seat is kept for a while, and a match that nobody watches ends" {
 test "the rules have a name of their own, the same each time" {
     assert rules().len() > 8 && rules() == rules()
 }
+
+test "a match counts for the people in it, if there are some on both sides" {
+    let f = full()
+    let .Some(g) = std.mem.replace(mut f.game, .None) else { assert false; return }
+    g.m.w.heroes[1].kills = 3
+    g.m.w.heroes[4].deaths = 2
+    g.m.w.winner = .Some(.Cinder)
+    f.game = .Some(move g)
+    f.clock(1100)
+    // The agent in seat 0 is nobody's deed.
+    assert f.result == [Result { player: 70, won: false, kills: 3, deaths: 0, assists: 0 }, Result { player: 90, won: true, kills: 0, deaths: 2, assists: 0 }]
+    f.result.clear()
+    f.clock(1200)
+    assert f.result.is_empty()
+    // Alone against bots and a program of one's own it doesn't count.
+    let r = Room.new()
+    r.connect(1, 70, "Mad T")
+    for line in ["sit 1", "agent 4", "ready", "start"] { r.hear(1, line, 5, 1000) }
+    let .Some(h) = std.mem.replace(mut r.game, .None) else { assert false; return }
+    h.m.w.winner = .Some(.Jade)
+    r.game = .Some(move h)
+    r.clock(1100)
+    assert r.result.is_empty()
+}

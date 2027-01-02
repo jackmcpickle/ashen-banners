@@ -1,0 +1,532 @@
+/// Playing with people who are somewhere else. This knows what to ask of the server and what its answers mean, and
+/// nothing of how they travel: whoever drives the game takes what is in `posts` there, and brings what comes back to
+/// `Game.heard`. `server/README.md` has the protocol.
+namespace game
+
+/// What is to be sent.
+pub enum Post {
+    /// A call, such as "POST /api/code", with the session and a body in JSON. Its answer has to have the same number.
+    Call { n: u32, what: str, session: str, body: str }
+    /// A connection to a room, instead of any there is.
+    Join { room: str }
+    Say(str)
+    Hold(Vec<u8>)
+    Hang
+}
+
+/// What has come back.
+pub enum Heard {
+    /// The answer to call `n`. The status is 0 if it never got there.
+    Answer { n: u32, status: u64, body: str }
+    Joined
+    Told(str)
+    Steps(Vec<u8>)
+    /// The connection is over. Why, if the room said so.
+    Hung(str)
+}
+
+@derive(Copy, Eq)
+enum Asked { Nothing, Code, SignIn, Me, Look, Name, Rooms, Leaders, Open }
+
+/// A room as the server lists it.
+@derive(std.Json)
+struct RoomNow { host: str, people: u64, agents: u64, free: u64, playing: bool, minutes: u64 }
+@derive(std.Json)
+struct RoomEntry { id: str, name: str, locked: bool, rules: str, now: RoomNow }
+@derive(std.Json)
+struct RoomList { rooms: Vec<RoomEntry> }
+
+@derive(std.Json)
+struct Refusal { refused: str }
+@derive(std.Json)
+struct Session { session: str }
+@derive(std.Json)
+struct Opened { id: str }
+@derive(std.Json)
+struct Mail { email: str }
+@derive(std.Json)
+struct Proof { email: str, code: str }
+@derive(std.Json)
+struct NewRoom { name: str, password: str }
+@derive(std.Json)
+struct Named { name: str }
+@derive(std.Json)
+struct Looked { name: str, free: bool, why: str }
+@derive(std.Json)
+struct Leader { rank: f64, name: str, played: f64, won: f64, kills: f64, deaths: f64, assists: f64 }
+@derive(std.Json)
+struct Leaders { leaders: Vec<Leader>, you: Vec<Leader> }
+@derive(std.Json)
+struct Hello { name: str, key: str, password: str, rules: str }
+@derive(std.Json)
+struct TableSaid { table: net.TableShown }
+@derive(std.Json)
+struct DealSaid { deal: net.DealShown }
+
+/// Seconds between two looks at the list of rooms, and how long a broken connection is taken up again.
+const LOOK_AGAIN: f32 = 4.0
+const TRY_AGAIN: f32 = 1.5
+const TRIES: u64 = 12
+/// Seconds without a letter typed before it's asked whether a name is free.
+const PAUSE: f32 = 0.35
+/// Steps that are caught up with in one frame. More than a few are a long way, of which nothing is heard.
+const CATCH_UP: u64 = 400
+
+/// A program of this player's that plays here, by the plain script.
+struct Hand { seat: u64, pilot: agent.Pilot, next: u64 = 0, yaw: f32 }
+
+pub struct Online {
+    /// Whether there is anything to carry the posts. Without it nothing of this is offered.
+    on: bool = false
+    posts: Vec<Post> = []
+    /// What proves who this is, kept for the next time.
+    session: str = ""
+    view: scene.LobbyView = scene.LobbyView {}
+    over: scene.LobbyDeed = scene.LobbyDeed.None
+    /// What was asked last, and its number. Answers to anything before that are for nobody.
+    asked: Asked = Asked.Nothing
+    n: u32 = 0
+    email: str = ""
+    /// The name that was asked about last.
+    looked: str = ""
+    rules: str = ""
+    entries: Vec<RoomEntry> = []
+    since: f32 = 0.0
+    /// The room that this player is in or wants to be in, and its password.
+    room: str = ""
+    password: str = ""
+    joined: bool = false
+    tries: u64 = 0
+    guest: Option<net.Guest> = Option.None
+    hands: Vec<Hand> = []
+    /// What is held now, and pressed since the last step.
+    pad: sim.Pad = sim.Pad {}
+    late: bool = false
+    /// The room ended while a match was shown.
+    cut: bool = false
+}
+
+priv fn Online.call(mut o: Online, asked: Asked, what: str, body: str) {
+    o.ask(asked, what, body)
+    o.view.busy = true
+}
+
+/// Asks something that nobody has to wait for.
+priv fn Online.ask(mut o: Online, asked: Asked, what: str, body: str) {
+    o.asked = asked
+    o.n += 1
+    o.posts.push(.Call { n: o.n, what: what.clone(), session: o.session.clone(), body: body.clone() })
+}
+
+priv fn Online.say(mut o: Online, line: str) { o.posts.push(.Say(line.clone())) }
+
+priv fn Online.word(mut o: Online, text: str, bad: bool) {
+    o.view.word = text.clone()
+    o.view.bad = bad
+}
+
+/// Goes to another of the screens, with empty fields.
+priv fn Online.go(mut o: Online, to: scene.LobbyPlace) {
+    o.view.place = to
+    o.view.fields = ["", ""]
+    o.view.field = 0
+    o.since = LOOK_AGAIN
+    o.word("", false)
+}
+
+/// Opens the screens: the rooms, or signing in first.
+fn Online.open(mut o: Online) {
+    if o.rules.len() == 0 { o.rules = net.rules() }
+    o.view.busy = false
+    o.asked = .Nothing
+    if o.session.len() > 0 { o.meet() } else { o.go(.Email) }
+}
+
+/// Finds out what this player is called, and goes to the rooms, or to choosing a name first.
+priv fn Online.meet(mut o: Online) {
+    o.go(.Wait)
+    o.call(.Me, "GET /api/me", "")
+}
+
+fn Online.join(mut o: Online, room: str, password: str) {
+    o.room = room.clone()
+    o.password = password.clone()
+    o.joined = false
+    o.view.busy = true
+    o.posts.push(.Join { room: room.clone() })
+}
+
+/// Leaves the room, and the match if there is one.
+fn Online.leave(mut o: Online) {
+    o.posts.push(.Hang)
+    o.room = ""
+    o.joined = false
+    o.guest = .None
+    o.hands.clear()
+    o.view.busy = false
+    o.go(.Rooms)
+}
+
+/// Does what was clicked or pressed. Returns false when the player leaves these screens.
+fn Online.act(mut o: Online, d: scene.LobbyDeed) -> bool {
+    let first = o.view.fields[0].trim().clone()
+    match d {
+        .None => {}
+        .Field { n } => { o.view.field = n }
+        .Back => match o.view.place {
+            .Email | .Rooms => return false
+            .Leaders => o.go(.Rooms)
+            .Name => if o.view.username.len() > 0 { o.go(.Rooms) } else { return false }
+            .Code => o.go(.Email)
+            .Wait => return false
+            .Open | .Locked => o.leave()
+            .Table => o.leave()
+        }
+        .Send => if !o.view.busy {
+            o.email = first
+            o.word("Sending a code to ${o.email}", false)
+            o.call(.Code, "POST /api/code", std.json.encode<Mail>(Mail { email: o.email.clone() }))
+        }
+        .Enter => if !o.view.busy { o.call(.SignIn, "POST /api/sign-in", std.json.encode<Proof>(Proof { email: o.email.clone(), code: first })) }
+        .TakeName => if !o.view.busy { o.call(.Name, "POST /api/name", std.json.encode<Named>(Named { name: first })) }
+        .Rename => {
+            o.go(.Name)
+            o.view.fields[0] = o.view.username.clone()
+            o.looked = o.view.username.clone()
+            o.view.free = false
+        }
+        .Leaders => {
+            o.go(.Leaders)
+            o.call(.Leaders, "GET /api/leaders", "")
+        }
+        .SignOut => {
+            o.view.username = ""
+            o.ask(.Nothing, "POST /api/sign-out", "")
+            o.session = ""
+            o.entries.clear()
+            o.go(.Email)
+        }
+        .NewRoom => o.go(.Open)
+        .OpenRoom => if !o.view.busy {
+            o.view.room = first.clone()
+            o.password = o.view.fields[1].clone()
+            o.call(.Open, "POST /api/rooms", std.json.encode<NewRoom>(NewRoom { name: first, password: o.password.clone() }))
+        }
+        .Room { n } => if n < o.entries.len() && !o.view.busy {
+            let (id, locked) = (o.entries[n].id.clone(), o.entries[n].locked)
+            o.view.room = o.entries[n].name.clone()
+            if locked {
+                o.go(.Locked)
+                o.room = id
+            } else { o.join(id, "") }
+        }
+        .Unlock => if !o.view.busy {
+            let (room, password) = (o.room.clone(), o.view.fields[0].clone())
+            o.join(room, password)
+        }
+        .Sit { at } => o.say("sit $at")
+        .Agent { at } => o.say("agent $at")
+        .Bot { at } => o.say("bot $at")
+        .Clear { at } => o.say("clear $at")
+        .Ready => o.say(if o.view.ready { "wait" } else { "ready" })
+        .Start => o.say("start")
+        .Look { at } => { o.view.look = at }
+        .Turn { at, on } => {
+            o.view.look = at
+            o.say("champion $at ${o.neighbour(at, on)}")
+        }
+    }
+    true
+}
+
+/// The next champion for a tile that no other has, by their numbers, with "anyone" between the last and the first.
+priv fn Online.neighbour(o: Online, at: u64, on: bool) -> str {
+    let round = sim.HEROES + 1
+    let now = o.view.tiles[at].champion ?? sim.HEROES
+    for _ in 0..round {
+        now = (now + (if on { 1 } else { round - 1 })) % round
+        if now == sim.HEROES { return "anyone" }
+        let free = true
+        for k in 0..o.view.tiles.len() { if k != at { if o.view.tiles[k].champion is .Some(c) { if c == now { free = false } } } }
+        if free { return sim.hero_name(now) }
+    }
+    "anyone"
+}
+
+priv fn plural(n: u64, one: str, more: str) -> str { if n == 1 { "1 $one" } else { "$n $more" } }
+
+priv fn Online.list(mut o: Online, body: str) {
+    let got = std.json.decode<RoomList>(body) ?? RoomList { rooms: [] }
+    o.view.rooms.clear()
+    for e in got.rooms {
+        let fits = e.rules == o.rules
+        let n = e.now
+        o.view.rooms.push(scene.RoomLine {
+            name: e.name.clone(), who: "${if n.host.len() > 0 { "${n.host}'s table, with " } else { "" }}${plural(n.people, "player", "players")} and ${plural(n.agents, "agent", "agents")}",
+            state: if !fits { "Another version" } else if n.playing { "Playing for ${n.minutes} min" } else { "${n.free} free" }, locked: e.locked, fits,
+        })
+    }
+    o.entries = got.rooms
+}
+
+/// `name` is what whoever plays is called on this computer.
+fn Online.heard(mut o: Online, h: Heard, name: str) {
+    match h {
+        .Answer { n, status, body } => {
+            if n != o.n { return }
+            let asked = o.asked
+            o.asked = .Nothing
+            o.view.busy = false
+            if status != 200 {
+                let why = if status == 0 { "The server can't be reached. Is there a connection?" } else { (std.json.decode<Refusal>(body) ?? Refusal { refused: "the server is in trouble" }).refused }
+                if status == 401 && !(asked is .SignIn) {
+                    o.session = ""
+                    o.go(.Email)
+                }
+                if asked is .Nothing { return }
+                if asked is .Name { o.view.free = false }
+                if asked is .Me && status != 401 { o.go(.Rooms) }
+                o.word(why, true)
+                return
+            }
+            match asked {
+                .Nothing => {}
+                .Code => {
+                    o.go(.Code)
+                    o.word("A code is on its way to ${o.email}. It works for 10 minutes.", false)
+                }
+                .SignIn => if (try std.json.decode<Session>(body)) is .Ok(s) {
+                    o.session = s.session
+                    o.meet()
+                }
+                .Me => if (try std.json.decode<Named>(body)) is .Ok(me) {
+                    o.view.username = me.name.clone()
+                    if me.name.len() > 0 { o.go(.Rooms) } else {
+                        o.go(.Name)
+                        // What they are called at home is a good first guess.
+                        o.view.fields[0] = name.clone()
+                        o.looked = ""
+                        o.view.free = false
+                    }
+                }
+                .Look => if (try std.json.decode<Looked>(body)) is .Ok(l) {
+                    if !(o.view.place is .Name) || l.name != o.view.fields[0].trim() { return }
+                    o.view.free = l.free
+                    o.word(if l.free { "${l.name} is free" } else { capital(l.why) }, !l.free)
+                }
+                .Name => if (try std.json.decode<Named>(body)) is .Ok(n) {
+                    o.view.username = n.name
+                    o.go(.Rooms)
+                }
+                .Leaders => if (try std.json.decode<Leaders>(body)) is .Ok(l) { o.rank(l) }
+                .Rooms => if o.view.place is .Rooms {
+                    o.list(body)
+                    if o.view.bad { o.word("", false) }
+                }
+                .Open => if (try std.json.decode<Opened>(body)) is .Ok(r) {
+                    let password = o.password.clone()
+                    o.join(r.id, password)
+                }
+            }
+        }
+        .Joined => o.say(std.json.encode<Hello>(Hello { name: o.view.username.clone(), key: o.session.clone(), password: o.password.clone(), rules: o.rules.clone() }))
+        .Told(text) => o.told(text)
+        .Steps(bytes) => if std.mem.replace(mut o.guest, .None) is .Some(g) {
+            // One that makes no sense is left out, and the next check finds what is missing.
+            g.take(bytes) ?? ()
+            o.guest = .Some(g)
+        }
+        .Hung(why) => {
+            let was = o.joined
+            o.joined = false
+            o.view.busy = false
+            if o.room.len() == 0 { return }
+            if why.len() == 0 && was && o.tries < TRIES {
+                // The line broke. The seat is kept for a while.
+                o.since = 0.0
+                o.word("The connection broke. Trying again", true)
+                return
+            }
+            let locked = o.view.place is .Locked
+            o.cut = o.playing()
+            o.guest = .None
+            o.hands.clear()
+            let text = if why.len() > 0 { why.clone() } else { "That room can't be reached" }
+            if !locked {
+                o.room = ""
+                o.go(.Rooms)
+            }
+            o.word(text, true)
+        }
+    }
+}
+
+priv fn Online.told(mut o: Online, text: str) {
+    if text.starts_with("{\"table\"") {
+        let t = (std.json.decode<TableSaid>(text) ?? return).table
+        o.joined = true
+        o.tries = 0
+        o.view.busy = false
+        if !(o.view.place is .Table) { o.go(.Table) }
+        if o.view.bad { o.word("", false) }
+        o.view.host = t.you_host
+        o.view.can_start = t.can_start
+        o.view.ready = t.tiles.any(|k| k.yours && k.ready)
+        o.view.tiles.clear()
+        for k in t.tiles {
+            let champion: Option<u64> = .None
+            for id in 0..sim.HEROES { if sim.hero_name(id) == k.champion { champion = .Some(id) } }
+            o.view.tiles.push(scene.TileLine { who: k.who, name: k.name, owner: k.owner, yours: k.yours, champion, ready: k.ready })
+        }
+    } else if text.starts_with("{\"refused\"") {
+        o.word((std.json.decode<Refusal>(text) ?? return).refused, true)
+    } else if text.starts_with("{\"deal\"") {
+        let d = (std.json.decode<DealSaid>(text) ?? return).deal
+        let .Some(deal) = d.deal() else { return }
+        if d.seat < 0 {
+            o.word("A match is on. You can sit down when it's over.", false)
+            return
+        }
+        let g = net.Guest.new(deal, d.seat.to_u64())
+        for s in 0..sim.HEROES {
+            let who: sim.Player = match deal.grips[s] { .Person => .Human, .Program => .Agent, .Bot => .Bot }
+            g.w.cast.give(s, who, d.names[s])
+            g.shown.cast.give(s, who, d.names[s])
+        }
+        o.hands.clear()
+        for s in 0..sim.HEROES { if d.seats >> s.to_u8() & 1 == 1 && deal.grips[s] is .Program {
+            if agent.read_script(agent.STARTER) is .Ok(script) { o.hands.push(Hand { seat: s, yaw: g.w.units[g.w.heroes[s].unit.ix.to_u64()].facing, pilot: agent.Pilot.new(agent.welcome(g.w, s), move script) }) }
+        } }
+        o.guest = .Some(move g)
+    }
+}
+
+priv fn capital(s: str) -> str { if s.len() == 0 { "" } else { "${s[0..1].upper()}${s[1..s.len()]}" } }
+
+priv fn Online.rank(mut o: Online, l: Leaders) {
+    o.view.leaders.clear()
+    let mine = if l.you.is_empty() { "" } else { l.you[0].name.clone() }
+    let seen = false
+    for e in l.leaders {
+        if e.name == mine { seen = true }
+        o.view.leaders.push(line_of(e, e.name == mine))
+    }
+    if !seen { for e in l.you { o.view.leaders.push(line_of(e, true)) } }
+}
+
+priv fn line_of(e: Leader, you: bool) -> scene.LeaderLine {
+    scene.LeaderLine { rank: e.rank.to_u64(), name: e.name.clone(), won: e.won.to_u64(), played: e.played.to_u64(), kills: e.kills.to_u64(), deaths: e.deaths.to_u64(), assists: e.assists.to_u64(), you }
+}
+
+/// Whether a match is on that this player is in.
+pub fn Online.playing(o: Online) -> bool { o.guest is .Some(_) }
+
+/// Whether there was a match that this player has just lost, because the room is gone.
+pub fn Online.ended(o: Online) -> bool { o.on && o.cut }
+
+/// Keeps what goes by time: looks at the list, and takes up a broken connection.
+fn Online.pass(mut o: Online, dt: f32) {
+    o.since += dt
+    o.view.t += dt
+    if o.view.place is .Rooms && o.asked is .Nothing && !o.view.busy && o.since >= LOOK_AGAIN {
+        o.since = 0.0
+        o.ask(.Rooms, "GET /api/rooms", "")
+    }
+    let wish = o.view.fields[0].trim().clone()
+    if o.view.place is .Name && o.asked is .Nothing && wish != o.looked && o.since >= PAUSE {
+        o.looked = wish.clone()
+        if wish.len() == 0 { o.word("", false) } else {
+            o.ask(.Look, "POST /api/look", std.json.encode<Named>(Named { name: wish }))
+        }
+    }
+    if o.room.len() > 0 && !o.joined && !o.view.busy && o.tries < TRIES && !(o.view.place is .Locked) && o.since >= TRY_AGAIN {
+        o.since = 0.0
+        o.tries += 1
+        let (room, password) = (o.room.clone(), o.password.clone())
+        o.join(room, password)
+    }
+}
+
+/// The screens before a match.
+fn Game.lobby(mut g: Game, mut i: Input, sw: f32, sh: f32, k: f32, dt: f32) {
+    g.online.cut = false
+    g.online.pass(dt)
+    for c in i.letters() {
+        let n = g.online.view.field
+        if n >= scene.lobby_fields(g.online.view.place).len() { continue }
+        let text = g.online.view.fields[n].clone()
+        if c == 8 { if text.len() > 0 { text = text[0..text.len() - 1].clone() } } else if text.len() < 100 && c >= 32 && c < 127 { text.push(std.text.from_utf8_slice([c]) ?? "") }
+        g.online.view.fields[n] = text
+        // A name that has changed is another one, until it's known whether it's free.
+        g.online.since = 0.0
+        g.online.view.free = false
+    }
+    let over = scene.lobby_deed(g.online.view, i.mouse_x, i.mouse_y, sw, sh, k)
+    let many = scene.lobby_fields(g.online.view.place).len()
+    if i.hit(KEY_TAB) && many > 1 { g.online.view.field = (g.online.view.field + 1) % many }
+    let deed: scene.LobbyDeed = if i.hit(KEY_LEFT_CLICK) { over } else if i.hit(KEY_RETURN) { scene.lobby_main(g.online.view) } else if i.hit(KEY_ESC) { .Back } else { .None }
+    if deed != (.None) { g.director.ui(sound.UI_OK) } else if over != g.online.over && over != (.None) { g.director.ui(sound.UI_MOVE) }
+    g.online.over = over
+    if !g.online.act(deed) { g.screen = .Title }
+    g.stage.frame.draw_paintings(if g.side is .Cinder { 1.0 } else { 0.0 }, sw, sh)
+    scene.draw_lobby(mut g.stage.frame, g.stage.fonts, g.online.view, over, sw, sh, k)
+}
+
+/// What is held by `now`, with its presses and those of `was`, as a step can take longer than a frame.
+priv fn pressed_too(was: sim.Pad, now: sim.Pad) -> sim.Pad {
+    sim.Pad {
+        light: was.light || now.light, heavy: was.heavy || now.heavy, dash: was.dash || now.dash, skill: std.num.max(was.skill, now.skill), use_item: was.use_item || now.use_item,
+        learn: if now.learn > 0 { now.learn } else { was.learn }, buy: std.num.max(was.buy, now.buy), sell: std.num.max(was.sell, now.sell), portal: std.num.max(was.portal, now.portal),
+        call: was.call || now.call, buyback: was.buyback || now.buyback, ..now
+    }
+}
+
+/// Goes on by `dt` seconds with the match that is decided elsewhere. It never waits, whatever is on the screen. The
+/// picture of it is `g.w` while a frame is made.
+fn Game.play_on(mut g: Game, pad: sim.Pad, dt: f32) {
+    g.online.pass(dt)
+    let .Some(o) = std.mem.replace(mut g.online.guest, .None) else { return }
+    std.mem.swap(mut g.w, mut o.shown)
+    g.online.late = o.catch_up(CATCH_UP)
+    for n in 0..g.online.hands.len() {
+        let seat = g.online.hands[n].seat
+        if o.w.tick < g.online.hands[n].next || g.online.late { continue }
+        g.online.hands[n].next = o.w.tick + sim.LOOK_GAP
+        let said = g.online.hands[n].pilot.answer(agent.look(o.w, seat))
+        let here = o.w.units[o.w.heroes[seat].unit.ix.to_u64()].pos
+        if (try agent.parse("${o.w.tick} $said", here, g.online.hands[n].yaw)) is .Ok(read) {
+            g.online.hands[n].yaw = read.1.yaw
+            g.online.posts.push(.Hold(net.pack_said(net.Said { seat: seat.to_u8(), at: o.w.tick.to_u32(), pad: read.1 })))
+        }
+    }
+    g.online.pad = pressed_too(g.online.pad, pad)
+    g.debt = sim.fmin(g.debt + dt, 0.1)
+    while g.debt >= sim.DT {
+        g.debt -= sim.DT
+        if o.steer(g.online.pad) is .Some(out) { g.online.posts.push(.Hold(out)) }
+        g.online.pad = net.unpressed(g.online.pad)
+        if !o.moved || g.online.late { continue }
+        g.stage.after_step(o.shown, g.seat.to_u8())
+        g.director.listen(o.shown, g.seat, ears(g.stage.cam))
+    }
+    std.mem.swap(mut g.w, mut o.shown)
+    g.online.guest = .Some(o)
+}
+
+/// Shows the match that has just been dealt.
+fn Game.sit_down(mut g: Game) needs { Host } {
+    let .Some(o) = std.mem.replace(mut g.online.guest, .None) else { return }
+    g.chairs.clear()
+    g.asks.clear()
+    g.seat = o.seat
+    g.side = o.w.heroes[o.seat].team
+    g.w = o.shown.clone()
+    g.online.guest = .Some(o)
+    g.raise()
+}
+
+/// Brings what has come back from the server.
+pub fn Game.heard(mut g: Game, h: Heard) {
+    let name = g.name.clone()
+    g.online.heard(h, name)
+}

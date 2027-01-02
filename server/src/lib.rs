@@ -6,7 +6,7 @@ mod ledger;
 mod room;
 mod say;
 
-use ledger::{Proof, Wish};
+use ledger::{Naming, Proof, Wish};
 use say::{refused, who, Open};
 use worker::*;
 
@@ -70,13 +70,25 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 Err(_) => open_to_all(refused(400, "an email address is missing, or a code")),
             }
         }
+        (Method::Get, ["api", "me"]) => ask_ledger(&env, "who", session(&req)?).await,
+        (Method::Get, ["api", "leaders"]) => ask_ledger(&env, "leaders", session(&req)?).await,
+        (Method::Post, ["api", "look" | "name"]) => {
+            let text = req.text().await?;
+            match serde_json::from_str::<Naming>(&text) {
+                Ok(n) if n.name.len() <= 100 => {
+                    let body = serde_json::to_string(&Naming { session: session(&req)?, ..n })?;
+                    ask_ledger(&env, parts[1], body).await
+                }
+                _ => open_to_all(refused(400, "a name is missing")),
+            }
+        }
         (Method::Post, ["api", "sign-out"]) => ask_ledger(&env, "sign-out", session(&req)?).await,
         (Method::Post, ["api", "rooms"]) => {
-            let Some(owner) = who(&env, &session(&req)?).await? else {
+            let Some(owner) = who(&env, &session(&req)?, "guest").await? else {
                 return open_to_all(refused(401, "sign in first"));
             };
             let hall = env.durable_object("HALL")?.get_by_name("hall")?;
-            let open: f64 = hall.fetch_with_str(&format!("https://hall/owned/{owner}")).await?.json().await?;
+            let open: f64 = hall.fetch_with_str(&format!("https://hall/owned/{}", owner.id)).await?.json().await?;
             if open >= ROOMS {
                 return open_to_all(refused(429, "you have two rooms open already"));
             }
@@ -87,7 +99,7 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
             let Ok(open) = serde_json::from_str::<Open>(&text) else {
                 return open_to_all(refused(400, "a room needs a name"));
             };
-            let open = Open { owner, ..open };
+            let open = Open { owner: owner.id, ..open };
             let id = new_id()?;
             let room = env.durable_object("ROOM")?.get_by_name(&id)?;
             let ask = Request::new_with_init(

@@ -22,6 +22,9 @@ pub struct Input {
 pub fn Input.on(i: Input, key: u64) -> bool { i.down & key != 0 }
 pub fn Input.hit(i: Input, key: u64) -> bool { i.pressed & key != 0 }
 
+/// Whether this letter was typed, large or small.
+pub fn Input.typed_letter(i: Input, c: u8) -> bool { i.letters().any(|l| l == c || l + 32 == c) }
+
 /// The letters typed, in order.
 pub fn Input.letters(i: Input) -> Vec<u8> {
     let out: Vec<u8> = []

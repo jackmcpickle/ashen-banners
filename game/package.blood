@@ -3,7 +3,7 @@ Package {
     name: "game"
     entry: "game.main"
     caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler, .Process]
-    deps: [Dep { name: "image", source: .Blood, caps: [] }, Dep { name: "sim" }, Dep { name: "agent", caps: [.Process, .Clock, .Scheduler] }, Dep { name: "scene" }, Dep { name: "sound" }]
+    deps: [Dep { name: "image", source: .Blood, caps: [] }, Dep { name: "sim" }, Dep { name: "net" }, Dep { name: "agent", caps: [.Process, .Clock, .Scheduler] }, Dep { name: "scene" }, Dep { name: "sound" }]
     ffi: Ffi {
         symbols: ["ab_*"]
         common: Link { include_dirs: ["native"] }

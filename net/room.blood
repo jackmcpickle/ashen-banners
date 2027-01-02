@@ -22,6 +22,8 @@ struct Game {
     /// The time at which step 0 was due.
     began: u64
     over: Option<u64> = Option.None
+    /// Who sits where, by their numbers, as the table may have others by the end.
+    owners: [u64; 6]
 }
 
 pub struct Room {
@@ -32,7 +34,13 @@ pub struct Room {
     gone: Vec<(u64, u64)> = []
     game: Option<Game> = Option.None
     out: Vec<Letter> = []
+    /// What the last match came to, until somebody takes it.
+    result: Vec<Result> = []
 }
+
+/// How a match went for one person. Their programs' deeds aren't theirs.
+@derive(std.Json, Copy, Eq)
+pub struct Result { player: u64, won: bool, kills: u32, deaths: u32, assists: u32 }
 
 /// What everyone is told when a match begins: all it takes to play it after the one that counts.
 @derive(std.Json)
@@ -125,7 +133,9 @@ pub fn Room.hear(mut r: Room, n: u32, line: str, seed: u64, now: u64) {
 }
 
 priv fn Room.begin(mut r: Room, d: Deal, now: u64) {
-    r.game = .Some(Game { m: Match.new(d), began: now })
+    let owners: [u64; 6] = [0, 0, 0, 0, 0, 0]
+    for s in 0..sim.HEROES { owners[s] = r.table.tiles[s].owner }
+    r.game = .Some(Game { m: Match.new(d), began: now, owners })
     let wires = r.wires.clone()
     for w in wires { r.show_deal(w, d) }
 }
@@ -165,6 +175,7 @@ priv fn Room.play_on(mut r: Room, move g: Game, now: u64) -> Option<Game> {
     if g.m.w.winner is .Some(t) {
         if g.over is .None {
             g.over = .Some(now)
+            r.result = results(g, t)
             let wires = r.wires.clone()
             for w in wires { r.say(w.n, "won", if t is .Jade { "\"jade\"" } else { "\"cinder\"" }) }
         }
@@ -178,6 +189,20 @@ priv fn Room.play_on(mut r: Room, move g: Game, now: u64) -> Option<Game> {
         return .None
     } }
     .Some(g)
+}
+
+/// What a match came to for everyone who played it themselves, or nothing if it doesn't count: there have to be people on
+/// both sides, so that nobody climbs by beating bots or their own programs.
+priv fn results(g: Game, winner: sim.Team) -> Vec<Result> {
+    let out: Vec<Result> = []
+    let sides = [false, false]
+    for s in 0..sim.HEROES {
+        if !(g.m.deal.grips[s] is .Person) { continue }
+        let h = g.m.w.heroes[s]
+        sides[s / sim.LANES] = true
+        out.push(Result { player: g.owners[s], won: h.team == winner, kills: h.kills, deaths: h.deaths, assists: h.assists })
+    }
+    if sides[0] && sides[1] { out } else { [] }
 }
 
 /// How things stand, for the list of rooms.
@@ -205,6 +230,11 @@ pub fn rules() -> str {
     let w = sim.World.new(11, [0, 1, 2, 3, 4, 5], sim.HEROES)
     for _ in 0..SAMPLE { w.step() }
     let h = w.digest() ^ SPEECH
+    // Another compiler may round these otherwise, and that is enough for two matches to part after a while.
+    for n in 1..97u64 {
+        let x = n.to_f32() * 0.37
+        for v in [std.f32.sin(x), std.f32.cos(x), std.f32.atan2(x, 7.0), std.f32.sqrt(x), std.f32.exp(-x)] { h = (h ^ std.f32.to_bits(v).to_u64()).wrapping_mul(0x100000001b3) }
+    }
     let add: Vec<f32> = []
     for id in 0..sim.HEROES {
         let d = sim.hero_def(id)

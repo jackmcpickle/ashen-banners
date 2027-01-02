@@ -18,7 +18,8 @@ pub struct Open {
 /// The first thing that anyone says to a room.
 #[derive(Deserialize)]
 pub struct Hello {
-    /// What they are called.
+    /// What a test player is called. Everyone else has their username.
+    #[serde(default)]
     pub name: String,
     /// Their session. Nobody else is shown it.
     pub key: String,
@@ -74,23 +75,25 @@ pub fn number(key: &str) -> f64 {
     (n | 1 << 52) as f64
 }
 
-/// Who a session belongs to, or nobody. A server can have a word, `GUESTS`, with which test players get in without one: "guest", the
-/// word and any name. Their numbers begin where those of accounts never get to.
-pub async fn who(env: &Env, key: &str) -> Result<Option<f64>> {
+/// Who a key belongs to, or nobody. Test players are called what they say.
+pub async fn who(env: &Env, key: &str, said: &str) -> Result<Option<Player>> {
     if let Some(p) = account(env, key).await? {
         return Ok(Some(p));
     }
     let word = env.var("GUESTS").map(|v| v.to_string()).unwrap_or_default();
-    Ok(is_guest(key, &word).then(|| number(key)))
+    Ok(is_guest(key, &word).then(|| Player { id: number(key), name: said.into() }))
 }
 
+// A server can have a word, `GUESTS`, with which test players get in without an account: "guest", the word and any name.
+// Their numbers begin where those of accounts never get to.
 fn is_guest(key: &str, word: &str) -> bool {
     let mut parts = key.splitn(3, ' ');
     let (guest, theirs, name) = (parts.next(), parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
     !word.is_empty() && guest == Some("guest") && !name.is_empty() && key.len() <= 200 && same(&hash(theirs), &hash(word))
 }
 
-async fn account(env: &Env, session: &str) -> Result<Option<f64>> {
+/// Who a session belongs to, or nobody.
+async fn account(env: &Env, session: &str) -> Result<Option<Player>> {
     if session.len() != 64 {
         return Ok(None);
     }
@@ -99,7 +102,7 @@ async fn account(env: &Env, session: &str) -> Result<Option<f64>> {
     if answer.status_code() != 200 {
         return Ok(None);
     }
-    Ok(Some(answer.json::<Player>().await?.id))
+    Ok(Some(answer.json().await?))
 }
 
 #[cfg(test)]
