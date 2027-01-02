@@ -11,6 +11,8 @@
 <style>
 html,body{margin:0;height:100%;background:#0d1114;color:#fff6db;font:16px system-ui;overflow:hidden}
 canvas{width:100%;height:100%;display:block;outline:0}
+/* Unseen: the game draws the field. Smaller letters would make a phone zoom in. */
+#field{position:absolute;opacity:0;border:0;padding:0;pointer-events:none;font-size:16px;left:0;top:0}
 #status{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:10vw;background:#0d1114;letter-spacing:.04em}
 #status.hidden{display:none}
 </style></head>

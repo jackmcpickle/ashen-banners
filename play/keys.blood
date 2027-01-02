@@ -25,6 +25,30 @@ pub fn paste(page: u64, text: [u8]) -> bool {
     p.game.paste(std.text.from_utf8_slice(text) ?? "")
 }
 
+/// Tells of the field that has the keys, or with `x` from 0 of the one that a tap there gives them to. Returns its number, as
+/// `game.Field` has it, or 0. `out` gets where it lies, in four numbers of four bytes, and then the length of its text and the text.
+@export("play_field")
+pub fn field(page: u64, x: f32, y: f32, width: f32, height: f32, mut out: [u8]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let .Some(f) = p.game.field(if x >= 0.0 { .Some(sim.v2(x, y)) } else { .None }, width, height) else { return 0 }
+    let b = std.bytes.Bytes.new()
+    for n in [f.r.x, f.r.y, f.r.w, f.r.h] { b.push_u32_le(n.to_bits()) }
+    b.push_u32_le(f.text.len().to_u32())
+    b.push_str(f.text)
+    if b.len() > out.len() { return 0 }
+    for k in 0..b.len() { out[k] = b.view_of()[k] }
+    f.id
+}
+
+/// Has `text` stand in that field.
+@export("play_fill")
+pub fn fill(page: u64, id: u32, text: [u8]) {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return }
+    defer { std.hot.box_put<Page>(page, move p) }
+    p.game.fill(id, std.text.from_utf8_slice(text) ?? "")
+}
+
 /// Something that the player did. `code` is where a key lies and `writes` what it writes. Returns whether the browser must
 /// leave it alone.
 @export("play_act")

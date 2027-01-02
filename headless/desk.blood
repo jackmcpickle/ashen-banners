@@ -241,13 +241,23 @@ fn watch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock 
         let sight: Option<agent.Sight> = try { .Some(std.json.decode<agent.Sight>(get(dir, "sight.json") ?? "")?) } catch { std.json.Bad { .. } => .None }
         let lines = (get(dir, "news.txt") ?? "").lines()
         let now = std.sys.Clock.now()
-        let quiet = now - std.num.min(heard(dir).0, now)
+        let last = heard(dir).0
+        let quiet = now - std.num.min(last, now)
         if sight is .Some(s) {
             let f = lay.fronts(hail, s)
             for n in 0..until.len() { if why.len() == 0 && agent.all_hold(hail, s, f, until[n]) { why = "because: ${asked[n]}" } }
             if s.winner.len() > 0 { why = "the match is over" }
         }
         if news && lines.len() > from { why = "because something happened" }
+        if last == 0 {
+            // At the table of an online match the pilot has only been asked whom it wants to play.
+            if (until.is_empty() && !news && !patient) || now - began >= wait * SECOND {
+                std.sys.Stdio.write_out("[the match hasn't begun: the pilot is there, and has seen nothing of one yet]\n")?
+                return 0
+            }
+            std.sys.Clock.sleep(std.time.nanos(50000000))
+            continue
+        }
         if quiet > SILENCE { why = "the pilot has been silent for ${quiet / SECOND} s: the match is over, or holds still" }
         if why.len() == 0 && until.is_empty() && !news && !patient { why = "now" }
         if why.len() == 0 && now - began >= wait * SECOND { why = "after $wait s" }

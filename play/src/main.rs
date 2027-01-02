@@ -9,6 +9,8 @@ mod online;
 #[cfg(target_arch = "wasm32")]
 mod page;
 mod pace;
+#[cfg(target_arch = "wasm32")]
+mod phone;
 mod shaders;
 
 fn main() {

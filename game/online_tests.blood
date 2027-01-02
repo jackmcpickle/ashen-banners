@@ -89,6 +89,13 @@ test "someone signs in, opens a room, plays beside their agent and comes back to
         assert g.screen is .Title
         pass(mut g, mut s, o)
         assert g.screen is .Online && g.online.view.place is .Email
+        // A phone writes the whole field, and gets its keyboard for a tap on it and nowhere else.
+        let f = g.field(.None, 1280.0, 720.0) ?? { assert false; return }
+        assert f.id == 1 && f.text == "" && g.field(.Some(sim.v2(f.r.x + 5.0, f.r.y + 5.0)), 1280.0, 720.0) is .Some(_) && g.field(.Some(sim.v2(2.0, 2.0)), 1280.0, 720.0) is .None
+        g.fill(1, "old.réed@example.com")
+        g.fill(2, "161015")
+        assert g.online.view.fields[0] == "old.red@example.com"
+        g.fill(1, "")
         // What is pasted may have more around it than what was meant.
         assert g.paste("  mad@example.com \r\nand more") && g.online.view.fields[0] == "mad@example.com"
         pass(mut g, mut s, frame_in(KEY_RETURN, 0))
