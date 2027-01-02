@@ -113,17 +113,31 @@ impl Inside {
             return self.send_off(n, 4001, "another version of the game").map(|()| None);
         }
         let t = now();
-        if let Some(p) = &self.password {
-            if t > self.wrong.0 + MINUTE {
-                self.wrong = (t, 0);
-            }
-            if self.wrong.1 >= GUESSES {
-                return self.send_off(n, 4003, "too many wrong passwords, wait a minute").map(|()| None);
-            }
-            if !same(p, &hash(&hello.password)) {
+        if t > self.wrong.0 + MINUTE {
+            self.wrong = (t, 0);
+        }
+        // A program comes with the code of its seat, which is worth more than the password.
+        let code = hello.key.strip_prefix("agent ");
+        if (self.password.is_some() || code.is_some()) && self.wrong.1 >= GUESSES {
+            return self.send_off(n, 4003, "too many wrong guesses, wait a minute").map(|()| None);
+        }
+        if let Some(code) = code {
+            if !self.keep.link(n, code)? {
                 self.wrong.1 += 1;
-                return self.send_off(n, 4003, "the password is wrong").map(|()| None);
+                return self.send_off(n, 4004, "no seat here has that code").map(|()| None);
             }
+            if let Some(w) = self.wires.get_mut(&n) {
+                w.met = true;
+            }
+            self.news = true;
+            self.post()?;
+            return Ok(None);
+        }
+        if let Some(p) = &self.password
+            && !same(p, &hash(&hello.password))
+        {
+            self.wrong.1 += 1;
+            return self.send_off(n, 4003, "the password is wrong").map(|()| None);
         }
         if let Some(w) = self.wires.get_mut(&n) {
             w.early = Some(vec![]);

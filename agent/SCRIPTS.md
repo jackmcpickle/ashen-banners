@@ -26,6 +26,13 @@ build/headless order "$desk" 10 go home
 
 Without `--live`, `match` goes as fast as it can, too fast to coach. The path of the desk can't have spaces in it.
 
+To coach in an online match, connect the pilot to your agent's tile: press "Connect" there, and run what it copies with the pilot behind
+it. `watch`, `script` and `order` work on the desk as always. A `champion` line in the script counts if the champion is still free.
+
+```sh
+build/headless join ROOM-CODE "$PWD/build/headless pilot $desk"
+```
+
 ## Coach
 
 1. **Pick a champion**, and write the script for that one. `headless champion` presents all six with their skills and talents, and

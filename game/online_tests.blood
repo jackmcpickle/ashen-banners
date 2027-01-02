@@ -38,6 +38,7 @@ priv fn pass(mut g: Game, mut s: Server, input: Input) needs { Host, std.sys.Fs,
             } else { s.room.hear(s.wire, line, 5, s.now) }
             .Hold(b) => s.room.take(s.wire, b)
             .Hang => s.room.hang_up(s.wire, s.now)
+            .Copy(text) => s.calls.push("copied $text")
         }
     }
     s.now += 50
@@ -125,6 +126,9 @@ test "someone signs in, opens a room, plays beside their agent and comes back to
         pass(mut g, mut s, frame_in(0, 0))
         // Each champion is somebody else's only once.
         assert g.online.view.tiles[4].champion == .Some(1) && g.online.view.tiles[3].champion == .Some(0) && g.online.view.ready && g.online.view.can_start
+        // What connects a program of one's own goes along with a click.
+        let code = s.room.table.tiles[3].code.clone()
+        assert click(mut g, mut s, .Copy { at: 3 }) && s.calls[s.calls.len() - 1] == "copied headless join abc-$code" && g.online.view.word.contains(code)
         assert click(mut g, mut s, .Start)
         for _ in 0..3u64 { pass(mut g, mut s, frame_in(0, 0)) }
         assert g.screen is .Play && g.online.playing() && g.seat == 4 && g.side is .Cinder && g.w.heroes[4].id == 1 && g.w.cast.name(4) == "Mad T" && g.w.cast.who[3] is .Agent

@@ -54,6 +54,10 @@ Usage: headless [MATCHES [SEED]]                plays bots against each other an
        headless order DESK stop [--seat N]      back to the script before that
        headless champion                        presents all six champions with their skills, to choose from
        headless champion 0-5                    presents one, by number or name, and tells what the shop sells
+       headless join CODE COMMAND [OPTIONS]     has a program play its seat in an online match. Connect on its tile copies
+                                                the code
+           --name NAME      what it's called, and --champion NAMES whom it plays, if it doesn't say so itself
+           --server URL     another server than the game's own
        headless lag                             what a slow line costs a player: dodged arrows by ping, bytes and time
        headless visit URL [SECONDS] [PASSWORD] [SESSION]  plays in a room of a server, as server/README.md tells
        headless practice FILE [FILE FILE] [OPTIONS]  plays a script against bots, as fast as it goes, and tells how its

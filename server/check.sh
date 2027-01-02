@@ -79,13 +79,37 @@ if ! build/server/headless visit "ws://$at/api/rooms/$room/play" "${1:-24}" pea 
   cat "$log" >&2
   exit 1
 fi
+# A program comes to its seat with a code, and a wrong one leads nowhere.
+if build/server/headless join "$room-abcdefghij" "true" --server "ws://$at" 2>build/server/wrong.txt; then
+  echo "a wrong code was let in" >&2
+  exit 1
+fi
+grep -q "no seat here has that code" build/server/wrong.txt
 curl -fs "http://$at/api/rooms" >build/server/rooms.json
 if ! mise x -- jq -e '.rooms | any(.name == "Check" and .locked and .now.playing and .now.agents == 1 and (has("owner") | not))' build/server/rooms.json >/dev/null; then
   echo "the list doesn't show the match: $(cat build/server/rooms.json)" >&2
   cat "$log" >&2
   exit 1
 fi
-expect 200 rooms '{"name":"Second"}' "$session"
+second=$(curl -fs -X POST -H "authorization: Bearer $session" -d '{"name":"Second"}' "http://$at/api/rooms" | mise x -- jq -er .id)
+rm -rf build/server/desk build/server/code.txt
+printf 'name Crane\nchampion Shen Yu, Bao Tie\notherwise: go road 1\n' >build/server/crane.txt
+ASHEN_CODE=build/server/code.txt build/server/headless visit "ws://$at/api/rooms/$second/play" 24 "" "$session" &
+visit=$!
+tries=0
+until [ -s build/server/code.txt ]; do
+  tries=$((tries + 1))
+  if [ "$tries" -gt 30 ]; then echo "no code was shown" >&2; exit 1; fi
+  sleep 0.5
+done
+build/server/headless join "$(cat build/server/code.txt)" "$PWD/build/server/headless pilot $PWD/build/server/desk $PWD/build/server/crane.txt" --server "ws://$at" 2>build/server/join.txt &
+program=$!
+if ! wait "$visit"; then
+  cat build/server/join.txt "$log" >&2
+  kill "$program" 2>/dev/null || true
+  exit 1
+fi
+kill "$program" 2>/dev/null || true
 sleep 1
 expect 429 rooms '{"name":"Third"}' "$session"
 expect 200 sign-out '' "$session"

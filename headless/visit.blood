@@ -99,8 +99,9 @@ priv fn Visitor.account(v: Visitor, name: str, seconds: u64) -> str fails { Wron
 }
 
 /// `visit URL [SECONDS] [PASSWORD] [SESSION]`. Without a session the first player is a
-/// guest too, as the second always is, with the word in ASHEN_GUEST.
-fn visit(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Env } fails { Wrong } {
+/// guest too, as the second always is, with the word in ASHEN_GUEST. With ASHEN_CODE=file a program has to connect to seat 0,
+/// where it's a champion named Crane that walks the top road: the code for it is written there.
+fn visit(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { Wrong } {
     if args.len() < 2 { fail Wrong { why: USAGE.clone() } }
     let seconds = if args.len() > 2 { number_after(args, 1, 3600)? } else { 20 }
     let password = if args.len() > 3 { args[3].clone() } else { "" }
@@ -110,6 +111,16 @@ fn visit(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock,
         e => { fail Wrong { why: "the connection to ${args[1]} failed: ${std.text.show<http.WsConnError>(e)}" } }
     }
     0
+}
+
+@derive(std.Json)
+struct Table { table: net.TableShown }
+
+/// The table as it was shown last.
+priv fn Visitor.table(v: Visitor) -> Option<net.TableShown> {
+    let last: Option<net.TableShown> = .None
+    for line in v.said.lines() { if line.starts_with("{\"table\"") { if (try std.json.decode<Table>(line)) is .Ok(t) { last = .Some(t.table) } } }
+    last
 }
 
 /// Goes on for so many steps of 60 a second.
@@ -126,7 +137,7 @@ priv fn pass(mut a: Visitor, mut b: Visitor, steps: u64) needs { std.sys.Net, st
     }
 }
 
-priv fn stay(url: str, seconds: u64, password: str, session: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Env } fails { Wrong, http.WsConnError } {
+priv fn stay(url: str, seconds: u64, password: str, session: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { Wrong, http.WsConnError } {
     let reed = Hello { name: "Old Reed", key: "${guest()} Old Reed", password: password.clone(), rules: net.rules() }
     let a = come(url, Hello { name: "Mad T", key: session.clone(), ..reed.clone() }, 0, 1)?
     let first = try come(url, reed, sim.HEROES, 2)
@@ -138,9 +149,23 @@ priv fn stay(url: str, seconds: u64, password: str, session: str) needs { std.sy
         }
     }
     let went: Result<(), str> = try {
-        for line in ["sit 1", "agent 0 Crane", "champion 1 Wei Shan", "ready"] { a.ask(line)? }
+        let file = std.sys.Env.var("ASHEN_CODE") ?? ""
+        for line in ["sit 1", if file.len() > 0 { "agent 0" } else { "agent 0 Crane" }, "champion 1 Wei Shan"] { a.ask(line)? }
         for line in ["sit 4", "champion 4 Shen Yu", "ready"] { b.ask(line)? }
         pass(mut a, mut b, 30)?
+        if file.len() > 0 {
+            let room = url.split("/")
+            let t = a.table() ?? fail Wrong { why: "there is no table" }
+            std.sys.Fs.write(file, std.bytes.of_str("${room[room.len() - 2]}-${t.tiles[0].code}"))?
+            let waited: u64 = 0
+            while !(a.table() ?? t).tiles.any(|k| k.linked && k.name == "Crane" && k.champion.len() > 0) {
+                waited += 1
+                if waited > 40 { fail Wrong { why: "no program has come" } }
+                pass(mut a, mut b, 30)?
+            }
+        }
+        a.ask("ready")?
+        pass(mut a, mut b, 15)?
         a.ask("start")?
         pass(mut a, mut b, seconds * 30)?
         // One of them loses the connection, and is back after three seconds.
@@ -148,6 +173,7 @@ priv fn stay(url: str, seconds: u64, password: str, session: str) needs { std.sy
         let old = std.mem.replace(mut b, move back)
         old.go()
         pass(mut a, mut b, seconds * 30)?
+        if file.len() > 0 { std.sys.Stdio.write_out("${a.agents_way()?}\n")? }
         std.sys.Stdio.write_out("${a.account("Mad T", seconds)?}${b.account("Old Reed, back after a break", seconds)?}")?
         Result<(), str>.Ok(())
     } catch {
@@ -158,6 +184,16 @@ priv fn stay(url: str, seconds: u64, password: str, session: str) needs { std.sy
     a.go()
     b.go()
     if went is .Err(why) { fail Wrong { why } }
+}
+
+/// How the program in seat 0 has done. Its owner's side told the same champion to walk another way all the time.
+priv fn Visitor.agents_way(v: Visitor) -> str fails { Wrong } {
+    let w = (v.guest ?? fail Wrong { why: "there is no match" }).w
+    let at = w.units[w.heroes[0].unit.ix.to_u64()].pos
+    let from_home = at.dist(sim.hero_spawn(.Jade, 0))
+    let road = agent.beside(agent.welcome(w, 0).roads[0], at).1.dist(at)
+    if w.heroes[0].bot || from_home < 25.0 || road > 12.0 { fail Wrong { why: "the program's champion is ${from_home} m from home and ${road} m from its road" } }
+    "Crane played as ${sim.hero_name(w.heroes[0].id.to_u64())} and has come ${from_home.to_u64()} m along the top road"
 }
 
 priv fn Visitor.go(move v: Visitor) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {

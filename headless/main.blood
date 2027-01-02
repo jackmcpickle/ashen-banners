@@ -15,13 +15,15 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Thre
         "march" => { march()? }
         "player" => { play_along()? }
         "--help" | "-h" | "help" => std.sys.Stdio.write_out(USAGE)?
-        "pilot" | "watch" | "script" | "order" | "practice" | "champion" | "lag" | "visit" => {
+        "pilot" | "watch" | "script" | "order" | "practice" | "champion" | "lag" | "visit" | "join" => {
             if args.contains("--help") || args.contains("-h") {
                 std.sys.Stdio.write_out(USAGE)?
                 return 0
             }
             return try {
-                match what { "pilot" => pilot(args)?, "watch" => watch(args)?, "script" => push_script(args)?, "order" => push_order(args)?, "champion" => tell_facts(args)?, "visit" => {
+                match what { "pilot" => pilot(args)?, "watch" => watch(args)?, "script" => push_script(args)?, "order" => push_order(args)?, "champion" => tell_facts(args)?, "join" => {
+                    provide { std.sys.Host, http.DnsLookup } { join(args)? }
+                }, "visit" => {
                     provide { std.sys.Host, http.DnsLookup } { visit(args)? }
                 }, "lag" => {
                     toll()?

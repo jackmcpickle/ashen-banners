@@ -77,14 +77,19 @@ A room closes once nobody is in it, or a minute after it was opened if nobody ca
 Over the WebSocket, text is JSON or a command, and bytes are the match.
 
 1. First say hello: `{"key": "...", "password": "...", "rules": "..."}`. `key` is the
-   session. `rules` is what `net.rules()` says: who plays by others is sent off.
+   session, or `agent CODE` for a program. `rules` is what `net.rules()` says: who plays by others is sent off.
 2. The room sends `{"table": ...}` whenever something changes. Say `sit 1`, `agent 0 NAME`, `champion 1 Shen Yu`, `clear 1`, `bot 2`, `ready`,
    `wait` or, as the host, `start`. What can't be done is answered with `{"refused": "why"}`.
 3. `{"deal": ...}` begins the match. From then on the bytes are `Match.letter`, for `Guest.hear`, and what `Guest.steer` returns goes
-   back. Programs answer with `pack_said`. One player can have several connections, such as one for each program.
+   back. Programs answer with `pack_said`.
 4. `{"won": "jade"}` ends it, and a few seconds later everyone is back at the table.
 
 Whoever comes back during a match gets the deal and all steps so far.
+
+Every tile of a program has a `code`, which the table shows to its owner alone. A connection with it is for that seat and nothing else.
+It is told `{"seat": 0}`, then only deals, steps and `won`, and `{"gone": "why"}` when the tile isn't its any more. At the table it may say
+`name WORDS` and `champion NAME, NAME`. While it's there nobody else holds that seat's controller, and its owner's side does again once it's
+gone. `headless join` is such a program's other end.
 
 ## Limits
 
