@@ -18,6 +18,9 @@ hmac = "0.12"
 wasm-bindgen-futures = "0.4"
 getrandom = { version = "0.3", features = ["wasm_js"] }
 
+[dev-dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+
 [profile.release]
 lto = true
 codegen-units = 1

@@ -6,7 +6,7 @@ mod ledger;
 mod room;
 mod say;
 
-use ledger::{Naming, Proof, Wish};
+use ledger::{Board, Naming, Proof, Wish};
 use say::{refused, who, Open};
 use worker::*;
 
@@ -71,7 +71,12 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
             }
         }
         (Method::Get, ["api", "me"]) => ask_ledger(&env, "who", session(&req)?).await,
-        (Method::Get, ["api", "leaders"]) => ask_ledger(&env, "leaders", session(&req)?).await,
+        (Method::Get, ["api", "leaders"]) => {
+            let url = req.url()?;
+            let asked = |what: &str| url.query_pairs().any(|(k, v)| (k == "who" || k == "by") && v == what);
+            let board = Board { session: session(&req)?, agents: asked("agents"), damage: asked("damage") };
+            ask_ledger(&env, "leaders", serde_json::to_string(&board)?).await
+        }
         (Method::Post, ["api", "look" | "name"]) => {
             let text = req.text().await?;
             match serde_json::from_str::<Naming>(&text) {
