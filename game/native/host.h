@@ -8,11 +8,11 @@ typedef struct { float pos[3], normal[3], color[3], mat; } AbVert;           // 
 // Solids: color.w is opacity (below 1 leaves out pixels), misc is glow, flash,
 // the surface guess, and the champion rim (1 jade, 2 cinder, 3 the player).
 typedef struct { float row0[4], row1[4], row2[4], color[4], misc[4]; } AbInst; // 80 bytes
-// pass: 0 solid, 1 water, 2 effects, 3 solid and fading; 4 bodies, 5 bodies fading. For the last two
-// `mesh` is a model, and `first` and `count` pick from the list of bodies. Adding AB_NO_SHADOW keeps
-// a range out of both shadow maps.
-enum { AB_NO_SHADOW = 16 };
-typedef struct { uint32_t mesh, first, count, pass; } AbRange;
+// Some instances or bodies, one after another, with the same triangles: `take` of the index list, after the first `from`.
+// pass: 0 solid, 1 water, 2 effects, 3 solid and fading; 4 bodies, 5 bodies fading. For the last two `mesh` is a model,
+// `level` its level of detail, and `first` and `count` pick from the list of bodies. `person`: a champion or a soldier, and
+// not a place. scene/plan.blood works out what each view sees.
+typedef struct { uint32_t mesh, level, pass, first, count, from, take, person; } AbRun;
 
 // Models: smooth meshes with levels of detail, bent by bones. A rigid one has a single bone.
 typedef struct {
@@ -54,7 +54,7 @@ typedef struct {
 // game/abi_tests.blood checks the same sizes from the Blood side.
 _Static_assert(sizeof(AbVert) == 40, "AbVert");
 _Static_assert(sizeof(AbInst) == 80, "AbInst");
-_Static_assert(sizeof(AbRange) == 16, "AbRange");
+_Static_assert(sizeof(AbRun) == 32, "AbRun");
 _Static_assert(sizeof(AbPoint) == 32, "AbPoint");
 _Static_assert(sizeof(AbBone) == 48, "AbBone");
 _Static_assert(sizeof(AbBody) == 48, "AbBody");
@@ -65,9 +65,8 @@ _Static_assert(sizeof(AbInput) == 72, "AbInput");
 // 0 on success; otherwise the reason has been printed: 1 no GPU, 2 shaders, 3 pipelines, 4 settings, 5 textures.
 int32_t ab_open(uint32_t width, uint32_t height, uint32_t shot);
 void ab_mesh(uint32_t id, const AbVert *v, size_t nv, const uint32_t *ix, size_t ni);
-// One level of detail of a model, finest first. It serves while the model's radius is at least `until`
-// of half the picture's height; the last level given serves from there on, so its `until` is ignored.
-void ab_model(uint32_t id, uint32_t level, float until, const AbPoint *v, size_t nv, const uint32_t *ix, size_t ni);
+// One level of detail of a model, finest first.
+void ab_model(uint32_t id, uint32_t level, const AbPoint *v, size_t nv, const uint32_t *ix, size_t ni);
 // One picture of a texture set, which any number of models can wear. `blocks` holds `levels` mipmaps,
 // largest first, back to back. Sizes must be multiples of 4. A set needs a colour picture; without the
 // others it's smooth and open.
@@ -91,9 +90,10 @@ void ab_grab(uint32_t on);
 // Fills the screen, or goes back to a window. It takes a moment; AbInput.full says when.
 void ab_full(uint32_t on);
 // The still scenery, for the shadow map of the whole battlefield. Give all of it, seen or not, at the
-// start and again when some of it falls. The new map is drawn over several frames, then takes over.
-void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt);
+// start and again when some of it falls, in the runs of `Plan.field`. The new map is drawn over several frames, then takes over.
+void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRun *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt);
+// Draws a picture. Runs before number `camera` are for the sharp shadow map, and the others for the camera.
 // 0 drawn, 1 drawn and the capture saved, 2 nothing to draw on just now, -1 failed, or too many earlier frames did
-int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq,
+int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRun *r, size_t nr, uint32_t camera, const AbQuad *q, size_t nq,
                    const AbBody *b, size_t nb, const AbBone *t, size_t nt);
 int32_t ab_capture(const uint8_t *path, size_t n);

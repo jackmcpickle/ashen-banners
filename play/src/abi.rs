@@ -11,11 +11,16 @@ pub struct Inst {
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-pub struct Range {
+/// Passes: 0 solid, 1 water, 2 effects, 3 solid and fading, 4 bodies, 5 bodies fading.
+pub struct Run {
     pub mesh: u32,
+    pub level: u32,
+    pub pass: u32,
     pub first: u32,
     pub count: u32,
-    pub pass: u32,
+    pub from: u32,
+    pub take: u32,
+    pub person: u32,
 }
 
 #[repr(C)]
@@ -71,10 +76,8 @@ pub struct Input {
 
 pub const MESH_VERT: usize = 40;
 pub const MODEL_VERT: usize = 32;
-const _: () = assert!(size_of::<Inst>() == 80 && size_of::<Range>() == 16 && size_of::<Bone>() == 48);
+const _: () = assert!(size_of::<Inst>() == 80 && size_of::<Run>() == 32 && size_of::<Bone>() == 48);
 const _: () = assert!(size_of::<Body>() == 48 && size_of::<Globals>() == 1392 && size_of::<Input>() == 72);
 
-/// Passes: 0 solid, 1 water, 2 effects, 3 solid and fading, 4 bodies, 5 bodies fading.
-pub const NO_SHADOW: u32 = 16;
 pub const PAINTED: usize = 0;
 pub const TILTED: usize = 1;

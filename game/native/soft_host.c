@@ -102,8 +102,8 @@ static float grain_read(float2 p) {
 
 enum { SS = 2, GLOWS = 8 };
 // A mesh holds vertices of one kind or the other.
-typedef struct { AbVert *v; AbPoint *p; uint32_t *ix; size_t nv, ni; AbBall ball; } Mesh;
-typedef struct { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span; bool painted, cut; } Model;  // set: one more than its number, or 0
+typedef struct { AbVert *v; AbPoint *p; uint32_t *ix; size_t nv, ni; } Mesh;
+typedef struct { Mesh levels[LEVELS]; uint32_t set; float span; bool painted, cut; } Model;  // set: one more than its number, or 0
 typedef struct { Pic mips[MIPS]; int count; } Picture;
 static Mesh meshes[MESHES];
 static Model models[MODELS];
@@ -125,17 +125,15 @@ void ab_mesh(uint32_t id, const AbVert *v, size_t nv, const uint32_t *ix, size_t
     free(m->v); free(m->ix);
     m->v = malloc(nv * sizeof *v); m->ix = malloc(ni * sizeof *ix);
     memcpy(m->v, v, nv * sizeof *v); memcpy(m->ix, ix, ni * sizeof *ix);
-    m->nv = nv; m->ni = ni; m->ball = ab_ball(v, sizeof *v, ix, ni);
+    m->nv = nv; m->ni = ni;
 }
-void ab_model(uint32_t id, uint32_t level, float until, const AbPoint *v, size_t nv, const uint32_t *ix, size_t ni) {
-    if (id >= MODELS || level >= LEVELS || (int)level > models[id].count || !nv || !ni) return;
+void ab_model(uint32_t id, uint32_t level, const AbPoint *v, size_t nv, const uint32_t *ix, size_t ni) {
+    if (id >= MODELS || level >= LEVELS || !nv || !ni) return;
     Mesh *m = &models[id].levels[level];
     free(m->p); free(m->ix);
     m->p = malloc(nv * sizeof *v); m->ix = malloc(ni * sizeof *ix);
     memcpy(m->p, v, nv * sizeof *v); memcpy(m->ix, ix, ni * sizeof *ix);
-    m->nv = nv; m->ni = ni; m->ball = ab_ball(v, sizeof *v, ix, ni);
-    models[id].until[level] = until;
-    if (models[id].count <= (int)level) models[id].count = (int)level + 1;
+    m->nv = nv; m->ni = ni;
 }
 // One channel of a BC4 block, or half of a BC5 one.
 static void unpack_channel(const uint8_t *b, float out[16]) {
@@ -316,6 +314,9 @@ static Pic scene, near_map, far_map, bed, veil;  // the scene at SS times the si
 
 // Draws one clipped triangle. `mode`: 0 solid, 1 water, 2 effects, 3 shadow, 4 the depth of solids,
 // which goes first so that only what shows is shaded, 5 the wide shadow.
+static struct { const void *mesh, *of; int mode; } had;  // whose corners `draw` worked out last
+static bool drawing_person;  // whether the run being drawn is a champion or a soldier
+
 static void raster(WORLD, const float *color, const float *misc, const Model *model, const Picture *set, const Vtx *a, const Vtx *b, const Vtx *c, int mode) {
     const Pic *to = mode == 3 ? &near_map : mode == 5 ? &far_map : &scene;
     int w = to->w, h = to->h;
@@ -377,8 +378,8 @@ static void raster(WORLD, const float *color, const float *misc, const Model *mo
                 finish.x *= painted(&set[AB_OPEN], uv, step[0], step[1], V4(1, 1, 1, 1)).x;
                 if (a->kind == 8) finish.x *= 0.45f + 0.55f * paint.w;
             }
-            bool place = !model || !ab_is_person((uint32_t)(model - models));
-            float3 shaded = shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, !model || ab_is_person((uint32_t)(model - models)), place, meets_sun(a->kind, n, AIR) ? sun_at(&near_map, &far_map, wp, n, is_close(wp, AIR), AIR) : 1, cells, ways, AIR);
+            bool place = !drawing_person;
+            float3 shaded = shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, !model || drawing_person, place, meets_sun(a->kind, n, AIR) ? sun_at(&near_map, &far_map, wp, n, is_close(wp, AIR), AIR) : 1, cells, ways, AIR);
             // Bodies come and go as a whole, so the fog of war lies on everything else.
             scene.c[k] = V4(place && misc[3] < 0.5f ? veiled(shaded, veil_at(&veil, wp, AIR), AIR) : shaded, 1);
         }
@@ -394,13 +395,18 @@ static Vtx lerp_v(const Vtx *a, const Vtx *b, float t) {
     return o;
 }
 
-// Draws a mesh for an instance, or one of a model for a body.
-static void draw(WORLD, const AbInst *in, const AbBody *body, const AbBone *t, const Model *model, const Mesh *m, int mode) {
+// Draws a run's part of a mesh for an instance, or of one of a model for a body.
+static void draw(WORLD, const AbInst *in, const AbBody *body, const AbBone *t, const Model *model, const Mesh *m, const AbRun *r, int mode) {
+    // A big mesh comes in many pieces, which share their corners.
+    static Vtx *vs;
+    drawing_person = r->person;
     const Picture *set = model && model->set && sets[model->set - 1][AB_COLOR].count ? sets[model->set - 1] : NULL;
     const float4 *vp = mode == 3 ? G.light_vp : mode == 5 ? G.light_far : G.view_proj;
-    Vtx *vs = malloc(m->nv * sizeof *vs);
-    for (size_t i = 0; i < m->nv; i++) { vs[i] = body ? point(&m->p[i], body, t, set ? model->span : 0, set && model->painted, G.eye.w) : mode == 2 ? effect_corner(&m->v[i], in) : vertex(&m->v[i], in, G.eye.w, mode != 1); vs[i].clip = xf(vp, vs[i].world); }
-    for (size_t i = 0; i + 2 < m->ni; i += 3) {
+    bool same = r->from && had.mesh == m && had.of == (body ? (const void *)body : in) && had.mode == mode;
+    if (!same) vs = realloc(vs, m->nv * sizeof *vs);
+    had.mesh = m; had.of = body ? (const void *)body : in; had.mode = mode;
+    for (size_t i = 0; !same && i < m->nv; i++) { vs[i] = body ? point(&m->p[i], body, t, set ? model->span : 0, set && model->painted, G.eye.w) : mode == 2 ? effect_corner(&m->v[i], in) : vertex(&m->v[i], in, G.eye.w, mode != 1); vs[i].clip = xf(vp, vs[i].world); }
+    for (size_t i = r->from; i + 2 < (size_t)r->from + r->take; i += 3) {
         Vtx t[3] = {vs[m->ix[i]], vs[m->ix[i + 1]], vs[m->ix[i + 2]]}, o[4];
         const float near = 0.05f;
         int n = 0;
@@ -412,7 +418,6 @@ static void draw(WORLD, const AbInst *in, const AbBody *body, const AbBone *t, c
         }
         for (int k = 2; k < n; k++) raster(AIR, body ? body->color : in->color, body ? body->misc : in->misc, model, set, &o[0], &o[k - 1], &o[k], mode);
     }
-    free(vs);
 }
 
 static float4 sample(uint32_t s, float2 uv) {
@@ -486,51 +491,36 @@ static float3 *finish(WORLD) {
     return out;
 }
 
-// Draws every range of one pass, leaving out what its view can't see.
-static void draw_ranges(WORLD, const AbEyes *eyes, uint32_t pass, int mode, const AbInst *inst, size_t ni, const AbRange *r, size_t nr,
-                        const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
-    int view = mode == 3 ? NEAR_SHADOW : mode == 5 ? FAR_SHADOW : CAMERA;
+// Draws the runs of one pass.
+static void draw_runs(WORLD, uint32_t pass, int mode, const AbInst *inst, const AbRun *r, size_t nr, const AbBody *b, const AbBone *t) {
+    had.mesh = NULL;
     for (size_t k = 0; k < nr; k++) {
-        if ((r[k].pass & ~(uint32_t)AB_NO_SHADOW) != pass || (view != CAMERA && r[k].pass & AB_NO_SHADOW)) continue;
-        size_t end = (size_t)r[k].first + r[k].count;
-        if (pass >= 4) {
-            if (r[k].mesh >= MODELS || end > nb) continue;
-            const Model *m = &models[r[k].mesh];
-            for (size_t i = r[k].first; i < end; i++) {
-                if (view == CAMERA && b[i].color[3] < AB_FAINT) continue;
-                if (!b[i].bones || (size_t)b[i].bone + b[i].bones > nt) continue;
-                int level = ab_level(eyes, view, m->levels[0].ball, m->until, m->count, &b[i], &t[b[i].bone]);
-                if (level >= 0) draw(AIR, NULL, &b[i], t, m, &m->levels[level], mode);
-            }
-            continue;
-        }
-        if (r[k].mesh >= MESHES || end > ni) continue;
-        const Mesh *m = &meshes[r[k].mesh];
-        for (size_t i = r[k].first; i < end; i++) {
-            if (view == CAMERA && pass != 2 && inst[i].color[3] < AB_FAINT) continue;  // a ribbon may start from nothing
-            if (ab_seen(eyes, view, ab_placed(m->ball, inst[i].row0, inst[i].row1, inst[i].row2))) draw(AIR, &inst[i], NULL, NULL, NULL, m, mode);
+        if (r[k].pass != pass) continue;
+        for (size_t i = r[k].first; i < (size_t)r[k].first + r[k].count; i++) {
+            if (pass >= 4) draw(AIR, NULL, &b[i], t, &models[r[k].mesh], &models[r[k].mesh].levels[r[k].level], &r[k], mode);
+            else draw(AIR, &inst[i], NULL, NULL, NULL, &meshes[r[k].mesh], &r[k], mode);
         }
     }
 }
 
-void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
+void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRun *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
     Globals globals;
     WORLD = &globals;
     memcpy(&globals, g, sizeof globals);
-    const AbEyes eyes = ab_eyes(g);
     drop(&far_map);
     far_map = blank(WIDE_SHADOW, WIDE_SHADOW, false, true);
     static const uint32_t passes[] = {0, 3, 4, 5};
-    for (int i = 0; i < 4; i++) draw_ranges(AIR, &eyes, passes[i], 5, inst, ni, r, nr, b, nb, t, nt);
+    for (int i = 0; i < 4; i++) draw_runs(AIR, passes[i], 5, inst, r, nr, b, t);
+    (void)ni; (void)nb; (void)nt;
 }
 
-int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq,
+int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRun *r, size_t nr, uint32_t camera, const AbQuad *q, size_t nq,
                    const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
+    (void)ni; (void)nb; (void)nt;
     if (!shot[0]) return 0;
     Globals globals;
     WORLD = &globals;
     memcpy(&globals, g, sizeof globals);
-    const AbEyes eyes = ab_eyes(g);
     for (int i = 0; i < CELLS_X * CELLS_Y * CELLS_Z; i++) {
         Cell c = shade_cell(V3((i % CELLS_X + 0.5f) / CELLS_X, (i / CELLS_X % CELLS_Y + 0.5f) / CELLS_Y, (i / (CELLS_X * CELLS_Y) + 0.5f) / CELLS_Z), AIR);
         cells[i] = c.light;
@@ -549,7 +539,8 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
             float2 uv = V2(k % scene.w + 0.5f, k / scene.w + 0.5f) / V2(scene.w, scene.h);
             scene.c[k] = V4(sky_color(normalize(view_ray(uv, AIR)), 1, AIR), 0);
         }
-        draw_ranges(AIR, &eyes, order[o].pass, order[o].mode, inst, ni, r, nr, b, nb, t, nt);
+        if (order[o].mode == 3) draw_runs(AIR, order[o].pass, 3, inst, r, camera, b, t);
+        else draw_runs(AIR, order[o].pass, order[o].mode, inst, r + camera, nr - camera, b, t);
     }
     float3 *out = finish(AIR);
     for (size_t i = 0; i < nq; i++) {

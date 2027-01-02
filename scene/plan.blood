@@ -1,0 +1,262 @@
+/// What to draw of a frame, worked out once for every host: what each view sees, and at which level of detail. A host only
+/// draws the runs it is given.
+namespace scene
+
+/// Casters smaller than this many metres across the middle stay out of the wide shadow map, whose texels are too coarse
+/// to show them.
+const SMALL_CASTER: f32 = 0.75
+/// Anything fainter is left out of the camera's view altogether, and only casts its shadow.
+const FAINT: f32 = 0.04
+/// The most pieces that a big mesh is split into.
+const MOST_PIECES: u64 = 256
+
+/// A ball round some triangles.
+@derive(Copy)
+pub struct Ball { at: V3, r: f32 }
+
+/// Some of a mesh's index list, and the ball round it.
+@derive(Copy)
+struct Piece { ball: Ball, from: u32, take: u32 }
+
+/// A mesh, or a level of a model. Most have one piece.
+struct Shape { ball: Ball, pieces: Vec<Piece> }
+struct Detail { levels: Vec<Shape> = [], until: [f32; 4] = [0.0; 4] }
+
+/// Some instances or bodies, one after another, with the same triangles. `host.h` has the same struct.
+@repr(C) @derive(Copy)
+pub struct Run {
+    /// The mesh, or for the passes of bodies the model and its level of detail.
+    mesh: u32
+    level: u32
+    /// As in `Range`, without NO_SHADOW.
+    pass: u32
+    /// Of the plan's instances or bodies.
+    first: u32
+    count: u32
+    /// Of the index list.
+    from: u32
+    take: u32
+    /// 1 for a champion or a soldier, and 0 for a place.
+    person: u32
+}
+
+@derive(Copy, Eq)
+pub enum View { Near, Far, Camera }
+
+/// A view as four planes that face in: left, right, bottom and top. What lies before or behind it counts as seen.
+@derive(Copy)
+struct Planes { view: View, sides: [[f32; 4]; 4], eye: V3, tall: f32 }
+
+pub struct Plan {
+    meshes: Vec<Shape>
+    models: Vec<Detail>
+    /// The instances and bodies that some view sees, once for each that does, and the runs that draw them.
+    insts: Vec<Inst> = []
+    bodies: Vec<Body> = []
+    runs: Vec<Run> = []
+    /// The camera's runs start here. Those of the sharp shadow map come first.
+    camera: u64 = 0
+    /// The level of each body of a range, or 255 for one that isn't seen.
+    chosen: Vec<u8> = []
+}
+
+pub fn Plan.new() -> Plan {
+    let (meshes, models): (Vec<Shape>, Vec<Detail>) = ([], [])
+    let nowhere = Ball { at: v3(0.0, 0.0, 0.0), r: 0.0 }
+    for _ in 0..MESHES { meshes.push(Shape { ball: nowhere, pieces: [] }) }
+    for _ in 0..MODELS { models.push(Detail {}) }
+    Plan { meshes: move meshes, models: move models }
+}
+
+/// The ball round the places that `idx` names.
+priv fn ball(places: [V3], idx: [u32]) -> Ball {
+    let far = std.f32.INFINITY
+    let (lo, hi) = (v3(far, far, far), v3(-far, -far, -far))
+    for i in idx {
+        let p = places[i.to_u64()]
+        lo = v3(sim.fmin(lo.x, p.x), sim.fmin(lo.y, p.y), sim.fmin(lo.z, p.z))
+        hi = v3(sim.fmax(hi.x, p.x), sim.fmax(hi.y, p.y), sim.fmax(hi.z, p.z))
+    }
+    Ball { at: lo.add(hi).mul(0.5), r: hi.sub(lo).length() * 0.5 }
+}
+
+/// Splits a big mesh, such as the ground, by where its triangles lie on the map. Puts `idx` in the new order.
+fn split(places: [V3], mut idx: Vec<u32>) -> Shape {
+    let all = ball(places, idx)
+    let across: u64 = 1
+    while idx.len() > 30000 && all.r > 20.0 && (across + 1) * (across + 1) <= MOST_PIECES { across += 1 }
+    if across == 1 { return Shape { ball: all, pieces: [Piece { ball: all, from: 0, take: idx.len().to_u32() }] } }
+    let cells: Vec<Vec<u32>> = []
+    for _ in 0..across * across { cells.push([]) }
+    let wide = across.to_f32()
+    for t in 0..idx.len() / 3 {
+        let p = places[idx[t * 3].to_u64()]
+        let x = sim.clampf((p.x - all.at.x) / (2.0 * all.r) + 0.5, 0.0, 0.9999)
+        let z = sim.clampf((p.z - all.at.z) / (2.0 * all.r) + 0.5, 0.0, 0.9999)
+        let c = (z * wide).to_u64() * across + (x * wide).to_u64()
+        for k in 0..3 { cells[c].push(idx[t * 3 + k]) }
+    }
+    idx.clear()
+    let pieces: Vec<Piece> = []
+    for c in cells {
+        if c.is_empty() { continue }
+        pieces.push(Piece { ball: ball(places, c), from: idx.len().to_u32(), take: c.len().to_u32() })
+        for i in c { idx.push(i) }
+    }
+    Shape { ball: all, pieces: move pieces }
+}
+
+/// Learns a mesh. Returns its index list in the order that the host has to have it.
+pub fn Plan.mesh(mut p: Plan, id: u64, verts: [Vert], idx: [u32]) -> Vec<u32> {
+    let (places, out): (Vec<V3>, Vec<u32>) = ([], idx.to_vec())
+    for v in verts { places.push(v3(v.px, v.py, v.pz)) }
+    p.meshes[id] = split(places, mut out)
+    out
+}
+
+/// Learns a level of detail of a model, finest first. It serves while the model's radius is at least `until` of half the
+/// picture's height. The last one serves from there on, so its `until` is ignored. Returns the index list as `mesh` does.
+pub fn Plan.model(mut p: Plan, id: u64, level: u64, until: f32, verts: [Point], idx: [u32]) -> Vec<u32> {
+    let (places, out): (Vec<V3>, Vec<u32>) = ([], idx.to_vec())
+    for v in verts { places.push(v3(v.x, v.y, v.z)) }
+    let shape = split(places, mut out)
+    if level < p.models[id].levels.len() { p.models[id].levels[level] = move shape } else { p.models[id].levels.push(move shape) }
+    p.models[id].until[level] = until
+    out
+}
+
+priv fn Planes.new(view: View, g: Globals) -> Planes {
+    let m = match view { .Near => g.light_vp, .Far => g.light_far, .Camera => g.view_proj }
+    let sides: [[f32; 4]; 4] = [[0.0; 4]; 4]
+    for k in 0..4 {
+        let sign: f32 = if k % 2 == 1 { -1.0 } else { 1.0 }
+        let s: [f32; 4] = [0.0; 4]
+        for c in 0..4 { s[c] = m[c * 4 + 3] + sign * m[c * 4 + k / 2] }
+        let l = sim.fmax(std.f32.sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]), 0.000000001)
+        for c in 0..4 { s[c] = s[c] / l }
+        sides[k] = s
+    }
+    Planes { view, sides, eye: v3(g.eye[0], g.eye[1], g.eye[2]), tall: g.up[3] }
+}
+
+priv fn Planes.in_view(e: Planes, b: Ball) -> bool {
+    for s in e.sides { if s[0] * b.at.x + s[1] * b.at.y + s[2] * b.at.z + s[3] < 0.0 - b.r { return false } }
+    true
+}
+
+/// Small casters stay out of the wide shadow map.
+priv fn Planes.sees(e: Planes, b: Ball) -> bool { !(e.view == .Far && b.r < SMALL_CASTER) && e.in_view(b) }
+
+/// The ball as an instance places it, with room for swaying in the wind.
+priv fn placed(b: Ball, x: [f32; 4], y: [f32; 4], z: [f32; 4]) -> Ball {
+    let most = sim.fmax(x[0] * x[0] + y[0] * y[0] + z[0] * z[0], sim.fmax(x[1] * x[1] + y[1] * y[1] + z[1] * z[1], x[2] * x[2] + y[2] * y[2] + z[2] * z[2]))
+    Ball {
+        at: v3(x[0] * b.at.x + x[1] * b.at.y + x[2] * b.at.z + x[3], y[0] * b.at.x + y[1] * b.at.y + y[2] * b.at.z + y[3], z[0] * b.at.x + z[1] * b.at.y + z[2] * b.at.z + z[3])
+        r: b.r * std.f32.sqrt(most) + 0.2
+    }
+}
+
+/// The level of detail that a view needs for a body, or 255 for none. Shadows make do with one less, and the wide map with
+/// the coarsest.
+priv fn Planes.level(e: Planes, d: Detail, bent: bool, t: Bone) -> u8 {
+    let n = d.levels.len()
+    if n == 0 { return 255 }
+    let at = placed(d.levels[0].ball, t.row0, t.row1, t.row2)
+    // A bent body reaches out of the ball round its first pose.
+    if !e.sees(if bent { Ball { r: at.r * 1.5, ..at } } else { at }) { return 255 }
+    if e.view == .Far { return (n - 1).to_u8() }
+    let share = at.r / (sim.fmax(at.at.sub(e.eye).length(), 0.1) * e.tall)
+    let less: u64 = if e.view == .Near { 1 } else { 0 }
+    let k = less
+    for j in 0..n - 1 {
+        if share >= d.until[j] { break }
+        k = j + 1 + less
+    }
+    std.num.min(k, n - 1).to_u8()
+}
+
+priv fn Plan.add_run(mut p: Plan, r: Range, pass: u32, level: u64, piece: Piece, first: u64, count: u64) {
+    if count == 0 { return }
+    // Models below 128 are champions and troops, as are two of the stand-ins at the very end.
+    let person = pass >= 4 && (r.mesh < 128 || r.mesh > 509)
+    p.runs.push(Run { mesh: r.mesh, level: level.to_u32(), pass, first: first.to_u32(), count: count.to_u32(), from: piece.from, take: piece.take, person: if person { 1 } else { 0 } })
+}
+
+priv fn Plan.look_at_insts(mut p: Plan, e: Planes, f: Frame, r: Range, pass: u32) {
+    let id = r.mesh.to_u64()
+    let pieces = p.meshes[id].pieces.len()
+    if pieces == 0 { return }
+    let whole = p.meshes[id].ball
+    let first = p.insts.len()
+    for i in r.first.to_u64()..(r.first + r.count).to_u64() {
+        // A ribbon may start from nothing.
+        if e.view == .Camera && pass != 2 && f.insts[i].color[3] < FAINT { continue }
+        if pieces == 1 {
+            if !e.sees(placed(whole, f.insts[i].row0, f.insts[i].row1, f.insts[i].row2)) { continue }
+        } else {
+            for k in 0..pieces {
+                let piece = p.meshes[id].pieces[k]
+                if e.in_view(placed(piece.ball, f.insts[i].row0, f.insts[i].row1, f.insts[i].row2)) { p.add_run(r, pass, 0, piece, p.insts.len(), 1) }
+            }
+        }
+        p.insts.push(f.insts[i])
+    }
+    if pieces == 1 { p.add_run(r, pass, 0, p.meshes[id].pieces[0], first, p.insts.len() - first) }
+}
+
+priv fn Plan.look_at_bodies(mut p: Plan, e: Planes, f: Frame, r: Range, pass: u32) {
+    let (id, start, count) = (r.mesh.to_u64(), r.first.to_u64(), r.count.to_u64())
+    p.chosen.clear()
+    for i in start..start + count {
+        let (bone, bones) = (f.bodies[i].bone.to_u64(), f.bodies[i].bones)
+        let hidden = bones == 0 || e.view == .Camera && f.bodies[i].color[3] < FAINT
+        p.chosen.push(if hidden { 255 } else { e.level(p.models[id], bones > 1, f.bones[bone]) })
+    }
+    for level in 0..p.models[id].levels.len() {
+        let pieces = p.models[id].levels[level].pieces.len()
+        let first = p.bodies.len()
+        for i in 0..count {
+            if p.chosen[i].to_u64() != level { continue }
+            let b = f.bodies[start + i]
+            if pieces > 1 {
+                let t = f.bones[b.bone.to_u64()]
+                for k in 0..pieces {
+                    let piece = p.models[id].levels[level].pieces[k]
+                    if e.in_view(placed(piece.ball, t.row0, t.row1, t.row2)) { p.add_run(r, pass, level, piece, p.bodies.len(), 1) }
+                }
+            }
+            p.bodies.push(b)
+        }
+        if pieces == 1 { p.add_run(r, pass, level, p.models[id].levels[level].pieces[0], first, p.bodies.len() - first) }
+    }
+}
+
+priv fn Plan.look(mut p: Plan, view: View, g: Globals, f: Frame) {
+    let e = Planes.new(view, g)
+    for r in f.ranges {
+        let pass = r.pass & ~NO_SHADOW
+        if view != .Camera && (pass != r.pass || pass == 1 || pass == 2) { continue }
+        if pass < 4 { p.look_at_insts(e, f, r, pass) } else { p.look_at_bodies(e, f, r, pass) }
+    }
+}
+
+priv fn Plan.clear(mut p: Plan) {
+    p.insts.clear()
+    p.bodies.clear()
+    p.runs.clear()
+    p.camera = 0
+}
+
+/// Plans a picture of a sealed frame: its sharp shadow map, and then what the camera sees.
+pub fn Plan.picture(mut p: Plan, g: Globals, f: Frame) {
+    p.clear()
+    p.look(.Near, g, f)
+    p.camera = p.runs.len()
+    p.look(.Camera, g, f)
+}
+
+/// Plans the shadow map of the whole battlefield.
+pub fn Plan.field(mut p: Plan, g: Globals, f: Frame) {
+    p.clear()
+    p.look(.Far, g, f)
+}

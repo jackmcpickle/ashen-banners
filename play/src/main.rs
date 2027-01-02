@@ -2,7 +2,6 @@
 //! this draws, listens and plays sound for it, as `game/native` does on a Mac.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 mod abi;
-mod cull;
 #[cfg(target_arch = "wasm32")]
 mod draw;
 mod keys;
@@ -10,6 +9,7 @@ mod keys;
 mod online;
 #[cfg(target_arch = "wasm32")]
 mod page;
+mod pace;
 mod shaders;
 
 fn main() {

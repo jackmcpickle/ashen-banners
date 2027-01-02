@@ -112,8 +112,8 @@ impl Page {
                 host.mesh(n(0), &v, self.read(a, 3))
             }
             "ab_model" => {
-                let v = self.verts(a, 3, MODEL_VERT);
-                host.model(n(0), n(1), real(a, 2), &v, self.read(a, 5))
+                let v = self.verts(a, 2, MODEL_VERT);
+                host.model(n(0), n(1), &v, self.read(a, 4))
             }
             "ab_paint" => return host.paint(n(0), n(1) as usize, n(2), n(3), n(4), &self.read::<u8>(a, 5)),
             "ab_dress" => host.dress(n(0), n(1), real(a, 2)),
@@ -137,11 +137,11 @@ impl Page {
                 let _ = document().document_element().unwrap().request_fullscreen();
             }
             "ab_full" => document().exit_fullscreen(),
-            "ab_scenery" => host.scenery(&self.globals(a), &self.read(a, 1), &self.read(a, 3), &self.read(a, 5), &self.read(a, 7)),
+            "ab_scenery" => host.scenery(&self.globals(a), &self.read(a, 1), self.read(a, 3), &self.read(a, 5), &self.read(a, 7)),
             "ab_present" => {
-                let quads: Vec<[f32; 16]> = self.read(a, 5);
+                let quads: Vec<[f32; 16]> = self.read(a, 6);
                 let g = self.globals(a);
-                let drawn = host.present(&g, &self.read(a, 1), &self.read(a, 3), quads.concat(), &self.read(a, 7), &self.read(a, 9));
+                let drawn = host.present(&g, &self.read(a, 1), &self.read(a, 3), n(5) as usize, quads.concat(), &self.read(a, 8), &self.read(a, 10));
                 if let Err(e) = drawn {
                     *self.trouble.borrow_mut() = Some(e);
                     return -1;

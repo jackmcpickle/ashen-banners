@@ -222,15 +222,15 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
     if crowd > 0 {
         for level in 0..3u64 {
             let (verts, idx) = scene.dummy(scene.HERO_CUTS[level], false)
-            Host.model(scene.STAND_IN_HERO.to_u32(), level.to_u32(), scene.CUT_UNTIL[level], verts, idx)
+            give_model(mut stage.plan, scene.STAND_IN_HERO, level, scene.CUT_UNTIL[level], verts, idx)
             let (small, small_idx) = scene.dummy(scene.TROOP_CUTS[level], true)
-            Host.model(scene.STAND_IN_TROOP.to_u32(), level.to_u32(), scene.CUT_UNTIL[level], small, small_idx)
+            give_model(mut stage.plan, scene.STAND_IN_TROOP, level, scene.CUT_UNTIL[level], small, small_idx)
         }
         let pictures = scene.plate_pictures()
         for kind in 0..3u64 { let _ = Host.paint(scene.STAND_IN_SET, kind.to_u32(), scene.STAND_IN_TEXELS, scene.STAND_IN_TEXELS, scene.STAND_IN_LEVELS, pictures[kind]) }
         Host.dress(scene.STAND_IN_TROOP.to_u32(), scene.STAND_IN_SET, 1.0)
         let (post, post_idx) = scene.pillar()
-        Host.model(scene.STAND_IN_PILLAR.to_u32(), 0, 0.0, post, post_idx)
+        give_model(mut stage.plan, scene.STAND_IN_PILLAR, 0, 0.0, post, post_idx)
         Host.dress(scene.STAND_IN_PILLAR.to_u32(), scene.STAND_IN_SET, 1.0)
         Host.painted(scene.STAND_IN_PILLAR.to_u32())
     }
@@ -301,6 +301,10 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
                 stage.frame.seal()
             }
             std.sys.Stdio.eprintln("cpu: building the world ${(std.perf.now_ns() - began) / builds / 1000} us")
+            let g = scene.globals(stage.cam, stage.time, sw, sh, stage.focus, 1.0)
+            began = std.perf.now_ns()
+            for _ in 0..builds { stage.plan.picture(g, stage.frame) }
+            std.sys.Stdio.eprintln("cpu: planning what each view sees ${(std.perf.now_ns() - began) / builds / 1000} us")
             stage.frame.clear()
         }
         stage.world(w, seat, 1.0)
@@ -350,7 +354,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         }
     }
     stage.stand_ins(crowd)
-    upload_still(stage, w)
+    upload_still(mut stage, w)
     let _ = Host.capture(path)
     let r = present(mut stage, sw, sh)
     std.sys.Stdio.write_out(if r == 1 { "wrote $path\n" } else { "could not write $path\n" })?

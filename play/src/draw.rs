@@ -1,5 +1,5 @@
 //! The WebGL 2 host: the passes of `game/native/metal_host.m`, in the same order and with the same targets.
-use crate::{abi::*, cull::*, shaders::Sources};
+use crate::{abi::*, pace::Pace, shaders::Sources};
 use glow::*;
 
 const SHADOW: i32 = 2048;
@@ -54,29 +54,12 @@ struct Prog {
     layer: Option<UniformLocation>,
 }
 
-struct Mesh {
-    vao: VertexArray,
-    pieces: Vec<Piece>,
-}
-
 #[derive(Default)]
 struct Model {
-    levels: Vec<usize>,
-    until: Vec<f32>,
-    ball: Option<Ball>,
+    levels: Vec<Option<VertexArray>>,
     set: Option<u32>,
     span: [f32; 2],
     cut: bool,
-}
-
-#[derive(Clone, Copy)]
-struct Run {
-    mesh: usize,
-    model: Option<u32>,
-    piece: usize,
-    first: u32,
-    count: u32,
-    pass: u32,
 }
 
 /// What one frame draws: instances, bodies and bones, as textures of floats.
@@ -143,8 +126,7 @@ pub struct Host {
     s3tc: bool,
     rgtc: bool,
     aniso: bool,
-    meshes: Vec<Mesh>,
-    plain: Vec<Option<usize>>,
+    meshes: Vec<Option<VertexArray>>,
     models: Vec<Model>,
     sets: Vec<[Option<Texture>; 3]>,
     smooth: Texture,
@@ -175,11 +157,6 @@ fn at<T: Default>(v: &mut Vec<T>, i: u32) -> &mut T {
         v.resize_with(i as usize + 1, T::default);
     }
     &mut v[i as usize]
-}
-
-/// Models below 128 are champions and troops, as are two stand-ins at the very end. The rest are scenery.
-fn is_person(model: u32) -> bool {
-    !(128..=509).contains(&model)
 }
 
 fn texture(g: &Context, kind: u32, filter: u32, wrap: u32) -> Texture {
@@ -266,6 +243,13 @@ impl Rows {
 impl Room {
     fn new(g: &Context) -> Self {
         Self { insts: Rows::new(g), bodies: Rows::new(g), bones: Rows::new(g) }
+    }
+    fn fill(&mut self, g: &Context, inst: &[Inst], body: &[Body], bone: &[Bone]) {
+        self.insts.fill(g, &mut bytemuck::cast_slice(inst).to_vec());
+        // Textures hold only floats, so the numbers of a body's bones have to be some too.
+        let rows = body.iter().flat_map(|b| [b.color, b.misc, [b.bone as f32, b.bones as f32, 0., 0.]]);
+        self.bodies.fill(g, &mut rows.flatten().collect());
+        self.bones.fill(g, &mut bytemuck::cast_slice(bone).to_vec());
     }
 }
 
@@ -416,7 +400,6 @@ impl Host {
                 rgtc,
                 aniso,
                 meshes: vec![],
-                plain: vec![],
                 models: vec![],
                 sets: vec![],
                 smooth: picture(&g, 1, 1, 4, &[128, 128, 255, 255], REPEAT),
@@ -445,13 +428,15 @@ impl Host {
         }
     }
 
-    fn load_mesh(&mut self, v: &[u8], size: usize, mut ix: Vec<u32>) -> usize {
-        let pieces = pieces(v, size, &mut ix);
+    fn load_mesh(&self, v: &[u8], size: usize, ix: &[u32]) -> Option<VertexArray> {
+        if ix.is_empty() {
+            return None;
+        }
         let g = &self.g;
         unsafe {
             let vao = g.create_vertex_array().unwrap();
             g.bind_vertex_array(Some(vao));
-            for (kind, bytes) in [(ARRAY_BUFFER, v), (ELEMENT_ARRAY_BUFFER, bytemuck::cast_slice(&ix))] {
+            for (kind, bytes) in [(ARRAY_BUFFER, v), (ELEMENT_ARRAY_BUFFER, bytemuck::cast_slice(ix))] {
                 g.bind_buffer(kind, Some(g.create_buffer().unwrap()));
                 g.buffer_data_u8_slice(kind, bytes, STATIC_DRAW);
             }
@@ -465,28 +450,18 @@ impl Host {
                 g.vertex_attrib_pointer_f32(slot as u32, n, kind, whole, size as i32, from);
             }
             g.bind_vertex_array(None);
-            self.meshes.push(Mesh { vao, pieces });
+            Some(vao)
         }
-        self.meshes.len() - 1
     }
 
     pub fn mesh(&mut self, id: u32, v: &[u8], ix: Vec<u32>) {
-        if !ix.is_empty() {
-            let made = self.load_mesh(v, MESH_VERT, ix);
-            *at(&mut self.plain, id) = Some(made);
-        }
+        let made = self.load_mesh(v, MESH_VERT, &ix);
+        *at(&mut self.meshes, id) = made;
     }
 
-    pub fn model(&mut self, id: u32, level: u32, until: f32, v: &[u8], ix: Vec<u32>) {
-        if ix.is_empty() || level as usize != at(&mut self.models, id).levels.len() {
-            return;
-        }
-        let made = self.load_mesh(v, MODEL_VERT, ix);
-        let ball = self.meshes[made].pieces.iter().map(|p| p.ball).max_by(|a, b| a.r.total_cmp(&b.r));
-        let m = at(&mut self.models, id);
-        m.ball = m.ball.or(ball);
-        m.levels.push(made);
-        m.until.push(until);
+    pub fn model(&mut self, id: u32, level: u32, v: &[u8], ix: Vec<u32>) {
+        let made = self.load_mesh(v, MODEL_VERT, &ix);
+        *at(&mut at(&mut self.models, id).levels, level) = made;
     }
 
     pub fn paint(&mut self, set: u32, kind: usize, w: u32, h: u32, levels: u32, mut blocks: &[u8]) -> i32 {
@@ -553,72 +528,9 @@ impl Host {
         m.set.and_then(|s| self.sets.get(s as usize)).is_some_and(|s| s[PAINTED].is_some())
     }
 
-    /// Culls everything for one view, adding its instances and bodies to `insts` and `bodies`.
-    #[allow(clippy::too_many_arguments)]
-    fn look(&self, view: View, eyes: &Eyes, insts: &mut Vec<f32>, bodies: &mut Vec<f32>, inst: &[Inst], ranges: &[Range], body: &[Body], bone: &[Bone]) -> Vec<Run> {
-        let mut runs = vec![];
-        for r in ranges {
-            let pass = r.pass & !NO_SHADOW;
-            if view != View::Camera && (pass != r.pass || pass == 1 || pass == 2) {
-                continue;
-            }
-            let part = r.first as usize..(r.first + r.count) as usize;
-            if pass < 4 {
-                let Some(&Some(mesh)) = self.plain.get(r.mesh as usize) else { continue };
-                let parts = &self.meshes[mesh].pieces;
-                let first = (insts.len() / 20) as u32;
-                for i in inst.get(part).unwrap_or_default() {
-                    if view == View::Camera && pass != 2 && i.color[3] < FAINT {
-                        continue; // a ribbon may start from nothing
-                    }
-                    if parts.len() == 1 && !eyes.seen(view, placed(parts[0].ball, &i.rows)) {
-                        continue;
-                    }
-                    if parts.len() > 1 {
-                        let own = (insts.len() / 20) as u32;
-                        let kept = (0..parts.len()).filter(|&p| eyes.in_view(view, placed(parts[p].ball, &i.rows)));
-                        runs.extend(kept.map(|piece| Run { mesh, model: None, piece, first: own, count: 1, pass }));
-                    }
-                    insts.extend_from_slice(bytemuck::cast_slice(std::slice::from_ref(i)));
-                }
-                let count = (insts.len() / 20) as u32 - first;
-                if parts.len() == 1 && count > 0 {
-                    runs.push(Run { mesh, model: None, piece: 0, first, count, pass });
-                }
-                continue;
-            }
-            let Some(m) = self.models.get(r.mesh as usize) else { continue };
-            let Some(ball) = m.ball else { continue };
-            let mut by_level = vec![vec![]; m.levels.len()];
-            for b in body.get(part).unwrap_or_default() {
-                if (view == View::Camera && b.color[3] < FAINT) || b.bones == 0 {
-                    continue;
-                }
-                let Some(at) = bone.get(b.bone as usize) else { continue };
-                if let Some(level) = eyes.level(view, ball, &m.until, b, at) {
-                    by_level[level].push((b, at));
-                }
-            }
-            for (level, all) in by_level.iter().enumerate() {
-                let mesh = m.levels[level];
-                let parts = &self.meshes[mesh].pieces;
-                let first = (bodies.len() / 12) as u32;
-                for (own, (b, at)) in all.iter().enumerate() {
-                    if parts.len() > 1 {
-                        let own = first + own as u32;
-                        let kept = (0..parts.len()).filter(|&p| eyes.in_view(view, placed(parts[p].ball, &at.rows)));
-                        runs.extend(kept.map(|piece| Run { mesh, model: Some(r.mesh), piece, first: own, count: 1, pass }));
-                    }
-                    bodies.extend(b.color);
-                    bodies.extend(b.misc);
-                    bodies.extend([b.bone as f32, b.bones as f32, 0., 0.]);
-                }
-                if parts.len() == 1 && !all.is_empty() {
-                    runs.push(Run { mesh, model: Some(r.mesh), piece: 0, first, count: all.len() as u32, pass });
-                }
-            }
-        }
-        runs
+    /// The model of a run, or nothing for a plain mesh.
+    fn model_of(&self, r: &Run) -> Option<&Model> {
+        if r.pass < 4 { None } else { self.models.get(r.mesh as usize) }
     }
 
     fn start(&self, p: &Prog, size: [f32; 4]) {
@@ -631,13 +543,15 @@ impl Host {
     }
 
     fn draw_run(&self, p: &Prog, r: &Run) {
-        let mesh = &self.meshes[r.mesh];
-        let piece = &mesh.pieces[r.piece];
+        let mesh = match self.model_of(r) {
+            Some(m) => m.levels.get(r.level as usize),
+            None => self.meshes.get(r.mesh as usize),
+        };
+        let Some(&Some(vao)) = mesh else { return };
         unsafe {
             self.g.uniform_1_i32(p.first.as_ref(), r.first as i32);
-            self.g.bind_vertex_array(Some(mesh.vao));
-            let from = piece.first as i32 * 4;
-            self.g.draw_elements_instanced(TRIANGLES, piece.count as i32, UNSIGNED_INT, from, r.count as i32);
+            self.g.bind_vertex_array(Some(vao));
+            self.g.draw_elements_instanced(TRIANGLES, r.take as i32, UNSIGNED_INT, r.from as i32 * 4, r.count as i32);
         }
     }
 
@@ -650,11 +564,10 @@ impl Host {
     }
 
     /// Draws the runs of some passes whose model `is` wanted.
-    fn draw_pass(&self, p: &Prog, runs: &[Run], passes: [u32; 2], is: impl Fn(&Model, u32) -> bool) {
+    fn draw_pass(&self, p: &Prog, runs: &[Run], passes: [u32; 2], is: impl Fn(&Model, &Run) -> bool) {
         for r in runs.iter().filter(|r| passes.contains(&r.pass)) {
-            if let Some(id) = r.model {
-                let m = &self.models[id as usize];
-                if !is(m, id) {
+            if let Some(m) = self.model_of(r) {
+                if !is(m, r) {
                     continue;
                 }
                 if p.span.is_some() && self.is_dressed(m) {
@@ -691,12 +604,9 @@ impl Host {
         self.bind(BONES, r.bones.tex);
     }
 
-    pub fn scenery(&mut self, globals: &Globals, inst: &[Inst], ranges: &[Range], body: &[Body], bone: &[Bone]) {
-        let (mut insts, mut bodies) = (vec![], vec![]);
-        self.still_runs = self.look(View::Far, &Eyes::new(globals), &mut insts, &mut bodies, inst, ranges, body, bone);
-        self.still.insts.fill(&self.g, &mut insts);
-        self.still.bodies.fill(&self.g, &mut bodies);
-        self.still.bones.fill(&self.g, &mut bytemuck::cast_slice(bone).to_vec());
+    pub fn scenery(&mut self, globals: &Globals, inst: &[Inst], runs: Vec<Run>, body: &[Body], bone: &[Bone]) {
+        self.still_runs = runs;
+        self.still.fill(&self.g, inst, body, bone);
         self.still_at = Some((0, 0));
         unsafe {
             self.g.bind_buffer(UNIFORM_BUFFER, Some(self.still_globals));
@@ -720,7 +630,7 @@ impl Host {
             && let Some(&whole) = self.still_runs.get(next)
         {
             let mut r = whole;
-            let each = (self.meshes[r.mesh].pieces[r.piece].count / 3).max(1);
+            let each = (r.take / 3).max(1);
             r.first += skip;
             r.count = (r.count - skip).min((left / each).max(1));
             skip += r.count;
@@ -728,7 +638,7 @@ impl Host {
             if skip == whole.count {
                 (next, skip) = (next + 1, 0);
             }
-            let model = r.model.map(|m| &self.models[m as usize]);
+            let model = self.model_of(&r);
             let cut = model.filter(|m| m.cut && self.is_dressed(m));
             let p = if cut.is_some() {
                 &self.p.shadow_cut
@@ -862,13 +772,13 @@ impl Host {
                 spread(fade == 1);
                 let pass = [4 + fade as u32; 2];
                 for person in 0..2 {
-                    let who = |id| usize::from(is_person(id)) == person;
-                    let p = &self.p.body[person][fade];
+                    let who = |r: &Run| r.person == person;
+                    let p = &self.p.body[person as usize][fade];
                     self.start(p, size);
-                    self.draw_pass(p, runs, pass, |m, id| who(id) && !self.is_dressed(m));
-                    let p = &self.p.dressed[person][fade];
+                    self.draw_pass(p, runs, pass, |m, r| who(r) && !self.is_dressed(m));
+                    let p = &self.p.dressed[person as usize][fade];
                     self.start(p, size);
-                    self.draw_pass(p, runs, pass, |m, id| who(id) && self.is_dressed(m) && !m.cut);
+                    self.draw_pass(p, runs, pass, |m, r| who(r) && self.is_dressed(m) && !m.cut);
                 }
             }
             g.disable(CULL_FACE);
@@ -976,7 +886,7 @@ impl Host {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn present(&mut self, globals: &Globals, inst: &[Inst], ranges: &[Range], mut quads: Vec<f32>, body: &[Body], bone: &[Bone]) -> Result<(), String> {
+    pub fn present(&mut self, globals: &Globals, inst: &[Inst], runs: &[Run], camera: usize, mut quads: Vec<f32>, body: &[Body], bone: &[Bone]) -> Result<(), String> {
         let (w, h) = self.size;
         self.size_targets(w, h)?;
         if self.out.as_ref().is_none_or(|t| t.w != w || t.h != h) {
@@ -986,17 +896,11 @@ impl Host {
             self.out = Some(target(&self.g, SRGB8_ALPHA8, w, h));
         }
         self.frame = (self.frame + 1) % FLIGHT;
-        let eyes = Eyes::new(globals);
-        let (mut insts, mut bodies) = (vec![], vec![]);
-        let near = self.look(View::Near, &eyes, &mut insts, &mut bodies, inst, ranges, body, bone);
-        let camera = self.look(View::Camera, &eyes, &mut insts, &mut bodies, inst, ranges, body, bone);
+        let (near, camera) = runs.split_at(camera.min(runs.len()));
         let title = quads.get(12) == Some(&4.);
         let nq = quads.len() as i32 / 16;
         let g = &self.g;
-        let room = &mut self.rooms[self.frame];
-        room.insts.fill(g, &mut insts);
-        room.bodies.fill(g, &mut bodies);
-        room.bones.fill(g, &mut bytemuck::cast_slice(bone).to_vec());
+        self.rooms[self.frame].fill(g, inst, body, bone);
         self.quads[self.frame].fill(g, &mut quads);
         unsafe {
             g.bind_buffer(UNIFORM_BUFFER, Some(self.globals));
@@ -1015,19 +919,19 @@ impl Host {
         } else {
             let room = &self.rooms[self.frame];
             let Some(t) = &self.targets else { return Ok(()) };
-            self.draw_shadow(room, &near);
+            self.draw_shadow(room, near);
             unsafe { g.disable(DEPTH_TEST) }
             self.fill_cells();
             self.bind(NEAR, self.near.tex);
             self.bind(FAR, self.far.tex);
             self.bind(VEIL, self.slots[4].unwrap_or(self.open));
             unsafe { g.enable(DEPTH_TEST) }
-            self.draw_scene(t, room, &camera);
+            self.draw_scene(t, room, camera);
             unsafe {
                 g.disable(DEPTH_TEST);
                 g.disable(CULL_FACE);
             }
-            self.draw_clear(t, room, &camera, &insts);
+            self.draw_clear(t, room, camera, bytemuck::cast_slice(inst));
             self.draw_screen(t, globals, out, &self.quads[self.frame], nq);
         }
         unsafe {

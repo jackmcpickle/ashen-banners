@@ -5,6 +5,8 @@ pub struct Stage {
     ground: Ground
     fonts: Fonts
     frame: Frame
+    /// What of the frame each view sees. Whoever gives the host its meshes tells the plan of them too.
+    plan: Plan
     fx: Effects
     notes: Vec<Note>
     cam: Camera
@@ -39,6 +41,7 @@ pub struct Stage {
 pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
     let n = ground.props.len()
     Stage {
+        plan: Plan.new()
         ground: move ground, fonts: move fonts, frame: Frame.new(), fx: Effects.new(), notes: [],
         cam: Camera.look(v3(0.0, 10.0, 0.0), v3(1.0, 9.0, 0.0), 1.0), focus: v3(0.0, 0.0, 0.0), time: 0.0,
         shown: Vec.filled<f32>(n, 1.0), bodies: Vec.filled<f32>(sim.MAX_UNITS, 1.0),
