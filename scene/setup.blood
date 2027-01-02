@@ -1,0 +1,177 @@
+/// The table of a match without a network: who plays in each of the six seats, and as whom. It looks and works like the one
+/// of an online room in `lobby`.
+namespace scene
+
+/// The six seats of a match: Jade's three by their roads, from the top one, and then Cinder's.
+@derive(Copy)
+pub struct Seats {
+    at: [sim.Player; 6] = [sim.Player.Bot, sim.Player.Human, sim.Player.Bot, sim.Player.Bot, sim.Player.Bot, sim.Player.Bot]
+    /// Their champions, each no more than once. `sim.ANY` is dealt when the match begins.
+    pick: [u8; 6] = [sim.ANY, 0, sim.ANY, sim.ANY, sim.ANY, sim.ANY]
+    /// Your seat, or the one that you look over the shoulder of.
+    mine: u64 = 1
+}
+
+/// You on the middle road, as champion `id`, among bots.
+pub fn Seats.new(id: u64, side: sim.Team) -> Seats {
+    let s = Seats {}
+    s.pick[s.mine] = id.to_u8()
+    s.face(side)
+    s
+}
+
+pub fn Seats.side(s: Seats) -> sim.Team { seat_side(s.mine) }
+
+/// The side that a seat is on.
+pub fn seat_side(seat: u64) -> sim.Team { if seat < sim.LANES { .Jade } else { .Cinder } }
+
+/// Whether nobody at this screen plays.
+pub fn Seats.watching(s: Seats) -> bool { !(s.at[s.mine] is .Human) }
+
+/// You sit down at `seat`, and whoever had it goes where you were, each with their champion.
+pub fn Seats.sit(mut s: Seats, seat: u64) {
+    if s.watching() { s.at[seat] = .Human } else {
+        let (who, pick) = (s.at[seat], s.pick[seat])
+        s.at[seat] = s.at[s.mine]
+        s.pick[seat] = s.pick[s.mine]
+        s.at[s.mine] = who
+        s.pick[s.mine] = pick
+    }
+    s.mine = seat
+}
+
+/// You go over to `side`, on the same road.
+pub fn Seats.face(mut s: Seats, side: sim.Team) {
+    if s.side() == side { return }
+    let over = (s.mine + sim.LANES) % sim.HEROES
+    if s.watching() { s.mine = over } else { s.sit(over) }
+}
+
+/// Gives `seat` the champion `id`. Whoever had them gets the one that was here.
+pub fn Seats.choose(mut s: Seats, seat: u64, id: u64) {
+    for other in 0..sim.HEROES { if s.pick[other].to_u64() == id { s.pick[other] = s.pick[seat] } }
+    s.pick[seat] = id.to_u8()
+}
+
+/// The champion after this seat's, or the one before.
+pub fn Seats.turn(mut s: Seats, seat: u64, on: bool) {
+    let now = s.pick[seat].to_u64()
+    s.choose(seat, if now >= sim.HEROES { if on { 0 } else { sim.HEROES - 1 } } else { (now + (if on { 1 } else { sim.HEROES - 1 })) % sim.HEROES })
+}
+
+/// Reads six words, such as "agent you bot bot agent bot": the three of `side` from the top road, then the three against them.
+/// Without "you" you look on.
+pub fn Seats.read(words: str, id: u64, side: sim.Team) -> Option<Seats> {
+    let s = Seats.new(id, side)
+    s.at[s.mine] = .Bot
+    let (at, you): (u64, bool) = (0, false)
+    for w in words.split(" ") {
+        if w.len() == 0 { continue }
+        if at == sim.HEROES { return .None }
+        let seat = if side is .Jade { at } else { (at + sim.LANES) % sim.HEROES }
+        match w {
+            "you" => {
+                if you || at >= sim.LANES { return .None }
+                you = true
+                // Your champion comes along.
+                s.pick[s.mine] = sim.ANY
+                s.pick[seat] = id.to_u8()
+                s.mine = seat
+                s.at[seat] = .Human
+            }
+            "bot" => { s.at[seat] = .Bot }
+            "agent" => { s.at[seat] = .Agent }
+            _ => return .None
+        }
+        at += 1
+    }
+    if at == sim.HEROES { .Some(s) } else { .None }
+}
+
+/// Your name, as it is or as it's being typed.
+pub struct NameBox { text: str = "", typing: bool = false, t: f32 = 0.0 }
+
+const SETUP_W: f32 = 1100.0
+const SETUP_H: f32 = 656.0
+const TILE_W: f32 = 344.0
+const TILE_H: f32 = 206.0
+
+fn setup_panel(sw: f32, sh: f32, k: f32) -> Rect { Rect { x: (sw - SETUP_W * k) * 0.5, y: (sh - SETUP_H * k) * 0.5, w: SETUP_W * k, h: SETUP_H * k } }
+fn setup_tile(seat: u64, p: Rect, k: f32) -> Rect { within(p, 26.0 + (seat % sim.LANES).to_f32() * 352.0, if seat < sim.LANES { 76.0 } else { 290.0 }, TILE_W, TILE_H, k) }
+pub fn setup_name(sw: f32, sh: f32, k: f32) -> Rect { within(setup_panel(sw, sh, k), SETUP_W - 326.0, 14.0, 300.0, 52.0, k) }
+
+/// Everything that can be clicked. `agents` is whether there are programs to play.
+pub fn setup_buttons(s: Seats, agents: bool, sw: f32, sh: f32, k: f32) -> Vec<LobbyButton> {
+    let p = setup_panel(sw, sh, k)
+    let out: Vec<LobbyButton> = []
+    for at in 0..sim.HEROES {
+        let b = setup_tile(at, p, k)
+        out.push(LobbyButton { r: Rect { x: b.x, y: b.y, w: b.w, h: 102.0 * k }, label: "", deed: .Pick { at } })
+        out.push(LobbyButton { r: within(b, 10.0, 108.0, 52.0, 42.0, k), label: "<", deed: .Turn { at, on: false } })
+        out.push(LobbyButton { r: within(b, 66.0, 108.0, 52.0, 42.0, k), label: ">", deed: .Turn { at, on: true } })
+        out.push(LobbyButton { r: within(b, 122.0, 108.0, 102.0, 42.0, k), label: "Random", deed: .Random { at }, on: s.pick[at].to_u64() < sim.HEROES })
+        out.push(LobbyButton { r: within(b, 228.0, 108.0, 106.0, 42.0, k), label: "Skills", deed: .Pick { at } })
+        let you = s.at[at] is .Human
+        out.push(LobbyButton { r: within(b, 10.0, 156.0, 160.0, 42.0, k), label: if you { "Look on" } else { "Sit here" }, deed: if you { .Watch } else { .Sit { at } } })
+        if agents && !you { out.push(LobbyButton { r: within(b, 174.0, 156.0, 160.0, 42.0, k), label: if s.at[at] is .Agent { "A bot" } else { "My agent" }, deed: if s.at[at] is .Agent { .Bot { at } } else { .Agent { at } } }) }
+    }
+    out.push(LobbyButton { r: setup_name(sw, sh, k), label: "", deed: .YourName })
+    out.push(LobbyButton { r: within(p, 26.0, 592.0, 150.0, 46.0, k), label: "Back", deed: .Back })
+    out.push(LobbyButton { r: within(p, 192.0, 592.0, 250.0, 46.0, k), label: "All at random", deed: .Shuffle })
+    out.push(LobbyButton { r: within(p, SETUP_W - 296.0, 592.0, 270.0, 46.0, k), label: "Begin the match", deed: .Start, main: true })
+    out
+}
+
+/// What is under the pointer.
+pub fn setup_deed(s: Seats, agents: bool, x: f32, y: f32, sw: f32, sh: f32, k: f32) -> LobbyDeed {
+    for b in setup_buttons(s, agents, sw, sh, k) { if b.on && b.r.holds(x, y) { return b.deed } }
+    .None
+}
+
+pub fn draw_setup(mut fr: Frame, f: Fonts, s: Seats, name: NameBox, agents: bool, over: LobbyDeed, sw: f32, sh: f32, k: f32) {
+    let p = setup_panel(sw, sh, k)
+    fr.panel(0.0, 0.0, sw, sh, NIGHT, 0.55, 0.0, 0.0, 0.0)
+    fr.panel(p.x, p.y, p.w, p.h, NIGHT, 0.88, 10.0 * k, 0.0, 0.0)
+    fr.panel(p.x, p.y, p.w, p.h, GOLD, 0.6, 10.0 * k, 1.5 * k, 0.0)
+    let _ = fr.text(f, TITLE, "Who plays", p.x + 28.0 * k, p.y + 18.0 * k, 38.0 * k, paint(BONE, 1.0))
+    for at in 0..sim.HEROES {
+        let b = setup_tile(at, p, k)
+        let team = seat_side(at)
+        let you = s.at[at] is .Human
+        let near = over == (.Pick { at: at })
+        fr.panel(b.x, b.y, b.w, b.h, if you { GOLD.mul(0.16) } else { team_ui(team).mul(if near { 0.14 } else { 0.07 }) }, 0.92, 7.0 * k, 0.0, 0.0)
+        fr.panel(b.x, b.y, b.w, b.h, if you { GOLD.mul(1.4) } else { team_ui(team) }, if you { 1.0 } else { 0.6 }, 7.0 * k, (if you { 2.6 } else { 1.2 }) * k, 0.0)
+        let _ = fr.text(f, BODY, "${team_name(team)}, ${lane_name(at % sim.LANES).lower()}", b.x + 12.0 * k, b.y + 9.0 * k, 17.0 * k, paint(team_ui(team).mul(1.5), 1.0))
+        fr.text_right(f, BODY, if you { "You" } else { sim.player_kind(s.at[at]) }, b.x + b.w - 14.0 * k, b.y + 7.0 * k, 21.0 * k, paint(kind_ui(s.at[at]).mul(if s.at[at] is .Bot { 2.2 } else { 1.0 }), 1.0))
+        let id = s.pick[at].to_u64()
+        let known = id < sim.HEROES
+        let (cx, cy) = (b.x + 44.0 * k, b.y + 66.0 * k)
+        fr.dial(cx, cy, 28.0 * k, 1.0, 0.0, if known { hero_glow(id) } else { DIM }, 0.9)
+        if known { fr.skill_icon(id, 1, cx, cy, 26.0 * k, 1.0) } else { fr.text_mid(f, TITLE, "?", cx, cy - 20.0 * k, 34.0 * k, paint(DIM.mul(2.0), 1.0)) }
+        fr.text_fit(f, TITLE, if known { sim.hero_name(id) } else { "Random champion" }, b.x + 84.0 * k, b.y + 38.0 * k, 28.0 * k, b.w - 98.0 * k, paint(if known { hero_glow(id).mix(BONE, 0.45) } else { BONE }, 1.0))
+        fr.text_fit(f, BODY, if known { "${sim.hero_title(id)}  -  ${sim.hero_weapon(id)}" } else { "Dealt when the match begins" }, b.x + 85.0 * k, b.y + 73.0 * k, 17.0 * k, b.w - 98.0 * k, paint(DIM.mul(2.2), 1.0))
+    }
+    for b in setup_buttons(s, agents, sw, sh, k) { if b.label.len() > 0 { draw_button(mut fr, f, b, b.deed == over, k) } }
+    fr.text_mid(f, BODY, if s.watching() { "You look on. Sit down somewhere to play." } else { "Sit on any road, on either side. Two never share a champion: choose one that is taken, and the two change." }, p.x + p.w * 0.5, p.y + 508.0 * k, 20.0 * k, paint(BONE, 0.95))
+    fr.text_mid(f, BODY, "1 to 6 take a seat     A and D change your champion     T changes side     N changes your name     Return begins", p.x + p.w * 0.5, p.y + 544.0 * k, 18.0 * k, paint(DIM.mul(2.0), 1.0))
+    draw_name(mut fr, f, name, over is .YourName, setup_name(sw, sh, k), k)
+}
+
+priv fn draw_name(mut fr: Frame, f: Fonts, name: NameBox, over: bool, b: Rect, k: f32) {
+    let lit = name.typing || over
+    fr.panel(b.x, b.y, b.w, b.h, if name.typing { GOLD.mul(0.16) } else { NIGHT }, if lit { 0.92 } else { 0.70 }, 8.0 * k, 0.0, 0.0)
+    fr.panel(b.x, b.y, b.w, b.h, GOLD.mul(1.4), if name.typing { 1.0 } else if lit { 0.5 } else { 0.25 }, 8.0 * k, 1.5 * k, 0.0)
+    let _ = fr.text(f, BODY, if name.typing { "Your name     Return keeps it, Esc doesn't" } else { "Your name" }, b.x + 12.0 * k, b.y + 3.0 * k, 15.0 * k, paint(DIM.mul(2.0), 1.0))
+    let shown = if name.typing || name.text.len() > 0 { name.text.clone() } else { "Player" }
+    let px = 24.0 * k * sim.fmin((b.w - 50.0 * k) / sim.fmax(f.measure(BODY, shown, 24.0 * k), 1.0), 1.0)
+    let end = fr.text(f, BODY, shown, b.x + 12.0 * k, b.y + 20.0 * k, px, paint(BONE, 1.0))
+    if name.typing {
+        if name.t - std.f32.floor(name.t) < 0.6 { fr.panel(end + 2.0 * k, b.y + 23.0 * k, 2.0 * k, 21.0 * k, BONE, 1.0, 0.0, 0.0, 0.0) }
+    } else { fr.key_badge(f, "N", b.x + b.w - 18.0 * k, b.y + b.h * 0.5, k) }
+}
+
+/// For whom the champion screen is open.
+pub fn setup_whose(s: Seats, seat: u64) -> str {
+    let who = if s.at[seat] is .Human { "You" } else if s.at[seat] is .Agent { "Your agent" } else { "A bot" }
+    "$who, ${lane_name(seat % sim.LANES).lower()}"
+}

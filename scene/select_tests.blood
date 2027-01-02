@@ -4,8 +4,7 @@
 namespace scene
 
 priv fn select_spots(sw: f32, sh: f32, k: f32) -> Vec<Rect> {
-    let out: Vec<Rect> = [select_right(sw, k), select_march(sw, k), select_side(sw, k), select_row(0, sw, k), select_row(sim.LANES, sw, k), select_name(sw, sh, k)]
-    for at in 0..sim.HEROES { out.push(select_seat(at, sw, k)) }
+    let out: Vec<Rect> = [select_right(sw, k), select_choose(sw, k), select_whose(sw, k), select_back(sw, k)]
     for at in 0..sim.SKILLS { out.push(select_skill(at, k)) }
     for id in 0..sim.HEROES { out.push(select_champion(id, sw, sh, k)) }
     out
@@ -16,14 +15,12 @@ test "the title screen fits at every size, and nothing on it overlaps" {
         let k = screen_scale(size[0], size[1])
         let all = Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] }
         let spots = select_spots(size[0], size[1], k)
-        assert inside(select_left(k), all) && apart(select_left(k), select_right(size[0], k)) && apart(select_left(k), select_side(size[0], k))
+        assert inside(select_left(k), all) && apart(select_left(k), select_right(size[0], k)) && apart(select_left(k), select_back(size[0], k))
         for a in 0..spots.len() {
             assert inside(spots[a], all)
             for b in 0..a { assert apart(spots[a], spots[b]) }
         }
         for at in 0..sim.SKILLS { assert inside(select_skill(at, k), select_left(k)) }
-        for at in 0..sim.HEROES { assert inside(select_seat(at, size[0], k), select_table(size[0], k)) }
-        assert apart(select_name(size[0], size[1], k), select_left(k)) && apart(select_table(size[0], k), select_side(size[0], k)) && apart(select_table(size[0], k), select_left(k))
         for id in 0..sim.HEROES { assert apart(select_champion(id, size[0], size[1], k), select_left(k)) }
     }
 }
@@ -34,7 +31,7 @@ test "no line on the title screen runs into another or off its panel" {
     for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
     for id in 0..sim.HEROES {
         let fr = Frame.new()
-        draw_select(mut fr, f, id, .Cinder, Seats { at: [.Agent, .Human, .Bot, .Agent, .Bot, .Agent] }, NameBox { text: "WWWWWWWWWWWWWWWW", typing: id % 2 == 0 }, SelectView { asked: 2 }, 1.0, SW, SH, 1.0)
+        draw_select(mut fr, f, id, .Cinder, "Your agent, bottom road", SelectView { asked: 2 }, 1.0, SW, SH, 1.0)
         let words: Vec<Rect> = []
         for q in fr.quads {
             let r = Rect { x: q.rect[0], y: q.rect[1], w: q.rect[2], h: q.rect[3] }
@@ -69,20 +66,17 @@ test "a skill is shown while the pointer rests on it, and not when it only passe
     assert v.skill() == 0
 }
 
-test "a click marches only on the button, and chooses a champion, a side or a skill where it says so" {
+test "a click chooses only on the button, and looks at a champion or a skill where it says so" {
     let v = SelectView {}
     for at in 0..sim.SKILLS {
         let i = SelectInput { click: true, ..point_at(select_skill(at, 1.0)) }
         assert poke(mut v, i, 0.01) == .Skill { n: SKILL_ORDER[at].to_u8() + 1 } && v.skill().to_u64() == SKILL_ORDER[at] + 1
     }
     for id in 0..sim.HEROES { assert poke(mut v, SelectInput { click: true, ..point_at(select_champion(id, SW, SH, 1.0)) }, 0.01) == .Champion { id } }
-    assert poke(mut v, SelectInput { click: true, ..point_at(select_side(SW, 1.0)) }, 0.01) is .Side
-    for at in 0..sim.HEROES { assert poke(mut v, SelectInput { click: true, ..point_at(select_seat(at, SW, 1.0)) }, 0.01) == (.Seat { at: at }) }
-    assert poke(mut v, SelectInput { click: true, ..point_at(select_name(SW, SH, 1.0)) }, 0.01) is .Name
-    for first in [0u64, sim.LANES] { assert poke(mut v, SelectInput { click: true, ..point_at(select_row(first, SW, 1.0)) }, 0.01) == (.Row { first: first }) }
+    assert poke(mut v, SelectInput { click: true, ..point_at(select_back(SW, 1.0)) }, 0.01) is .Back
     assert poke(mut v, SelectInput { click: true, x: 660.0, y: 300.0 }, 0.01) is .None
-    assert poke(mut v, point_at(select_march(SW, 1.0)), 0.01) is .None
-    assert poke(mut v, SelectInput { click: true, ..point_at(select_march(SW, 1.0)) }, 0.01) is .March
+    assert poke(mut v, point_at(select_choose(SW, 1.0)), 0.01) is .None
+    assert poke(mut v, SelectInput { click: true, ..point_at(select_choose(SW, 1.0)) }, 0.01) is .Choose
 }
 
 test "a skill's key shows it once, and the pointer takes over" {
@@ -252,53 +246,6 @@ test "another champion or side ends what was on show, and the match hears nothin
     // Nothing of it is in the stage or the match.
     assert s.fx.sparks.is_empty() && s.fx.popups.is_empty() && s.notes.is_empty()
     assert w.tick == tick && w.rng.next() == thrown && w.shots.is_empty() && w.zones.is_empty()
-}
-
-test "every place can have a bot or a program, and only the chosen champion a person" {
-    // Without programs there is only you to choose.
-    let s = Seats {}
-    for at in 0..sim.HEROES { s.turn(at, false) }
-    assert s.at == [.Bot, .Bot, .Bot, .Bot, .Bot, .Bot]
-    s.turn(MINE, false)
-    assert s.at[MINE] is .Human
-    s.turn_row(0, false)
-    assert s.at == Seats {}.at
-    // Each of the 96 line-ups can be reached, one place at a time.
-    let seen: Vec<u64> = []
-    for n in 0..96u64 {
-        let t = Seats {}
-        let left = n
-        for at in 0..sim.HEROES {
-            let ways: u64 = if at == MINE { 3 } else { 2 }
-            for _ in 0..left % ways { t.turn(at, true) }
-            left /= ways
-        }
-        let sum: u64 = 0
-        for at in 0..sim.HEROES {
-            assert at == MINE || !(t.at[at] is .Human)
-            sum = sum * 3 + match t.at[at] { .Human => 0u64, .Bot => 1, .Agent => 2 }
-        }
-        assert !seen.contains(sum)
-        seen.push(sum)
-    }
-}
-
-test "a whole row turns at once, and you keep your place" {
-    let s = Seats {}
-    s.turn_row(0, true)
-    assert s.at == [.Agent, .Human, .Agent, .Bot, .Bot, .Bot]
-    s.turn(4, true)
-    s.turn_row(sim.LANES, true)
-    assert s.at == [.Agent, .Human, .Agent, .Agent, .Agent, .Agent]
-    s.turn_row(sim.LANES, true)
-    assert s.at == [.Agent, .Human, .Agent, .Bot, .Bot, .Bot]
-}
-
-test "a line-up can be written down" {
-    assert Seats.read("agent agent agent bot  bot bot") is .Some(s) && s.at == [.Agent, .Agent, .Agent, .Bot, .Bot, .Bot]
-    assert Seats.read("bot you bot agent bot agent") is .Some(t) && t.at == [.Bot, .Human, .Bot, .Agent, .Bot, .Agent]
-    for bad in ["", "bot", "you bot bot bot bot bot", "bot you bot bot you bot", "bot you bot bot bot bot bot", "bot me bot bot bot bot"] { assert Seats.read(bad) is .None }
-    for at in 0..sim.HEROES { assert seat_at(at, .Jade) == at && seat_at(seat_at(at, .Cinder), .Cinder) == at }
 }
 
 test "every spell preview uses the detailed champion once its model arrives" {

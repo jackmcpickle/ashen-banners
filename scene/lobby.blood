@@ -23,6 +23,14 @@ pub enum LobbyDeed {
     /// The next champion, or the one before.
     Turn { at: u64, on: bool }
     Look { at: u64 }
+    /// For a tile of the table without a network: see `setup`. Nobody in particular, or the champion screen for it.
+    Random { at: u64 }
+    Pick { at: u64 }
+    /// Nobody in particular for anyone.
+    Shuffle
+    /// You get up and look on.
+    Watch
+    YourName
 }
 
 /// A room in the list, in words.
@@ -72,7 +80,7 @@ const PANEL_H: f32 = 560.0
 pub const ROOMS_SHOWN: u64 = 6
 
 priv fn lobby_panel(sw: f32, sh: f32, k: f32) -> Rect { Rect { x: (sw - PANEL_W * k) * 0.5, y: (sh - PANEL_H * k) * 0.5, w: PANEL_W * k, h: PANEL_H * k } }
-priv fn within(p: Rect, x: f32, y: f32, w: f32, h: f32, k: f32) -> Rect { Rect { x: p.x + x * k, y: p.y + y * k, w: w * k, h: h * k } }
+fn within(p: Rect, x: f32, y: f32, w: f32, h: f32, k: f32) -> Rect { Rect { x: p.x + x * k, y: p.y + y * k, w: w * k, h: h * k } }
 
 /// Jade's three stand in the upper row and Cinder's in the lower, each by road.
 priv fn tile_box(at: u64, p: Rect, k: f32) -> Rect { within(p, 24.0 + (at % sim.LANES).to_f32() * 300.0, if at < sim.LANES { 74.0 } else { 222.0 }, 292.0, 140.0, k) }
@@ -193,15 +201,19 @@ pub fn draw_lobby(mut fr: Frame, f: Fonts, v: LobbyView, over: LobbyDeed, sw: f3
     if v.place is .Table { draw_table(mut fr, f, v, p, k) }
     for b in lobby_buttons(v, sw, sh, k) {
         if b.label.len() == 0 { continue }
-        let lit = b.on && b.deed == over
-        let a: f32 = if b.on { 1.0 } else { 0.35 }
-        let small = b.r.h < 40.0 * k
-        fr.panel(b.r.x, b.r.y, b.r.w, b.r.h, if b.main { GOLD.mul(if lit { 0.75 } else { 0.42 }) } else if lit { GOLD.mul(0.3) } else { v3(0.07, 0.062, 0.058) }, 0.95 * a, 6.0 * k, 0.0, 0.0)
-        fr.panel(b.r.x, b.r.y, b.r.w, b.r.h, GOLD, (if lit || b.main { 1.0 } else { 0.45 }) * a, 6.0 * k, 1.2 * k, 0.0)
-        let px: f32 = (if small { 17.0 } else { 23.0 }) * k
-        fr.text_mid(f, if small { BODY } else { TITLE }, b.label, b.r.x + b.r.w * 0.5, b.r.y + (b.r.h - px * 1.15) * 0.5, px, paint(BONE, a))
+        draw_button(mut fr, f, b, b.deed == over, k)
     }
     if v.word.len() > 0 { fr.text_mid(f, BODY, v.word, p.x + p.w * 0.5, p.y + (if v.place is .Table { 462.0 } else { 440.0 }) * k, 20.0 * k, paint(if v.bad { v3(1.0, 0.42, 0.28) } else { BONE }, 1.0)) }
+}
+
+fn draw_button(mut fr: Frame, f: Fonts, b: LobbyButton, over: bool, k: f32) {
+    let lit = b.on && over
+    let a: f32 = if b.on { 1.0 } else { 0.35 }
+    let small = b.r.h < 42.0 * k
+    fr.panel(b.r.x, b.r.y, b.r.w, b.r.h, if b.main { GOLD.mul(if lit { 0.75 } else { 0.42 }) } else if lit { GOLD.mul(0.3) } else { v3(0.07, 0.062, 0.058) }, 0.95 * a, 6.0 * k, 0.0, 0.0)
+    fr.panel(b.r.x, b.r.y, b.r.w, b.r.h, GOLD, (if lit || b.main { 1.0 } else { 0.45 }) * a, 6.0 * k, 1.2 * k, 0.0)
+    let px: f32 = (if small { 17.0 } else { 23.0 }) * k
+    fr.text_mid(f, if small { BODY } else { TITLE }, b.label, b.r.x + b.r.w * 0.5, b.r.y + (b.r.h - px * 1.15) * 0.5, px, paint(BONE, a))
 }
 
 priv fn draw_leaders(mut fr: Frame, f: Fonts, v: LobbyView, p: Rect, k: f32) {

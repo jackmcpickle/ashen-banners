@@ -56,7 +56,7 @@ pub fn draw_title(mut fr: Frame, f: Fonts, side: sim.Team, cinder: f32, over: Ti
         let r = title_box(spot, sw, sh)
         let active = (spot is .Jade && side is .Jade) || (spot is .Cinder && side is .Cinder)
         let tint = if active { accent } else if spot is .Enter || spot == over { gold } else { white }
-        let label = if spot is .Enter { "Choose Champion" } else if spot is .Online { "Play online" } else if spot is .Jade { "Jade Court" } else { "Cinder Host" }
+        let label = if spot is .Enter { "Single player" } else if spot is .Online { "Play online" } else if spot is .Jade { "Jade Court" } else { "Cinder Host" }
         fr.panel(r.x, r.y, r.w, r.h, v3(0.005, 0.009, 0.012), 0.87, 3.0 * k, 0.0, 0.0)
         if active || spot == over { fr.panel(r.x, r.y, r.w, r.h, tint.col, 0.15, 3.0 * k, 0.0, 0.0) }
         fr.panel(r.x, r.y, r.w, r.h, tint.col, if active || spot is .Enter { 1.0 } else { 0.5 }, 3.0 * k, 1.5 * k, 0.0)
