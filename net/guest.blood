@@ -147,13 +147,13 @@ pub fn Guest.steer(mut g: Guest, pad: sim.Pad) -> Option<Vec<u8>> {
     goal = std.num.max(std.num.min(goal, g.w.tick + AHEAD), g.w.tick)
     let out: Option<Vec<u8>> = .None
     if goal > now && g.seat < sim.HEROES {
-        for at in now..goal { g.mine.push(Mine { at, pad: if at == now { pad } else { unpressed(pad) } }) }
+        for at in now..goal { g.mine.push(Mine { at, pad: if at == now { pad } else { pad.held() } }) }
         let news = pad.presses() || pad.yaw != g.last.yaw || pad.ahead != g.last.ahead || pad.right != g.last.right || pad.guard != g.last.guard
         if news || now >= g.told_at + BEAT {
             g.told_at = now
             out = .Some(pack_said(Said { seat: g.seat.to_u8(), at: now.to_u32(), pad }))
         }
-        g.last = unpressed(pad)
+        g.last = pad.held()
     }
     if g.stale || g.shown.tick < g.w.tick {
         g.shown.become(g.w)
@@ -174,6 +174,3 @@ pub fn Guest.steer(mut g: Guest, pad: sim.Pad) -> Option<Vec<u8>> {
     }
     out
 }
-
-/// What is still held once the presses are over.
-pub fn unpressed(p: sim.Pad) -> sim.Pad { sim.Pad { yaw: p.yaw, ahead: p.ahead, right: p.right, guard: p.guard } }

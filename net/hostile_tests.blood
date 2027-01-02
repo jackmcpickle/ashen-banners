@@ -48,3 +48,19 @@ test "a match goes on whatever bytes come, and only its steps change it" (seed: 
         assert std.f32.is_finite(u.pos.x + u.pos.y + u.facing + u.hp + h.gold)
     }
 }
+
+test "every order of a step arrives, whoever gave it" (seed: u64) {
+    let r = sim.Rng.new(seed)
+    let was = Beat { bots: 0, orders: [sim.Orders {}; 6] }
+    for _ in 0..100 {
+        let now = Beat { bots: (r.next() % 64).to_u8(), orders: was.orders }
+        for s in 0..sim.HEROES { if r.next() % 3 > 0 { now.orders[s] = any_pad(mut r).orders() } else { now.orders[s] = was.orders[s].held() } }
+        let b = std.bytes.Bytes.new()
+        pack_beat(mut b, was, now)
+        let reader = std.bytes.Reader.new(b.view_of())
+        let got = read_beat(mut reader, was)?
+        assert got.bots == now.bots && reader.u8() is .None
+        for s in 0..sim.HEROES { assert got.orders[s].hash() == now.orders[s].hash() }
+        was = now
+    }
+}

@@ -3,7 +3,7 @@
 /// nobody can do what the others can't. The bots of `ai.blood` are the exception: they are part of the rules.
 namespace sim
 
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Pad {
     /// Where the player looks.
     yaw: f32 = 0.0
@@ -36,8 +36,46 @@ pub fn Pad.orders(p: Pad) -> Orders {
     }
 }
 
-pub fn Pad.presses(p: Pad) -> bool {
-    p.light || p.heavy || p.dash || p.use_item || p.call || p.buyback || p.skill > 0 || p.buy > 0 || p.sell > 0 || p.learn > 0 || p.portal > 0
+pub fn Pad.presses(p: Pad) -> bool { p.flags() & ~GUARD_KEY != 0 || p.numbers() != [0, 0, 0, 0, 0] }
+
+/// What is still held once the presses are over.
+pub fn Pad.held(p: Pad) -> Pad { Pad { yaw: p.yaw, ahead: p.ahead, right: p.right, guard: p.guard } }
+
+// What a controller is sent as: see net/wire.blood. A key that is added to `Pad` belongs in `flags` or `numbers`, in
+// `pressing`, and in `pressed` and `orders`.
+const GUARD_KEY: u32 = 1
+const LIGHT_KEY: u32 = 2
+const HEAVY_KEY: u32 = 4
+const DASH_KEY: u32 = 8
+const ITEM_KEY: u32 = 16
+const CALL_KEY: u32 = 32
+const BUYBACK_KEY: u32 = 64
+
+priv fn flag(on: bool, bit: u32) -> u32 { if on { bit } else { 0 } }
+
+/// The keys that are either down or not, a bit for each. They fit in seven.
+pub fn Pad.flags(p: Pad) -> u32 {
+    flag(p.guard, GUARD_KEY) | flag(p.light, LIGHT_KEY) | flag(p.heavy, HEAVY_KEY) | flag(p.dash, DASH_KEY) | flag(p.use_item, ITEM_KEY) | flag(p.call, CALL_KEY) | flag(p.buyback, BUYBACK_KEY)
+}
+
+/// Those that say which.
+pub fn Pad.numbers(p: Pad) -> [u8; 5] { [p.skill, p.buy, p.sell, p.learn, p.portal] }
+
+/// The same look and steps, with these keys.
+pub fn Pad.pressing(p: Pad, flags: u32, numbers: [u8; 5]) -> Pad {
+    Pad {
+        yaw: p.yaw, ahead: p.ahead, right: p.right
+        guard: flags & GUARD_KEY != 0, light: flags & LIGHT_KEY != 0, heavy: flags & HEAVY_KEY != 0, dash: flags & DASH_KEY != 0, use_item: flags & ITEM_KEY != 0, call: flags & CALL_KEY != 0, buyback: flags & BUYBACK_KEY != 0
+        skill: numbers[0], buy: numbers[1], sell: numbers[2], learn: numbers[3], portal: numbers[4]
+    }
+}
+
+/// The keys behind some orders, without where they look and walk.
+pub fn Orders.pressed(o: Orders) -> Pad {
+    Pad {
+        guard: o.guard, light: o.light, heavy: o.heavy, dash: o.dash, skill: o.skill, buy: o.buy, sell: o.sell, learn: o.learn
+        use_item: o.use_item, portal: o.portal, call: o.call, buyback: o.buyback
+    }
 }
 
 /// What is left of orders once a step has taken the presses.
@@ -87,7 +125,7 @@ pub fn Hands.next(mut h: Hands, now: u64) -> Orders {
     let due: u64 = 0
     while due < h.meant.len() && h.meant[due].at <= now {
         let p = h.meant[due].pad
-        h.held = Pad { yaw: p.yaw, ahead: p.ahead, right: p.right, guard: p.guard }
+        h.held = p.held()
         if p.presses() { h.press = .Some(p) }
         due += 1
     }
