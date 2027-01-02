@@ -42,6 +42,12 @@ pub fn draw_ways(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: 
         let waits = n == 0 && h.portal_cool > 0.0
         fr.text_fit(f, BODY, words[n], x + 5.0 * k, r.y + 4.5 * k, 18.0 * k, r.x + r.w - x - 11.0 * k, paint(if waits { DIM.mul(1.6) } else { BONE }, 1.0))
     }
+    draw_opening(mut fr, f, w, seat, sw, sh, k)
+}
+
+/// How far a portal is open.
+fn draw_opening(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32) {
+    let h = w.heroes[seat]
     if h.portal_t > 0.0 {
         let (to, _) = gate_words(w, h.team, h.portal_to)
         let (x, y) = (sw * 0.5 - 150.0 * k, sh - 184.0 * k)
@@ -52,18 +58,18 @@ pub fn draw_ways(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: 
     }
 }
 
-/// Card `n` of the four places a portal can lead to. They lie where the talents do, which use the same keys.
-pub fn gate_card(n: u64, sw: f32, sh: f32, k: f32) -> Rect {
-    Rect { x: sw * 0.5 + (n.to_f32() * 134.0 - 266.0) * k, y: sh - 196.0 * k, w: 130.0 * k, h: 66.0 * k }
+/// Card `n` of the four places a portal can lead to. They lie where the talents do, which use the same keys, or `lift` above.
+pub fn gate_card(n: u64, sw: f32, sh: f32, k: f32, lift: f32 = 0.0) -> Rect {
+    Rect { x: sw * 0.5 + (n.to_f32() * 134.0 - 266.0) * k, y: sh - 196.0 * k - lift, w: 130.0 * k, h: 66.0 * k }
 }
 
 /// Asks where the portal should lead.
-pub fn draw_gates(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32) {
-    let all = gate_card(0, sw, sh, k)
+pub fn draw_gates(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32, keys: bool = true, lift: f32 = 0.0) {
+    let all = gate_card(0, sw, sh, k, lift)
     fr.panel(all.x - 8.0 * k, all.y - 32.0 * k, 548.0 * k, 106.0 * k, NIGHT, 1.0, 8.0 * k, 0.0, 0.0)
-    fr.text_mid(f, BODY, "Open a portal to?     T again goes home     Esc closes", sw * 0.5, all.y - 27.0 * k, 18.0 * k, paint(BONE, 1.0))
+    fr.text_mid(f, BODY, if keys { "Open a portal to?     T again goes home     Esc closes" } else { "Open a portal to?" }, sw * 0.5, all.y - 27.0 * k, 18.0 * k, paint(BONE, 1.0))
     for n in 0..4u64 {
-        let r = gate_card(n, sw, sh, k)
+        let r = gate_card(n, sw, sh, k, lift)
         let (name, place) = gate_words(w, w.heroes[seat].team, n.to_u8() + 1)
         fr.panel(r.x, r.y, r.w, r.h, WAY.mul(0.10), 1.0, 7.0 * k, 0.0, 0.0)
         fr.panel(r.x, r.y, r.w, r.h, WAY, 0.8, 7.0 * k, 1.4 * k, 0.0)
@@ -74,11 +80,11 @@ pub fn draw_gates(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh:
 }
 
 /// What a fallen champion is told of buying their way back, and whether they can now.
-pub fn buyback_words(w: sim.World, seat: u64) -> (str, bool) {
+pub fn buyback_words(w: sim.World, seat: u64, keys: bool = true) -> (str, bool) {
     let h = w.heroes[seat]
     let price = w.buyback_price(seat)
     if h.buyback_cool > 0.0 { return ("You can buy your way back again in ${clock(h.buyback_cool + 0.99)}", false) }
-    if w.can_buy_back(seat) { return ("V   Come back now for ${price.to_u64()} gold", true) }
+    if w.can_buy_back(seat) { return ("${if keys { "V   " } else { "" }}Come back now for ${price.to_u64()} gold", true) }
     ("Coming back now costs ${price.to_u64()} gold. You are ${short_by(price, h.gold)} short", false)
 }
 

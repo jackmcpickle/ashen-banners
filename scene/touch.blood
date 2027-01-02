@@ -1,0 +1,208 @@
+/// A match under two thumbs: a stick on the left, buttons on the right, and the rest of the picture to look round with. What is
+/// drawn and what can be pressed come from one list, as in `lobby`. What a finger does is in `game/touch.blood`.
+namespace scene
+
+@derive(Copy, Eq)
+pub enum TouchKey {
+    Light, Heavy, Guard, Dash, Item, Portal, Call, Shop, Talents, Scores, Pause, Buyback, Close
+    /// By place, as `SKILL_ORDER` has them.
+    Skill { at: u64 }
+    Learn { at: u64 }
+    /// Where a portal leads, from 0.
+    Gate { n: u64 }
+}
+
+/// What is open. Under the shop and the talents only the way out is a button of this kind: what they sell is tapped as it's clicked.
+@derive(Copy, Eq)
+pub enum TouchPlace { Match, Asking, Watch, Shop, Talents }
+
+@derive(Copy)
+pub struct TouchButton { key: TouchKey, r: Rect, round: bool = true }
+
+/// A thumb's measure: 1 on a phone of 800 by 390 points, and not much more on a tablet, as thumbs don't grow.
+pub fn touch_scale(sw: f32, sh: f32) -> f32 { sim.fmin(sim.fmin(sh / 390.0, sw / 800.0), 1.4) }
+
+/// The cards of a portal are larger than beside a mouse.
+const GATE_SCALE: f32 = 1.3
+
+/// A round button, `right` and `up` from the lower right corner.
+priv fn thumb_button(key: TouchKey, right: f32, up: f32, r: f32, sw: f32, sh: f32, u: f32) -> TouchButton {
+    TouchButton { key, r: Rect { x: sw - (right + r) * u, y: sh - (up + r) * u, w: r * 2.0 * u, h: r * 2.0 * u } }
+}
+
+/// A flat one, counted from the upper right corner.
+priv fn pill(key: TouchKey, col: f32, row: f32, sw: f32, u: f32) -> TouchButton {
+    TouchButton { key, r: Rect { x: sw - (8.0 + (col + 1.0) * 62.0) * u, y: (8.0 + row * 40.0) * u, w: 58.0 * u, h: 36.0 * u }, round: false }
+}
+
+/// Everything that can be pressed now.
+pub fn touch_buttons(w: sim.World, seat: u64, place: TouchPlace, sw: f32, sh: f32) -> Vec<TouchButton> {
+    let u = touch_scale(sw, sh)
+    let out: Vec<TouchButton> = []
+    if place is .Shop | .Talents {
+        out.push(TouchButton { key: .Close, r: Rect { x: sw - 88.0 * u, y: 8.0 * u, w: 80.0 * u, h: 40.0 * u }, round: false })
+        return out
+    }
+    out.push(pill(.Pause, 0.0, 0.0, sw, u))
+    out.push(pill(.Scores, 1.0, 0.0, sw, u))
+    if place is .Watch { return out }
+    out.push(pill(.Talents, 2.0, 0.0, sw, u))
+    out.push(pill(.Shop, 0.0, 1.0, sw, u))
+    out.push(pill(.Call, 1.0, 1.0, sw, u))
+    out.push(pill(.Portal, 2.0, 1.0, sw, u))
+    let h = w.heroes[seat]
+    if w.units[h.unit.ix.to_u64()].act is .Dead {
+        if w.can_buy_back(seat) { out.push(TouchButton { key: .Buyback, r: Rect { x: sw * 0.5 - 90.0 * u, y: sh * 0.36 + 76.0 * u, w: 180.0 * u, h: 44.0 * u }, round: false }) }
+        return out
+    }
+    if place is .Asking { for n in 0..4u64 { out.push(TouchButton { key: .Gate { n }, r: gate_card(n, sw, sh, screen_scale(sw, sh) * GATE_SCALE, gate_lift(sw, sh)), round: false }) } }
+    // The blow under the thumb, the skills in reach of it, and what is wanted less often round those.
+    out.push(thumb_button(.Light, 64.0, 64.0, 38.0, sw, sh, u))
+    let near: [[f32; 2]; 4] = [[164.0, 52.0], [152.0, 110.0], [111.0, 153.0], [53.0, 166.0]]
+    for at in 0..sim.SKILLS { out.push(thumb_button(.Skill { at }, near[at][0], near[at][1], 26.0, sw, sh, u)) }
+    out.push(thumb_button(.Dash, 225.0, 40.0, 26.0, sw, sh, u))
+    out.push(thumb_button(.Heavy, 218.0, 100.0, 26.0, sw, sh, u))
+    out.push(thumb_button(.Guard, 186.0, 156.0, 26.0, sw, sh, u))
+    for n in 0..sim.SLOTS {
+        let id = h.items[n].to_u64()
+        if id < sim.ITEMS && sim.item_def(id).effect.active() {
+            out.push(thumb_button(.Item, 136.0, 205.0, 23.0, sw, sh, u))
+            break
+        }
+    }
+    // A point to spend shows a row of its own, as there's no room for it at the skills.
+    if !(place is .Asking) {
+        for at in 0..sim.SKILLS { if w.can_rank(seat, SKILL_ORDER[at]) { out.push(TouchButton { key: .Learn { at }, r: Rect { x: sw * 0.5 + (at.to_f32() * 48.0 - 122.0) * u, y: sh - 56.0 * u, w: 44.0 * u, h: 48.0 * u }, round: false }) } }
+    }
+    out
+}
+
+/// How far the cards stand above their usual place, so that they are clear of the thumbs.
+priv fn gate_lift(sw: f32, sh: f32) -> f32 { 200.0 * touch_scale(sw, sh) - 130.0 * screen_scale(sw, sh) * GATE_SCALE }
+
+/// What a finger at (x, y) presses. A thumb is not a mouse, so a near miss counts.
+pub fn touch_key(w: sim.World, seat: u64, place: TouchPlace, x: f32, y: f32, sw: f32, sh: f32) -> Option<TouchKey> {
+    let slack = 5.0 * touch_scale(sw, sh)
+    let best: Option<TouchKey> = .None
+    let least: f32 = 1.0e9
+    for b in touch_buttons(w, seat, place, sw, sh) {
+        let c = sim.v2(b.r.x + b.r.w * 0.5, b.r.y + b.r.h * 0.5)
+        let from = sim.v2(x, y).dist(c)
+        let hit = if b.round { from <= b.r.w * 0.5 + slack } else { Rect { x: b.r.x - slack * 0.4, y: b.r.y - slack * 0.4, w: b.r.w + slack * 0.8, h: b.r.h + slack * 0.8 }.holds(x, y) }
+        if hit && from < least {
+            least = from
+            best = .Some(b.key)
+        }
+    }
+    best
+}
+
+/// Where the stick waits, and how far it can be pushed.
+pub fn stick_home(sh: f32, u: f32) -> sim.V2 { sim.v2(96.0 * u, sh - 96.0 * u) }
+pub const STICK: f32 = 46.0
+/// Whether a finger there takes the stick.
+pub fn stick_zone(x: f32, y: f32, sw: f32, sh: f32) -> bool { x < sw * 0.42 && y > sh * 0.36 }
+
+/// What the fingers hold, for drawing.
+pub struct TouchView {
+    place: TouchPlace
+    held: Vec<TouchKey> = []
+    /// Where the stick was taken and where the thumb is, while there is one.
+    stick: Option<(sim.V2, sim.V2)> = Option.None
+}
+
+priv fn touch_label(key: TouchKey) -> str {
+    match key { .Heavy => "Heavy", .Guard => "Guard", .Item => "Item", .Portal => "Portal", .Call => "Call", .Shop => "Shop", .Talents => "Talents", .Scores => "Scores", .Pause => "Pause", .Buyback => "Come back now", .Close => "Close", _ => "" }
+}
+
+/// All that lies over a match on a screen that is touched. The corners below are for the thumbs, so what is only read is above.
+pub fn Stage.draw_touch(mut s: Stage, w: sim.World, seat: u64, yaw: f32, p: Panels, v: TouchView, sw: f32, sh: f32, k: f32) {
+    let u = touch_scale(sw, sh)
+    let size = 112.0 * u
+    let frame = Rect { x: 8.0 * u, y: 8.0 * u, w: size + 6.0 * u, h: size + 6.0 * u }
+    draw_map(mut s.frame, w, seat, frame, 11.0 * u, 11.0 * u, size, size / 190.0, yaw, s.veil)
+    if !(v.place is .Watch) { draw_plate(mut s.frame, s.fonts, w, seat, frame.x + frame.w + 12.0 * u, 18.0 * u, 0.55 * u, false) }
+    if w.aimed_by(seat) is .Some(t) && !(v.place is .Watch) { s.frame.alarm(s.fonts, w, t, sw, sh, k) }
+    draw_score(mut s.frame, s.fonts, w, sw, k)
+    draw_notes(mut s.frame, s.fonts, s.notes, sw, k)
+    if !(v.place is .Watch) { draw_fallen(mut s.frame, s.fonts, w, seat, sw, sh, u * 0.8, false) }
+    draw_opening(mut s.frame, s.fonts, w, seat, sw, sh, k * GATE_SCALE)
+    if p.gates { draw_gates(mut s.frame, s.fonts, w, seat, sw, sh, k * GATE_SCALE, false, gate_lift(sw, sh)) }
+    if p.shop is .Some(shop) { draw_shop(mut s.frame, s.fonts, w, seat, shop, sw, sh, k) }
+    if v.place is .Match | .Asking && !(w.units[w.heroes[seat].unit.ix.to_u64()].act is .Dead) { draw_stick(mut s.frame, v, sh, u) }
+    draw_touch_buttons(mut s.frame, s.fonts, w, seat, v, sw, sh)
+    if p.board { draw_board(mut s.frame, s.fonts, w, seat, sw, sh, k) }
+}
+
+priv fn draw_stick(mut fr: Frame, v: TouchView, sh: f32, u: f32) {
+    let (home, thumb, a): (sim.V2, sim.V2, f32) = match v.stick { .Some(s) => (s.0, s.1, 1.0), .None => (stick_home(sh, u), stick_home(sh, u), 0.55) }
+    let off = thumb.sub(home)
+    let far = STICK * u
+    let at = if off.length() > far { home.add(off.norm().mul(far)) } else { thumb }
+    fr.dial(home.x, home.y, 58.0 * u, 1.0, 0.0, NIGHT, 0.34 * a)
+    fr.dial(home.x, home.y, 58.0 * u, 1.0, 0.95, BONE, 0.55 * a)
+    fr.dial(at.x, at.y, 26.0 * u, 1.0, 0.0, BONE, 0.42 * a)
+}
+
+/// The buttons alone, as the shop and the talents need them too.
+pub fn draw_touch_buttons(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: TouchView, sw: f32, sh: f32) {
+    let u = touch_scale(sw, sh)
+    let h = w.heroes[seat]
+    let glow = hero_glow(h.id.to_u64())
+    let wants = w.talent_points(seat) > 0
+    let trades = w.can_trade(seat) && can_shop(w, seat)
+    if touch_buttons(w, seat, v.place, sw, sh).any(|b| b.key is .Learn { .. }) { fr.text_mid(f, BODY, "Raise a skill", sw * 0.5 - 28.0 * u, sh - 76.0 * u, 15.0 * u, paint(GOLD.mul(1.6), 1.0)) }
+    for b in touch_buttons(w, seat, v.place, sw, sh) {
+        let held = v.held.any(|o| o == b.key)
+        let (cx, cy, r) = (b.r.x + b.r.w * 0.5, b.r.y + b.r.h * 0.5, b.r.w * 0.5)
+        match b.key {
+            // The cards are drawn where the choice is.
+            .Gate { .. } => {}
+            .Skill { at } => {
+                draw_skill(mut fr, f, w, seat, at, cx, cy, r / 27.0, false)
+                if held { fr.dial(cx, cy, r + 2.0 * u, 1.0, 0.90, BONE, 1.0) }
+            }
+            .Dash => {
+                draw_skill(mut fr, f, w, seat, 4, cx, cy, r / 27.0, false)
+                if held { fr.dial(cx, cy, r + 2.0 * u, 1.0, 0.90, BONE, 1.0) }
+            }
+            .Light => {
+                fr.dial(cx, cy, r, 1.0, 0.0, NIGHT, 0.6)
+                fr.dial(cx, cy, r, 1.0, 0.0, glow, if held { 0.45 } else { 0.18 })
+                fr.dial(cx, cy, r, 1.0, 0.93, if held { BONE } else { GOLD.mul(1.3) }, 1.0)
+                fr.text_mid(f, BODY, "Attack", cx, cy - 11.0 * u, 20.0 * u, paint(BONE, 1.0))
+            }
+            .Learn { at } => {
+                fr.panel(b.r.x, b.r.y, b.r.w, b.r.h, GOLD.mul(0.45), 0.95, 7.0 * u, 0.0, 0.0)
+                fr.panel(b.r.x, b.r.y, b.r.w, b.r.h, GOLD.mul(1.3 + std.f32.sin(w.time * 5.0) * 0.25), 1.0, 7.0 * u, 1.4 * u, 0.0)
+                fr.skill_icon(h.id.to_u64(), SKILL_ORDER[at] + 1, cx, cy, 18.0 * u, 1.0)
+                fr.text_right(f, BODY, "+", b.r.x + b.r.w - 4.0 * u, b.r.y - 2.0 * u, 20.0 * u, paint(BONE, 1.0))
+            }
+            _ => {
+                let waits = (b.key is .Portal && h.portal_cool > 0.0) || (b.key is .Item && h.item_cool > 0.0)
+                let calls = (b.key is .Talents && wants) || (b.key is .Shop && trades) || b.key is .Buyback
+                let a: f32 = if waits { 0.45 } else { 1.0 }
+                let edge = if held { BONE } else { GOLD.mul(if calls { 1.6 } else { 1.0 }) }
+                if b.round {
+                    fr.dial(cx, cy, r, 1.0, 0.0, NIGHT, 0.62)
+                    if held { fr.dial(cx, cy, r, 1.0, 0.0, BONE, 0.22) }
+                    fr.dial(cx, cy, r, 1.0, 0.92, edge, 0.9 * a)
+                } else {
+                    fr.panel(b.r.x, b.r.y, b.r.w, b.r.h, if calls { GOLD.mul(0.42) } else { NIGHT }, if calls { 0.95 } else { 0.66 }, 7.0 * u, 0.0, 0.0)
+                    fr.panel(b.r.x, b.r.y, b.r.w, b.r.h, edge, if calls || held { 1.0 } else { 0.5 }, 7.0 * u, 1.3 * u, 0.0)
+                }
+                let label = if b.key is .Portal && v.place is .Asking { "Cancel" } else if b.key is .Portal && waits { "${(h.portal_cool + 0.99).to_u64()} s" } else { touch_label(b.key) }
+                let px = 15.0 * u * sim.fmin((b.r.w - 8.0 * u) / sim.fmax(f.measure(BODY, label, 15.0 * u), 1.0), 1.0)
+                fr.text_mid(f, BODY, label, cx, cy - px * 0.58, px, paint(BONE, a))
+            }
+        }
+    }
+}
+
+/// A phone held upright has no room for two thumbs.
+pub fn draw_turn(mut fr: Frame, f: Fonts, sw: f32, sh: f32) {
+    let px = sw / 20.0
+    fr.panel(sw * 0.06, sh * 0.06, sw * 0.88, px * 3.0, NIGHT, 0.92, 8.0, 0.0, 0.0)
+    fr.panel(sw * 0.06, sh * 0.06, sw * 0.88, px * 3.0, GOLD, 0.9, 8.0, 1.5, 0.0)
+    fr.text_mid(f, BODY, "Turn your phone on its side", sw * 0.5, sh * 0.06 + px * 0.85, px * 1.15, paint(BONE, 1.0))
+}

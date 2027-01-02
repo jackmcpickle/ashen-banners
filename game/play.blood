@@ -31,6 +31,7 @@ pub struct Game {
     tile: u64 = 1
     agents: bool = false
     pub helper: Helper = Helper {}
+    touch: Touch = Touch {}
     /// What you are called, whichever champion you play, and the file that remembers it.
     pub name: str = ""
     name_file: str
@@ -128,7 +129,7 @@ pub fn Game.watch(mut g: Game, seed: u64) needs { Host, std.sys.Fs } fails { std
 }
 
 /// Whether you only look on.
-priv fn Game.watching(g: Game) -> bool { !g.online.playing() && g.who.watching() }
+fn Game.watching(g: Game) -> bool { !g.online.playing() && g.who.watching() }
 
 /// Begins the match that the table shows.
 fn Game.march(mut g: Game, seed: u64) needs { Host } {
@@ -180,7 +181,7 @@ fn Game.raise(mut g: Game) needs { Host } {
 priv fn holds_pointer(screen: Screen, shopping: bool, watching: bool) -> bool { screen is .Play && !shopping && !watching }
 
 /// Takes the pointer or gives it back, as the screen now wants it.
-priv fn Game.point(g: Game) needs { Host } { Host.grab(if holds_pointer(g.screen, g.shop.open, g.watching()) { 1 } else { 0 }) }
+fn Game.point(g: Game) needs { Host } { Host.grab(if !g.touch.here && holds_pointer(g.screen, g.shop.open, g.watching()) { 1 } else { 0 }) }
 
 /// Goes to another screen of a match, with all that this brings: the pointer, the sound, the diary and what was open.
 priv fn Game.go(mut g: Game, to: Screen) needs { Host, std.sys.Fs } {
@@ -258,6 +259,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
     let sw = sim.fmax(input.width, 320.0)
     let sh = sim.fmax(input.height, 200.0)
     let k = scene.screen_scale(sw, sh)
+    input = g.with_fingers(input, dt, sw, sh)
     g.stage.time += dt
     g.stage.frame.clear()
     let alpha: f32 = 1.0
@@ -281,6 +283,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
         .Title => {
             if input.hit(KEY_ESC) { return .None }
             g.cover(input, sw, sh, dt)
+            if g.touch.here && sw < sh { scene.draw_turn(mut g.stage.frame, g.stage.fonts, sw, sh) }
             return .Some(present(mut g.stage, sw, sh))
         }
         .Setup => {
@@ -346,7 +349,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             g.stage.labels(g.w, g.seat, alpha, sw, sh, k)
             if g.screen is .Play {
                 let panels = scene.Panels { gates: g.asking, board: input.down & KEY_TAB != 0, shop: if g.shop.open { .Some(g.shop) } else { .None } }
-                g.stage.draw_panels(g.w, g.seat, g.yaw, panels, sw, sh, k)
+                match g.touch_view() { .Some(v) => g.stage.draw_touch(g.w, g.seat, g.yaw, panels, v, sw, sh, k), .None => g.stage.draw_panels(g.w, g.seat, g.yaw, panels, sw, sh, k) }
                 if !watching && input.hit(KEY_N) && g.w.winner is .None {
                     g.go(.Talents)
                 } else if input.hit(KEY_ESC) {
@@ -359,7 +362,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                     }
                 }
             } else {
-                scene.draw_end(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k)
+                scene.draw_end(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k, !g.touch.here)
                 if input.hit(KEY_RETURN) || input.hit(KEY_ESC) {
                     g.leave()
                 }
@@ -378,6 +381,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             g.stage.follow(g.w, g.seat, g.yaw, g.pitch, g.dist, 1.0, false)
             g.stage.world(g.w, g.seat, 1.0)
             scene.draw_talents(mut g.stage.frame, g.stage.fonts, g.w, g.seat, g.talents, sw, sh, k)
+            if g.touch_view() is .Some(v) { scene.draw_touch_buttons(mut g.stage.frame, g.stage.fonts, g.w, g.seat, v, sw, sh) }
             if input.hit(KEY_ESC | KEY_N) {
                 g.go(.Play)
             }
@@ -410,6 +414,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
         upload_still(mut g.stage, g.w)
     }
     g.pass_on()
+    if g.touch.here && sw < sh { scene.draw_turn(mut g.stage.frame, g.stage.fonts, sw, sh) }
     .Some(present(mut g.stage, sw, sh))
 }
 

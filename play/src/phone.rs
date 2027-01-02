@@ -1,5 +1,5 @@
-//! Brings up a phone's own keyboard. It only comes for a real text field, and the game draws its own, so an unseen one
-//! lies over the one that has the keys.
+//! What a phone needs: fingers on the picture, and its own keyboard. That only comes for a real text field, and the game draws
+//! its own, so an unseen one lies over the one that has the keys.
 use crate::page::{Page, document, on, window};
 use std::{cell::Cell, rc::Rc};
 use wasm_bindgen::{JsCast, JsValue};
@@ -7,6 +7,35 @@ use web_sys::*;
 
 /// What `play_field` writes: four numbers, a length and up to this many letters.
 const ROOM: u32 = 20 + 128;
+
+const DOWN: u32 = 0;
+const MOVES: u32 = 1;
+const UP: u32 = 2;
+const HERE: u32 = 3;
+
+/// Tells the game of every finger. One that it has no use for becomes a click, as browsers have it.
+pub fn fingers(page: &Rc<Page>) {
+    let tell = |p: &Page, what: u32, id: i32, x: f32, y: f32| {
+        let (w, h) = p.size();
+        p.call("play_finger", &[p.handle(), what.into(), id.into(), x.into(), y.into(), w.into(), h.into()]).is_ok_and(|taken| taken.is_truthy())
+    };
+    for (name, what) in [("touchstart", DOWN), ("touchmove", MOVES), ("touchend", UP), ("touchcancel", UP)] {
+        let p = page.clone();
+        on(&page.canvas, name, move |e: TouchEvent| {
+            let all = e.changed_touches();
+            let mut taken = false;
+            for t in (0..all.length()).filter_map(|n| all.item(n)) {
+                taken |= tell(&p, what, t.identifier(), t.client_x() as f32, t.client_y() as f32);
+            }
+            if taken {
+                e.prevent_default();
+            }
+        });
+    }
+    if window().match_media("(pointer: coarse)").ok().flatten().is_some_and(|m| m.matches()) {
+        tell(page, HERE, 0, 0., 0.);
+    }
+}
 
 pub struct Keyboard {
     page: Rc<Page>,

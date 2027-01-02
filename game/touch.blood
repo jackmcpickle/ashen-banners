@@ -1,0 +1,146 @@
+/// Fingers on a screen, as the keys and the mouse that the game asks for. So a thumb can do what a key can and nothing more. Which
+/// buttons there are is in `scene/touch.blood`.
+namespace game
+
+/// What a page tells of a finger.
+pub const FINGER_DOWN: u32 = 0
+pub const FINGER_MOVES: u32 = 1
+pub const FINGER_UP: u32 = 2
+/// This is a screen for fingers, before one has touched it.
+pub const FINGERS_HERE: u32 = 3
+
+/// How much further the look turns for a finger than for a mouse. A screen is soon crossed, and a desk isn't.
+const LOOK: f32 = 2.4
+/// A push this long is meant, and a shorter one is a thumb at rest.
+const DEAD: f32 = 12.0
+/// Seconds between the blows of a thumb that stays on the button, which is how fast people click.
+const AGAIN: f32 = 0.16
+
+@derive(Copy)
+struct Finger { id: u32, key: Option<scene.TouchKey>, stick: bool, from: sim.V2, at: sim.V2 }
+
+pub struct Touch {
+    /// Whether the player uses fingers.
+    here: bool = false
+    fingers: Vec<Finger> = []
+    /// Keys pressed since the last frame.
+    pressed: u64 = 0
+    turn: sim.V2 = sim.V2 { x: 0.0, y: 0.0 }
+    scores: bool = false
+    beat: f32 = 0.0
+}
+
+/// The key that a button stands for.
+priv fn key_of(key: scene.TouchKey) -> u64 {
+    match key {
+        .Light => KEY_LEFT_CLICK, .Heavy => KEY_RIGHT_CLICK, .Guard => KEY_SHIFT, .Dash => KEY_SPACE, .Item => KEY_X, .Portal => KEY_T, .Call => KEY_C
+        .Shop => KEY_B, .Talents => KEY_N, .Scores => KEY_TAB, .Pause | .Close => KEY_ESC, .Buyback => KEY_V
+        .Skill { at } => [KEY_Q, KEY_E, KEY_F, KEY_R][scene.SKILL_ORDER[at]]
+        .Learn { at } => KEY_1 << at.to_u32()
+        .Gate { n } => KEY_1 << n.to_u32()
+    }
+}
+
+/// What the buttons are for now, or nothing where taps are clicks.
+fn Game.touch_place(g: Game) -> Option<scene.TouchPlace> {
+    match g.screen {
+        .Play => .Some(if g.shop.open { .Shop } else if g.watching() { .Watch } else if g.asking { .Asking } else { .Match })
+        .Talents => .Some(.Talents)
+        _ => .None
+    }
+}
+
+/// Takes what a finger did. Returns whether the game has used it, so that the page doesn't make a click of it.
+pub fn Game.finger(mut g: Game, what: u32, id: u32, x: f32, y: f32, width: f32, height: f32) -> bool {
+    let (sw, sh) = (sim.fmax(width, 320.0), sim.fmax(height, 200.0))
+    let p = sim.v2(x, y)
+    if what == FINGER_UP {
+        let had = g.touch.fingers.any(|f| f.id == id)
+        g.touch.fingers.retain(|f| f.id != id)
+        return had
+    }
+    if what == FINGER_MOVES {
+        for f in mut g.touch.fingers {
+            if f.id != id { continue }
+            // A thumb on a button may turn the look as well, once it has clearly left where it was put.
+            if !f.stick && (f.key is .None || p.dist(f.from) > DEAD * scene.touch_scale(sw, sh)) { g.touch.turn = g.touch.turn.add(p.sub(f.at)) }
+            f.at = p
+            return true
+        }
+        return false
+    }
+    g.touch.here = true
+    if what != FINGER_DOWN { return false }
+    if g.screen is .End {
+        g.touch.pressed |= KEY_RETURN
+        return true
+    }
+    let .Some(place) = g.touch_place() else { return false }
+    g.touch.fingers.retain(|f| f.id != id)
+    let key = scene.touch_key(g.w, g.seat, place, x, y, sw, sh)
+    if key is .Some(k) {
+        if k is .Scores { g.touch.scores = !g.touch.scores } else if k is .Portal && place is .Asking { g.touch.pressed |= KEY_ESC } else if !(k is .Guard) { g.touch.pressed |= key_of(k) }
+        if k is .Light { g.touch.beat = 0.0 }
+    } else if place is .Shop | .Talents { return false }
+    let stick = key is .None && place is .Match | .Asking && scene.stick_zone(x, y, sw, sh) && !g.touch.fingers.any(|f| f.stick)
+    g.touch.fingers.push(Finger { id, key, stick, from: p, at: p })
+    true
+}
+
+/// The eight ways that two pairs of keys can push.
+priv fn push_keys(off: sim.V2, u: f32) -> u64 {
+    if off.length() < DEAD * u { return 0 }
+    // Two keys from a quarter of the way between them: each way has an eighth of the circle.
+    let d = off.norm()
+    let least: f32 = 0.3827
+    (if d.y < 0.0 - least { KEY_W } else if d.y > least { KEY_S } else { 0 }) | (if d.x < 0.0 - least { KEY_A } else if d.x > least { KEY_D } else { 0 })
+}
+
+/// Adds what the fingers do to a frame of input.
+fn Game.with_fingers(mut g: Game, i: Input, dt: f32, sw: f32, sh: f32) -> Input needs { Host } {
+    if !g.touch.here { return i }
+    // Someone at the keys again: a laptop may have both.
+    if g.screen is .Play && i.pressed & (KEY_W | KEY_A | KEY_S | KEY_D) != 0 {
+        g.touch = Touch {}
+        g.point()
+        return i
+    }
+    let u = scene.touch_scale(sw, sh)
+    let out = i
+    let place = g.touch_place()
+    if !(place is .Some(_)) { g.touch.scores = false }
+    let play = place is .Some(.Match) | .Some(.Asking)
+    out.pressed |= g.touch.pressed
+    for f in g.touch.fingers {
+        if !play { break }
+        if f.stick { out.down |= push_keys(f.at.sub(f.from), u) }
+        if f.key is .Some(.Guard) { out.down |= KEY_SHIFT }
+        if f.key is .Some(.Light) {
+            g.touch.beat += dt
+            if g.touch.beat >= AGAIN {
+                g.touch.beat = 0.0
+                out.pressed |= KEY_LEFT_CLICK
+            }
+        }
+    }
+    if g.touch.scores { out.down |= KEY_TAB }
+    out.mouse_dx += g.touch.turn.x / u * LOOK
+    out.mouse_dy += g.touch.turn.y / u * LOOK
+    g.touch.pressed = 0
+    g.touch.turn = sim.v2(0.0, 0.0)
+    out
+}
+
+/// What the fingers hold, for the picture.
+fn Game.touch_view(g: Game) -> Option<scene.TouchView> {
+    if !g.touch.here { return .None }
+    let place = g.touch_place() ?? return .None
+    let held: Vec<scene.TouchKey> = []
+    let stick: Option<(sim.V2, sim.V2)> = .None
+    for f in g.touch.fingers {
+        if f.key is .Some(k) { held.push(k) }
+        if f.stick { stick = .Some((f.from, f.at)) }
+    }
+    if g.touch.scores { held.push(.Scores) }
+    .Some(scene.TouchView { place, held: move held, stick })
+}
