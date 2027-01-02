@@ -85,6 +85,11 @@ cast once a minute. Beside each side lane lies a bright spring on either side of
 the one across the map. Buying your way back costs more with your level and with every minute, and can be done
 once in three minutes. The woods can be walked through, a little slower than the roads and trails.
 
+The whole map lies open to you, but for the champions and soldiers of the other side: they show only while one of your
+champions, soldiers or towers sees them. All champions see equally far, and a shot into the fog still hits. Roads and trails lie
+open, but cliffs and trees block the view, so a step behind a tree hides you, and hides them from you. Whoever slips away
+stays in sight for a second, and whoever strikes your side shows themselves.
+
 Every third level brings a talent. Each champion has three branches of five, taken from left to right, and the last of
 a branch masters a skill. Level 30 brings enough for two whole branches. On the talent screen every talent has its own
 key, Q to T, A to G and Z to B: press once to read about it, and again to take it.

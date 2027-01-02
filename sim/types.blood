@@ -101,6 +101,8 @@ pub struct Unit {
     level: u8 = 0
     tier: u8 = 255
     size: f32 = 1.0
+    /// The step until which each side sees it: see `World.sees`.
+    seen: [u32; 2] = [0, 0]
 }
 
 /// Where a blow comes from. Item effects hang on attacks and skills, never on each other.

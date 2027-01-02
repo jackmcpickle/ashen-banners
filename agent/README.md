@@ -123,13 +123,27 @@ The last one stands still. A line that can't be followed is refused, with the re
 line has the `player`, whether they are a `human`, a `bot` or an `agent` (`played_by`), and their `champion`. `near` holds
 whoever is close enough to make out: what they are doing (`act`) and for how long (`since`), which way they face, and the part of
 their health that is left (`life`). `map` has everyone else, as a dot on the map in the corner. `shots` and `ground` are what
-flies and what burns near you. Places are in metres from the south-west corner, and directions in degrees: 0 is east and 90 north.
+flies and what burns near you. An enemy champion or soldier in neither `near` nor `map` is [hidden by the fog](#the-fog). Places are in metres from the south-west corner, and directions in degrees: 0 is east and 90 north.
 `sight.blood` describes every field.
+
+### The fog
+
+The fog hides the other side's champions and soldiers, and what they shoot and burn, wherever your side doesn't see them. The ground, the
+buildings and the beasts always show.
+
+A side sees what its living champions see within 34 metres, its towers and citadel within 22 and its soldiers within 14. Cliffs,
+walls and trees are in the way, so roads, trails and the river lie open, and someone in the woods is soon out of sight: a single tree
+between you is enough. Towers look over single trees, and nothing hides anyone within 4 metres. It is the same for both: whoever you
+can't see for a tree can't see you. All champions see equally far, whatever their weapon reaches, and a blow or a shot into the fog hits
+whoever is there.
+
+Whoever gets out of sight is still shown for a second, and whoever strikes your side from out of sight for a second and a half.
+Portals and springs leave no trail. Once a side has won the fog lifts.
 
 ## Fair play
 
-- **The same eyes.** No fog hides anyone from a person, so none hides them from a program, and hidden places stay hidden until
-  your side has found them.
+- **The same eyes.** The fog that hides someone from a person hides them from a program, and hidden places stay hidden until your
+  side has found them.
 - **The same controller.** Keys and answers both become a `sim.Pad`. A champion faces the way they walk, so nobody can run one
   way and shoot another.
 - **The same hands.** An answer takes effect 15 ticks, a quarter of a second, after the moment that it answers. Presses are at

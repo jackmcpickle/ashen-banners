@@ -107,7 +107,7 @@ Join them with `and`. Put `not` before one to turn it round. For "or", write two
 | `WHO distance > 12`, `WHO life < 40%`, `WHO level > 5` | the nearest of them |
 | `WHO count 14 >= 3` | how many of them are within 14 metres |
 | `WHO attacking` | the nearest is in the middle of a blow or a skill |
-| `front > 60%`, `enemy front 2 < 20%` | how far the foremost soldiers are on your road, or on road 1 to 3, wherever you are: 0% is your gate and 100% theirs |
+| `front > 60%`, `enemy front 2 < 20%` | how far the foremost soldiers that your side sees are on your road, or on road 1 to 3, wherever you are: 0% is your gate and 100% theirs |
 
 `WHO` is `enemy` or `ally`, and then `champion`, `soldier`, `tower`, `citadel`, `building`, or nothing for anyone; or `beast` or `boss`. After `enemy` and `ally`
 a champion's name does too, as in `enemy Luo Qing near 14`.
@@ -117,9 +117,10 @@ the least life within 14 metres. Instead of metres, `reach` is how far a blow go
 Instead of a number there can be another value, as in `enemy champion life < health` or `enemy champion level > level`, and after
 `gold` an item: `gold >= Widow's Moon` holds when you can pay for it with the parts you carry.
 
-Champions and buildings are there within 50 metres and everyone else within 32, as on the screen. What is asked about someone who
+Champions and buildings are there within 50 metres and everyone else within 32, as on the screen, and an enemy only while your side
+[sees them](README.md#the-fog): `not enemy near 25` may also mean that they stand behind a tree. What is asked about someone who
 isn't there never holds, except that they are far away. So `ally citadel life < 70%` says nothing from the other end of the map:
-`enemy front 2 < 15%` warns you from anywhere.
+`enemy front 2 < 15%` warns you from anywhere, as your towers see who comes.
 
 ### Actions
 

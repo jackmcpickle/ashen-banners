@@ -16,6 +16,7 @@ pub fn World.step(mut w: World) {
     }
     w.time += DT
     w.index()
+    w.look_round()
     let found: Vec<u64> = []
     for h in 0..w.heroes.len() {
         w.tick_hero(h)

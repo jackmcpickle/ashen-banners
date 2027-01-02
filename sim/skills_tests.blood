@@ -1,5 +1,6 @@
 /// Skill ranks and talents.
-/// `arena` and `put_hero` live in combat_tests.blood; `order` in rules_tests.blood; `shopper` in items_tests.blood.
+/// `arena` and `put_hero` live in combat_tests.blood; `order` in rules_tests.blood; `shopper` in items_tests.blood;
+/// `behold` in sight_tests.blood.
 namespace sim
 
 /// Seat 0 as champion `id`, taught up to `level`.
@@ -252,7 +253,7 @@ priv fn bot_casts_at(mut w: World, t: u64, health: f32) -> u8 {
     w.units[t].hp = w.units[t].max_hp * health
     w.heroes[0].cool = [9.0, 9.0, 0.0, 0.0]
     w.heroes[0].fury = 0.0
-    w.index()
+    behold(mut w)
     let found: Vec<u64> = []
     w.think_bot(0, mut found)
     w.heroes[0].orders.skill
@@ -326,7 +327,7 @@ test "bots prefer a ready first skill, a needed second skill or full fury over a
             }
             if expected == 3 { w.heroes[0].fury = 100.0 }
             let found: Vec<u64> = []
-            w.index()
+            behold(mut w)
             w.think_bot(0, mut found)
             assert w.heroes[0].orders.skill == expected
         }

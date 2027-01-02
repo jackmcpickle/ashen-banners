@@ -57,6 +57,7 @@ pub const SOLDIER_SIEGE: f32 = 0.65
 /// Lands a blow on unit `i`. Returns the health it took.
 pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     if !w.hostile(b.team, i) { return 0.0 }
+    w.betray(b.from, w.units[i].team)
     let t = w.units[i]
     // A dash slips between blows.
     if t.act is .Dash && t.act_t < 0.24 { return 0.0 }

@@ -1,4 +1,5 @@
-/// A program at the controller has a person's hands. `arena`, `put_hero` and `put_spear` live in combat_tests.blood.
+/// A program at the controller has a person's hands. `arena`, `put_hero` and `put_spear` live in
+/// combat_tests.blood, `behold` in sight_tests.blood.
 namespace sim
 
 test "a champion faces the way they walk, whoever holds the controller" {
@@ -69,16 +70,25 @@ test "presses wait for the next step, and only what is held outlives it" {
     assert !left.light && !left.heavy && left.skill == 0 && left.guard && left.aim == 1.0
 }
 
-test "a side sees everyone on the map but what it hasn't found" {
+test "a side's map shows everyone but the champions and soldiers it doesn't see, and nothing in a place it hasn't found" {
     let w = arena(0)
-    let _ = put_spear(mut w, v2(115.0, 112.0))
-    for u in w.units {
+    let (near, far) = (put_spear(mut w, v2(115.0, 112.0)), put_spear(mut w, v2(60.0, 164.0)))
+    let _ = put_hero(mut w, v2(112.0, 112.0))
+    behold(mut w)
+    for i in 0..MAX_UNITS {
+        let u = w.units[i]
         if !u.alive { continue }
         let seen = w.on_map(.Jade, u)
-        if u.kind is .Wall { assert !seen } else if !u.kind.boss() { assert seen }
+        assert seen == (u.team is .Jade || u.kind is .Tower | .Citadel | .Seal || i == near)
+        // Cinder has nobody near the champion but the soldier, who sees him.
+        if u.kind is .Hero { assert w.on_map(.Cinder, u) == (u.team is .Cinder || u.hero == 0) }
     }
-    let boss = Unit { alive: true, ..beast(.Serpent, SERPENT_CAMP.to_u8(), POOL, 0.0) }
-    assert !w.on_map(.Jade, boss)
-    w.found[0] = 1u32 << SECRET_POOL.to_u32()
-    assert w.on_map(.Jade, boss) && !w.on_map(.Cinder, boss)
+    assert !w.on_map(.Jade, w.units[far])
+    let .Some(k) = w.spawn(beast(.Serpent, SERPENT_CAMP.to_u8(), POOL, 0.0)) else { return assert false }
+    let _ = put_hero(mut w, POOL.add(v2(5.0, 0.0)))
+    behold(mut w)
+    assert w.sees(.Jade, k) && !w.on_map(.Jade, w.units[k])
+    w.found = [1u32 << SECRET_POOL.to_u32(), 1u32 << SECRET_POOL.to_u32()]
+    // Both know the place, and only one of them has anyone there.
+    assert w.on_map(.Jade, w.units[k]) && w.on_map(.Cinder, w.units[k])
 }

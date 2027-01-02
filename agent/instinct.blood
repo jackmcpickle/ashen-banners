@@ -119,7 +119,8 @@ priv fn Instinct.meet(mut n: Instinct, s: Sight, seat: u64, at: sim.V2, life: f3
     n.was[seat] = at
 }
 
-/// A tower with enemies at its foot is being struck, which the map shows from anywhere. Needs the index.
+/// A tower with enemies at its foot is being struck. The map shows that from anywhere, as the tower sees them. Needs
+/// the index.
 priv fn Instinct.besiege(mut n: Instinct, mut found: Vec<u64>) {
     for t in 0..n.w.units.len() {
         let u = n.w.units[t]
@@ -146,7 +147,7 @@ priv fn Instinct.picture(mut n: Instinct, h: Welcome, s: Sight) {
         n.w.heroes[k].level = c.level
         for slot in 0..sim.SLOTS { n.w.heroes[k].items[slot] = if c.items[slot] < 0 { sim.NO_ITEM } else { c.items[slot].to_u8() } }
         n.w.refresh_hero(k)
-        // Until they are seen they are down.
+        // Whoever isn't seen counts as down.
         n.w.units[n.w.heroes[k].unit.ix.to_u64()].act = .Dead
         n.w.units[n.w.heroes[k].unit.ix.to_u64()].alive = true
     }
@@ -206,6 +207,8 @@ priv fn Instinct.picture(mut n: Instinct, h: Welcome, s: Sight) {
         }
         if best is .Some(k) { n.w.units[k].target = n.w.heroes[n.seat].unit }
     }
+    // Whoever is in the sight is seen.
+    for u in mut n.w.units { u.seen = if u.act is .Dead { [0, 0] } else { [std.u32.MAX, std.u32.MAX] } }
     n.seen = s.tick
 }
 
