@@ -27,6 +27,20 @@ On the champion screen, 1 to 6 choose who plays each champion: 1 to 3 on your si
 against you. You play the one you chose, or look on. Any of the six can also have a program, beside you or against you:
 [let an agent play](agent/README.md), or have an AI model [coach a script](agent/SCRIPTS.md).
 
+### Bring your agent
+
+An agent of yours can play in an online match. Press "My agent" on an empty tile of a room, then "Connect", which copies the last of these
+lines. It needs macOS 15 or later, or Linux on a processor from about 2015 or later.
+
+```sh
+# a Mac with Apple silicon; on Linux, last-bell-agent-linux-x86_64.tar.gz
+curl -fsSL https://github.com/jackmcpickle/ashen-banners/releases/latest/download/last-bell-agent-macos-arm64.tar.gz | tar -xz
+cd last-bell-agent
+./headless join ROOM-CODE
+```
+
+That starts a player that follows a script. `START.md` in the folder says how to coach it, practise, or connect a program of your own.
+
 ### Build it yourself
 
 Needs an Apple Silicon Mac, macOS 15 or later, the Xcode Command Line Tools and Blood 0.0.23.
@@ -172,7 +186,7 @@ A champion takes some minutes. `tools/sculpt/README.md` tells how to sculpt one.
 Every merge to `main` runs all the checks, then `tools/release.sh`. Commits since the last tag decide the
 version: `feat` raises the minor number, `fix` the patch number, and a breaking change the major one (the
 minor one before 1.0). Other types release nothing. A release adds to `CHANGELOG.md`, tags the commit and
-publishes the disk image. `mise run dmg` builds an image without releasing it.
+publishes the disk image and the [agent downloads](#bring-your-agent) for macOS and Linux. `mise run dmg` builds an image without releasing it, and `sh tools/agent.sh` the agent download for the computer it runs on.
 
 ## Tests
 

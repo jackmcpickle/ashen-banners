@@ -29,3 +29,13 @@ jobs:
         run: cd server && cargo test --locked && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
       - name: Two people and an agent play on it
         run: sh server/check.sh
+      - name: Pack the agent download for Linux, and play with what was packed
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y musl-dev
+          sh tools/agent.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: last-bell-agent-linux
+          path: build/last-bell-agent-linux-x86_64.tar.gz
+          if-no-files-found: error

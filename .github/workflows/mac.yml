@@ -35,6 +35,8 @@ jobs:
         run: sh tools/bots.sh 10
       - name: Build the app and its disk image
         run: sh tools/dmg.sh
+      - name: Pack the agent download, and play with what was packed
+        run: sh tools/agent.sh
       # "drawing without what only Apple's GPUs have" in the log is information, not a failure.
       - name: The river looks the same with and without Apple's own GPU features
         run: sh tools/fallback.sh "$PWD/build/Temple of the Last Bell.app/Contents/MacOS/ashen" "$PWD/shots/river"
@@ -51,3 +53,4 @@ jobs:
           path: |
             shots
             build/*.dmg
+            build/last-bell-agent-*.tar.gz
