@@ -11,29 +11,12 @@ extern service Browser {
 
 struct Page { game: game.Game, desk: sound.Desk, name: str, session: str, mail: Vec<u8> = [], keys: game.Browsed = game.Browsed {} }
 
-/// The next four bytes as a number, smallest first.
-priv fn word(b: [u8], mut at: u64) -> u64 {
-    let n = b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
-    at += 4
-    n
-}
-
-/// Starts the game from its files, packed one after another: the length of the name, the name, the length of the
-/// file, the file. Returns a handle for the other calls, or 0 if a file is missing or damaged.
+/// Starts the game from its files, packed as `game.unpack` has it. Returns a handle for the other calls, or 0 if a file is missing or damaged.
 @export("play_open")
 pub fn open(files: [u8], seed: u32, watch: bool) -> u64 {
     provide { game.Host, std.sys.MemFs, std.sys.Env.Empty } {
         try {
-            let at: u64 = 0
-            while at < files.len() {
-                let n = word(files, mut at)
-                let name = std.text.from_utf8_slice(files[at..at + n])?
-                at += n
-                let size = word(files, mut at)
-                std.sys.Fs.make_dir_all(std.path.parent(name) ?? ".")?
-                std.sys.Fs.write(name, files[at..at + size].to_vec())?
-                at += size
-            }
+            game.unpack(files)?
             let g = game.Game.load(0, .Jade, seed.to_u64(), "matches.txt", "name.txt")?
             if watch { g.watch(seed.to_u64())? } else { g.open_title(false)? }
             let name = g.name.clone()

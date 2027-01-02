@@ -1,0 +1,29 @@
+/// The files that a page hands over at its start, as a browser has no folders.
+namespace game
+
+/// The next four bytes as a number, smallest first.
+priv fn word(b: [u8], mut at: u64) -> u64 {
+    let n = b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+    at += 4
+    n
+}
+
+/// Makes the folder that a file goes in. A bare name has none, and is fine without.
+fn make_room(file: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = std.path.parent(file) ?? ""
+    if dir.len() > 0 { std.sys.Fs.make_dir_all(dir)? }
+}
+
+/// Writes files that come packed one after another: the length of the name, the name, the length of the file, the file.
+pub fn unpack(files: [u8]) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let at: u64 = 0
+    while at < files.len() {
+        let n = word(files, mut at)
+        let name = std.text.from_utf8_slice(files[at..at + n])?
+        at += n
+        let size = word(files, mut at)
+        make_room(name)?
+        std.sys.Fs.write(name, files[at..at + size].to_vec())?
+        at += size
+    }
+}

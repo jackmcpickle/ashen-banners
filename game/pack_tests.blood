@@ -1,0 +1,16 @@
+namespace game
+
+test "a page that kept a name and a session opens as well as one that kept nothing" {
+    provide { std.sys.MemFs } {
+        let b = std.bytes.Bytes.new()
+        for (name, text) in [("assets/tiles/rock.abt", "rock"), ("name.txt", "Mad T"), ("session.txt", "s1"), ("assets/font.txt", "")] {
+            b.push_u32_le(name.len().to_u32())
+            b.push_str(name)
+            b.push_u32_le(text.len().to_u32())
+            b.push_str(text)
+        }
+        unpack(b)?
+        assert std.sys.Fs.read_text("assets/tiles/rock.abt")? == "rock" && std.sys.Fs.read_text("assets/font.txt")? == ""
+        assert std.sys.Fs.read_text("session.txt")? == "s1" && remembered("name.txt") is .Some(n) && n == "Mad T"
+    }
+}
