@@ -462,7 +462,7 @@ pub async fn run() -> Result<(), JsValue> {
         }
         if shown == 3 {
             say("");
-            console::info_1(&"Ashen Banners is ready".into());
+            console::info_1(&"Temple of the Last Bell is ready".into());
         }
         next_frame(&again);
     }));

@@ -1,6 +1,6 @@
 <img src="docs/icon.png" width="128" alt="">
 
-# Ashen Banners
+# Temple of the Last Bell
 
 A third-person battlefield brawler on a three-lane map. You are one champion among hosts of marching
 troops: cut through crowds with light and heavy chains, take the towers, and break the enemy's
@@ -37,7 +37,7 @@ checksums in `mise.lock`.
 ```sh
 xcode-select --install     # once
 mise trust && mise install # in the project folder
-mise x -- sh tools/app.sh && open "build/Ashen Banners.app"
+mise x -- sh tools/app.sh && open "build/Temple of the Last Bell.app"
 ```
 
 Or `mise x -- blood pkg fetch` once, then `mise x -- blood run --release game.main`. In a shell with `mise activate`, `mise x --` is not
