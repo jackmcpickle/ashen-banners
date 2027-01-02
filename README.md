@@ -16,7 +16,7 @@ Last Bell to win. Written in [Blood](https://github.com/anomalyco/blood), drawn 
 
 ## Play
 
-Play it [in a desktop browser](https://jackmcpickle.github.io/ashen-banners/), with a keyboard and a mouse. It loads about 40 MB. You can also
+Play it [in a browser](https://jackmcpickle.github.io/ashen-banners/), with a keyboard and a mouse, or on a phone or tablet with your thumbs. It loads about 40 MB. You can also
 [walk among the champions at Jade Ford](https://jackmcpickle.github.io/ashen-banners/ford/) (88 MB).
 
 Download the disk image from [Releases](https://github.com/jackmcpickle/ashen-banners/releases), open it and drag the
@@ -81,6 +81,10 @@ Use `mise run test:dev` for the development build used in CI, or `blood test -k 
 | M | sound off and on; the pause screen sets music and effects, by key or by click |
 | G | on the pause screen: show or hide what each kill earns you |
 | F | on the pause screen: fill the screen, or go back to a window; ⌃⌘F does it at any time |
+
+On a screen that is touched, hold the phone on its side. Your left thumb walks, wherever it lands on the left, in the same eight
+directions as the keys. Drag anywhere else to look round. The buttons under your right thumb are the attacks, guard, dash and
+skills, and a thumb that stays on Attack goes on striking. Shop, talents, portal, call, scores and pause are at the top right.
 
 Click Jade Court or Cinder Host on the title screen, or press T to switch sides. "Single player" or Return opens the table, where
 `<` and `>` change a tile's champion, and "Sit here" or 1 to 6 take a seat. Two champions that would be the same change places.

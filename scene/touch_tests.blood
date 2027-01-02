@@ -1,0 +1,61 @@
+/// The buttons for thumbs. `inside` and `apart` live in shop_tests.blood; `plain_fonts` and `stage_for` in scene_tests.blood.
+namespace scene
+
+/// Phones on their sides, from a small one with the browser's bars to a large one, and tablets.
+const SCREENS: [[f32; 2]; 6] = [[667.0, 325.0], [844.0, 390.0], [932.0, 430.0], [740.0, 360.0], [1180.0, 820.0], [1024.0, 768.0]]
+
+priv fn armed() -> sim.World {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 0)
+    w.step()
+    // Points to spend, and something with a key of its own.
+    w.heroes[0].level = 6
+    w.heroes[0].points = 4
+    for id in 0..sim.ITEMS { if sim.item_def(id).effect.active() { w.heroes[0].items[0] = id.to_u8() } }
+    w
+}
+
+test "the buttons fit on phones and tablets, lie apart, and leave the stick its corner" {
+    let w = armed()
+    for size in SCREENS { for place in [TouchPlace.Match, .Asking, .Watch, .Shop, .Talents] { for fallen in [false, true] {
+        let v = w.clone()
+        if fallen {
+            v.units[v.heroes[0].unit.ix.to_u64()].act = .Dead
+            v.heroes[0].gold = 90000.0
+            v.heroes[0].respawn = 20.0
+        }
+        let (sw, sh) = (size[0], size[1])
+        let u = touch_scale(sw, sh)
+        let all = touch_buttons(v, 0, place, sw, sh)
+        for a in 0..all.len() {
+            let r = all[a].r
+            assert inside(r, Rect { x: 0.0, y: 0.0, w: sw, h: sh })
+            // Wide enough for a thumb.
+            assert sim.fmin(r.w, r.h) >= 29.0 && sim.fmax(r.w, r.h) >= 36.0
+            assert touch_key(v, 0, place, r.x + r.w * 0.5, r.y + r.h * 0.5, sw, sh) is .Some(k) && k == all[a].key
+            for b in 0..a {
+                let o = all[b].r
+                if all[a].round && all[b].round {
+                    assert sim.v2(r.x + r.w * 0.5, r.y + r.h * 0.5).dist(sim.v2(o.x + o.w * 0.5, o.y + o.h * 0.5)) >= (r.w + o.w) * 0.5
+                } else { assert apart(r, o) }
+            }
+            let home = stick_home(sh, u)
+            assert apart(r, Rect { x: home.x - 58.0 * u, y: home.y - 58.0 * u, w: 116.0 * u, h: 116.0 * u })
+        }
+        assert all.any(|b| b.key is .Learn { .. }) == (place is .Match && !fallen)
+        assert all.any(|b| b.key is .Light) == (place is .Match | .Asking && !fallen)
+        assert all.any(|b| b.key is .Buyback) == (place is .Match | .Asking && fallen)
+    } } }
+}
+
+test "everything over a touched match can be drawn, and stays on the screen" {
+    let w = armed()
+    let s = stage_for(w)
+    for size in SCREENS { for place in [TouchPlace.Match, .Asking, .Watch] {
+        s.frame.clear()
+        let (sw, sh) = (size[0], size[1])
+        let held: Vec<TouchKey> = [.Light, .Guard, .Skill { at: 1 }, .Scores]
+        s.draw_touch(w, 0, 0.5, Panels { gates: place is .Asking }, TouchView { place, held: move held, stick: .Some((sim.v2(130.0, 200.0), sim.v2(240.0, 90.0))) }, sw, sh, screen_scale(sw, sh))
+        assert s.frame.quads.len() > 70
+        for q in s.frame.quads { assert q.rect[0] >= -1.0 && q.rect[1] >= -1.0 && q.rect[0] + q.rect[2] <= sw + 1.0 && q.rect[1] + q.rect[3] <= sh + 1.0 }
+    } }
+}

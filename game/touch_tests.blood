@@ -1,0 +1,137 @@
+/// Fingers, through the frame loop, on a host that opens no window.
+namespace game
+
+const W: f32 = 844.0
+const H: f32 = 390.0
+
+priv fn tick(mut g: Game) needs { Host, std.sys.Fs, std.sys.Clock } { let _ = g.frame(mut Input { dt: 0.05, width: W, height: H, mouse_x: -1.0, mouse_y: -1.0 }, 5) }
+
+/// Where a button is.
+priv fn on_button(g: Game, key: scene.TouchKey) -> sim.V2 {
+    for b in scene.touch_buttons(g.w, g.seat, g.touch_place() ?? .Match, W, H) { if b.key == key { return sim.v2(b.r.x + b.r.w * 0.5, b.r.y + b.r.h * 0.5) } }
+    sim.v2(-99.0, -99.0)
+}
+priv fn tap(mut g: Game, key: scene.TouchKey) -> bool needs { Host, std.sys.Fs, std.sys.Clock } {
+    let p = on_button(g, key)
+    let took = g.finger(FINGER_DOWN, 9, p.x, p.y, W, H)
+    let _ = g.finger(FINGER_UP, 9, p.x, p.y, W, H)
+    tick(mut g)
+    took
+}
+priv fn playing() -> Game needs { Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let g = Game.load(0, .Jade, 5, "/dev/null/no-diary", "/dev/null/no-name")?
+    g.begin(true)
+    let _ = g.finger(FINGERS_HERE, 0, 0.0, 0.0, W, H)
+    let _ = g.frame(mut Input { dt: 0.05, pressed: KEY_RETURN, width: W, height: H }, 5)
+    move g
+}
+
+test "one thumb walks while the other looks round and strikes" {
+    provide { Host, std.sys.Host } {
+        assert Host.open(1280, 720, 1) == 0
+        let g = playing()?
+        assert g.screen is .Play && g.touch.here
+        // The stick is wherever the thumb lands, and its eight ways are those of the keys.
+        assert g.finger(FINGER_DOWN, 1, 100.0, 300.0, W, H)
+        tick(mut g)
+        assert g.w.heroes[g.seat].orders.walk.len2() == 0.0
+        let ways: [[f32; 2]; 8] = [[0.0, -40.0], [30.0, -30.0], [40.0, 0.0], [30.0, 30.0], [0.0, 40.0], [-30.0, 30.0], [-40.0, 0.0], [-30.0, -30.0]]
+        for n in 0..8u64 {
+            assert g.finger(FINGER_MOVES, 1, 100.0 + ways[n][0], 300.0 + ways[n][1], W, H)
+            tick(mut g)
+            let want = sim.Pad { yaw: g.yaw, ahead: if ways[n][1] < 0.0 { 1.0 } else if ways[n][1] > 0.0 { -1.0 } else { 0.0 }, right: if ways[n][0] > 0.0 { 1.0 } else if ways[n][0] < 0.0 { -1.0 } else { 0.0 } }.orders().walk
+            assert g.w.heroes[g.seat].orders.walk.dist(want) < 0.001
+        }
+        // The other hand turns the look, and the walk goes on.
+        let yaw = g.yaw
+        assert g.finger(FINGER_DOWN, 2, 500.0, 200.0, W, H) && g.finger(FINGER_MOVES, 2, 560.0, 200.0, W, H)
+        tick(mut g)
+        assert g.yaw < yaw - 0.2 && g.w.heroes[g.seat].orders.walk.len2() > 0.9
+        let _ = g.finger(FINGER_UP, 2, 560.0, 200.0, W, H)
+        let _ = g.finger(FINGER_UP, 1, 60.0, 260.0, W, H)
+        tick(mut g)
+        assert g.w.heroes[g.seat].orders.walk.len2() == 0.0 && g.touch.fingers.is_empty()
+        // A thumb that stays on the button strikes again and again.
+        let p = on_button(g, .Light)
+        let _ = g.finger(FINGER_DOWN, 3, p.x, p.y, W, H)
+        let blows: u64 = 0
+        for _ in 0..40u64 {
+            let i = g.with_fingers(Input {}, 0.05, W, H)
+            if i.hit(KEY_LEFT_CLICK) { blows += 1 }
+        }
+        assert blows >= 9 && blows <= 12
+        let _ = g.finger(FINGER_UP, 3, p.x, p.y, W, H)
+        assert g.with_fingers(Input {}, 0.05, W, H).pressed == 0
+    }
+}
+
+test "every button does what its key does" {
+    provide { Host, std.sys.Host } {
+        assert Host.open(1280, 720, 1) == 0
+        let g = playing()?
+        // A point to spend.
+        g.w.heroes[g.seat].points = 1
+        for (key, bit) in [(scene.TouchKey.Heavy, KEY_RIGHT_CLICK), (.Dash, KEY_SPACE), (.Skill { at: 0 }, KEY_Q), (.Skill { at: 1 }, KEY_E), (.Skill { at: 2 }, KEY_R), (.Skill { at: 3 }, KEY_F), (.Learn { at: 0 }, KEY_1), (.Call, KEY_C), (.Shop, KEY_B)] {
+            let p = on_button(g, key)
+            assert g.finger(FINGER_DOWN, 4, p.x, p.y, W, H) && g.finger(FINGER_UP, 4, p.x, p.y, W, H)
+            let i = g.with_fingers(Input {}, 0.05, W, H)
+            assert i.pressed == bit && i.down == 0 && g.with_fingers(Input {}, 0.05, W, H).pressed == 0
+        }
+        let p = on_button(g, .Guard)
+        let _ = g.finger(FINGER_DOWN, 4, p.x, p.y, W, H)
+        assert g.with_fingers(Input {}, 0.05, W, H).on(KEY_SHIFT) && g.with_fingers(Input {}, 0.05, W, H).on(KEY_SHIFT)
+        let _ = g.finger(FINGER_UP, 4, p.x, p.y, W, H)
+        assert !g.with_fingers(Input {}, 0.05, W, H).on(KEY_SHIFT)
+    }
+}
+
+test "fingers find their way through a match, and taps are clicks everywhere else" {
+    provide { Host, std.sys.Host } {
+        assert Host.open(1280, 720, 1) == 0
+        let g = playing()?
+        // The shop, whose goods are tapped as they are clicked, and the way out of it.
+        assert tap(mut g, .Shop) && g.shop.open && !g.finger(FINGER_DOWN, 5, 420.0, 200.0, W, H)
+        assert tap(mut g, .Close) && !g.shop.open && g.screen is .Play
+        assert tap(mut g, .Talents) && g.screen is .Talents && !g.finger(FINGER_DOWN, 5, 420.0, 200.0, W, H)
+        assert tap(mut g, .Close) && g.screen is .Play
+        // A portal asks where to, and opens where it's told.
+        assert tap(mut g, .Portal) && g.asking && tap(mut g, .Portal) && !g.asking && g.screen is .Play && g.w.heroes[g.seat].portal_t <= 0.0
+        assert tap(mut g, .Portal) && g.asking
+        assert tap(mut g, .Gate { n: 1 }) && !g.asking
+        tick(mut g)
+        assert g.w.heroes[g.seat].portal_t > 0.0 && g.w.heroes[g.seat].portal_to == 2
+        // The scores stay until they are tapped again.
+        assert tap(mut g, .Scores) && g.with_fingers(Input {}, 0.05, W, H).on(KEY_TAB) && g.with_fingers(Input {}, 0.05, W, H).on(KEY_TAB)
+        assert tap(mut g, .Scores) && !g.with_fingers(Input {}, 0.05, W, H).on(KEY_TAB)
+        assert tap(mut g, .Pause) && g.screen is .Pause && !g.finger(FINGER_DOWN, 5, 420.0, 200.0, W, H) && g.touch_view() is .None
+        // Someone who looks on can still turn round and pause.
+        g.screen = .Setup
+        g.who.at[g.who.mine] = .Bot
+        let _ = g.frame(mut Input { dt: 0.05, pressed: KEY_RETURN, width: W, height: H }, 5)
+        assert g.touch_place() is .Some(.Watch) && g.finger(FINGER_DOWN, 6, 100.0, 300.0, W, H) && !g.touch.fingers[0].stick
+        let _ = g.finger(FINGER_UP, 6, 100.0, 300.0, W, H)
+        // At the end any tap leads back to the table.
+        g.w.winner = .Some(.Jade)
+        for _ in 0..80u64 { tick(mut g) }
+        assert g.screen is .End && g.finger(FINGER_DOWN, 7, 400.0, 200.0, W, H)
+        tick(mut g)
+        assert g.screen is .Setup
+    }
+}
+
+test "keys take over from fingers, and a phone held upright is told to turn" {
+    provide { Host, std.sys.Host } {
+        assert Host.open(1280, 720, 1) == 0
+        let g = playing()?
+        assert g.touch_view() is .Some(_)
+        let _ = g.frame(mut Input { dt: 0.05, pressed: KEY_W, down: KEY_W, width: W, height: H }, 5)
+        assert !g.touch.here && g.touch_view() is .None
+        g.screen = .Title
+        let plain = g.stage.frame.quads.len()
+        let _ = g.frame(mut Input { dt: 0.05, width: 390.0, height: 760.0 }, 5)
+        plain = g.stage.frame.quads.len()
+        let _ = g.finger(FINGERS_HERE, 0, 0.0, 0.0, 390.0, 760.0)
+        let _ = g.frame(mut Input { dt: 0.05, width: 390.0, height: 760.0 }, 5)
+        assert g.stage.frame.quads.len() > plain
+    }
+}

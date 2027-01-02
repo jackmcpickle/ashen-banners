@@ -49,6 +49,15 @@ pub fn fill(page: u64, id: u32, text: [u8]) {
     p.game.fill(id, std.text.from_utf8_slice(text) ?? "")
 }
 
+/// Tells of a finger, numbered `id`: see `game.FINGER_DOWN` and those after it. Returns whether the browser must not make a
+/// click of it.
+@export("play_finger")
+pub fn finger(page: u64, what: u32, id: u32, x: f32, y: f32, width: f32, height: f32) -> bool {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return false }
+    defer { std.hot.box_put<Page>(page, move p) }
+    p.game.finger(what, id, x, y, width, height)
+}
+
 /// Something that the player did. `code` is where a key lies and `writes` what it writes. Returns whether the browser must
 /// leave it alone.
 @export("play_act")

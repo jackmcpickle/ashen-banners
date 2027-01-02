@@ -26,6 +26,11 @@ pub fn text(e: &JsValue) -> String {
     e.as_string().or_else(|| Reflect::get(e, &"message".into()).ok()?.as_string()).unwrap_or_else(|| format!("{e:?}"))
 }
 
+/// Whether the browser can hold the pointer for the game.
+fn holds_pointers() -> bool {
+    Reflect::has(&document(), &"exitPointerLock".into()).unwrap_or(false)
+}
+
 /// Shows words over the picture, or takes them away.
 fn say(what: &str) {
     let e = document().get_element_by_id("status").unwrap();
@@ -40,7 +45,7 @@ pub struct Page {
     /// The page in Blood, once it runs, and whether the game wants the pointer for looking around.
     handle: RefCell<JsValue>,
     want: Cell<bool>,
-    canvas: HtmlCanvasElement,
+    pub canvas: HtmlCanvasElement,
     /// The game's exports, once it runs.
     game: RefCell<Option<Object>>,
     trouble: RefCell<Option<String>>,
@@ -143,7 +148,9 @@ impl Page {
             "ab_grab" => {
                 let on = n(0) != 0;
                 self.want.set(on);
-                if on {
+                // Phones have no pointer, and no words for it either.
+                if !holds_pointers() {
+                } else if on {
                     self.canvas.request_pointer_lock();
                 } else {
                     document().exit_pointer_lock();
@@ -152,7 +159,7 @@ impl Page {
             "ab_full" if n(0) != 0 => {
                 let _ = document().document_element().unwrap().request_fullscreen();
             }
-            "ab_full" => document().exit_fullscreen(),
+            "ab_full" if document().fullscreen_element().is_some() => document().exit_fullscreen(),
             "ab_scenery" => host.scenery(&self.globals(a), &self.read(a, 1), self.read(a, 3), &self.read(a, 5), &self.read(a, 7)),
             "ab_present" => {
                 let quads: Vec<[f32; 16]> = self.read(a, 6);
@@ -360,7 +367,7 @@ fn listen(page: &Rc<Page>) {
     on(&page.canvas, "mousedown", move |e: MouseEvent| {
         e.prevent_default();
         // A browser may refuse the pointer right after Escape. Then the next click only takes it back.
-        if p.want.get() && !locked() {
+        if p.want.get() && !locked() && holds_pointers() {
             p.canvas.request_pointer_lock();
         } else if e.button() == 2 || e.ctrl_key() {
             p.act(Act::RightClick, "", "", 0., 0.);
@@ -526,6 +533,7 @@ pub async fn run() -> Result<(), JsValue> {
     }
     *page.handle.borrow_mut() = handle.clone();
     listen(&page);
+    phone::fingers(&page);
     let keyboard = phone::Keyboard::new(&page)?;
     let mut sound = Sound::new(&page);
     let line = online::Line::new(page.clone(), handle.clone());
