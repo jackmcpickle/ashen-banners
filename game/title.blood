@@ -36,8 +36,7 @@ fn Game.cover(mut g: Game, input: Input, sw: f32, sh: f32, dt: f32) {
         return
     }
     if input.hit(KEY_RETURN | KEY_SPACE) || (click && over is .Enter) {
-        g.screen = .Select
-        g.demo.reset(g.id, g.side)
+        g.open_setup()
         g.director.ui(sound.UI_OK)
     }
 }

@@ -15,7 +15,7 @@ After the setup in the [README](../README.md#build-it-yourself), build the comma
 mise x -- blood build --release headless.main -o build/headless
 player="$PWD/build/headless player"
 
-# In the window. 1 to 6 on the champion screen, or a click, change who plays.
+# In the window. "My agent" on a tile of the table gives that seat to the program.
 ASHEN_AGENT="$player" mise x -- blood run --release game.main
 
 # The same, with the seats already chosen: three programs against three bots, to look on.
@@ -33,10 +33,8 @@ build/headless match "$player" bot --all --seat 2 bot > match.txt
 build/headless replay < match.txt
 ```
 
-The champion screen has a row for your side and one for the other, and a column for each road. The chosen champion has the
-middle road of your side: you play them, or look on while a bot or a program does. A click on "Your side" or "Against" turns
-that row at once. `ASHEN_SEATS` lists the same six from the top road down, your side first, each `bot` or `agent`; the second
-can be `you`. Only one person plays for now.
+"Single player" opens a table with a tile for each of the six seats. You sit in one of them, or look on. `ASHEN_SEATS` lists the same six,
+your side first and from the top road down, each `bot` or `agent`; one of the first three can be `you`. Only one person plays for now.
 
 Each seat starts its program anew. To have two different programs in the window, name them with `ASHEN_JADE` and
 `ASHEN_CINDER`, one for each side. `match` takes another one for any seat.

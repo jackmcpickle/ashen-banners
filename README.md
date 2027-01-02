@@ -11,7 +11,7 @@ Last Bell to win. Written in [Blood](https://github.com/anomalyco/blood), drawn 
 | | |
 |---|---|
 | ![Han Lian's Black Rain falls on the bridge](docs/rain.jpg) | ![Gu Moran's Pyre Walk burns through two armies](docs/pyre.jpg) |
-| ![Bao Tie brings down Falling Mountain](docs/mountain.jpg) | ![The champion screen, with Wei Shan chosen](docs/champions.jpg) |
+| ![Bao Tie brings down Falling Mountain](docs/mountain.jpg) | ![The table, with a seat on each road for you, bots and agents](docs/champions.jpg) |
 | ![The shop, open in the middle of a match](docs/shop.jpg) | ![The pause screen, with the controls, your skills and the settings](docs/pause.jpg) |
 
 ## Play
@@ -23,8 +23,8 @@ Download the disk image from [Releases](https://github.com/jackmcpickle/ashen-ba
 game to Applications. It needs an Apple Silicon Mac with macOS 15 or later. The app isn't notarized, so the
 first time macOS refuses to open it: allow it under System Settings > Privacy & Security > Open Anyway.
 
-On the champion screen, 1 to 6 choose who plays each champion: 1 to 3 on your side, from the top road down, and 4 to 6
-against you. You play the one you chose, or look on. Any of the six can also have a program, beside you or against you:
+"Single player" opens a table with six tiles, one for each road and side. Sit where you like, or look on. Choose a champion for
+yourself and for every bot, or leave any of them to chance. Any of the six can also have a program, beside you or against you:
 [let an agent play](agent/README.md), or have an AI model [coach a script](agent/SCRIPTS.md).
 
 ### Bring your agent
@@ -79,11 +79,11 @@ Use `mise run test:dev` for the development build used in CI, or `blood test -k 
 | G | on the pause screen: show or hide what each kill earns you |
 | F | on the pause screen: fill the screen, or go back to a window; ⌃⌘F does it at any time |
 
-Click Jade Court or Cinder Host on the title screen, or press T to switch sides. Choose Champion or Return opens
-champion selection. Escape brings you back to the paintings.
+Click Jade Court or Cinder Host on the title screen, or press T to switch sides. "Single player" or Return opens the table, where
+`<` and `>` change a tile's champion, and "Sit here" or 1 to 6 take a seat. Two champions that would be the same change places.
+"Skills", or a click on a champion, opens the champion screen for that tile: point at a skill or press its key to see it cast, and
+press Choose or Return to take them. On the table Return begins the match. Escape goes back.
 
-On the champion screen, point at a skill or press its key to see it cast, click a name to choose a champion, and click
-March or press Return to begin. 1 to 6 choose who plays each of the six champions.
 N, or a click on your name, changes what you are called: it stays yours whichever champion you play. In the match every
 player's name stands over their champion's, and a plate tells humans and agents from bots.
 

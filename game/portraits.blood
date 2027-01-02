@@ -2,7 +2,7 @@
 namespace game
 
 pub fn Game.wanted_portrait(g: Game) -> Option<u64> {
-    if (g.screen is .Title | .Select) && !g.stage.portraits[g.id] { return .Some(g.id) }
+    if (g.screen is .Title | .Setup | .Select) && !g.stage.portraits[g.id] { return .Some(g.id) }
     .None
 }
 

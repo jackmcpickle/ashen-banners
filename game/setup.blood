@@ -1,0 +1,77 @@
+/// The table before a match without a network, and the champion screen that opens from its tiles.
+namespace game
+
+/// Shows the table, with you on the side that the title shows.
+fn Game.open_setup(mut g: Game) {
+    g.who.face(g.side)
+    g.screen = .Setup
+}
+
+/// Opens the champion screen for a seat, on the champion it has.
+priv fn Game.open_select(mut g: Game, seat: u64) {
+    g.tile = seat
+    if g.who.pick[seat].to_u64() < sim.HEROES { g.id = g.who.pick[seat].to_u64() }
+    g.choice = scene.SelectView {}
+    g.demo.reset(g.id, scene.seat_side(seat))
+    g.screen = .Select
+}
+
+fn Game.setup(mut g: Game, input: Input, seed: u64, sw: f32, sh: f32, k: f32) needs { Host } {
+    let over = scene.setup_deed(g.who, g.agents, input.mouse_x, input.mouse_y, sw, sh, k)
+    let deed: scene.LobbyDeed = if input.hit(KEY_LEFT_CLICK) { over } else if input.hit(KEY_RETURN | KEY_SPACE) { .Start } else if input.hit(KEY_ESC) { .Back } else if input.hit(KEY_N) { .YourName } else { .None }
+    if input.hit(KEY_A | KEY_LEFT) { deed = .Turn { at: g.who.mine, on: false } }
+    if input.hit(KEY_D | KEY_RIGHT) { deed = .Turn { at: g.who.mine, on: true } }
+    for at in 0..sim.HEROES { if input.hit(KEY_1 << at.to_u32()) { deed = if g.who.at[at] is .Human { .Watch } else { .Sit { at } } } }
+    if deed != (.None) { g.director.ui(if deed is .Start | .Pick { .. } { sound.UI_OK } else { sound.UI_MOVE }) }
+    match deed {
+        .Sit { at } => g.who.sit(at)
+        .Watch => { g.who.at[g.who.mine] = .Bot }
+        .Agent { at } => { if g.agents { g.who.at[at] = .Agent } }
+        .Bot { at } => { g.who.at[at] = .Bot }
+        .Turn { at, on } => g.who.turn(at, on)
+        .Random { at } => { g.who.pick[at] = sim.ANY }
+        .Shuffle => { for at in 0..sim.HEROES { g.who.pick[at] = sim.ANY } }
+        .Pick { at } => g.open_select(at)
+        // The letter that opens it isn't part of it.
+        .YourName => { g.box = scene.NameBox { text: g.name.clone(), typing: true } }
+        .Back => {
+            g.screen = .Title
+            g.cinder = if g.who.side() is .Cinder { 1.0 } else { 0.0 }
+        }
+        _ => {}
+    }
+    if input.hit(KEY_T) {
+        g.who.face(g.who.side().foe())
+        g.director.ui(sound.UI_MOVE)
+    }
+    g.side = g.who.side()
+    g.stage.frame.draw_paintings(if g.side is .Cinder { 1.0 } else { 0.0 }, sw, sh)
+    scene.draw_setup(mut g.stage.frame, g.stage.fonts, g.who, if g.box.typing { g.box.clone() } else { scene.NameBox { text: g.name.clone() } }, g.agents, over, sw, sh, k)
+    if deed is .Start { g.march(seed) }
+}
+
+/// The champion screen. What is chosen goes to the tile that it was opened from.
+fn Game.select(mut g: Game, input: Input, sw: f32, sh: f32, k: f32, dt: f32) needs { Host } {
+    let side = scene.seat_side(g.tile)
+    let picked = g.choice.steer(select_input(input), g.demo.shown, sw, sh, k, dt)
+    let was = g.id
+    if input.hit(KEY_D | KEY_RIGHT) { g.id = (g.id + 1) % sim.HEROES }
+    if input.hit(KEY_A | KEY_LEFT) { g.id = (g.id + sim.HEROES - 1) % sim.HEROES }
+    if picked is .Champion { id: n } { g.id = n }
+    if g.id != was {
+        g.choice.asked = 0
+        g.director.ui(sound.UI_MOVE)
+    }
+    if g.demo.want(g.id, side, g.choice.skill()) { g.director.hush() }
+    g.demo.pass(dt)
+    while g.demo.next(g.stage.ground) { if g.demo.busy() { g.director.listen(g.demo.w, 0, ears(g.stage.cam)) } }
+    g.stage.showcase(g.w, mut g.demo)
+    scene.draw_select(mut g.stage.frame, g.stage.fonts, g.id, side, scene.setup_whose(g.who, g.tile), g.choice, g.demo.open, sw, sh, k)
+    let done = input.hit(KEY_RETURN | KEY_SPACE) || picked is .Choose
+    if !done && !input.hit(KEY_ESC) && !(picked is .Back) { return }
+    if done { g.who.choose(g.tile, g.id) }
+    g.director.hush()
+    g.director.ui(sound.UI_OK)
+    g.choice = scene.SelectView {}
+    g.screen = .Setup
+}

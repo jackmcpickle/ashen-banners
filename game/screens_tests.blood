@@ -6,7 +6,7 @@ priv fn click_on(r: scene.Rect) -> Input { Input { mouse_x: r.x + r.w * 0.5, mou
 priv fn pause_button(n: u64) -> Input { click_on(scene.pause_row(n, 1280.0, 720.0, scene.screen_scale(1280.0, 720.0))) }
 
 test "only someone who is playing, with nothing to click, gives up the pointer" {
-    for screen in [Screen.Title, .Select, .Online, .Play, .Talents, .Pause, .End] {
+    for screen in [Screen.Title, .Setup, .Select, .Online, .Play, .Talents, .Pause, .End] {
         for shopping in [false, true] { for watching in [false, true] {
             assert holds_pointer(screen, shopping, watching) == (screen is .Play && !shopping && !watching)
         } }
@@ -52,7 +52,7 @@ test "the shop, the talents, the pause and the end of a match lead where they sa
         assert g.director.out.any(|s| s is .Pause { on: false })
         let _ = g.frame(mut press(KEY_ESC), 5)
         let _ = g.frame(mut pause_button(6), 5)
-        assert g.screen is .Select
+        assert g.screen is .Setup
         // A won match is looked at for three seconds, and the shop shuts.
         let _ = g.frame(mut press(KEY_RETURN), 6)
         let _ = g.frame(mut press(KEY_B), 6)
@@ -67,6 +67,6 @@ test "the shop, the talents, the pause and the end of a match lead where they sa
         }
         assert g.screen is .End && frames > 50 && frames < 70
         let _ = g.frame(mut press(KEY_RETURN), 6)
-        assert g.screen is .Select
+        assert g.screen is .Setup
     }
 }

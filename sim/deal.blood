@@ -1,24 +1,32 @@
 namespace sim
 
-/// Seats the player's champion on their side and deals the other five round the table.
-pub fn match_picks(id: u64, side: Team, seed: u64) -> ([u8; 6], u64) {
-    let seat: u64 = if side is .Jade { 1 } else { 4 }
+/// For a seat whose champion is dealt.
+pub const ANY: u8 = 255
+
+/// Who plays in each seat, where `want` names some champions, each once at most: the others are dealt round the seats left.
+pub fn deal(want: [u8; 6], seed: u64) -> [u8; 6] {
     let rest: Vec<u8> = []
-    for k in 0..6u64 { if k != id { rest.push(k.to_u8()) } }
+    for id in 0..HEROES { if !want.any(|w| w.to_u64() == id) { rest.push(id.to_u8()) } }
     let r = Rng.new(seed)
-    for k in 0..4u64 {
-        let j = k + r.next() % (5 - k)
+    for k in 0..std.num.max(rest.len(), 1) - 1 {
+        let j = k + r.next() % (rest.len() - k)
         let t = rest[k]
         rest[k] = rest[j]
         rest[j] = t
     }
-    let picks: [u8; 6] = [0, 0, 0, 0, 0, 0]
+    let picks = want
     let n: u64 = 0
-    for s in 0..6u64 {
-        if s == seat { picks[s] = id.to_u8() } else {
-            picks[s] = rest[n]
-            n += 1
-        }
-    }
-    (picks, seat)
+    for s in 0..HEROES { if want[s].to_u64() >= HEROES {
+        picks[s] = rest[n]
+        n += 1
+    } }
+    picks
+}
+
+/// Seats the player's champion on the middle road of their side and deals the other five round the table.
+pub fn match_picks(id: u64, side: Team, seed: u64) -> ([u8; 6], u64) {
+    let seat: u64 = if side is .Jade { 1 } else { 4 }
+    let want: [u8; 6] = [ANY, ANY, ANY, ANY, ANY, ANY]
+    want[seat] = id.to_u8()
+    (deal(want, seed), seat)
 }
