@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.21.3](https://github.com/jackmcpickle/ashen-banners/compare/9f760384f6e1b7b7321b5f0cb94574cfe8f906c8..v0.21.3) - 2027-01-02
+#### Bug Fixes
+- the website opens again for players whose name or session it kept (#47) - ([9f76038](https://github.com/jackmcpickle/ashen-banners/commit/9f760384f6e1b7b7321b5f0cb94574cfe8f906c8)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.21.2](https://github.com/jackmcpickle/ashen-banners/compare/c331cfa28f6b08ad93be9fd43e6d1cf3caa6e4c0..v0.21.2) - 2027-01-02
 
 - - -
