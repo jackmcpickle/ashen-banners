@@ -4,7 +4,7 @@ Package {
     caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler, .Process]
     deps: [Dep { name: "sim" }, Dep { name: "scene" }, Dep { name: "sound" }, Dep { name: "game", caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler, .Process], allow_ffi: true }]
     ffi: Ffi {
-        symbols: ["play_*", "ab_keep"]
+        symbols: ["play_*", "ab_keep", "ab_keep_session"]
         common: Link { ld_flags: ["--allow-undefined"] }
     }
 }

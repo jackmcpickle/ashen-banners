@@ -35,6 +35,8 @@ first code makes the account. What a player is called comes from their game, as 
 `GUESTS` is a word with which test players get in without an account, with a key such as `guest WORD Mad T`. `run.sh` sets it to
 `local`. On the internet it's a secret, or missing, and then nobody gets in that way.
 
+`game/online.blood` is the player's side of this, and `play/src/online.rs` carries it in a browser. The Mac app doesn't offer it yet.
+
 ## Protocol
 
 | Call | Does |

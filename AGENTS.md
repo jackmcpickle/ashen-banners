@@ -36,7 +36,7 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 | `tools/` | picture gate, contact sheets, font baker, sound check; `tools/sculpt` makes every model, and `tools/blender` the heads that the browser demo wears |
 | `assets/` | what those tools made; the game only loads it |
 
-Every player but the bots goes through `sim.Pad`, and programs through `sim.Hands` too, which gives them a person's reactions. A program is shown only what the screen shows: a new sign on the HUD or the map belongs in `agent/sight.blood` as well. `game/play.blood` knows seats, not processes: `game/main.blood` carries the lines, as a network host would.
+Every player but the bots goes through `sim.Pad`, and programs through `sim.Hands` too, which gives them a person's reactions. A program is shown only what the screen shows: a new sign on the HUD or the map belongs in `agent/sight.blood` as well. `game/play.blood` knows seats, not processes: `game/main.blood` carries the lines, as a network host would. `game/online.blood` knows what to say to the game server, and `play/` carries it. Nothing that goes by `Screen` may hold up a match that others are in.
 
 `sim/` is pure and deterministic (same seed, same match, on every platform) and its package keeps `caps: []`, as `net/`, `scene/` and `sound/` do. Clocks, files, environment and FFI belong in `game/`.
 

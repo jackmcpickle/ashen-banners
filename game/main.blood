@@ -134,6 +134,28 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
     }
 }
 
+/// Shows one of the online screens, filled in: ASHEN_LOBBY names it.
+priv fn lobby_sample(mut stage: scene.Stage, sw: f32, sh: f32) needs { std.sys.Env } {
+    let place: scene.LobbyPlace = match std.sys.Env.var("ASHEN_LOBBY") ?? "table" { "email" => .Email, "code" => .Code, "rooms" => .Rooms, "open" => .Open, "locked" => .Locked, _ => .Table }
+    let v = scene.LobbyView { place, fields: [if place is .Code { "161015" } else if place is .Email { "mad.t@example.com" } else { "Mad T's room" }, "pea"], room: "Mad T's room", host: true }
+    v.rooms = [
+        scene.RoomLine { name: "Mad T's room", who: "Mad T's table, with 2 players and 1 agent", state: "3 free", locked: true, fits: true }
+        scene.RoomLine { name: "Evening match", who: "Old Reed's table, with 4 players and 2 agents", state: "Playing for 12 min", locked: false, fits: true }
+        scene.RoomLine { name: "Yesterday's rules", who: "Crane's table, with 1 player and 0 agents", state: "Another version", locked: false, fits: false }
+    ]
+    v.tiles = [
+        scene.TileLine { who: "agent", owner: "Mad T", yours: true, champion: .Some(3), ready: true }
+        scene.TileLine { who: "person", name: "Mad T", owner: "Mad T", yours: true, champion: .Some(0), ready: true }
+        scene.TileLine {}
+        scene.TileLine { who: "bot" }
+        scene.TileLine { who: "person", name: "Old Reed", owner: "Old Reed", champion: .Some(4) }
+        scene.TileLine { who: "agent", name: "Crane", owner: "Old Reed" }
+    ]
+    v.ready = true
+    if place is .Code { v.word = "A code is on its way to mad.t@example.com. It works for 10 minutes." }
+    scene.draw_lobby(mut stage.frame, stage.fonts, v, if place is .Rooms { .Room { n: 1 } } else { .None }, sw, sh, sim.fmin(sh / 720.0, sw / 1180.0))
+}
+
 /// Moves unit `i` to ASHEN_X and ASHEN_Y, to look at any place and not just where the match has led.
 priv fn stand(mut w: sim.World, i: u64) needs { std.sys.Env } {
     let at = w.units[i].pos
@@ -223,7 +245,11 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         } }
     } else if what == "title" {
         title_art()?
-        scene.draw_title(mut stage.frame, stage.fonts, side, if side is .Cinder { 1.0 } else { 0.0 }, .None, sw, sh)
+        scene.draw_title(mut stage.frame, stage.fonts, side, if side is .Cinder { 1.0 } else { 0.0 }, .None, false, sw, sh)
+    } else if what == "lobby" {
+        title_art()?
+        stage.frame.draw_paintings(if side is .Cinder { 1.0 } else { 0.0 }, sw, sh)
+        lobby_sample(mut stage, sw, sh)
     } else if what == "select" {
         stage.time = env_num("ASHEN_AT", 3.0).to_f32()
         let demo = scene.Demo.new()
