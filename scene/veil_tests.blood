@@ -1,0 +1,171 @@
+/// The fog of war on the screen: champions and soldiers of the other side hide in it, with all that gives them away,
+/// and nothing else does.
+namespace scene
+
+priv fn match_of(ticks: u64) -> sim.World {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    for _ in 0..ticks { w.step() }
+    move w
+}
+
+/// A veil for the Jade side with nobody in sight.
+priv fn night(w: sim.World) -> Veil {
+    let v = Veil.new(.Some(.Jade))
+    let seen: Vec<bool> = []
+    for u in w.units { seen.push(u.team is .Jade || !can_hide(u.kind)) }
+    v.want = Vec.filled<u8>(sim.FOG_SIZE * sim.FOG_SIZE, 0)
+    v.glide(0.0)
+    v.follow(w, .Jade, seen, seen, 0.0)
+    move v
+}
+
+/// Everything in a frame, counted.
+priv fn amount(f: Frame) -> [u64; 6] {
+    let (solid, bodies): (u64, u64) = (0, 0)
+    for k in 0..MESHES { solid += f.solid[k].len() }
+    for k in 0..MODELS { bodies += f.waiting[k].len() }
+    [solid, bodies, f.fx.len(), f.marks.len(), f.lights.len(), f.quads.len()]
+}
+
+/// The frame of a match seen by seat 0 through the stage's veil.
+priv fn seen_by_veil(mut s: Stage, w: sim.World) -> [u64; 6] {
+    s.frame.clear()
+    s.follow(w, 0, 0.0, 0.4, 10.5, 1.0, true)
+    s.draw_world(w, 0, 1.0)
+    s.labels(w, 0, 1.0, SW, SH, 1.0)
+    draw_minimap(mut s.frame, w, 0, SW, SH, 1.0, 0.0, s.veil)
+    amount(s.frame)
+}
+
+/// Puts the champion of seat `k` `ahead` metres east of seat 0, burning and shielded.
+priv fn beside(mut w: sim.World, k: u64, ahead: f32) -> u64 {
+    let i = w.heroes[k].unit.ix.to_u64()
+    let p = w.units[w.heroes[0].unit.ix.to_u64()].pos.add(sim.v2(ahead, 0.0))
+    w.units[i].pos = p
+    w.units[i].prev = p
+    w.units[i].burn_t = 3.0
+    w.units[i].shield = 100.0
+    w.units[i].shield_t = 3.0
+    w.units[i].bless_t = 3.0
+    w.units[i].hp = w.units[i].max_hp * 0.5
+    i
+}
+
+test "a hidden champion leaves nothing at all in the picture" {
+    let w = match_of(30)
+    let i = beside(mut w, 4, 5.0)
+    let s = stage_for(w)
+    s.veil = night(w)
+    let hidden = seen_by_veil(mut s, w)
+    s.veil = Veil.new(.None)
+    let shown = seen_by_veil(mut s, w)
+    // Body, rings and light, and a plate.
+    assert shown[1] > hidden[1] && shown[2] > hidden[2] && shown[5] > hidden[5]
+    w.units[i].alive = false
+    s.veil = night(w)
+    let gone = seen_by_veil(mut s, w)
+    for k in 0..6u64 { assert hidden[k] == gone[k] }
+}
+
+test "one who half shows is drawn whole, but fainter" {
+    let w = match_of(30)
+    let i = beside(mut w, 4, 5.0)
+    let s = stage_for(w)
+    s.veil = night(w)
+    let hidden = seen_by_veil(mut s, w)
+    s.veil.units[i] = 0.5
+    let half = seen_by_veil(mut s, w)
+    assert half[1] > hidden[1] && half[2] > hidden[2]
+    let faint: u64 = 0
+    for k in 0..MODELS { for b in s.frame.waiting[k] { if b.color[3] == 0.5 { faint += 1 } } }
+    assert faint == half[1] - hidden[1]
+}
+
+test "beasts show in the fog, on the screen and off it" {
+    // Until the camps have filled.
+    let w = match_of(1900)
+    let v = Veil.new(.Some(.Jade))
+    v.look(w, 0.0)
+    let beasts: u64 = 0
+    for i in 0..sim.MAX_UNITS { if w.units[i].alive && w.units[i].kind.beast() && v.unit(i) == 1.0 { beasts += 1 } }
+    assert beasts > 10
+    assert beasts == w.units.count(|u| u.alive && u.kind.beast())
+}
+
+priv fn shot(team: sim.Team, hero: u8, soldier: bool) -> sim.Shot {
+    sim.Shot { pos: sim.v2(60.0, 60.0), dir: sim.v2(1.0, 0.0), speed: 20.0, life: 1.0, team, from: sim.NOBODY, hero, damage: 1.0, school: .Steel, soldier }
+}
+
+test "only what champions and soldiers of the other side let fly is hidden" {
+    let w = match_of(1)
+    let v = night(w)
+    let at = lift(sim.v2(60.0, 60.0), 1.0)
+    assert v.spot(at) == 0.0
+    assert v.shot(shot(.Cinder, 4, false), at) == 0.0 && v.shot(shot(.Cinder, sim.NO_HERO, true), at) == 0.0
+    // Your own, a tower's, and a beast's.
+    assert v.shot(shot(.Jade, 0, false), at) == 1.0 && v.shot(shot(.Cinder, sim.NO_HERO, false), at) == 1.0 && v.shot(shot(.Wild, sim.NO_HERO, false), at) == 1.0
+    assert Veil.new(.None).shot(shot(.Cinder, 4, false), at) == 1.0
+}
+
+test "a spell on the ground shows as soon as some of it is in sight" {
+    let w = match_of(1)
+    let v = night(w)
+    let z = sim.Zone { pos: sim.v2(60.0, 60.0), radius: 8.0, life: 3.0, tick: 0.0, every: 0.5, team: .Cinder, from: sim.NOBODY, hero: 3, damage: 1.0, heal: 0.0, slow: 0.0, stun: 0.0, school: .Spirit, kind: 3 }
+    let at = lift(z.pos, 0.0)
+    assert v.zone(z, at) == 0.0 && v.zone(sim.Zone { hero: 0, team: .Jade, ..z }, at) == 1.0
+    // The squares round a place on its eastern side.
+    for y in 29..32u64 { for x in 32..35u64 { v.now[y * sim.FOG_SIZE + x] = 255 } }
+    assert v.zone(z, at) == 1.0 && v.spot(at) == 0.0
+}
+
+test "bodies take a quarter of a second to come and go, and never show where a portal took them" {
+    let w = match_of(1)
+    let v = night(w)
+    let i = w.heroes[4].unit.ix.to_u64()
+    let seen = Vec.filled<bool>(sim.MAX_UNITS, true)
+    for _ in 0..5u64 { v.follow(w, .Jade, seen, seen, 0.025) }
+    assert v.unit(i) > 0.45 && v.unit(i) < 0.55 && v.mark(i) == v.unit(i)
+    for _ in 0..6u64 { v.follow(w, .Jade, seen, seen, 0.025) }
+    assert v.unit(i) == 1.0
+    // What they do shows with them, though the place is dark.
+    assert v.spot(lift(w.units[i].pos, 1.0)) == 1.0
+    seen[i] = false
+    v.follow(w, .Jade, seen, seen, 0.025)
+    assert v.unit(i) > 0.85 && v.unit(i) < 0.95
+    w.units[i].pos = w.units[i].pos.add(sim.v2(30.0, 0.0))
+    v.follow(w, .Jade, seen, seen, 0.025)
+    assert v.unit(i) == 0.0
+}
+
+test "the edge of sight glides, and the host is only given a picture that has changed" {
+    let v = Veil.new(.Some(.Jade))
+    let first = v.picture() ?? []
+    assert first.len() == sim.FOG_SIZE * sim.FOG_SIZE && first.all(|c| c == 255)
+    v.glide(0.016)
+    assert v.picture() is .None
+    for c in 0..sim.FOG_SIZE * 56 { v.want[c] = 0 }
+    v.glide(0.1)
+    assert v.now[0] > 180 && v.now[0] < 200 && v.picture() is .Some(_)
+    for _ in 0..4u64 { v.glide(0.1) }
+    assert v.now[0] == 0
+    // Soft at the edge, and as it was away from it.
+    let soft = v.picture() ?? []
+    let edge = soft[56 * sim.FOG_SIZE + 50]
+    assert soft[50] == 0 && soft[100 * sim.FOG_SIZE + 50] == 255 && edge > 128 && edge < 255
+    v.glide(0.1)
+    assert v.picture() is .None
+}
+
+test "onlookers see everything, and the title screens have no fog" {
+    let w = match_of(30)
+    let s = stage_for(w)
+    s.veil.look(w, 0.0)
+    assert s.veil.picture() is .None && s.veil.unit(0) == 1.0 && s.veil.spot(v3(50.0, 0.0, -50.0)) == 1.0
+    let _ = seen_by_veil(mut s, w)
+    assert !s.frame.fogged
+    s.veil = night(w)
+    let _ = seen_by_veil(mut s, w)
+    assert s.frame.fogged
+    s.frame.clear()
+    assert !s.frame.fogged
+}

@@ -28,13 +28,13 @@ priv struct Spell { id: u64, skill: u8, seat: u8, at: V3, dir: f32, t: f32 = 0.0
 @derive(Copy)
 priv struct Step { id: u64, seat: u8, at: V3, dir: f32, far: f32, t: f32 = 0.0 }
 
-/// A bolt from the sky that has just struck.
+/// A bolt from the sky that has just struck. The fog of war hides one that is `veiled`.
 @derive(Copy)
-priv struct Strike { from: V3, to: V3, wide: f32, t: f32 = 0.0 }
+priv struct Strike { from: V3, to: V3, wide: f32, t: f32 = 0.0, veiled: bool = false }
 
 /// An arrow of the Black Rain: it falls from `from` to `to`, then stands there a while.
 @derive(Copy)
-priv struct Shaft { from: V3, to: V3, t: f32 = 0.0 }
+priv struct Shaft { from: V3, to: V3, t: f32 = 0.0, veiled: bool = false }
 
 pub struct Magic { spells: Vec<Spell>, steps: Vec<Step>, strikes: Vec<Strike>, rain: Vec<Shaft> }
 
@@ -114,6 +114,7 @@ pub fn Magic.shed(s: Magic, mut e: Effects, g: Ground, tick: u64) {
     for q in s.spells {
         let blow = sim.skill_move(q.id, q.skill).at
         let first = q.t >= blow && q.t < blow + sim.DT
+        let before = e.so_far()
         match (q.id, q.skill) {
             // Dust kicked up where the dive began.
             (1, 1) => { if q.t < sim.DT * 5.0 { e.dust(q.at, 1, 0.55, v3(0.42, 0.33, 0.27)) } }
@@ -180,14 +181,19 @@ pub fn Magic.shed(s: Magic, mut e: Effects, g: Ground, tick: u64) {
             }
             _ => {}
         }
+        if e.foes[q.seat.to_u64()] { e.veil_since(before) }
     }
 }
 
 priv fn eddy_turn(t: f32) -> f32 { t * -13.0 }
 
-pub fn Magic.draw(s: Magic, mut f: Frame, g: Ground, c: Camera) {
+pub fn Magic.draw(s: Magic, mut f: Frame, g: Ground, c: Camera, v: Veil) {
+    let before: Vec<u64> = []
     for q in s.spells {
         if !c.sees(q.at, q.reach + 1.0, 90.0) { continue }
+        let seen = if stays(q.id, q.skill) { v.left(q.seat, q.at) } else { v.carried(q.seat) }
+        if seen <= 0.0 { continue }
+        if seen < 1.0 { f.marks_now(mut before) }
         let m = sim.skill_move(q.id, q.skill)
         let show = std.f32.smoothstep(0.0, 0.08, q.t) * std.f32.smoothstep(0.0, 0.14, q.life - q.t)
         match (q.id, q.skill) {
@@ -215,17 +221,20 @@ pub fn Magic.draw(s: Magic, mut f: Frame, g: Ground, c: Camera) {
             }
             _ => {}
         }
+        if seen < 1.0 { dim(mut f, before, seen) }
     }
     for k in s.strikes {
-        if !c.sees(k.to, 6.0, 90.0) { continue }
+        let seen = if k.veiled { v.spot(k.to) } else { 1.0 }
+        if seen <= 0.0 || !c.sees(k.to, 6.0, 90.0) { continue }
         let mid = k.from.mix(k.to, 0.5)
-        let show = 1.0 - k.t / STRIKE_LIFE
+        let show = (1.0 - k.t / STRIKE_LIFE) * seen
         // In two lengths, so that its bends stay sharp.
         bolt(mut f, k.from, mid, k.wide, VIOLET, show, k.to.x)
         bolt(mut f, mid, k.to, k.wide * 0.8, VIOLET, show, k.to.x + k.from.sub(mid).length() * 0.8)
     }
     for k in s.rain {
-        if !c.sees(k.to, 9.0, 80.0) { continue }
+        let seen = if k.veiled { v.spot(k.to) } else { 1.0 }
+        if seen <= 0.0 || !c.sees(k.to, 9.0, 80.0) { continue }
         let way = k.to.sub(k.from).norm()
         let falling = k.t < FALL
         // It comes to rest with its point in the ground.
@@ -234,11 +243,11 @@ pub fn Magic.draw(s: Magic, mut f: Frame, g: Ground, c: Camera) {
         let trail: f32 = if falling { 1.0 } else { sim.fmax(1.0 - (k.t - FALL) * 9.0, 0.0) }
         // Once its trail is gone, only the arrow is drawn.
         let start: f32 = if trail > 0.0 { 0.0 } else { 0.57 }
-        ribbon(mut f, DARK_ARROW, tip.sub(way.mul(3.6 * (1.0 - start))), tip, up, up, (start, 1.0), (1.0, std.f32.smoothstep(SHAFT_LIFE, SHAFT_LIFE - 0.25, k.t)))
+        ribbon(mut f, DARK_ARROW, tip.sub(way.mul(3.6 * (1.0 - start))), tip, up, up, (start, 1.0), (1.0, std.f32.smoothstep(SHAFT_LIFE, SHAFT_LIFE - 0.25, k.t) * seen))
         let last = f.fx.len() - 1
         f.fx[last].color = [trail, std.f32.fract(k.to.x * 0.73 + k.to.z * 0.41), 0.0, 1.0]
     }
-    s.draw_ways(mut f, g, c)
+    s.draw_ways(mut f, g, c, v)
 }
 
 /// Draws a ribbon through `n` stretches. `curve` gives, for 0 to 1 along it, the middle, the way to the upper
@@ -429,11 +438,13 @@ priv fn pyre_coils(mut f: Frame, q: Spell, show: f32) {
 }
 
 /// What a dive or a pyre leaves along its way.
-priv fn Magic.draw_ways(s: Magic, mut f: Frame, g: Ground, c: Camera) {
+priv fn Magic.draw_ways(s: Magic, mut f: Frame, g: Ground, c: Camera, v: Veil) {
     for k in 1..s.steps.len() {
         let (a, b) = (s.steps[k - 1], s.steps[k])
         if a.seat != b.seat || b.far < a.far || !c.sees(b.at, 4.0, 90.0) { continue }
-        let (sa, sb) = (1.0 - a.t / way_life(a.id), 1.0 - b.t / way_life(b.id))
+        let seen = v.left(b.seat, b.at)
+        if seen <= 0.0 { continue }
+        let (sa, sb) = ((1.0 - a.t / way_life(a.id)) * seen, (1.0 - b.t / way_life(b.id)) * seen)
         let ahead = lift(sim.from_angle(b.dir), 0.0)
         let out = v3(-ahead.z, 0.0, ahead.x)
         if a.id == 4 {

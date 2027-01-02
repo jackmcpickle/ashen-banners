@@ -23,6 +23,7 @@ Nothing here opens a socket or reads a clock: whoever does that carries the byte
   it answers, so up to 250 ms of ping costs a program nothing.
 - **What can't be told** is whether a person lets a program hold their controller. And as every copy is the whole match, a changed
   game could show its player the hidden places that the other side has found.
+- **The fog of war** is no different: each copy plays the whole match and only draws less of it, so a changed game could lift it.
 
 ## Playing ahead
 

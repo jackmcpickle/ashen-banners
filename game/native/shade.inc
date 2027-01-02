@@ -615,6 +615,28 @@ FN float4 shade_fx(float2 uv, float4 color, float4 misc, float gap, WORLD) {
     return V4(color.xyz * (a * mix(1.35f, 0.9f, cover)), a * mix(0.12f, 1.0f, cover));
 }
 
+// The fog of war hides only people. The land shows at all times, and is just a little dimmer where the player's
+// side has nobody to see, with a soft edge that wavers: nothing that could be taken for the reach of a weapon. Slot 4 holds what it sees, 1 in sight, its first row in the south. This is how much of the fog lies at `p`.
+FN float veil_at(TEX veil, float3 p, WORLD) {
+    if (G.fwd.w <= 0.0f) { return 0.0f; }
+    float2 at = V2(p.x, 0.0f - p.z);
+    float t = G.eye.w;
+    float2 stray = V2(vnoise(at * 0.40f + V2(t * 0.13f, 0.0f), AIR), vnoise(at * 0.40f + V2(31.0f, t * 0.11f), AIR)) - 0.5f;
+    float seen = tex(veil, (at + stray * 2.6f) / G.weather.w).x;
+    // The land beyond the field belongs to nobody.
+    float past = max(max(0.0f - at.x, at.x - G.weather.w), max(0.0f - at.y, at.y - G.weather.w));
+    return G.fwd.w * (1.0f - smoothstep(0.12f, 0.88f, seen)) * (1.0f - smoothstep(0.0f, 26.0f, past)) * (1.0f - 0.45f * fog_at(p, AIR));
+}
+// Night is dark enough already, so there it takes less.
+FN float3 veil_tint(WORLD) { return mix(V3(0.76f, 0.79f, 0.84f), V3(0.82f, 0.84f, 0.88f), G.weather.x); }
+FN float3 veiled(float3 c, float veil, WORLD) {
+    if (veil <= 0.0f) { return c; }
+    float l = brightness(c);
+    return mix(c, mix(V3(l, l, l), c, 0.90f) * veil_tint(AIR), veil);
+}
+// What shows through water has its fog already, and the water brings it again.
+FN float3 unveiled(float3 c, float veil, WORLD) { return veil <= 0.0f ? c : c / mix(V3(1.0f, 1.0f, 1.0f), veil_tint(AIR), veil); }
+
 // ---- Screen passes, at half size unless they say otherwise. ----
 
 FN float view_depth(DEPTH d, float2 uv, WORLD) { return G.screen.z * G.screen.w / (G.screen.w - depth_at(d, uv) * (G.screen.w - G.screen.z)); }
@@ -825,7 +847,7 @@ FN float3 shade_final(TEX scene, TEX air, TEX glow, TEX streaks, DEPTH d, float2
     return clamp(k, 0.0f, 1.0f);
 }
 
-// `s` is the sampled texture: the font's distance field, the battlefield map, or a faction painting.
+// `s` is the sampled texture: the font's distance field, the battlefield map, a faction painting, or the fog of war.
 FN float4 shade_quad(float2 px, float2 size, float4 color, float4 misc, float4 s) {
     int kind = (int)(misc.x + 0.5f);
     float2 c = px - size * 0.5f;
@@ -843,6 +865,7 @@ FN float4 shade_quad(float2 px, float2 size, float4 color, float4 misc, float4 s
         return V4(s.xyz * s.xyz * light + color.xyz * (1.0f - light), color.w);
     }
     if (kind == 3) { return V4(s.xyz * color.xyz, color.w); }
+    if (kind == 5) { return V4(color.xyz, color.w * (1.0f - smoothstep(0.12f, 0.88f, s.x))); }
     if (kind == 2) {
         float r = length(c) / (size.x * 0.5f);
         float edge = 2.0f / size.x;

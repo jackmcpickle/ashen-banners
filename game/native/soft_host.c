@@ -108,7 +108,7 @@ typedef struct { Pic mips[MIPS]; int count; } Picture;
 static Mesh meshes[MESHES];
 static Model models[MODELS];
 static Picture sets[SETS][3];
-static struct { uint32_t w, h, ch; uint8_t *d; } tex_u8[4];
+static struct { uint32_t w, h, ch; uint8_t *d; } tex_u8[5];
 _Static_assert(sizeof(Globals) == sizeof(AbGlobals), "Globals in shade.inc");
 static uint32_t W, H;
 static char shot[1024];
@@ -230,7 +230,7 @@ static float4 painted(const Picture *p, float2 uv, float2 dx, float2 dy, float4 
 }
 
 void ab_texture(uint32_t s, uint32_t w, uint32_t h, uint32_t ch, const uint8_t *d, size_t n) {
-    if (s >= 4) return;
+    if (s >= 5) return;
     free(tex_u8[s].d);
     tex_u8[s].d = malloc(n); memcpy(tex_u8[s].d, d, n);
     tex_u8[s].w = w; tex_u8[s].h = h; tex_u8[s].ch = ch;
@@ -312,7 +312,7 @@ static Vtx effect_corner(const AbVert *v, const AbInst *i) {
 }
 
 static float4 cells[CELLS_X * CELLS_Y * CELLS_Z], ways[CELLS_X * CELLS_Y * CELLS_Z];
-static Pic scene, near_map, far_map, bed;  // the scene at SS times the size, colour and depth
+static Pic scene, near_map, far_map, bed, veil;  // the scene at SS times the size, colour and depth
 
 // Draws one clipped triangle. `mode`: 0 solid, 1 water, 2 effects, 3 shadow, 4 the depth of solids,
 // which goes first so that only what shows is shaded, 5 the wide shadow.
@@ -364,7 +364,8 @@ static void raster(WORLD, const float *color, const float *misc, const Model *mo
             scene.c[k] = V4(r.xyz, 0) + scene.c[k] * (1 - r.w);
         } else if (mode == 1) {
             float3 bed_at = G.eye.xyz + view_ray(V2(px / w, py / h), AIR) * behind;
-            scene.c[k] = V4(shade_water(wp, scene.c[k].xyz, bed_at, bed_depth(&bed, wp, AIR), sun_at(&near_map, &far_map, wp, V3(0, 1, 0), false, AIR), cells, ways, AIR), 1);
+            float fog = veil_at(&veil, wp, AIR);
+            scene.c[k] = V4(veiled(shade_water(wp, unveiled(scene.c[k].xyz, fog, AIR), bed_at, bed_depth(&bed, wp, AIR), sun_at(&near_map, &far_map, wp, V3(0, 1, 0), false, AIR), cells, ways, AIR), fog, AIR), 1);
         } else {
             float3 n = normalize(a->normal * fa + b->normal * fb + c->normal * fc);
             float3 col = a->color * fa + b->color * fb + c->color * fc, bent = n, finish = a->finish * fa + b->finish * fb + c->finish * fc;
@@ -376,7 +377,10 @@ static void raster(WORLD, const float *color, const float *misc, const Model *mo
                 finish.x *= painted(&set[AB_OPEN], uv, step[0], step[1], V4(1, 1, 1, 1)).x;
                 if (a->kind == 8) finish.x *= 0.45f + 0.55f * paint.w;
             }
-            scene.c[k] = V4(shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, !model || ab_is_person((uint32_t)(model - models)), !model || !ab_is_person((uint32_t)(model - models)), meets_sun(a->kind, n, AIR) ? sun_at(&near_map, &far_map, wp, n, is_close(wp, AIR), AIR) : 1, cells, ways, AIR), 1);
+            bool place = !model || !ab_is_person((uint32_t)(model - models));
+            float3 shaded = shade_surface(a->kind, col, bent, a->local * fa + b->local * fb + c->local * fc, wp, V3(misc[0], misc[1], misc[3]), finish, set ? 0 : 1, !model || ab_is_person((uint32_t)(model - models)), place, meets_sun(a->kind, n, AIR) ? sun_at(&near_map, &far_map, wp, n, is_close(wp, AIR), AIR) : 1, cells, ways, AIR);
+            // Bodies come and go as a whole, so the fog of war lies on everything else.
+            scene.c[k] = V4(place && misc[3] < 0.5f ? veiled(shaded, veil_at(&veil, wp, AIR), AIR) : shaded, 1);
         }
     }
 }
@@ -430,6 +434,12 @@ static float4 sample(uint32_t s, float2 uv) {
 static Pic blank(int w, int h, bool color, bool depth) {
     Pic p = {w, h, color ? calloc((size_t)w * h, sizeof(float4)) : NULL, depth ? malloc(sizeof(float) * w * h) : NULL};
     for (int i = 0; depth && i < w * h; i++) p.z[i] = 1;
+    return p;
+}
+// What slot `s` holds, for shading to read.
+static Pic one_channel(uint32_t s) {
+    Pic p = blank(tex_u8[s].w ? tex_u8[s].w : 1, tex_u8[s].h ? tex_u8[s].h : 1, true, false);
+    for (size_t i = 0; tex_u8[s].d && i < (size_t)p.w * p.h; i++) p.c[i] = V4(tex_u8[s].d[i], 0, 0, 255) / 255;
     return p;
 }
 static void drop(Pic *p) { free(p->c); free(p->z); }
@@ -529,8 +539,8 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
     scene = blank(W * SS, H * SS, true, true);
     near_map = blank(SHADOW, SHADOW, false, true);
     if (!far_map.z) far_map = blank(WIDE_SHADOW, WIDE_SHADOW, false, true);
-    bed = blank(tex_u8[2].w ? tex_u8[2].w : 1, tex_u8[2].h ? tex_u8[2].h : 1, true, false);
-    for (size_t i = 0; tex_u8[2].d && i < (size_t)bed.w * bed.h; i++) bed.c[i] = V4(tex_u8[2].d[i], 0, 0, 255) / 255;
+    bed = one_channel(2);
+    veil = one_channel(4);
     static const struct { uint32_t pass; int mode; } order[] = {
         {0, 3}, {3, 3}, {4, 3}, {5, 3}, {0, 4}, {3, 4}, {4, 4}, {5, 4}, {0, 0}, {3, 0}, {4, 0}, {5, 0}, {1, 1}, {2, 2}};
     for (size_t o = 0; o < sizeof order / sizeof *order; o++) {
@@ -548,7 +558,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         for (int y = (int)fmaxf(0, floorf(qy)); y < (int)H && y < qy + qh; y++) for (int x = (int)fmaxf(0, floorf(qx)); x < (int)W && x < qx + qw; x++) {
             float2 px = V2(x + 0.5f - qx, y + 0.5f - qy);
             float2 uv = V2(mix(a->uv[0], a->uv[2], px.x / qw), mix(a->uv[1], a->uv[3], px.y / qh));
-            float4 c = shade_quad(px, V2(qw, qh), v4(a->color), v4(a->misc), sample(a->misc[0] == 4 ? 3 : a->misc[0] > 2.5f ? 1 : 0, uv));
+            float4 c = shade_quad(px, V2(qw, qh), v4(a->color), v4(a->misc), sample(a->misc[0] == 5 ? 4 : a->misc[0] == 4 ? 3 : a->misc[0] > 2.5f ? 1 : 0, uv));
             out[y * W + x] = mix(out[y * W + x], c.xyz, clamp(c.w, 0.0f, 1.0f));
         }
     }
@@ -564,7 +574,7 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         }
         ok = fclose(f) == 0;
     }
-    drop(&scene); drop(&near_map); drop(&bed); free(out);
+    drop(&scene); drop(&near_map); drop(&bed); drop(&veil); free(out);
     shot[0] = 0;
     return ok ? 1 : -1;
 }

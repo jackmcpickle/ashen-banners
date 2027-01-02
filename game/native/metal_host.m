@@ -11,7 +11,7 @@
 #include <unistd.h>
 #include "common.h"
 
-enum { TEXTURES = 4, FLIGHT = 3, SAMPLES = 4, GLOWS = 8, PIECES = 256 };
+enum { TEXTURES = 5, FLIGHT = 3, SAMPLES = 4, GLOWS = 8, PIECES = 256 };
 _Static_assert(SAMPLES == 4, "thinned in metal.inc fades by quarters of a pixel");
 
 #define SHADE_SRC(...) #__VA_ARGS__
@@ -914,6 +914,7 @@ static void draw_scene(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
     [e setFragmentTexture:t_grain atIndex:5];
     [e setFragmentTexture:t_cells atIndex:9];
     [e setFragmentTexture:t_ways atIndex:10];
+    [e setFragmentTexture:slots[4] ?: open_all atIndex:12];
     [e setFrontFacingWinding:MTLWindingCounterClockwise];
     [e setCullMode:MTLCullModeBack];
     [e setDepthStencilState:d_write];
@@ -967,6 +968,7 @@ static void draw_clear(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
     [e setFragmentTexture:t_grain atIndex:5];
     [e setFragmentTexture:t_cells atIndex:9];
     [e setFragmentTexture:t_ways atIndex:10];
+    [e setFragmentTexture:slots[4] ?: open_all atIndex:12];
     if (slots[2]) {
         [e setRenderPipelineState:p_water];
         if (plain) [e setFragmentTexture:t_beneath atIndex:11];
@@ -1011,6 +1013,7 @@ static void draw_quads(id<MTLRenderCommandEncoder> e, const AbGlobals *g, id<MTL
         [e setVertexBuffer:qb offset:0 atIndex:0];
         [e setFragmentTexture:slots[0] atIndex:0];
         [e setFragmentTexture:slots[slot] atIndex:1];
+        [e setFragmentTexture:slots[4] ?: open_all atIndex:2];
         [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:nq];
     }
     [e endEncoding];

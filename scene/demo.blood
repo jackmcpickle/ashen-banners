@@ -273,7 +273,7 @@ priv fn Demo.tick(mut d: Demo, g: Ground) {
     }
     if !(d.part is .Rest) {
         d.w.step()
-        d.fx.listen(d.w, g, 0)
+        d.fx.listen(d.w, g, 0, Veil.new(.None))
     }
     d.fx.step(g, sim.DT)
     for k in 0..sim.MAX_UNITS { if d.w.units[k].alive && d.w.units[k].kind.troop() { d.troops[k].step(d.w.units[k], sim.DT) } }
@@ -347,6 +347,6 @@ pub fn Stage.showcase(mut s: Stage, w: sim.World, d: Demo) {
     s.frame.rim = 0.0
     foot_ring(mut s.frame, foot.add(v3(0.0, 0.06, 0.0)), 1.2, hero_glow(d.id), 0.45 * d.body)
     if u.shield_t > 0.0 && u.shield > 0.0 { if d.id == 2 { stonehide(mut s.frame, foot, d.time, 1.0) } else { ward(mut s.frame, foot, d.time) } }
-    draw_shots(mut s.frame, d.w, s.ground, s.cam, alpha, d.fx.magic)
-    d.fx.draw(mut s.frame, s.ground, s.cam)
+    draw_shots(mut s.frame, d.w, s.ground, s.cam, alpha, d.fx.magic, Veil.new(.None))
+    d.fx.draw(mut s.frame, s.ground, s.cam, Veil.new(.None))
 }

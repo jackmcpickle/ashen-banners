@@ -3,7 +3,7 @@
 uniform vec4 size;
 uniform sampler2DShadow near_map, far_map;
 uniform sampler3D cells, ways;
-uniform sampler2D heights, depths, streaks, paint, bumps, open_sky, beneath, source, other, glow;
+uniform sampler2D heights, depths, streaks, paint, bumps, open_sky, beneath, source, other, glow, veil;
 #ifndef CELL
 layout(location = 0) out vec4 o_color;
 #endif
@@ -30,7 +30,9 @@ const bool FOR_PLACE = true;
 #endif
 vec3 lit(vec3 color, vec3 n, vec3 bent, vec3 finish, float bare) {
     float sun = meets_sun(v_kind, n, AIR) ? sun_at(near_map, far_map, v_world, n, is_close(v_world, AIR), AIR) : 1.0;
-    return shade_surface(v_kind, color, bent, v_local, v_world, v_misc, finish, bare, FOR_PERSON, FOR_PLACE, sun, cells, ways, AIR);
+    vec3 c = shade_surface(v_kind, color, bent, v_local, v_world, v_misc, finish, bare, FOR_PERSON, FOR_PLACE, sun, cells, ways, AIR);
+    // Bodies come and go as a whole, so the fog of war lies on everything else.
+    return FOR_PLACE && v_misc.z < 0.5 ? veiled(c, veil_at(veil, v_world, AIR), AIR) : c;
 }
 void main() {
     // How much of the pixel is covered becomes how many of its samples are.
@@ -85,7 +87,8 @@ void main() {
     o_color = under;
     if (dot(v_world - G.eye.xyz, G.fwd.xyz) > z) { return; }
     float s = sun_at(near_map, far_map, v_world, vec3(0.0, 1.0, 0.0), false, AIR);
-    o_color = vec4(shade_water(v_world, under.xyz, G.eye.xyz + view_ray(uv, AIR) * z, bed_depth(heights, v_world, AIR), s, cells, ways, AIR), 1.0);
+    float fog = veil_at(veil, v_world, AIR);
+    o_color = vec4(veiled(shade_water(v_world, unveiled(under.xyz, fog, AIR), G.eye.xyz + view_ray(uv, AIR) * z, bed_depth(heights, v_world, AIR), s, cells, ways, AIR), fog, AIR), 1.0);
 }
 #endif
 
@@ -119,7 +122,8 @@ flat in vec4 v_color, v_misc;
 void main() {
     vec4 font = texture(source, v_uv);
     vec4 chart = texture(other, v_uv);
-    vec4 c = shade_quad(v_px, v_size, v_color, v_misc, v_misc.x > 2.5 ? chart : font);
+    vec4 fog = texture(veil, v_uv);
+    vec4 c = shade_quad(v_px, v_size, v_color, v_misc, v_misc.x > 4.5 ? fog : v_misc.x > 2.5 ? chart : font);
     float a = clamp(c.w, 0.0, 1.0);
     o_color = vec4(c.xyz * a, a);
 }
