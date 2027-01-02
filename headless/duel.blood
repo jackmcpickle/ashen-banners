@@ -59,6 +59,9 @@ Usage: headless [MATCHES [SEED]]                plays bots against each other an
            --script FILE    what the pilot plays by, instead of the plain script
            --name NAME      what it's called, and --champion NAMES whom it plays, if it doesn't say so itself
            --server URL     another server than the game's own
+       headless local [COMMAND] [OPTIONS]       lends a program to the game on this computer, for the seats of single player that
+                                                are your agent's. Without a command it's the pilot. --script FILE as above, and
+                                                --port N if the game is told of another one
        headless lag                             what a slow line costs a player: dodged arrows by ping, bytes and time
        headless visit URL [SECONDS] [PASSWORD] [SESSION]  plays in a room of a server, as server/README.md tells
        headless practice FILE [FILE FILE] [OPTIONS]  plays a script against bots, as fast as it goes, and tells how its

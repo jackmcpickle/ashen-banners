@@ -1,0 +1,65 @@
+/// A program on the same computer that plays in single player, where the game can't start it itself. `headless local` waits
+/// for a call from here and says there how the two talk. Whoever drives the game makes the call, and carries the lines.
+namespace game
+
+/// Seconds between two calls while nobody answers.
+const CALL_AGAIN: f32 = 2.0
+/// What gets the program and starts it, and what starts it again.
+const HELPER_GET: str = "curl -fsSL https://github.com/jackmcpickle/ashen-banners/releases/latest/download/last-bell-agent-macos-arm64.tar.gz | tar -xz && cd last-bell-agent && ./headless local"
+const HELPER_START: str = "./headless local"
+
+@derive(Copy)
+pub struct Helper {
+    /// Whether there is anything to make the call with.
+    pub able: bool = false
+    /// Whether the program is there, and whether it's being called.
+    on: bool = false
+    calling: bool = false
+    since: f32 = CALL_AGAIN
+    /// Which command was copied last, from 1.
+    copied: u64 = 0
+}
+
+/// What the table says of programs.
+fn Game.helped(g: Game) -> scene.Helped { if g.agents { .Programs } else if !g.helper.able { .No } else if g.helper.on { .Here } else { .Waiting } }
+
+/// Calls while a seat at the table waits for its agent, and hangs up once none has one. A browser may ask the player before it
+/// calls, so nothing is called before they have chosen an agent.
+fn Game.seek(mut g: Game, dt: f32) {
+    if !g.helper.able || g.agents { return }
+    g.helper.since += dt
+    let wanted = g.who.at.any(|p| p is .Agent)
+    if wanted && !g.helper.on && !g.helper.calling && g.helper.since >= CALL_AGAIN {
+        g.helper.calling = true
+        g.helper.since = 0.0
+        g.online.posts.push(.CallNear)
+    } else if !wanted && g.helper.on {
+        g.helper.on = false
+        g.online.posts.push(.HangNear)
+    }
+}
+
+/// Hands on what is asked of the programs, if it's this way that they are reached.
+fn Game.pass_on(mut g: Game) {
+    if g.agents || !g.helper.able { return }
+    for (seat, line) in g.asks { g.online.posts.push(.SayNear("$seat $line")) }
+    g.asks.clear()
+}
+
+/// What has come from there.
+pub fn Game.helper_says(mut g: Game, line: str) {
+    let at = line.find(" ") ?? return
+    let seat = std.num.parse_u64(line[0..at]) ?? return
+    let said = line[at + 1..line.len()].clone()
+    if !g.chairs.any(|c| c.seat == seat) { return }
+    if said.starts_with("gone ") { g.lost(seat) } else { let _ = g.answer(seat, said) }
+}
+
+pub fn Game.helper_is(mut g: Game, here: bool) {
+    g.helper.calling = false
+    if g.helper.on == here { return }
+    g.helper.on = here
+    g.helper.since = 0.0
+    if here || g.agents { return }
+    for seat in g.chairs.map(|c| c.seat) { g.lost(seat) }
+}

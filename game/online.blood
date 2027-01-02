@@ -14,6 +14,10 @@ pub enum Post {
     Hang
     /// Something for the clipboard.
     Copy(str)
+    /// To the program on this computer: see `Helper`.
+    CallNear
+    SayNear(str)
+    HangNear
 }
 
 /// What has come back.
@@ -25,6 +29,9 @@ pub enum Heard {
     Steps(Vec<u8>)
     /// The connection is over. Why, if the room said so.
     Hung(str)
+    /// From the program on this computer. `near` is whether it's there now.
+    Near { near: bool }
+    NearSaid(str)
 }
 
 @derive(Copy, Eq)
@@ -367,6 +374,8 @@ fn Online.heard(mut o: Online, h: Heard, name: str) {
             }
             o.word(text, true)
         }
+        // The game itself has taken these.
+        .Near { .. } | .NearSaid(_) => {}
     }
 }
 
@@ -599,6 +608,12 @@ fn Game.sit_down(mut g: Game) needs { Host } {
 
 /// Brings what has come back from the server.
 pub fn Game.heard(mut g: Game, h: Heard) {
-    let name = g.name.clone()
-    g.online.heard(h, name)
+    match h {
+        .Near { near } => g.helper_is(near)
+        .NearSaid(line) => g.helper_says(line)
+        _ => {
+            let name = g.name.clone()
+            g.online.heard(h, name)
+        }
+    }
 }

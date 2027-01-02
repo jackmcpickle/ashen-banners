@@ -3,7 +3,7 @@ namespace game
 
 /// A click on what leads to `deed` at the table.
 priv fn on_table(g: Game, deed: scene.LobbyDeed) -> Input {
-    for b in scene.setup_buttons(g.who, g.agents, 1280.0, 720.0, scene.screen_scale(1280.0, 720.0)) {
+    for b in scene.setup_buttons(g.who, g.helped(), 1280.0, 720.0, scene.screen_scale(1280.0, 720.0)) {
         if b.deed == deed && b.on { return Input { mouse_x: b.r.x + b.r.w * 0.5, mouse_y: b.r.y + b.r.h * 0.5, ..frame_of(KEY_LEFT_CLICK, 0) } }
     }
     frame_of(0, 0)
@@ -210,7 +210,7 @@ test "a seat on any road, and a champion for each of them" {
         let g = Game.load(0, .Jade, 5, "/dev/null/no-diary", "/dev/null/no-name")?
         g.begin(true)
         // Without programs there is nothing to choose them with.
-        assert !scene.setup_buttons(g.who, false, 1280.0, 720.0, 1.0).any(|b| b.deed is .Agent { .. })
+        assert !scene.setup_buttons(g.who, .No, 1280.0, 720.0, 1.0).any(|b| b.deed is .Agent { .. })
         let _ = g.frame(mut on_table(g, .Sit { at: 5 }), 5)
         assert g.who.mine == 5 && g.side is .Cinder && g.who.pick[5] == 0
         // The champion screen opens for a bot, and what is chosen there is that bot's. Yours goes the other way.
@@ -230,5 +230,47 @@ test "a seat on any road, and a champion for each of them" {
         assert g.screen is .Play && g.seat == 5 && !g.w.heroes[5].bot && g.w.heroes[5].lane == 2 && g.w.heroes[3].id == 4 && g.id == g.w.heroes[5].id.to_u64()
         // The next match deals anew what was left to chance.
         assert g.who.pick[5] == sim.ANY
+    }
+}
+
+test "an agent on this computer is called, plays, and a bot goes on when it leaves" {
+    provide { Host, std.sys.Host } {
+        assert Host.open(1280, 720, 1) == 0
+        let g = Game.load(0, .Jade, 5, "/dev/null/no-diary", "/dev/null/no-name")?
+        g.begin(true)
+        assert g.helped() is .No
+        g.helper.able = true
+        for _ in 0..50u64 { let _ = g.frame(mut frame_of(0, 0), 5) }
+        // Nobody is called unasked.
+        assert g.online.posts.is_empty()
+        let _ = g.frame(mut on_table(g, .Agent { at: 4 }), 5)
+        let _ = g.frame(mut on_table(g, .Copy { at: 1 }), 5)
+        assert g.online.posts.len() == 2 && g.online.posts.any(|p| p is .CallNear) && g.online.posts.any(|p| p is .Copy(text) && text == HELPER_START)
+        // It's called again while nobody answers, and never twice at once.
+        g.online.posts.clear()
+        for _ in 0..50u64 { let _ = g.frame(mut frame_of(0, 0), 5) }
+        assert g.online.posts.is_empty()
+        g.heard(.Near { near: false })
+        for _ in 0..50u64 { let _ = g.frame(mut frame_of(0, 0), 5) }
+        assert g.online.posts.len() == 1 && g.helped() is .Waiting
+        // Without it the match begins all the same.
+        let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
+        assert g.chairs.is_empty() && g.w.heroes[4].bot && g.stage.notes.any(|n| n.text.contains("isn't connected"))
+        let _ = g.frame(mut frame_of(KEY_ESC, 0), 5)
+        let _ = g.frame(mut frame_of(KEY_BACK, 0), 5)
+        g.heard(.Near { near: true })
+        assert g.helped() is .Here
+        g.online.posts.clear()
+        let _ = g.frame(mut frame_of(KEY_RETURN, 0), 5)
+        let said: Vec<str> = []
+        for p in g.online.posts { if p is .SayNear(l) { said.push(l.clone()) } }
+        assert said.len() >= 3 && said[0] == "over" && said[1] == "sit 4" && said[2].starts_with("4 {") && said[2].contains("\"protocol\":1") && g.asks.is_empty()
+        for _ in 0..3u64 { let _ = g.frame(mut frame_of(0, 0), 5) }
+        g.heard(.NearSaid("4 0 look 112 112 go"))
+        g.heard(.NearSaid("nonsense"))
+        for _ in 0..6u64 { let _ = g.frame(mut frame_of(0, 0), 5) }
+        assert g.w.tick > 0 && !g.w.heroes[4].bot && g.w.heroes[4].orders.walk.x < 0.0
+        g.heard(.Near { near: false })
+        assert g.chairs.is_empty() && g.w.heroes[4].bot
     }
 }

@@ -61,26 +61,29 @@ test "a table can be written down" {
 }
 
 test "the table fits at every size, its buttons lie apart, and nothing written runs out of it" {
-    for size in SIZES { for agents in [false, true] {
+    for size in SIZES { for h in [Helped.No, .Programs, .Waiting, .Here] {
         let k = screen_scale(size[0], size[1])
         let all = Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] }
-        let buttons = setup_buttons(Seats.new(1, .Cinder), agents, size[0], size[1], k)
+        let s = Seats.new(1, .Cinder)
+        s.at[0] = .Agent
+        let buttons = setup_buttons(s, h, size[0], size[1], k)
         for a in 0..buttons.len() {
             assert inside(buttons[a].r, all)
             for b in 0..a { assert apart(buttons[a].r, buttons[b].r) }
             let r = buttons[a].r
-            assert !buttons[a].on || setup_deed(Seats.new(1, .Cinder), agents, r.x + r.w * 0.5, r.y + r.h * 0.5, size[0], size[1], k) == buttons[a].deed
+            assert !buttons[a].on || setup_deed(s, h, r.x + r.w * 0.5, r.y + r.h * 0.5, size[0], size[1], k) == buttons[a].deed
         }
     } }
     let f = plain_fonts()
     for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
-    for id in 0..sim.HEROES { for watching in [false, true] {
+    for id in 0..sim.HEROES { for h in [Helped.No, .Waiting, .Here] {
+        let watching = h is .No
         let s = Seats.new(id, .Cinder)
         s.choose(0, (id + 1) % sim.HEROES)
         s.at[2] = .Agent
         if watching { s.at[s.mine] = .Bot }
         let fr = Frame.new()
-        draw_setup(mut fr, f, s, NameBox { text: "WWWWWWWWWWWWWWWW", typing: watching }, true, .None, SW, SH, 1.0)
+        draw_setup(mut fr, f, s, NameBox { text: "WWWWWWWWWWWWWWWW", typing: watching }, h, id % 2, .None, SW, SH, 1.0)
         let words: Vec<Rect> = []
         for q in fr.quads {
             let r = Rect { x: q.rect[0], y: q.rect[1], w: q.rect[2], h: q.rect[3] }

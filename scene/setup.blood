@@ -88,6 +88,11 @@ pub fn Seats.read(words: str, id: u64, side: sim.Team) -> Option<Seats> {
     if at == sim.HEROES { .Some(s) } else { .None }
 }
 
+/// Whether an agent can have a seat: there is no way, the game starts the program, or one on this computer is called, which
+/// isn't there yet or is.
+@derive(Copy, Eq)
+pub enum Helped { No, Programs, Waiting, Here }
+
 /// Your name, as it is or as it's being typed.
 pub struct NameBox { text: str = "", typing: bool = false, t: f32 = 0.0 }
 
@@ -100,8 +105,11 @@ fn setup_panel(sw: f32, sh: f32, k: f32) -> Rect { Rect { x: (sw - SETUP_W * k) 
 fn setup_tile(seat: u64, p: Rect, k: f32) -> Rect { within(p, 26.0 + (seat % sim.LANES).to_f32() * 352.0, if seat < sim.LANES { 76.0 } else { 290.0 }, TILE_W, TILE_H, k) }
 pub fn setup_name(sw: f32, sh: f32, k: f32) -> Rect { within(setup_panel(sw, sh, k), SETUP_W - 326.0, 14.0, 300.0, 52.0, k) }
 
-/// Everything that can be clicked. `agents` is whether there are programs to play.
-pub fn setup_buttons(s: Seats, agents: bool, sw: f32, sh: f32, k: f32) -> Vec<LobbyButton> {
+/// Whether the table tells how to connect an agent.
+priv fn explains(s: Seats, h: Helped) -> bool { h is .Waiting && s.at.any(|p| p is .Agent) }
+
+/// Everything that can be clicked.
+pub fn setup_buttons(s: Seats, h: Helped, sw: f32, sh: f32, k: f32) -> Vec<LobbyButton> {
     let p = setup_panel(sw, sh, k)
     let out: Vec<LobbyButton> = []
     for at in 0..sim.HEROES {
@@ -113,9 +121,10 @@ pub fn setup_buttons(s: Seats, agents: bool, sw: f32, sh: f32, k: f32) -> Vec<Lo
         out.push(LobbyButton { r: within(b, 228.0, 108.0, 106.0, 42.0, k), label: "Skills", deed: .Pick { at } })
         let you = s.at[at] is .Human
         out.push(LobbyButton { r: within(b, 10.0, 156.0, 160.0, 42.0, k), label: if you { "Look on" } else { "Sit here" }, deed: if you { .Watch } else { .Sit { at } } })
-        if agents && !you { out.push(LobbyButton { r: within(b, 174.0, 156.0, 160.0, 42.0, k), label: if s.at[at] is .Agent { "A bot" } else { "My agent" }, deed: if s.at[at] is .Agent { .Bot { at } } else { .Agent { at } } }) }
+        if h != (.No) && !you { out.push(LobbyButton { r: within(b, 174.0, 156.0, 160.0, 42.0, k), label: if s.at[at] is .Agent { "A bot" } else { "My agent" }, deed: if s.at[at] is .Agent { .Bot { at } } else { .Agent { at } } }) }
     }
     out.push(LobbyButton { r: setup_name(sw, sh, k), label: "", deed: .YourName })
+    if explains(s, h) { for n in 0..2u64 { out.push(LobbyButton { r: within(p, 26.0 + n.to_f32() * 262.0, 536.0, 254.0, 44.0, k), label: if n == 0 { "Copy the command" } else { "Copy to start again" }, deed: .Copy { at: n }, main: n == 0 }) } }
     out.push(LobbyButton { r: within(p, 26.0, 592.0, 150.0, 46.0, k), label: "Back", deed: .Back })
     out.push(LobbyButton { r: within(p, 192.0, 592.0, 250.0, 46.0, k), label: "All at random", deed: .Shuffle })
     out.push(LobbyButton { r: within(p, SETUP_W - 296.0, 592.0, 270.0, 46.0, k), label: "Begin the match", deed: .Start, main: true })
@@ -123,12 +132,12 @@ pub fn setup_buttons(s: Seats, agents: bool, sw: f32, sh: f32, k: f32) -> Vec<Lo
 }
 
 /// What is under the pointer.
-pub fn setup_deed(s: Seats, agents: bool, x: f32, y: f32, sw: f32, sh: f32, k: f32) -> LobbyDeed {
-    for b in setup_buttons(s, agents, sw, sh, k) { if b.on && b.r.holds(x, y) { return b.deed } }
+pub fn setup_deed(s: Seats, h: Helped, x: f32, y: f32, sw: f32, sh: f32, k: f32) -> LobbyDeed {
+    for b in setup_buttons(s, h, sw, sh, k) { if b.on && b.r.holds(x, y) { return b.deed } }
     .None
 }
 
-pub fn draw_setup(mut fr: Frame, f: Fonts, s: Seats, name: NameBox, agents: bool, over: LobbyDeed, sw: f32, sh: f32, k: f32) {
+pub fn draw_setup(mut fr: Frame, f: Fonts, s: Seats, name: NameBox, h: Helped, copied: u64, over: LobbyDeed, sw: f32, sh: f32, k: f32) {
     let p = setup_panel(sw, sh, k)
     fr.panel(0.0, 0.0, sw, sh, NIGHT, 0.55, 0.0, 0.0, 0.0)
     fr.panel(p.x, p.y, p.w, p.h, NIGHT, 0.88, 10.0 * k, 0.0, 0.0)
@@ -142,7 +151,7 @@ pub fn draw_setup(mut fr: Frame, f: Fonts, s: Seats, name: NameBox, agents: bool
         fr.panel(b.x, b.y, b.w, b.h, if you { GOLD.mul(0.16) } else { team_ui(team).mul(if near { 0.14 } else { 0.07 }) }, 0.92, 7.0 * k, 0.0, 0.0)
         fr.panel(b.x, b.y, b.w, b.h, if you { GOLD.mul(1.4) } else { team_ui(team) }, if you { 1.0 } else { 0.6 }, 7.0 * k, (if you { 2.6 } else { 1.2 }) * k, 0.0)
         let _ = fr.text(f, BODY, "${team_name(team)}, ${lane_name(at % sim.LANES).lower()}", b.x + 12.0 * k, b.y + 9.0 * k, 17.0 * k, paint(team_ui(team).mul(1.5), 1.0))
-        fr.text_right(f, BODY, if you { "You" } else { sim.player_kind(s.at[at]) }, b.x + b.w - 14.0 * k, b.y + 7.0 * k, 21.0 * k, paint(kind_ui(s.at[at]).mul(if s.at[at] is .Bot { 2.2 } else { 1.0 }), 1.0))
+        fr.text_right(f, BODY, if you { "You" } else if s.at[at] is .Agent && h is .Here { "Agent, connected" } else if s.at[at] is .Agent && h is .Waiting { "Agent, not here yet" } else { sim.player_kind(s.at[at]) }, b.x + b.w - 14.0 * k, b.y + 7.0 * k, 21.0 * k, paint(kind_ui(s.at[at]).mul(if s.at[at] is .Bot { 2.2 } else { 1.0 }), 1.0))
         let id = s.pick[at].to_u64()
         let known = id < sim.HEROES
         let (cx, cy) = (b.x + 44.0 * k, b.y + 66.0 * k)
@@ -151,10 +160,16 @@ pub fn draw_setup(mut fr: Frame, f: Fonts, s: Seats, name: NameBox, agents: bool
         fr.text_fit(f, TITLE, if known { sim.hero_name(id) } else { "Random champion" }, b.x + 84.0 * k, b.y + 38.0 * k, 28.0 * k, b.w - 98.0 * k, paint(if known { hero_glow(id).mix(BONE, 0.45) } else { BONE }, 1.0))
         fr.text_fit(f, BODY, if known { "${sim.hero_title(id)}  -  ${sim.hero_weapon(id)}" } else { "Dealt when the match begins" }, b.x + 85.0 * k, b.y + 73.0 * k, 17.0 * k, b.w - 98.0 * k, paint(DIM.mul(2.2), 1.0))
     }
-    for b in setup_buttons(s, agents, sw, sh, k) { if b.label.len() > 0 { draw_button(mut fr, f, b, b.deed == over, k) } }
+    for b in setup_buttons(s, h, sw, sh, k) { if b.label.len() > 0 { draw_button(mut fr, f, b, b.deed == over, k) } }
+    draw_name(mut fr, f, name, over is .YourName, setup_name(sw, sh, k), k)
+    if explains(s, h) {
+        let _ = fr.text(f, BODY, if copied == 0 { "Your agent plays from this computer. Copy the command, and run it in a terminal here." } else { "Copied. Run it in a terminal on this computer, and the tile says when your agent is there." }, p.x + 28.0 * k, p.y + 504.0 * k, 21.0 * k, paint(BONE, 1.0))
+        let _ = fr.text(f, BODY, "Allow it if your browser asks about this computer.", p.x + 556.0 * k, p.y + 537.0 * k, 17.0 * k, paint(DIM.mul(2.2), 1.0))
+        let _ = fr.text(f, BODY, "Safari can't do this: use Chrome, Edge, Firefox or the Mac app.", p.x + 556.0 * k, p.y + 559.0 * k, 17.0 * k, paint(DIM.mul(2.2), 1.0))
+        return
+    }
     fr.text_mid(f, BODY, if s.watching() { "You look on. Sit down somewhere to play." } else { "Sit on any road, on either side. Two never share a champion: choose one that is taken, and the two change." }, p.x + p.w * 0.5, p.y + 508.0 * k, 20.0 * k, paint(BONE, 0.95))
     fr.text_mid(f, BODY, "1 to 6 take a seat     A and D change your champion     T changes side     N changes your name     Return begins", p.x + p.w * 0.5, p.y + 544.0 * k, 18.0 * k, paint(DIM.mul(2.0), 1.0))
-    draw_name(mut fr, f, name, over is .YourName, setup_name(sw, sh, k), k)
 }
 
 priv fn draw_name(mut fr: Frame, f: Fonts, name: NameBox, over: bool, b: Rect, k: f32) {

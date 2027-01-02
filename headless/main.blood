@@ -15,7 +15,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Thre
         "march" => { march()? }
         "player" => { play_along()? }
         "--help" | "-h" | "help" => std.sys.Stdio.write_out(USAGE)?
-        "pilot" | "watch" | "script" | "order" | "practice" | "champion" | "lag" | "visit" | "join" => {
+        "pilot" | "watch" | "script" | "order" | "practice" | "champion" | "lag" | "visit" | "join" | "local" => {
             if args.contains("--help") || args.contains("-h") {
                 std.sys.Stdio.write_out(USAGE)?
                 return 0
@@ -25,6 +25,8 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Thre
                     provide { std.sys.Host, http.DnsLookup, tls.Unaudited } { join(args)? }
                 }, "visit" => {
                     provide { std.sys.Host, http.DnsLookup, tls.Unaudited } { visit(args)? }
+                }, "local" => {
+                    provide { std.sys.Host } { local(args)? }
                 }, "lag" => {
                     toll()?
                     provide { std.tasks.PoolTasks } { lag()? }

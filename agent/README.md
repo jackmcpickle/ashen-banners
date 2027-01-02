@@ -55,6 +55,18 @@ programs you trust.
 The record of the match goes to standard output, and the result and any complaints to standard error. The exit status is 0
 once the match has ended, 1 when a program left or kept silent, 2 for wrong arguments and 130 when interrupted.
 
+## In single player, without building the game
+
+`headless local` lends a program to the game on the same computer, in a browser or the Mac app. Start it, and press "My agent" on tiles of
+the table. Each match starts the program anew for each of them, and without one behind it the [pilot](SCRIPTS.md) plays.
+
+```sh
+./headless local "$player"
+```
+
+The game calls it at `127.0.0.1:8177`, which no other computer can reach, and of all pages only the game's own may. A browser asks you
+before it lets the page call, and Safari never does. `headless/local.blood` has the few words that the two exchange.
+
 ## Online
 
 A program can play in an online match as well, in a seat that you gave it. At the table press "My agent" on an empty tile, and then

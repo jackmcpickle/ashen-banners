@@ -1,0 +1,91 @@
+/// The app's way to a program on this computer: see `Helper` in `game`, and `headless local`, which answers the call.
+namespace game
+
+const NEAR_PORT: u16 = 8177
+
+/// The connection, while there is one.
+linear struct Near { line: Vec<std.os.Fd>, rx: std.bytes.Bytes, tx: std.bytes.Bytes, sent: u64 }
+
+fn Near.new() -> Near { Near { line: Vec.new_linear<std.os.Fd>(), rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new(), sent: 0 } }
+
+fn Near.hang(mut n: Near) needs { std.sys.Net } {
+    Vec.drain_with(std.mem.replace(mut n.line, Vec.new_linear<std.os.Fd>()), { move fd => std.sys.Net.close_quiet(move fd) })
+    n.rx.clear()
+    n.tx.clear()
+    n.sent = 0
+}
+
+fn Near.close(move n: Near) needs { std.sys.Net } {
+    n.hang()
+    let Near { line, rx: _, tx: _, sent: _ } = move n
+    Vec.drain_with(move line, { move fd => std.sys.Net.close_quiet(move fd) })
+}
+
+/// Calls. On the same computer it's known at once whether anyone is there.
+priv fn Near.call(mut n: Near) -> bool needs { std.sys.Net } {
+    n.hang()
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(NEAR_PORT), .Some(std.os.Timespec { sec: 0, nsec: 200000000 })) catch { std.sys.IoError { .. } => return false }
+    std.sys.Net.set_nonblocking(fd, true) ?? ()
+    n.line.push_linear(move fd)
+    n.tx.push_str("last bell\n")
+    true
+}
+
+/// Sends what there is to send and reads what has come. Returns whether the line still holds.
+priv fn Near.pass(mut n: Near) -> bool needs { std.sys.Net } {
+    for fd in n.line {
+        if n.sent < n.tx.len() {
+            match try std.sys.Net.send_from(fd, n.tx, n.sent) { .Ok(k) => { n.sent += k }, .Err(e) => if !(e.kind is .WouldBlock) { return false } }
+            if n.sent == n.tx.len() {
+                n.tx.clear()
+                n.sent = 0
+            }
+        }
+        match try std.sys.Net.recv(fd, mut n.rx) { .Ok(k) => if k == 0 { return false }, .Err(e) => if !(e.kind is .WouldBlock) { return false } }
+    }
+    true
+}
+
+/// The next whole line.
+priv fn Near.next(mut n: Near) -> Option<str> {
+    let end: u64 = 0
+    while end < n.rx.len() && n.rx.view_of()[end] != 10 { end += 1 }
+    if end == n.rx.len() { return .None }
+    let line = std.text.from_utf8_slice(n.rx.view_of()[0..end]) ?? ""
+    let rest = std.bytes.Bytes.new()
+    rest.push_bytes(n.rx.view_of()[end + 1..n.rx.len()])
+    n.rx = rest
+    .Some(line)
+}
+
+/// Carries what the game has for the program, and what comes back. There is no server to talk to here, so nothing else is posted.
+fn Near.carry(mut n: Near, mut g: Game) needs { std.sys.Net, std.sys.Process, std.sys.Stdio } {
+    for p in std.mem.replace(mut g.online.posts, []) {
+        match p {
+            .CallNear => g.heard(.Near { near: n.call() })
+            .SayNear(line) => n.tx.push_str("$line\n")
+            .HangNear => n.hang()
+            .Copy(text) => copy(text)
+            _ => {}
+        }
+    }
+    if n.line.is_empty() { return }
+    let holds = n.pass()
+    loop { match n.next() { .Some(line) => g.heard(.NearSaid(line)), .None => break } }
+    if !holds {
+        n.hang()
+        g.heard(.Near { near: false })
+    }
+}
+
+/// Puts text on the clipboard. What is copied here never has a quotation mark in it.
+priv fn copy(text: str) needs { std.sys.Process, std.sys.Stdio } {
+    let cmd = std.sys.command("/usr/bin/osascript")
+    cmd.args.push("-e")
+    cmd.args.push("set the clipboard to \"$text\"")
+    let done = std.sys.run_bytes(cmd, 0) catch { std.sys.IoError { .. } => {
+        std.sys.Stdio.eprintln("The clipboard couldn't be used. The command is: $text")
+        return
+    } }
+    if !(done.status is .Code(0)) { std.sys.Stdio.eprintln("The clipboard couldn't be used. The command is: $text") }
+}

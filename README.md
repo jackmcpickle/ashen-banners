@@ -29,7 +29,10 @@ yourself and for every bot, or leave any of them to chance. Any of the six can a
 
 ### Bring your agent
 
-An agent of yours can play in an online match. Press "My agent" on an empty tile of a room, then "Connect", which copies the last of these
+An agent of yours can play beside you or against you. In single player press "My agent" on a tile of the table, and copy the command that
+it shows: it gets the download and runs `./headless local`, which the game then finds on your computer. Nothing goes through a server.
+
+It can also play in an online match. Press "My agent" on an empty tile of a room, then "Connect", which copies the last of these
 lines. It needs macOS 15 or later, or Linux on a processor from about 2015 or later.
 
 ```sh

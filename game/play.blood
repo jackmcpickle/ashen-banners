@@ -30,6 +30,7 @@ pub struct Game {
     /// The seat that the champion screen is open for.
     tile: u64 = 1
     agents: bool = false
+    pub helper: Helper = Helper {}
     /// What you are called, whichever champion you play, and the file that remembers it.
     pub name: str = ""
     name_file: str
@@ -141,8 +142,14 @@ fn Game.march(mut g: Game, seed: u64) needs { Host } {
     g.matches += 1
     g.chairs.clear()
     g.asks.clear()
-    for seat in 0..sim.HEROES { if g.who.at[seat] is .Agent { g.sit(seat) } }
+    if g.helper.on { g.online.posts.push(.SayNear("over")) }
+    let here = g.agents || g.helper.on
+    for seat in 0..sim.HEROES { if g.who.at[seat] is .Agent && here {
+        if !g.agents { g.online.posts.push(.SayNear("sit $seat")) }
+        g.sit(seat)
+    } }
     g.raise()
+    if !here && g.who.at.any(|p| p is .Agent) { g.stage.notes.push(scene.Note { text: "Your agent isn't connected, so a bot plays for it", col: scene.GOLD, t: 0.0 }) }
 }
 
 /// Shows the match in `g.w` from its beginning.
@@ -215,6 +222,7 @@ priv fn Game.leave(mut g: Game) {
         return
     }
     g.screen = .Setup
+    if g.helper.on { g.online.posts.push(.SayNear("over")) }
     g.chairs.clear()
     g.asks.clear()
     g.director.leave()
@@ -275,7 +283,10 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             g.cover(input, sw, sh, dt)
             return .Some(present(mut g.stage, sw, sh))
         }
-        .Setup => g.setup(input, seed, sw, sh, k)
+        .Setup => {
+            g.seek(dt)
+            g.setup(input, seed, sw, sh, k)
+        }
         .Select => g.select(input, sw, sh, k, dt)
         .Play | .End => {
             g.yaw = sim.wrap_angle(g.yaw - input.mouse_dx * 0.0032)
@@ -398,6 +409,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
         g.stood = scene.standing(g.w)
         upload_still(mut g.stage, g.w)
     }
+    g.pass_on()
     .Some(present(mut g.stage, sw, sh))
 }
 

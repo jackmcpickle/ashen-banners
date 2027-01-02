@@ -72,7 +72,7 @@ fn read_join(args: Vec<str>, me: str) -> Joining fails { Wrong } {
     j
 }
 
-priv fn note(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(what) }
+fn note(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(what) }
 
 /// Lets the program see the start of some match, as it says there what it's called and whom it wants. At the table there is
 /// still time for that, and once a match is on there isn't.
@@ -179,12 +179,12 @@ fn Joining.play(mut j: Joining, crew: agent.Crew) -> Option<Vec<u8>> needs { std
     out
 }
 
+/// What started this program, and starts it again as the pilot. Its arguments begin after that name.
+fn itself() -> str needs { std.sys.Env } { if std.os.argv0_bytes() is .Some(name) { name.to_str() ?? "headless" } else { "headless" } }
+
 /// Connects, and stays until the seat or the program is gone, or someone stops it.
 fn join(args: Vec<str>) -> u8 needs { std.sys.Net, tls.Tls, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Threads, std.sys.Process, std.sys.Signals, std.sys.Env } fails { Wrong, std.sys.IoError } {
-    // Its arguments begin after the program's own name, which is what starts it again as the pilot.
-    let me = "headless"
-    if std.os.argv0_bytes() is .Some(name) { me = name.to_str() ?? "headless" }
-    let j = read_join(args, me)?
+    let j = read_join(args, itself())?
     if j.command.ends_with(" pilot $DESK") || j.command.contains(" pilot $DESK ") { note("the pilot plays, and leaves word in the folder \"$DESK\"") }
     let stop = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer std.sys.Signals.close(move stop)?

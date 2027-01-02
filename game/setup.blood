@@ -17,7 +17,7 @@ priv fn Game.open_select(mut g: Game, seat: u64) {
 }
 
 fn Game.setup(mut g: Game, input: Input, seed: u64, sw: f32, sh: f32, k: f32) needs { Host } {
-    let over = scene.setup_deed(g.who, g.agents, input.mouse_x, input.mouse_y, sw, sh, k)
+    let over = scene.setup_deed(g.who, g.helped(), input.mouse_x, input.mouse_y, sw, sh, k)
     let deed: scene.LobbyDeed = if input.hit(KEY_LEFT_CLICK) { over } else if input.hit(KEY_RETURN | KEY_SPACE) { .Start } else if input.hit(KEY_ESC) { .Back } else if input.hit(KEY_N) { .YourName } else { .None }
     if input.hit(KEY_A | KEY_LEFT) { deed = .Turn { at: g.who.mine, on: false } }
     if input.hit(KEY_D | KEY_RIGHT) { deed = .Turn { at: g.who.mine, on: true } }
@@ -26,7 +26,11 @@ fn Game.setup(mut g: Game, input: Input, seed: u64, sw: f32, sh: f32, k: f32) ne
     match deed {
         .Sit { at } => g.who.sit(at)
         .Watch => { g.who.at[g.who.mine] = .Bot }
-        .Agent { at } => { if g.agents { g.who.at[at] = .Agent } }
+        .Agent { at } => { g.who.at[at] = .Agent }
+        .Copy { at } => {
+            g.online.posts.push(.Copy(if at == 0 { HELPER_GET.clone() } else { HELPER_START.clone() }))
+            g.helper.copied = at + 1
+        }
         .Bot { at } => { g.who.at[at] = .Bot }
         .Turn { at, on } => g.who.turn(at, on)
         .Random { at } => { g.who.pick[at] = sim.ANY }
@@ -46,7 +50,7 @@ fn Game.setup(mut g: Game, input: Input, seed: u64, sw: f32, sh: f32, k: f32) ne
     }
     g.side = g.who.side()
     g.stage.frame.draw_paintings(if g.side is .Cinder { 1.0 } else { 0.0 }, sw, sh)
-    scene.draw_setup(mut g.stage.frame, g.stage.fonts, g.who, if g.box.typing { g.box.clone() } else { scene.NameBox { text: g.name.clone() } }, g.agents, over, sw, sh, k)
+    scene.draw_setup(mut g.stage.frame, g.stage.fonts, g.who, if g.box.typing { g.box.clone() } else { scene.NameBox { text: g.name.clone() } }, g.helped(), g.helper.copied, over, sw, sh, k)
     if deed is .Start { g.march(seed) }
 }
 

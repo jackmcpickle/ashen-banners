@@ -1,0 +1,71 @@
+/// What a caller says to `local`, without a socket.
+namespace headless
+
+/// The example of RFC 6455, whose answer is known.
+priv fn nonce() -> str {
+    let out = Vec.filled<u8>(24, 0)
+    let _ = std.enc.base64_encode_into(std.bytes.of_str("the sample nonce"), .Standard, mut out.items.slice_mut(0, 24))
+    std.text.from_utf8(out) ?? ""
+}
+
+priv fn knock(origin: str) -> str { "GET / HTTP/1.1\r\nHost: 127.0.0.1:8177\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${if origin.len() > 0 { "Origin: $origin\r\n" } else { "" }}Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${nonce()}\r\n\r\n" }
+
+priv fn sent(c: Caller) -> str { std.text.from_utf8_slice(c.tx.view_of()) ?? "?" }
+
+test "the game's own page may call, and no other" {
+    for origin in [PAGE, "http://localhost:8128", "http://127.0.0.1", ""] {
+        let c = Caller.new()
+        // It may come in pieces.
+        c.rx.push_str(knock(origin)[0..40])
+        assert c.take().is_empty() && !c.on && !c.done
+        c.rx.push_str(knock(origin)[40..knock(origin).len()])
+        assert c.take().is_empty() && c.on == (origin.len() > 0) && c.done != c.on
+        if c.on { assert sent(c).starts_with("HTTP/1.1 101 ") && sent(c).contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") }
+    }
+    for origin in ["https://example.com", "https://jackmcpickle.github.io.example.com", "http://localhost.example.com", "null"] {
+        let c = Caller.new()
+        c.rx.push_str(knock(origin))
+        assert c.take().is_empty() && !c.on && c.done && sent(c).starts_with("HTTP/1.1 403 ")
+    }
+    let c = Caller.new()
+    c.rx.push_str("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    assert c.take().is_empty() && c.done && sent(c).starts_with("HTTP/1.1 426 ")
+}
+
+test "letters come whole, whether from a page or from the app" {
+    let c = Caller.new()
+    c.rx.push_str(knock(PAGE))
+    let _ = c.take()
+    c.tx.clear()
+    let mask: Option<[u8; 4]> = .Some([1, 2, 3, 4])
+    let b = http.ws_encode_frame(true, http.WS_OPCODE_TEXT, std.bytes.of_str("sit 4"), mask)
+    b.push_bytes(http.ws_encode_frame(false, http.WS_OPCODE_TEXT, std.bytes.of_str("4 {\"ti"), mask))
+    b.push_bytes(http.ws_encode_frame(true, http.WS_OPCODE_PING, std.bytes.of_str("x"), mask))
+    b.push_bytes(http.ws_encode_frame(true, http.WS_OPCODE_CONTINUATION, std.bytes.of_str("ck\":0}"), mask))
+    let got: Vec<str> = []
+    // A byte at a time, as a socket is free to do.
+    for k in 0..b.len() {
+        c.rx.push_byte(b.view_of()[k])
+        for l in c.take() { got.push(l.clone()) }
+    }
+    assert got == ["sit 4", "4 {\"tick\":0}"] && c.tx.len() == 3 && !c.done
+    c.rx.push_bytes(http.ws_encode_frame(true, http.WS_OPCODE_CLOSE, [], mask))
+    assert c.take().is_empty() && c.done
+    // A page always masks what it sends.
+    let d = Caller.new()
+    d.rx.push_str(knock(PAGE))
+    d.rx.push_bytes(http.ws_encode_frame(true, http.WS_OPCODE_TEXT, std.bytes.of_str("sit 4"), .None))
+    assert d.take().is_empty() && d.done
+    let app = Caller.new()
+    app.rx.push_str("$PLAIN\nsit 2\n2 {}\nov")
+    assert app.take() == ["sit 2", "2 {}"] && app.on && !app.web
+    app.say("2 0 go")
+    assert sent(app) == "2 0 go\n" && seat_line("2 0 go") is .Some(s) && s == (2, "0 go") && seat_line("6 x") is .None && seat_line("over") is .None
+}
+
+test "local starts the pilot, or the program that is named" {
+    assert read_local(["local"], "./headless")? == ("./headless pilot desk", LOCAL_PORT)
+    assert read_local(["local", "--script", "mine.txt", "--port", "9000"], "./headless")? == ("./headless pilot desk mine.txt", 9000)
+    assert read_local(["local", "./mine --fast"], "/My Folder/headless")? == ("./mine --fast", LOCAL_PORT)
+    for bad in ["local --script", "local ./mine --script a", "local --port x", "local --what 1"] { assert (try read_local(bad.split(" "), "./headless")) is .Err(_) }
+}
