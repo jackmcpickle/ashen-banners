@@ -2,6 +2,10 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.20.1](https://github.com/jackmcpickle/ashen-banners/compare/6d7f760aa176c694ebcf097477eb60644a297139..v0.20.1) - 2027-01-02
+
+- - -
+
 ## [v0.20.0](https://github.com/jackmcpickle/ashen-banners/compare/3956580017ca27f896dfedb30d66dbbe732123ad..v0.20.0) - 2027-01-01
 #### Features
 - choose Jade Court or Cinder Host on illustrated title screens (#23) - ([3956580](https://github.com/jackmcpickle/ashen-banners/commit/3956580017ca27f896dfedb30d66dbbe732123ad)) - Jack McNicol
