@@ -4,7 +4,7 @@ namespace sim
 pub const PI: f32 = 3.1415927
 pub const TAU: f32 = 6.2831855
 
-@derive(Copy)
+@derive(Copy, Hash)
 pub struct V2 { x: f32, y: f32 }
 
 pub fn v2(x: f32, y: f32) -> V2 { V2 { x, y } }

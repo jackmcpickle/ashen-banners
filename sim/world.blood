@@ -17,6 +17,7 @@ const BUCKET: f32 = 4.0
 const BUCKETS: u64 = 56
 const NO_BUCKET: u32 = 0xffffffff
 
+@derive(Hash)
 pub struct Hero {
     id: u8
     unit: Ref
@@ -91,10 +92,10 @@ pub struct Hero {
 pub const NO_PREY: u8 = 255
 
 /// What a bot is up to.
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum Plan { March, Fight, Retreat, Hunt }
 
-@derive(Copy)
+@derive(Copy, Hash)
 pub struct Camp {
     pos: V2
     /// Its place among those beside its lane, or `NO_TIER` for a boss.
@@ -108,7 +109,7 @@ pub struct Camp {
 }
 
 /// Who has called their side together, and for how many seconds more.
-@derive(Copy)
+@derive(Copy, Hash)
 pub struct Call { by: u8 = 255, t: f32 = 0.0 }
 
 pub struct World {
@@ -502,16 +503,19 @@ pub fn World.on_map(w: World, team: Team, u: Unit) -> bool {
     w.found[team.ix()] & (1u32 << w.map.secret[cell_of(u.pos)].to_u32()) != 0
 }
 
-/// Digest of everything that matters, for checking that two runs agree.
+/// Digest of all that a match is made of, to the last bit, for checking that two runs agree. `Hash` takes in every field of a
+/// struct, so a new one counts by itself. What is new in `World` has to be added here. Left out are the names, what only
+/// tells the picture of a step, and what follows from the rest: the grid, the ways and the map, which opens by `found` and
+/// `tomb_open`.
 @overflow(wrap)
 pub fn World.digest(w: World) -> u64 {
     let h: u64 = 0xcbf29ce484222325 ^ w.tick
-    for u in w.units {
-        if !u.alive { continue }
-        h = (h ^ (u.pos.x * 1024.0).to_i64().to_u64()) * 0x100000001b3
-        h = (h ^ (u.pos.y * 1024.0).to_i64().to_u64()) * 0x100000001b3
-        h = (h ^ (u.hp * 64.0).to_i64().to_u64()) * 0x100000001b3
-        h = (h ^ (u.seen[0].to_u64() << 32 | u.seen[1].to_u64())) * 0x100000001b3
-    }
-    h ^ w.rng.s
+    for i in 0..w.units.len() { if w.units[i].alive { h = (h ^ w.units[i].hash() ^ i) * 0x100000001b3 } }
+    for x in w.heroes { h = (h ^ x.hash()) * 0x100000001b3 }
+    for x in w.shots { h = (h ^ x.hash()) * 0x100000001b3 }
+    for x in w.zones { h = (h ^ x.hash()) * 0x100000001b3 }
+    for x in w.camps { h = (h ^ x.hash()) * 0x100000001b3 }
+    let rest = [w.rng.s, w.wave.to_u64(), w.next_wave.hash(), w.found.hash(), w.shrine.hash(), w.warp_cool.hash(), w.seals_left.to_u64(), w.tomb_open.hash(), w.winner.hash(), w.towers.hash(), w.warpath.hash(), w.calls.hash()]
+    for x in rest { h = (h ^ x) * 0x100000001b3 }
+    h
 }

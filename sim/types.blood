@@ -1,13 +1,13 @@
 /// Plain data shared by every system in the simulation.
 namespace sim
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum Team { Jade, Cinder, Wild }
 
 pub fn Team.ix(t: Team) -> u64 { match t { .Jade => 0, .Cinder => 1, .Wild => 2 } }
 pub fn Team.foe(t: Team) -> Team { match t { .Jade => .Cinder, .Cinder => .Jade, .Wild => .Wild } }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum Kind {
     Hero
     // Marching troops.
@@ -24,24 +24,24 @@ pub fn Kind.beast(k: Kind) -> bool { k is .Wolf | .Bandit | .Clay | .Sleeper | .
 pub fn Kind.boss(k: Kind) -> bool { k is .Sleeper | .Serpent }
 
 /// What a body is made of. Decides how well each school of damage bites.
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum Hide { Flesh, Plate, Beast, Stone, Hero }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum School { Steel, Spirit, Siege, True }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum Act { Idle, Run, Light, Heavy, Skill, Dash, Guard, Stagger, Launched, Down, Dead }
 
 /// Names a unit slot for as long as the same unit lives in it.
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub struct Ref { ix: u32, gen: u32 }
 
 pub const NOBODY: Ref = Ref { ix: 0xffffffff, gen: 0 }
 
 pub const NO_HERO: u8 = 255
 
-@derive(Copy)
+@derive(Copy, Hash)
 pub struct Unit {
     gen: u32 = 0
     alive: bool = false
@@ -106,13 +106,13 @@ pub struct Unit {
 }
 
 /// Where a blow comes from. Item effects hang on attacks and skills, never on each other.
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum Via { Attack, Skill, Item }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum ShotKind { Arrow, Bolt, Lance, Ember, Crest, Ghost }
 
-@derive(Copy)
+@derive(Copy, Hash)
 pub struct Shot {
     pos: V2
     dir: V2
@@ -142,7 +142,7 @@ pub struct Shot {
 }
 
 /// Ground that keeps hurting (or healing) whoever stands in it.
-@derive(Copy)
+@derive(Copy, Hash)
 pub struct Zone {
     pos: V2
     radius: f32
@@ -194,7 +194,7 @@ pub struct Event {
 }
 
 /// One hero's orders for one step. Players and bots both speak through this.
-@derive(Copy)
+@derive(Copy, Hash)
 pub struct Orders {
     walk: V2 = V2 { x: 0.0, y: 0.0 }
     aim: f32 = 0.0

@@ -1,0 +1,41 @@
+/// The digest sees whatever two copies of a match could differ in.
+namespace sim
+
+/// A match some way in, with soldiers, shots and wounds.
+priv fn under_way(seed: u64) -> World {
+    let w = World.new(seed, [0, 4, 2, 3, 5, 1], HEROES)
+    for _ in 0..2400u64 { w.step() }
+    move w
+}
+
+test "one change anywhere in a match changes its digest" {
+    let w = under_way(5)
+    let d = w.digest()
+    assert w.clone().digest() == d
+    let changes: [fn(mut World) -> (); 22] = [
+        { w => w.heroes[2].gold += 1.0 }, { w => w.heroes[0].xp += 0.5 }, { w => w.heroes[5].level += 1 }, { w => w.heroes[1].items[3] = 7 }
+        { w => w.heroes[3].cool[2] += 0.1 }, { w => w.heroes[4].portal_cool += 1.0 }, { w => w.heroes[2].path_t += 0.5 }, { w => w.heroes[1].orders.guard = !w.heroes[1].orders.guard }
+        { w => w.units[0].slow_t += 0.1 }, { w => w.units[0].shield += 1.0 }, { w => w.units[0].pos.x += 0.0001 }, { w => w.camps[0].wait += 1.0 }
+        { w => w.next_wave += 1.0 }, { w => w.found[1] = w.found[1] ^ 4 }, { w => w.shrine[0] += 1.0 }, { w => w.warp_cool += 1.0 }
+        { w => w.seals_left += 1 }, { w => w.tomb_open = !w.tomb_open }, { w => w.winner = .Some(.Cinder) }, { w => w.towers[0] = w.towers[0] ^ 1 }
+        { w => w.warpath[1] += 1.0 }, { w => w.calls[0].t += 1.0 }
+    ]
+    let seen = Set.new<u64>()
+    for change in changes {
+        let other = w.clone()
+        change(mut other)
+        assert other.digest() != d
+        assert seen.insert(other.digest())
+    }
+}
+
+test "a match that becomes another goes on as that one does" (seed: u64) {
+    let a = under_way(seed)
+    let b = World.new(seed, [0, 4, 2, 3, 5, 1], HEROES)
+    b.become(a)
+    for _ in 0..300u64 {
+        assert a.digest() == b.digest()
+        a.step()
+        b.step()
+    }
+}
