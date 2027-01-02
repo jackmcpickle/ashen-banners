@@ -158,6 +158,7 @@ Everything is made by the project's own code. After changing a sculpture, make i
 |---|---|
 | `assets/ford`, `pass`, `temple`, `tiles` | `blood run --release tools.sculpt.ford.main`, or `pass`, `temple` or `tiles` in place of `ford` |
 | a champion, such as `wei.abm` | `blood run --release tools.sculpt.wei.main -- bake assets/wei.abm 1024`; the others are `luo`, `bao`, `shen`, `han` and `gu` |
+| `assets/portraits` | Run `sh web/bake.sh ID` for each ID from 0 to 5, then `blood run --release tools.selection.main`. This keeps the close-up meshes and the 1024-pixel textures and smaller mipmaps. |
 | `spear`, `archer`, `captain` | `blood run --release tools.sculpt.troop.main -- bake spear assets/spear.abm` |
 | `wolf`, `bandit`, `clay`, `serpent` | `blood run --release tools.sculpt.beast.main -- bake wolf assets/wolf.abm` |
 | `sleeper.abm` | `blood run --release tools.sculpt.sleeper.main -- bake assets/sleeper.abm` |

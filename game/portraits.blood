@@ -1,0 +1,30 @@
+/// The menu uses the same skeleton as a match, with a separate mesh and texture set.
+namespace game
+
+pub fn Game.wanted_portrait(g: Game) -> Option<u64> {
+    if (g.screen is .Title | .Select) && !g.stage.portraits[g.id] { return .Some(g.id) }
+    .None
+}
+
+pub fn install_portrait(mut stage: scene.Stage, id: u64, data: [u8]) needs { Host } fails { std.Malformed } {
+    if id >= sim.HEROES { fail std.Malformed { at: 0 } }
+    if stage.portraits[id] { return }
+    let a = scene.Asset.parse(data)?
+    if a.levels.len() != 1 || a.maps.len() != 2 || a.maps[0].kind != 0 || a.maps[1].kind != 1 { fail std.Malformed { at: 0 } }
+    let slot = (scene.PORTRAIT_MODEL + id).to_u32()
+    for m in a.maps {
+        if Host.paint(slot, m.kind, m.w, m.h, m.levels, m.blocks) != 0 { fail std.Malformed { at: 0 } }
+    }
+    give_model(mut stage.plan, slot.to_u64(), 0, 0.0, a.levels[0].verts, a.levels[0].idx)
+    Host.dress(slot, slot, 1.0)
+    stage.portraits[id] = true
+}
+
+fn load_portrait(mut stage: scene.Stage, id: u64) needs { Host, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    install_portrait(mut stage, id, std.sys.Fs.read("assets/portraits/$id.abm")?)?
+}
+
+/// A browser fetch may complete after a different champion was selected.
+pub fn Game.receive_portrait(mut g: Game, id: u64, data: [u8]) needs { Host } fails { std.Malformed } {
+    install_portrait(mut g.stage, id, data)?
+}

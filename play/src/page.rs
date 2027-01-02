@@ -226,6 +226,23 @@ async fn fetch(Asked(url, first): Asked) -> Result<Uint8Array, JsValue> {
     got
 }
 
+async fn portrait(page: &Page, handle: JsValue, id: u32) -> Result<(), JsValue> {
+    let data = fetch(ask(&format!("assets/portraits/{id}.abm"))).await?;
+    let size = data.length();
+    let at = page.call("blood_alloc", &[size.into(), 16.into()])?;
+    let place = at.as_f64().unwrap() as i64 as u32;
+    if place == 0 {
+        return Err("No memory for a champion portrait".into());
+    }
+    page.bytes(place, size).set(&data, 0);
+    let result = page.call("play_portrait", &[handle, id.into(), at.clone(), size.into()]);
+    page.call("blood_free", &[at, size.into()])?;
+    if result?.is_falsy() {
+        return Err(format!("Could not load portrait {id}").into());
+    }
+    Ok(())
+}
+
 /// Fetches the game's files, packed the way `play.open` reads them.
 async fn files() -> Result<Vec<u8>, JsValue> {
     let list: Vec<(usize, &str)> = FILES.lines().map(|l| l.split_once(' ').unwrap()).map(|(n, f)| (n.parse().unwrap(), f)).collect();
@@ -480,6 +497,7 @@ pub async fn run() -> Result<(), JsValue> {
     let line = online::Line::new(page.clone(), handle.clone());
     let mut last = 0.;
     let mut shown = 0u64;
+    let mut requested = [false; 6];
     let next = Rc::new(RefCell::new(None::<Closure<dyn FnMut(f64)>>));
     let again = next.clone();
     let next_frame = |f: &Frame| {
@@ -509,6 +527,21 @@ pub async fn run() -> Result<(), JsValue> {
             console::error_1(&e);
         }
         let sounded = sound.as_mut().map_or(Ok(()), |s| s.keep_up(&page, &handle, dt));
+        // Only fetch the chosen champion. Keep drawing the match mesh until the upload completes.
+        if shown >= 3
+            && let Ok(code) = &drawn
+            && let Some(id) = (code.as_f64().unwrap_or_default() as usize).checked_sub(2)
+            && let Some(sent) = requested.get_mut(id)
+            && !*sent
+        {
+            *sent = true;
+            let (p, h) = (page.clone(), handle.clone());
+            wasm_bindgen_futures::spawn_local(async move {
+                if let Err(e) = portrait(&p, h, id as u32).await {
+                    console::warn_1(&e);
+                }
+            });
+        }
         let ended = match (drawn.and_then(|d| sounded.map(|_| d)), page.trouble.borrow_mut().take()) {
             (_, Some(why)) => Some(why),
             (Err(e), _) => Some(text(&e)),

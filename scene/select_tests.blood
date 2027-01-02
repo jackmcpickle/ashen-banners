@@ -240,7 +240,7 @@ test "another champion or side ends what was on show, and the match hears nothin
     let _ = d.want(3, .Jade, 3)
     for _ in 0..40u64 { play_on(mut d, s.ground, 0.05) }
     assert d.w.zones.len() == 1 && others(d) == 5
-    s.showcase(w, d)
+    s.showcase(w, mut d)
     s.frame.seal()
     assert drawable(s.frame) && s.frame.fx.len() > 10
     let _ = d.want(3, .Cinder, 0)
@@ -299,4 +299,29 @@ test "a line-up can be written down" {
     assert Seats.read("bot you bot agent bot agent") is .Some(t) && t.at == [.Bot, .Human, .Bot, .Agent, .Bot, .Agent]
     for bad in ["", "bot", "you bot bot bot bot bot", "bot you bot bot you bot", "bot you bot bot bot bot bot", "bot me bot bot bot bot"] { assert Seats.read(bad) is .None }
     for at in 0..sim.HEROES { assert seat_at(at, .Jade) == at && seat_at(seat_at(at, .Cinder), .Cinder) == at }
+}
+
+test "every spell preview uses the detailed champion once its model arrives" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    let s = stage_for(w)
+    let d = Demo.new()
+    for id in 0..sim.HEROES {
+        d.reset(id, .Jade)
+        d.settle(s.ground)
+        s.frame.clear()
+        s.showcase(w, mut d)
+        assert s.frame.waiting[id].len() == 1
+        s.portraits[id] = true
+        for n in 1..sim.SKILLS.to_u8() + 1 {
+            let _ = d.want(id, .Jade, n)
+            d.run_to(s.ground, sim.skill_move(id, n).at)
+            s.frame.clear()
+            s.showcase(w, mut d)
+            assert s.frame.waiting[id].is_empty()
+            assert s.frame.waiting[PORTRAIT_MODEL + id].len() == 1
+            assert s.frame.lights.len() > 3
+            s.frame.seal()
+            assert drawable(s.frame)
+        }
+    }
 }

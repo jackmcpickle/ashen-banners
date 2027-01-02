@@ -58,7 +58,9 @@ priv fn way_life(id: u64) -> f32 { if id == 1 { 0.34 } else { 0.85 } }
 priv fn stays(id: u64, skill: u8) -> bool { id == 2 || (id == 5 && skill == 2) }
 
 /// Tells the spells of `seat` where his staff is in this picture.
-pub fn Magic.hold(mut s: Magic, seat: u8, mouth: V3, butt: V3) {
+pub fn Magic.staff(mut s: Magic, seat: u8, bones: [Mat; 60]) {
+    let mouth = shen_mouth(bones)
+    let butt = bones[B_WEAPON].point(SHEN.place(B_WEAPON).point(v3(-0.95, 0.0, 0.0)))
     for q in mut s.spells {
         if q.seat != seat { continue }
         q.mouth = mouth
@@ -245,7 +247,8 @@ pub fn Magic.draw(s: Magic, mut f: Frame, g: Ground, c: Camera, v: Veil) {
         let start: f32 = if trail > 0.0 { 0.0 } else { 0.57 }
         ribbon(mut f, DARK_ARROW, tip.sub(way.mul(3.6 * (1.0 - start))), tip, up, up, (start, 1.0), (1.0, std.f32.smoothstep(SHAFT_LIFE, SHAFT_LIFE - 0.25, k.t) * seen))
         let last = f.fx.len() - 1
-        f.fx[last].color = [trail, std.f32.fract(k.to.x * 0.73 + k.to.z * 0.41), 0.0, 1.0]
+        let seed = k.to.x * 0.73 + k.to.z * 0.41
+        f.fx[last].color = [trail, seed - std.f32.floor(seed), 0.0, 1.0]
     }
     s.draw_ways(mut f, g, c, v)
 }
