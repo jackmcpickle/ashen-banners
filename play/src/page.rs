@@ -312,6 +312,21 @@ fn listen(page: &Rc<Page>) {
     on(&window(), "keyup", move |e: KeyboardEvent| {
         p.act(Act::KeyUp, &e.code(), "", 0., 0.);
     });
+    // Safari only pastes outside of a text field for a page that says it takes it.
+    on(&document(), "beforepaste", |e: Event| e.prevent_default());
+    let p = page.clone();
+    on(&document(), "paste", move |e: ClipboardEvent| {
+        let Some(text) = e.clipboard_data().and_then(|d| d.get_data("text/plain").ok()) else { return };
+        let mut taken = false;
+        let _ = p.lend(text.as_bytes(), |at, n| {
+            let done = p.call("play_paste", &[p.handle.borrow().clone(), at, n])?;
+            taken = done.is_truthy();
+            Ok(done)
+        });
+        if taken {
+            e.prevent_default();
+        }
+    });
     let tell = |what| {
         let p = page.clone();
         move || p.act(what, "", "", 0., 0.)

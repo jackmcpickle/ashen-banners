@@ -463,20 +463,35 @@ fn Online.pass(mut o: Online, dt: f32) {
     }
 }
 
+/// Writes a letter into the field that has the keys, or takes one back.
+priv fn Online.letter(mut o: Online, c: u8) {
+    let n = o.view.field
+    if n >= scene.lobby_fields(o.view.place).len() { return }
+    let text = o.view.fields[n].clone()
+    if c == 8 { if text.len() > 0 { text = text[0..text.len() - 1].clone() } } else if text.len() < 100 && c >= 32 && c < 127 { text.push(std.text.from_utf8_slice([c]) ?? "") }
+    o.view.fields[n] = text
+    // A name that has changed is another one, until it's known whether it's free.
+    o.since = 0.0
+    o.view.free = false
+}
+
+/// Puts what was copied elsewhere into the field that has the keys. Returns false where there is none, as it mustn't do there
+/// what the same letters do when they are typed.
+pub fn Game.paste(mut g: Game, text: str) -> bool {
+    if !(g.screen is .Online) || g.online.view.field >= scene.lobby_fields(g.online.view.place).len() { return false }
+    // A code comes whole, so it takes the place of one that was wrong.
+    if g.online.view.place is .Code { g.online.view.fields[g.online.view.field] = "" }
+    let lines = text.trim().lines()
+    let line = if lines.len() > 0 { lines[0].trim().clone() } else { "" }
+    for k in 0..line.len() { if line.byte(k) >= 32 { g.online.letter(line.byte(k)) } }
+    true
+}
+
 /// The screens before a match.
 fn Game.lobby(mut g: Game, mut i: Input, sw: f32, sh: f32, k: f32, dt: f32) {
     g.online.cut = false
     g.online.pass(dt)
-    for c in i.letters() {
-        let n = g.online.view.field
-        if n >= scene.lobby_fields(g.online.view.place).len() { continue }
-        let text = g.online.view.fields[n].clone()
-        if c == 8 { if text.len() > 0 { text = text[0..text.len() - 1].clone() } } else if text.len() < 100 && c >= 32 && c < 127 { text.push(std.text.from_utf8_slice([c]) ?? "") }
-        g.online.view.fields[n] = text
-        // A name that has changed is another one, until it's known whether it's free.
-        g.online.since = 0.0
-        g.online.view.free = false
-    }
+    for c in i.letters() { g.online.letter(c) }
     let over = scene.lobby_deed(g.online.view, i.mouse_x, i.mouse_y, sw, sh, k)
     let many = scene.lobby_fields(g.online.view.place).len()
     if i.hit(KEY_TAB) && many > 1 { g.online.view.field = (g.online.view.field + 1) % many }

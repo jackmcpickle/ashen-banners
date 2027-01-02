@@ -17,6 +17,14 @@ const WHEEL: u32 = 9
 /// Escape gives the pointer back before the page hears of the key, so the loss itself is the key.
 const POINTER_LOST: u32 = 10
 
+/// Writes `text` from the clipboard into the field that has the keys. Returns whether there is one.
+@export("play_paste")
+pub fn paste(page: u64, text: [u8]) -> bool {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return false }
+    defer { std.hot.box_put<Page>(page, move p) }
+    p.game.paste(std.text.from_utf8_slice(text) ?? "")
+}
+
 /// Something that the player did. `code` is where a key lies and `writes` what it writes. Returns whether the browser must
 /// leave it alone.
 @export("play_act")
