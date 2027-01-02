@@ -450,7 +450,8 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     // Leaves and flags glow when the sun is behind them.
     float behind = pow(max(0.0f - dot(v, sun), 0.0f), 3.0f);
     c = c + albedo * V3(1.15f, 1.05f, 0.55f) * G.sun_color.xyz * (k.through * clamp(0.15f - ndl, 0.0f, 1.0f) * mix(0.35f, 1.0f, behind) * shadow);
-    float nv = max(dot(n, v), 0.0f);
+    // Rounding can take it past 1, and a power of less than nothing is a black hole that the glow spreads.
+    float nv = clamp(dot(n, v), 0.0f, 1.0f);
     float spec = pow(max(dot(n, normalize(sun + v)), 0.0f), k.gloss) * lit;
     c = c + mix(V3(1.0f, 1.0f, 1.0f), albedo * 1.8f, k.mirror) * G.sun_color.xyz * (spec * k.shine);
     if (person && kind == 14) {
@@ -481,7 +482,7 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     }
     c = c + mix(G.sky.xyz, albedo * 2.0f * brightness(G.sky.xyz + light * 0.4f), kind == 3 ? 0.6f : 0.0f) * (pow(1.0f - nv, 3.0f) * k.sheen * 0.7f * finish.x);
     if (wet > 0.01f) {
-        float fres = 0.06f + 0.60f * pow(1.0f - max(dot(mirror_n, v), 0.0f), 4.0f);
+        float fres = 0.06f + 0.60f * pow(1.0f - clamp(dot(mirror_n, v), 0.0f, 1.0f), 4.0f);
         float3 seen = mix(haze_color(look, AIR), G.sky.xyz * V3(0.8f, 0.95f, 1.15f), smoothstep(0.0f, 0.5f, look.y));
         seen = seen + G.sun_color.xyz * (pow(max(dot(look, sun), 0.0f), 90.0f) * 5.0f * shadow) + glow.shine;
         c = mix(c, seen, wet * fres * finish.x) + glow.shine * (0.05f * wet);
@@ -527,7 +528,7 @@ FN float3 shade_water(float3 p, float3 under, float3 bed, float depth, float sha
     float hz = vnoise(a + V2(0.0f, e), AIR) + 0.45f * vnoise(b + V2(0.0f, e), AIR);
     float3 n = normalize(V3((h0 - hx) * 0.9f, 1.0f, (h0 - hz) * 0.9f));
     float3 v = normalize(G.eye.xyz - p);
-    float fres = 0.03f + 0.62f * pow(1.0f - max(dot(n, v), 0.0f), 4.0f);
+    float fres = 0.03f + 0.62f * pow(1.0f - clamp(dot(n, v), 0.0f, 1.0f), 4.0f);
     // Red goes first, then the rest: pale turquoise in the shallows, teal past knee height.
     float below = clamp(p.y - bed.y, 0.0f, 3.0f);
     float path = below * mix(1.0f, 1.0f / max(v.y, 0.25f), 0.5f);
