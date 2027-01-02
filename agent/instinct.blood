@@ -68,12 +68,13 @@ pub fn Instinct.new(h: Welcome, s: Sight) -> Instinct {
     Instinct { w: move w, lay: Lay.new(), seat: h.seat, was: Vec.filled<sim.V2>(sim.HEROES, sim.v2(0.0, 0.0)) }
 }
 
+priv fn nearer(a: sim.Unit, b: sim.Unit, at: sim.V2) -> sim.Unit { if a.pos.dist(at) <= b.pos.dist(at) { a } else { b } }
+
 /// Puts someone who was seen into the picture.
 priv fn Instinct.place(mut n: Instinct, h: Welcome, s: Sight, b: Body) {
     let team = team_of(b.side)
     let at = spot(b.x, b.y)
     let minute = s.time / 60.0
-    let here = sim.Unit { team, pos: at }
     let u: sim.Unit = match b.kind {
         "spear" | "archer" | "captain" => {
             let kind: sim.Kind = match b.kind { "spear" => .Spear, "archer" => .Archer, _ => .Captain }
@@ -91,11 +92,12 @@ priv fn Instinct.place(mut n: Instinct, h: Welcome, s: Sight, b: Body) {
             let slot = 0u64
             for k in 0..8u64 { if sim.tower_pos(team, k).dist(at) < 1.0 { slot = k } }
             n.w.towers[team.ix()] = n.w.towers[team.ix()] | (1u32 << slot.to_u32())
-            sim.Unit { kind: .Tower, hide: .Stone, lane: if slot < 6 { (slot % 3).to_u8() } else { 9 }, slot: slot.to_u8(), radius: 1.7, max_hp: 10000.0, speed: 0.0, reach: 13.0, ..here }
+            sim.tower(team, slot)
         }
-        "citadel" => sim.Unit { kind: .Citadel, hide: .Stone, lane: 9, radius: 3.6, max_hp: 13000.0, speed: 0.0, reach: 12.0, ..here }
-        "wall" => sim.Unit { kind: .Wall, hide: .Stone, radius: 1.9, max_hp: 420.0, speed: 0.0, ..here }
-        "seal" => sim.Unit { kind: .Seal, hide: .Stone, radius: 0.8, max_hp: 500.0, speed: 0.0, ..here }
+        "citadel" => sim.citadel(team)
+        // Which of the two it is, is the nearer one.
+        "wall" => nearer(sim.wall(0), sim.wall(1), at)
+        "seal" => nearer(sim.seal(0), sim.seal(1), at)
         _ => { return }
     }
     let facing = b.facing * sim.PI / 180.0

@@ -242,3 +242,8 @@ test "nobody loses a champion they chose, and the next on the list does instead"
     v.step()
     assert told(mut late, 0, "champion Shen Yu", mut v) is .None && v.heroes[1].id == 4
 }
+
+test "whatever a champion is seen doing is understood as that" {
+    for act in [sim.Act.Idle, .Run, .Light, .Heavy, .Skill, .Dash, .Guard, .Stagger, .Launched, .Down, .Dead] { assert act_of(act_name(act)) == act }
+    for id in 0..sim.HEROES { assert id_of(sim.hero_name(id)).to_u64() == id }
+}

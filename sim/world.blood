@@ -199,6 +199,23 @@ pub fn seasoned(level: f32) -> (f32, f32) {
     (1.0 + up * 0.080 + up * up * 0.0045, 1.0 + up * 0.080)
 }
 
+/// A tower by its number: 0 to 2 the outer ones by lane, 3 to 5 the inner ones, and two before the citadel.
+pub fn tower(team: Team, slot: u64) -> Unit {
+    let hp: f32 = if slot < 3 { 15500.0 } else if slot < 6 { 10000.0 } else { 8000.0 }
+    Unit {
+        kind: .Tower, team, hide: .Stone, lane: if slot < 6 { (slot % 3).to_u8() } else { 9 }, slot: slot.to_u8(), pos: tower_pos(team, slot), radius: 1.7
+        hp, max_hp: hp, armor: 30.0, ward: 30.0, power: if slot >= 3 { 105.0 } else { 85.0 }, speed: 0.0, reach: 13.0
+    }
+}
+
+pub fn citadel(team: Team) -> Unit {
+    Unit { kind: .Citadel, team, hide: .Stone, lane: 9, pos: if team is .Jade { CITADEL } else { mirror(CITADEL) }, radius: 3.6, hp: 13000.0, max_hp: 13000.0, armor: 35.0, ward: 35.0, power: 90.0, speed: 0.0, reach: 12.0 }
+}
+
+/// The cracked wall in front of moonwell `n`, and one of the two seal stones.
+pub fn wall(n: u64) -> Unit { Unit { kind: .Wall, hide: .Stone, slot: n.to_u8(), pos: if n == 0 { CRACK } else { mirror(CRACK) }, radius: 1.9, hp: 420.0, max_hp: 420.0, speed: 0.0 } }
+pub fn seal(n: u64) -> Unit { Unit { kind: .Seal, hide: .Stone, slot: n.to_u8(), pos: if n == 0 { SEAL } else { mirror(SEAL) }, radius: 0.8, hp: 500.0, max_hp: 500.0, speed: 0.0 } }
+
 /// A soldier at the level its army marches at.
 pub fn troop(kind: Kind, team: Team, lane: u8, pos: V2, level: f32, warpath: bool) -> Unit {
     let (tough, strong) = seasoned(level)
@@ -284,20 +301,10 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
 
     for t in 0..2u64 {
         let team: Team = if t == 0 { .Jade } else { .Cinder }
-        for slot in 0..8u64 {
-            let inner = slot >= 3
-            let hp: f32 = if slot < 3 { 15500.0 } else if slot < 6 { 10000.0 } else { 8000.0 }
-            let lane = if slot < 6 { (slot % 3).to_u8() } else { 9 }
-            let _ = w.spawn(Unit {
-                kind: .Tower, team, hide: .Stone, lane, slot: slot.to_u8(), pos: tower_pos(team, slot), radius: 1.7,
-                hp, max_hp: hp, armor: 30.0, ward: 30.0, power: if inner { 105.0 } else { 85.0 }, speed: 0.0, reach: 13.0,
-            })
-        }
-        let pos = if t == 0 { CITADEL } else { mirror(CITADEL) }
-        let _ = w.spawn(Unit { kind: .Citadel, team, hide: .Stone, lane: 9, pos, radius: 3.6, hp: 13000.0, max_hp: 13000.0, armor: 35.0, ward: 35.0, power: 90.0, speed: 0.0, reach: 12.0 })
-        // The cracked wall in front of the moonwell, and one of the two seal stones.
-        let _ = w.spawn(Unit { kind: .Wall, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { CRACK } else { mirror(CRACK) }, radius: 1.9, hp: 420.0, max_hp: 420.0, speed: 0.0 })
-        let _ = w.spawn(Unit { kind: .Seal, hide: .Stone, slot: t.to_u8(), pos: if t == 0 { SEAL } else { mirror(SEAL) }, radius: 0.8, hp: 500.0, max_hp: 500.0, speed: 0.0 })
+        for slot in 0..8u64 { let _ = w.spawn(tower(team, slot)) }
+        let _ = w.spawn(citadel(team))
+        let _ = w.spawn(wall(t))
+        let _ = w.spawn(seal(t))
     }
 
     let cs = clearings()

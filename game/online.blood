@@ -513,7 +513,7 @@ fn Game.play_on(mut g: Game, pad: sim.Pad, dt: f32) {
     while g.debt >= sim.DT {
         g.debt -= sim.DT
         if o.steer(g.online.pad) is .Some(out) { g.online.posts.push(.Hold(out)) }
-        g.online.pad = net.unpressed(g.online.pad)
+        g.online.pad = g.online.pad.held()
         if !o.moved || g.online.late { continue }
         g.stage.after_step(o.shown, g.seat.to_u8())
         g.director.listen(o.shown, g.seat, ears(g.stage.cam))
