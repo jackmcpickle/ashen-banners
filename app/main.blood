@@ -2,7 +2,7 @@
 ///
 /// Environment, for captures and tests:
 ///   ASHEN_SHOT=file   draw one frame to a file, then exit
-///   ASHEN_SCREEN      title, select, play (default), shop, talents, board, pause, end, or crowd (a bare road),
+///   ASHEN_SCREEN      title, table, select, play (default), shop, talents, board, pause, end, or crowd (a bare road),
 ///                     or skills (every skill's icon)
 ///   ASHEN_CROWD=n     adds n stand-ins for champions and soldiers, to weigh what a crowd costs to draw
 ///   ASHEN_AT=seconds  match time to capture; a bot plays your seat until then, or how long the title has shown
@@ -28,11 +28,11 @@
 ///   ASHEN_PACK=0,1,6  what you carry in a capture, by item number; 14+3 is one tempered three times
 ///   ASHEN_DIARY=file  where the diary of your last five matches goes, instead of ashen-banners-matches.txt in the
 ///                     temporary folder
-///   ASHEN_AGENT=cmd   a program that can play a champion, chosen with 1 to 6 on the title screen: see agent/README.md.
-///                     ASHEN_JADE and ASHEN_CINDER name one for a side
+///   ASHEN_AGENT=cmd   a program that can play a champion, chosen at the table before a match: see agent/README.md.
+///                     ASHEN_JADE and ASHEN_CINDER name one for a side. Without any the app calls `headless local`
 ///   ASHEN_SEATS="agent you bot bot agent bot"  who plays when the title opens: your side's three, by road from the
-///                     top, then the other side's. Only the second can be "you"
-///   ASHEN_NAME=name   what you are called this time. The one you choose on the title screen is kept in
+///                     top, then the other side's. One of the first three can be "you"
+///   ASHEN_NAME=name   what you are called this time. The one you choose at the table is kept in
 ///                     ~/Library/Application Support/Ashen Banners/name.txt, and captures don't use it
 ///   ASHEN_MUTE=1      start with the sound off
 ///   ASHEN_GAINS=0     start with what kills earn you hidden
@@ -68,7 +68,7 @@ priv fn carry(mut g: Game, crew: agent.Crew) needs { std.sys.Stdio } {
     }
 }
 
-priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Threads, std.sys.Process } fails { std.sys.IoError, std.Malformed, NoWindow, NoSeats } {
+priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Threads, std.sys.Process, std.sys.Net } fails { std.sys.IoError, std.Malformed, NoWindow, NoSeats } {
     let shot = std.sys.Env.var("ASHEN_SHOT")
     let shooting = shot is .Some(_)
     let code = Host.open(1280, 720, if shooting { 1 } else { 0 })
@@ -89,23 +89,26 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
     defer g.save()
     let plays = programs(std.sys.Env.var("ASHEN_AGENT") ?? "", std.sys.Env.var("ASHEN_JADE") ?? "", std.sys.Env.var("ASHEN_CINDER") ?? "")
     g.agents = plays[0].len() > 0
-    if g.agents { g.who.at[scene.RIVAL] = .Agent }
+    if g.agents { g.who.at[(g.who.mine + sim.LANES) % sim.HEROES] = .Agent }
     if std.sys.Env.var("ASHEN_SEATS") is .Some(words) {
-        let .Some(who) = scene.Seats.read(words) else { fail NoSeats { why: "takes six words, each bot or agent, and the second may be you" } }
-        if !g.agents && who.at.any(|p| p is .Agent) { fail NoSeats { why: "asks for an agent: name its program with ASHEN_AGENT" } }
+        let .Some(who) = scene.Seats.read(words, id, side) else { fail NoSeats { why: "takes six words, each bot or agent, and one of the first three may be you" } }
         g.who = who
     }
     let crew = agent.Crew.new()
     defer agent.Crew.close(move crew)
     let served: u64 = 0
+    g.helper.able = true
+    let near = Near.new()
+    defer Near.close(move near)
     let input = Input {}
     let smoke = env_num("ASHEN_SMOKE", 0.0).to_f32()
     let frames: u64 = 0
     while input.quit == 0 {
         Host.poll(mut input)
         if smoke > 0.0 {
-            if g.screen is .Title | .Select && g.stage.time > 1.0 { input.pressed |= KEY_RETURN }
-            if g.screen is .Play && g.who.at[scene.MINE] is .Human { g.w.heroes[g.seat].bot = true }
+            // At the table it leaves an agent the time to be there.
+            if (g.screen is .Title && g.stage.time > 1.0) || (g.screen is .Setup && g.stage.time > 2.0) { input.pressed |= KEY_RETURN }
+            if g.screen is .Play && !g.who.watching() { g.w.heroes[g.seat].bot = true }
             if g.stage.time > smoke {
                 std.sys.Stdio.write_out("$frames frames shown in ${g.stage.time.to_u64()} s, match at ${g.w.time.to_u64()} s\n")?
                 if frames == 0 { fail NoWindow { code: 9 } }
@@ -119,7 +122,8 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
             served = g.matches
             for c in g.chairs { crew.join(c.seat, plays[c.seat / 3]) }
         }
-        carry(mut g, crew)
+        if g.agents { carry(mut g, crew) }
+        near.carry(mut g)
         wire.send(mut g.director.out)
         if drawn == 0 { frames += 1 }
         // A GPU that refuses frames won't come round, and a black window helps nobody.
@@ -251,6 +255,12 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         title_art()?
         stage.frame.draw_paintings(if side is .Cinder { 1.0 } else { 0.0 }, sw, sh)
         lobby_sample(mut stage, sw, sh)
+    } else if what == "table" {
+        title_art()?
+        stage.frame.draw_paintings(if side is .Cinder { 1.0 } else { 0.0 }, sw, sh)
+        let who = scene.Seats.read(std.sys.Env.var("ASHEN_SEATS") ?? "", id, side) ?? scene.Seats.new(id, side)
+        who.choose((seat + 1) % sim.HEROES, (id + 2) % sim.HEROES)
+        scene.draw_setup(mut stage.frame, stage.fonts, who, scene.NameBox { text: w.cast.names[seat].clone() }, if std.sys.Env.var("ASHEN_AGENT") is .Some(_) { .Programs } else { .Waiting }, 0, .None, sw, sh, 1.0)
     } else if what == "select" {
         stage.time = env_num("ASHEN_AT", 3.0).to_f32()
         let demo = scene.Demo.new()
@@ -262,7 +272,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         if cast > 0 { demo.run_to(stage.ground, since) }
         load_portrait(mut stage, id)?
         stage.showcase(w, mut demo)
-        scene.draw_select(mut stage.frame, stage.fonts, id, side, scene.Seats.read(std.sys.Env.var("ASHEN_SEATS") ?? "") ?? scene.Seats {}, scene.NameBox { text: w.cast.names[seat].clone() }, scene.SelectView { asked: cast }, demo.open, sw, sh, 1.0)
+        scene.draw_select(mut stage.frame, stage.fonts, id, side, scene.setup_whose(scene.Seats.new(id, side), seat), scene.SelectView { asked: cast }, demo.open, sw, sh, 1.0)
     } else {
         while (w.time < at || what == "end") && w.winner is .None {
             let i = w.heroes[seat].unit.ix.to_u64()
@@ -351,7 +361,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
     if r != 1 { fail NoWindow { code: 6 } }
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Threads, std.sys.Clock, std.sys.Process } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Threads, std.sys.Clock, std.sys.Process, std.sys.Net } {
     provide { Host, Speaker } {
         // Captures are silent and never touch a sound device.
         let wire = Wire.open(std.sys.Env.var("ASHEN_SHOT") is .Some(_))

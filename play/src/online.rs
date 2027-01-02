@@ -16,6 +16,12 @@ const JOINED: u32 = 1;
 const TOLD: u32 = 2;
 const STEPS: u32 = 3;
 const HUNG: u32 = 4;
+const NEAR: u32 = 5;
+const NEAR_SAID: u32 = 6;
+const NEAR_GONE: u32 = 7;
+
+/// Where `headless local` waits, on the player's own computer.
+const LOCAL: &str = "ws://127.0.0.1:8177";
 
 /// Only a page on the same computer can be told to use another server, as `server/run.sh` starts one. A link must never
 /// be able to send a session elsewhere.
@@ -51,11 +57,13 @@ pub struct Line {
     server: Rc<str>,
     /// The connection to a room, and a number that tells it from those before it.
     room: Rc<RefCell<(u32, Option<WebSocket>)>>,
+    /// And the one to a program on this computer.
+    near: Rc<RefCell<Option<WebSocket>>>,
 }
 
 impl Line {
     pub fn new(page: Rc<Page>, game: JsValue) -> Self {
-        Self { page, game, server: server().into(), room: Default::default() }
+        Self { page, game, server: server().into(), room: Default::default(), near: Default::default() }
     }
 
     /// `call` is the number of the call that is answered, and `status` how.
@@ -81,6 +89,17 @@ impl Line {
                 5 => {
                     // A browser allows this for a moment after a click. What it says is on the screen as well.
                     let _ = window().navigator().clipboard().write_text(&String::from_utf8_lossy(what));
+                }
+                6 => self.call_near(),
+                7 => {
+                    if let Some(ws) = self.near.borrow().as_ref().filter(|w| w.ready_state() == WebSocket::OPEN) {
+                        ws.send_with_str(&String::from_utf8_lossy(what))?;
+                    }
+                }
+                8 => {
+                    if let Some(ws) = self.near.take() {
+                        let _ = ws.close();
+                    }
                 }
                 _ => {
                     let room = self.room.borrow();
@@ -119,6 +138,20 @@ impl Line {
         let r: Response = JsFuture::from(window().fetch_with_request(&request)).await?.dyn_into()?;
         let said = JsFuture::from(r.text()?).await?.as_string().unwrap_or_default();
         Ok((r.status().into(), said))
+    }
+
+    /// Calls the program on this computer. The browser may ask the player first, and some never allow it.
+    fn call_near(&self) {
+        let Ok(ws) = WebSocket::new(LOCAL) else { return self.heard(NEAR_GONE, 0, 0, &[]) };
+        let line = self.clone();
+        on(&ws, "open", move |_: Event| line.heard(NEAR, 0, 0, &[]));
+        let line = self.clone();
+        on(&ws, "message", move |e: MessageEvent| {
+            line.heard(NEAR_SAID, 0, 0, e.data().as_string().unwrap_or_default().as_bytes());
+        });
+        let line = self.clone();
+        on(&ws, "close", move |_: CloseEvent| line.heard(NEAR_GONE, 0, 0, &[]));
+        *self.near.borrow_mut() = Some(ws);
     }
 
     fn hang(&self) {

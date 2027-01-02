@@ -1,0 +1,253 @@
+/// Lends a program to a game on the same computer, in a browser or the app, so that it can play in single player. The game
+/// calls here, as a page can't start programs. A page speaks WebSocket and the app plain lines, and both say the same:
+///
+///     sit SEAT          starts the program for a seat
+///     SEAT LINE         a line for it, and the other way round a line from it
+///     SEAT gone WHY     it has ended
+///     over              the match is, and they all go
+namespace headless
+
+/// Where the game calls. `game/helper.blood`, `app/main.blood` and `play/src/online.rs` know it too.
+const LOCAL_PORT: u64 = 8177
+/// The pages that may call, besides those of this computer. Any page could try, and none else has any business here.
+const PAGE: str = "https://jackmcpickle.github.io"
+/// What the app says first.
+const PLAIN: str = "last bell"
+/// A sight is a few thousand letters long.
+const LETTER_MAX: u64 = 1000000
+const CALL_NS: u64 = 5000000000
+
+/// What one caller has sent and is to be sent.
+struct Caller {
+    rx: std.bytes.Bytes
+    tx: std.bytes.Bytes
+    /// Whether they have said who they are, and that in a WebSocket.
+    on: bool = false
+    web: bool = false
+    /// Nothing more is to be heard from them.
+    done: bool = false
+    /// The beginning of a letter that comes in parts.
+    part: std.bytes.Bytes
+}
+
+fn Caller.new() -> Caller { Caller { rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new(), part: std.bytes.Bytes.new() } }
+
+/// Forgets the first `n` bytes of what has come.
+priv fn Caller.drop(mut c: Caller, n: u64) {
+    let rest = std.bytes.Bytes.new()
+    rest.push_bytes(c.rx.view_of()[n..c.rx.len()])
+    c.rx = rest
+}
+
+/// What a header says, or nothing.
+priv fn header(head: Vec<str>, name: str) -> str {
+    for l in head {
+        let at = l.find(":") ?? continue
+        if l[0..at].clone().lower() == name { return l[at + 1..l.len()].clone().trim().clone() }
+    }
+    ""
+}
+
+/// Whether a page from `origin` may call.
+priv fn may_call(origin: str) -> bool {
+    if origin == PAGE { return true }
+    for near in ["http://localhost", "http://127.0.0.1"] { if origin == near || origin.starts_with("$near:") { return true } }
+    false
+}
+
+priv fn Caller.refuse(mut c: Caller, status: str) {
+    c.tx.push_str("HTTP/1.1 $status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    c.done = true
+}
+
+/// Takes the greeting, once it's there.
+priv fn Caller.greet(mut c: Caller) {
+    // Only up to the end of it: what follows needn't be text.
+    let n: u64 = 0
+    while n < c.rx.len() && !(c.rx.view_of()[n] == 10 && (n == PLAIN.len() || (n > 2 && c.rx.view_of()[n - 2] == 10))) { n += 1 }
+    let said = std.text.from_utf8_slice(c.rx.view_of()[0..std.num.min(n + 1, c.rx.len())]) ?? ""
+    if said.starts_with("$PLAIN\n") {
+        c.on = true
+        c.drop(PLAIN.len() + 1)
+        return
+    }
+    let end = said.find("\r\n\r\n") catch { NotFound { .. } => {
+        if c.rx.len() > 20000 { c.refuse("431 Request Header Fields Too Large") }
+        return
+    } }
+    let head = said[0..end].clone().split("\r\n")
+    if header(head, "upgrade").lower() != "websocket" { return c.refuse("426 Upgrade Required") }
+    if !may_call(header(head, "origin")) { return c.refuse("403 Forbidden") }
+    if !http.write_websocket_upgrade(mut c.tx, header(head, "sec-websocket-key"), "", std.bytes.of_str("")) { return c.refuse("400 Bad Request") }
+    c.drop(end + 4)
+    c.on = true
+    c.web = true
+}
+
+/// The lines that have come whole.
+fn Caller.take(mut c: Caller) -> Vec<str> {
+    let out: Vec<str> = []
+    if !c.on && !c.done { c.greet() }
+    while c.on && !c.done {
+        if !c.web {
+            let n: u64 = 0
+            while n < c.rx.len() && c.rx.view_of()[n] != 10 { n += 1 }
+            if n == c.rx.len() {
+                if n > LETTER_MAX { c.done = true }
+                break
+            }
+            out.push(std.text.from_utf8_slice(c.rx.view_of()[0..n]) ?? "")
+            c.drop(n + 1)
+            continue
+        }
+        match http.ws_decode_frame(c.rx.view_of(), LETTER_MAX) {
+            .Incomplete => break
+            .Frame { frame, consumed } => {
+                c.drop(consumed)
+                if !frame.masked { c.done = true } else if frame.opcode == http.WS_OPCODE_TEXT || frame.opcode == http.WS_OPCODE_CONTINUATION {
+                    c.part.push_bytes(frame.payload)
+                    if c.part.len() > LETTER_MAX { c.done = true }
+                    if frame.fin {
+                        out.push(std.text.from_utf8_slice(c.part.view_of()) ?? "")
+                        c.part.clear()
+                    }
+                } else if frame.opcode == http.WS_OPCODE_PING { http.ws_encode_frame_into(mut c.tx, true, http.WS_OPCODE_PONG, frame.payload, .None) } else if frame.opcode == http.WS_OPCODE_CLOSE {
+                    http.ws_encode_frame_into(mut c.tx, true, http.WS_OPCODE_CLOSE, frame.payload, .None)
+                    c.done = true
+                }
+            }
+            _ => { c.done = true }
+        }
+    }
+    out
+}
+
+fn Caller.say(mut c: Caller, line: str) {
+    if c.web { http.ws_encode_frame_into(mut c.tx, true, http.WS_OPCODE_TEXT, std.bytes.of_str(line), .None) } else {
+        c.tx.push_str(line)
+        c.tx.push_byte(10)
+    }
+}
+
+/// A seat and what comes after it.
+fn seat_line(line: str) -> Option<(u64, str)> {
+    let at = line.find(" ") ?? return .None
+    let seat = std.num.parse_u64(line[0..at]) ?? return .None
+    if seat < sim.HEROES { .Some((seat, line[at + 1..line.len()].clone())) } else { .None }
+}
+
+/// The command and the port of `local [COMMAND] [--script FILE] [--port N]`. `me` is as for `read_join`.
+fn read_local(args: Vec<str>, me: str) -> (str, u64) fails { Wrong } {
+    let named = args.len() > 1 && !args[1].starts_with("--")
+    if !named && me.contains(" ") { fail Wrong { why: "there are spaces in \"$me\". Go to its folder, and start it as ./headless" } }
+    let (command, port) = (if named { args[1].clone() } else { "$me pilot $DESK" }, LOCAL_PORT)
+    let k: u64 = if named { 2 } else { 1 }
+    while k < args.len() {
+        match args[k] {
+            "--script" => {
+                if named { fail Wrong { why: "--script is for the pilot, and you have named another program" } }
+                if k + 1 == args.len() || args[k + 1].contains(" ") { fail Wrong { why: "--script takes the name of a file, without spaces" } }
+                command.push(" ${args[k + 1]}")
+            }
+            "--port" => { port = number_after(args, k, 65535)? }
+            other => { fail Wrong { why: "no option $other" } }
+        }
+        k += 2
+    }
+    (command, port)
+}
+
+/// Waits for the game, and plays for it until someone stops this.
+fn local(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Threads, std.sys.Process, std.sys.Signals, std.sys.Env } fails { Wrong, std.sys.IoError } {
+    let (command, port) = read_local(args, itself())?
+    let stop = std.sys.Signals.open([.Int, .Term, .Hup])?
+    defer std.sys.Signals.close(move stop)?
+    let door = std.sys.Net.listen(std.sys.SocketAddr.localhost(port.to_u16()), std.sys.ListenOptions {}) catch { _ => fail Wrong { why: "port $port is taken. Is this running already?" } }
+    defer std.sys.Net.close_quiet(move door)
+    std.sys.Net.set_nonblocking(door, true)?
+    note("ready. In the game choose Single player, and press \"My agent\" on a tile. Ctrl-C ends this")
+    loop {
+        if (std.sys.Signals.try_recv(stop) ?? .None) is .Some(_) { return 130 }
+        match try std.sys.Net.accept_nonblocking(door) {
+            .Ok(fd) => {
+                defer std.sys.Net.close_quiet(move fd)
+                if attend(fd, door, command, stop) { return 130 }
+            }
+            .Err(_) => std.sys.Clock.sleep(std.time.nanos(50000000))
+        }
+    }
+}
+
+/// Serves one caller until they leave. Returns whether someone wants it all to stop.
+priv fn attend(fd: std.os.Fd, door: std.os.Fd, command: str, stop: std.sys.SignalWatcher) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Threads, std.sys.Process, std.sys.Signals } {
+    let c = Caller.new()
+    let crew = agent.Crew.new()
+    defer agent.Crew.close(move crew)
+    let seats: Vec<u64> = []
+    let sent: u64 = 0
+    let began = std.sys.Clock.now()
+    let greeted = false
+    let told = false
+    loop {
+        if (std.sys.Signals.try_recv(stop) ?? .None) is .Some(_) { return true }
+        // One game at a time.
+        match try std.sys.Net.accept_nonblocking(door) {
+            .Ok(other) => {
+                std.sys.Net.send(other, std.bytes.of_str("HTTP/1.1 409 Conflict\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")) ?? ()
+                std.sys.Net.close_quiet(move other)
+                if !told { note("another tab or window of the game has called too. Only one can have the agent") }
+                told = true
+            }
+            .Err(_) => {}
+        }
+        let busy = false
+        match try std.sys.Net.recv(fd, mut c.rx) {
+            .Ok(n) => {
+                if n == 0 { break }
+                busy = true
+            }
+            .Err(e) => if !(e.kind is .WouldBlock) { break }
+        }
+        for line in c.take() {
+            if line == "over" {
+                agent.Crew.close(std.mem.replace(mut crew, agent.Crew.new()))
+                seats.clear()
+            } else if line.starts_with("sit ") {
+                let seat = std.num.parse_u64(line[4..line.len()]) ?? sim.HEROES
+                if seat < sim.HEROES && !seats.contains(seat) {
+                    crew.join(seat, command)
+                    seats.push(seat)
+                    note("playing seat $seat")
+                }
+            } else if seat_line(line) is .Some(said) { crew.tell(said.0, said.1) }
+        }
+        if c.on && !greeted {
+            greeted = true
+            note("the game is here")
+        }
+        for seat in seats.clone() {
+            match crew.hear(seat, 0) {
+                .Line(line) => {
+                    c.say("$seat $line")
+                    busy = true
+                }
+                .Quiet => {}
+                .Gone(why) => {
+                    c.say("$seat gone $why")
+                    seats.retain(|s| s != seat)
+                    note("seat $seat: $why")
+                }
+            }
+        }
+        if sent < c.tx.len() {
+            match try std.sys.Net.send_from(fd, c.tx, sent) { .Ok(n) => { sent += n }, .Err(e) => if !(e.kind is .WouldBlock) { break } }
+            if sent == c.tx.len() {
+                c.tx.clear()
+                sent = 0
+            }
+        } else if c.done || (!c.on && std.sys.Clock.now() - began > CALL_NS) { break }
+        if !busy { std.sys.Clock.sleep(std.time.nanos(2000000)) }
+    }
+    if greeted { note("the game has left. Waiting for it to come back") }
+    false
+}

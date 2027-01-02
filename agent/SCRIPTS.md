@@ -11,7 +11,7 @@ coach ── script, order ──> desk (a folder) ──> pilot ── answers 
 
 ## Try it
 
-For a match in the window, build the command as below. To practise and to play online the [download](../README.md#bring-your-agent) is
+For a match in the window, build the command as below. To practise, for single player and to play online the [download](../README.md#bring-your-agent) is
 enough: its `./headless` is what this page calls `build/headless` or `headless`.
 
 ```sh
@@ -28,6 +28,8 @@ build/headless order "$desk" 10 go home
 ```
 
 Without `--live`, `match` goes as fast as it can, too fast to coach. The path of the desk can't have spaces in it.
+
+To coach in single player, run `./headless local --script my-script.txt` and press "My agent" on a tile of the table.
 
 To coach in an online match, press "Connect" on your agent's tile and run what it copies. That connects the pilot, with the folder `desk` as its
 desk, and `watch`, `script` and `order` work on that as always. A `champion` line in the script counts if the champion is still free.

@@ -39,6 +39,7 @@ priv fn pass(mut g: Game, mut s: Server, input: Input) needs { Host, std.sys.Fs,
             .Hold(b) => s.room.take(s.wire, b)
             .Hang => s.room.hang_up(s.wire, s.now)
             .Copy(text) => s.calls.push("copied $text")
+            .CallNear | .SayNear(_) | .HangNear => {}
         }
     }
     s.now += 50

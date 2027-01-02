@@ -1,0 +1,95 @@
+/// The table of a match without a network. `SIZES`, `inside` and `apart` live in shop_tests.blood; `plain_fonts`, `SW` and `SH`
+/// in scene_tests.blood.
+namespace scene
+
+/// No champion twice, one seat of yours, and nobody else who is a person.
+priv fn sound_table(s: Seats) -> bool {
+    for a in 0..sim.HEROES {
+        if s.at[a] is .Human && a != s.mine { return false }
+        for b in 0..a { if s.pick[a].to_u64() < sim.HEROES && s.pick[a] == s.pick[b] { return false } }
+    }
+    true
+}
+
+test "you can sit anywhere, and whoever was there takes your place" {
+    for from in 0..sim.HEROES { for to in 0..sim.HEROES {
+        let s = Seats.new(3, .Jade)
+        s.sit(from)
+        s.pick[to] = if from == to { 3 } else { 4 }
+        s.at[to] = if from == to { .Human } else { .Agent }
+        s.sit(to)
+        assert s.mine == to && s.at[to] is .Human && s.pick[to] == 3 && s.side() == seat_side(to) && sound_table(s)
+        assert from == to || (s.at[from] is .Agent && s.pick[from] == 4)
+    } }
+    // Whoever looks on takes nobody's place, and plays the champion that waits there.
+    let s = Seats.new(3, .Jade)
+    s.choose(5, 2)
+    s.at[s.mine] = .Bot
+    assert s.watching()
+    s.sit(5)
+    assert !s.watching() && s.mine == 5 && s.pick[5] == 2 && s.pick[1] == 3 && s.at[1] is .Bot
+    s.face(.Jade)
+    assert s.mine == 2 && s.pick[2] == 2
+}
+
+test "two never share a champion: they change" {
+    let s = Seats.new(0, .Jade)
+    s.choose(4, 5)
+    s.choose(1, 5)
+    assert s.pick == [sim.ANY, 5, sim.ANY, sim.ANY, 0, sim.ANY]
+    // From nobody in particular the one who had them gets nobody in particular.
+    s.choose(0, 5)
+    assert s.pick[0] == 5 && s.pick[1] == sim.ANY
+    let r = sim.Rng.new(4)
+    for _ in 0..500u64 {
+        let at = r.next() % sim.HEROES
+        match r.next() % 4 { 0 => s.turn(at, true), 1 => s.turn(at, false), 2 => s.choose(at, r.next() % sim.HEROES), _ => { s.pick[at] = sim.ANY } }
+        assert sound_table(s)
+        let dealt = sim.deal(s.pick, r.next())
+        for a in 0..sim.HEROES {
+            assert dealt[a].to_u64() < sim.HEROES && (s.pick[a] == sim.ANY || dealt[a] == s.pick[a])
+            for b in 0..a { assert dealt[a] != dealt[b] }
+        }
+    }
+}
+
+test "a table can be written down" {
+    assert Seats.read("agent agent agent bot  bot bot", 2, .Jade) is .Some(s) && s.at == [.Agent, .Agent, .Agent, .Bot, .Bot, .Bot] && s.watching() && s.pick[1] == 2
+    assert Seats.read("bot bot you agent bot agent", 2, .Cinder) is .Some(t) && t.at == [.Agent, .Bot, .Agent, .Bot, .Bot, .Human] && t.mine == 5 && t.pick[5] == 2 && t.pick[4] == sim.ANY
+    assert Seats.read("you bot bot bot bot bot", 2, .Jade) is .Some(u) && u.mine == 0 && !u.watching()
+    for bad in ["", "bot", "bot you you bot bot bot", "bot you bot bot you bot", "bot you bot bot bot bot bot", "bot me bot bot bot bot"] { assert Seats.read(bad, 2, .Jade) is .None }
+}
+
+test "the table fits at every size, its buttons lie apart, and nothing written runs out of it" {
+    for size in SIZES { for h in [Helped.No, .Programs, .Waiting, .Here] {
+        let k = screen_scale(size[0], size[1])
+        let all = Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] }
+        let s = Seats.new(1, .Cinder)
+        s.at[0] = .Agent
+        let buttons = setup_buttons(s, h, size[0], size[1], k)
+        for a in 0..buttons.len() {
+            assert inside(buttons[a].r, all)
+            for b in 0..a { assert apart(buttons[a].r, buttons[b].r) }
+            let r = buttons[a].r
+            assert !buttons[a].on || setup_deed(s, h, r.x + r.w * 0.5, r.y + r.h * 0.5, size[0], size[1], k) == buttons[a].deed
+        }
+    } }
+    let f = plain_fonts()
+    for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
+    for id in 0..sim.HEROES { for h in [Helped.No, .Waiting, .Here] {
+        let watching = h is .No
+        let s = Seats.new(id, .Cinder)
+        s.choose(0, (id + 1) % sim.HEROES)
+        s.at[2] = .Agent
+        if watching { s.at[s.mine] = .Bot }
+        let fr = Frame.new()
+        draw_setup(mut fr, f, s, NameBox { text: "WWWWWWWWWWWWWWWW", typing: watching }, h, id % 2, .None, SW, SH, 1.0)
+        let words: Vec<Rect> = []
+        for q in fr.quads {
+            let r = Rect { x: q.rect[0], y: q.rect[1], w: q.rect[2], h: q.rect[3] }
+            assert inside(r, Rect { x: 0.0, y: 0.0, w: SW, h: SH })
+            if q.misc[0] == 1.0 { words.push(r) }
+        }
+        for a in 0..words.len() { for b in 0..a { assert apart(words[a], words[b]) } }
+    } }
+}

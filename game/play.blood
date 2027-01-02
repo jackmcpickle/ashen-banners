@@ -3,7 +3,7 @@
 namespace game
 
 @derive(Copy, Eq)
-enum Screen { Title, Select, Online, Play, Talents, Pause, End }
+enum Screen { Title, Setup, Select, Online, Play, Talents, Pause, End }
 
 /// Everything that lasts from one frame to the next.
 pub struct Game {
@@ -15,7 +15,7 @@ pub struct Game {
     seed: u64
     diary: Diary
     pub director: sound.Director
-    screen: Screen = Screen.Select
+    screen: Screen = Screen.Setup
     cinder: f32 = 0.0
     stood: u64 = 0
     demo: scene.Demo = scene.Demo.new()
@@ -27,11 +27,14 @@ pub struct Game {
     debt: f32 = 0.0
     /// Who plays, and whether there are programs to choose.
     who: scene.Seats = scene.Seats {}
+    /// The seat that the champion screen is open for.
+    tile: u64 = 1
     agents: bool = false
+    pub helper: Helper = Helper {}
     /// What you are called, whichever champion you play, and the file that remembers it.
     pub name: str = ""
     name_file: str
-    /// The name being typed on the champion screen.
+    /// The name being typed at the table.
     box: scene.NameBox = scene.NameBox {}
     /// The programs in this match. Whoever drives the game carries their lines: what is in `asks` to them, by seat, and
     /// their answers to `answer`. Nothing here knows where they are, so they could as well be across a network.
@@ -73,7 +76,7 @@ pub fn Game.load(id: u64, side: sim.Team, seed: u64, diary: str, name_file: str)
     stage.frame.flatten_small()
     stage.show_gains = env_num("ASHEN_GAINS", 1.0) > 0.0
     upload_map(w, side)
-    Game { w: move w, stage: move stage, id, side, seat, seed, name: remembered(name_file) ?? "", name_file: name_file.clone(), diary: Diary.new(diary.clone()), director: sound.Director.new(seed) }
+    Game { who: scene.Seats.new(id, side), w: move w, stage: move stage, id, side, seat, seed, name: remembered(name_file) ?? "", name_file: name_file.clone(), diary: Diary.new(diary.clone()), director: sound.Director.new(seed) }
 }
 
 /// The name in a file, if somebody has chosen one.
@@ -109,7 +112,7 @@ priv fn Game.write_name(mut g: Game, mut i: Input, over: bool) needs { std.sys.F
     i.pressed &= if away { KEY_LEFT_CLICK } else { 0 }
 }
 
-/// Shows the champion screen.
+/// Shows the table.
 pub fn Game.begin(mut g: Game, muted: bool) {
     g.demo.reset(g.id, g.side)
     g.volumes.muted = muted
@@ -120,27 +123,33 @@ pub fn Game.begin(mut g: Game, muted: bool) {
 /// Goes straight to a match between bots, muted, with the camera behind the chosen champion.
 pub fn Game.watch(mut g: Game, seed: u64) needs { Host, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     g.open_title(true)?
-    g.who.at[scene.MINE] = .Bot
+    g.who.at[g.who.mine] = .Bot
     g.march(seed)
 }
 
 /// Whether you only look on.
-priv fn Game.watching(g: Game) -> bool { !g.online.playing() && !(g.who.at[scene.MINE] is .Human) }
+priv fn Game.watching(g: Game) -> bool { !g.online.playing() && g.who.watching() }
 
-/// Begins the match that the champion screen shows.
-priv fn Game.march(mut g: Game, seed: u64) needs { Host } {
-    g.demo.reset(g.id, g.side)
-    g.choice = scene.SelectView {}
+/// Begins the match that the table shows.
+fn Game.march(mut g: Game, seed: u64) needs { Host } {
     g.seed = seed
-    let dealt = sim.match_picks(g.id, g.side, g.seed)
-    g.seat = dealt.1
-    g.w = sim.World.new(g.seed, dealt.0, if g.watching() { sim.HEROES } else { g.seat })
+    let dealt = sim.deal(g.who.pick, g.seed)
+    g.seat = g.who.mine
+    g.side = g.who.side()
+    g.id = dealt[g.seat].to_u64()
+    g.w = sim.World.new(g.seed, dealt, if g.watching() { sim.HEROES } else { g.seat })
     if !g.watching() { g.w.cast.give(g.seat, .Human, g.name) }
     g.matches += 1
     g.chairs.clear()
     g.asks.clear()
-    for at in 0..sim.HEROES { if g.who.at[at] is .Agent { g.sit(scene.seat_at(at, g.side)) } }
+    if g.helper.on { g.online.posts.push(.SayNear("over")) }
+    let here = g.agents || g.helper.on
+    for seat in 0..sim.HEROES { if g.who.at[seat] is .Agent && here {
+        if !g.agents { g.online.posts.push(.SayNear("sit $seat")) }
+        g.sit(seat)
+    } }
     g.raise()
+    if !here && g.who.at.any(|p| p is .Agent) { g.stage.notes.push(scene.Note { text: "Your agent isn't connected, so a bot plays for it", col: scene.GOLD, t: 0.0 }) }
 }
 
 /// Shows the match in `g.w` from its beginning.
@@ -203,7 +212,7 @@ priv fn Game.gathers(mut g: Game, dt: f32) -> bool {
     g.waited < agent.GATHER && g.chairs.any(|c| c.asked is .Some(_))
 }
 
-/// Back to the champion screen. The programs are done.
+/// Back to the table. The programs are done.
 priv fn Game.leave(mut g: Game) {
     if g.online.playing() {
         // From a match that is over back to the table, and from any other out of the room.
@@ -212,7 +221,8 @@ priv fn Game.leave(mut g: Game) {
         g.director.leave()
         return
     }
-    g.screen = .Select
+    g.screen = .Setup
+    if g.helper.on { g.online.posts.push(.SayNear("over")) }
     g.chairs.clear()
     g.asks.clear()
     g.director.leave()
@@ -253,7 +263,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
     let alpha: f32 = 1.0
     if g.box.typing {
         g.box.t += dt
-        g.write_name(mut input, scene.select_spot(input.mouse_x, input.mouse_y, sw, sh, k) is .Name)
+        g.write_name(mut input, scene.setup_name(sw, sh, k).holds(input.mouse_x, input.mouse_y))
     }
     g.volumes.keys(input, g.screen is .Pause, mut g.director)
     // The match that others are in too goes on whatever is on the screen, and ends when they say so.
@@ -273,43 +283,11 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             g.cover(input, sw, sh, dt)
             return .Some(present(mut g.stage, sw, sh))
         }
-        .Select => {
-            let picked = g.choice.steer(select_input(input), g.demo.shown, sw, sh, k, dt)
-            let was = g.id
-            if input.hit(KEY_D | KEY_RIGHT) { g.id = (g.id + 1) % 6 }
-            if input.hit(KEY_A | KEY_LEFT) { g.id = (g.id + 5) % 6 }
-            if picked is .Champion { id: n } { g.id = n }
-            if input.hit(KEY_T) || picked is .Side { g.side = g.side.foe() }
-            if g.id != was { g.choice.asked = 0 }
-            let dealt = picked is .Seat { .. } | .Row { .. }
-            if picked is .Row { first } { g.who.turn_row(first, g.agents) }
-            for at in 0..sim.HEROES {
-                if input.hit(KEY_1 << at.to_u32()) || (picked == .Seat { at: at }) {
-                    g.who.turn(at, g.agents)
-                    dealt = true
-                }
-            }
-            if input.hit(KEY_N) || picked is .Name {
-                // The letter that opens it isn't part of it.
-                g.box = scene.NameBox { text: g.name.clone(), typing: true }
-                g.director.ui(sound.UI_MOVE)
-            }
-            if g.id != was || input.hit(KEY_T) || picked is .Side || dealt { g.director.ui(sound.UI_MOVE) }
-            if input.hit(KEY_ESC) {
-                g.screen = .Title
-                g.cinder = if g.side is .Cinder { 1.0 } else { 0.0 }
-                g.choice = scene.SelectView {}
-                g.director.hush()
-                scene.draw_title(mut g.stage.frame, g.stage.fonts, g.side, g.cinder, .None, g.online.on, sw, sh)
-                return .Some(present(mut g.stage, sw, sh))
-            }
-            if g.demo.want(g.id, g.side, g.choice.skill()) { g.director.hush() }
-            g.demo.pass(dt)
-            while g.demo.next(g.stage.ground) { if g.demo.busy() { g.director.listen(g.demo.w, 0, ears(g.stage.cam)) } }
-            g.stage.showcase(g.w, mut g.demo)
-            scene.draw_select(mut g.stage.frame, g.stage.fonts, g.id, g.side, g.who, if g.box.typing { g.box.clone() } else { scene.NameBox { text: g.name.clone() } }, g.choice, g.demo.open, sw, sh, k)
-            if input.hit(KEY_RETURN | KEY_SPACE) || picked is .March { g.march(seed) }
+        .Setup => {
+            g.seek(dt)
+            g.setup(input, seed, sw, sh, k)
         }
+        .Select => g.select(input, sw, sh, k, dt)
         .Play | .End => {
             g.yaw = sim.wrap_angle(g.yaw - input.mouse_dx * 0.0032)
             g.pitch = sim.clampf(g.pitch + input.mouse_dy * 0.0024, 0.10, 1.15)
@@ -431,6 +409,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
         g.stood = scene.standing(g.w)
         upload_still(mut g.stage, g.w)
     }
+    g.pass_on()
     .Some(present(mut g.stage, sw, sh))
 }
 

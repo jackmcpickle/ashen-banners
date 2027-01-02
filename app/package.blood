@@ -3,7 +3,7 @@
 Package {
     name: "app"
     entry: "game.main"
-    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler, .Process]
+    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler, .Process, .Net]
     deps: [
         Dep { name: "game", caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler, .Process], allow_ffi: true }
         Dep { name: "sim" }

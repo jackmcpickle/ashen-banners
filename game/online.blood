@@ -14,6 +14,10 @@ pub enum Post {
     Hang
     /// Something for the clipboard.
     Copy(str)
+    /// To the program on this computer: see `Helper`.
+    CallNear
+    SayNear(str)
+    HangNear
 }
 
 /// What has come back.
@@ -25,6 +29,9 @@ pub enum Heard {
     Steps(Vec<u8>)
     /// The connection is over. Why, if the room said so.
     Hung(str)
+    /// From the program on this computer. `near` is whether it's there now.
+    Near { near: bool }
+    NearSaid(str)
 }
 
 @derive(Copy, Eq)
@@ -173,7 +180,8 @@ fn Online.leave(mut o: Online) {
 fn Online.act(mut o: Online, d: scene.LobbyDeed) -> bool {
     let first = o.view.fields[0].trim().clone()
     match d {
-        .None => {}
+        // Those are for the table without a network.
+        .None | .Random { .. } | .Pick { .. } | .Shuffle | .Watch | .YourName => {}
         .Field { n } => { o.view.field = n }
         .Back => match o.view.place {
             .Email | .Rooms => return false
@@ -366,6 +374,8 @@ fn Online.heard(mut o: Online, h: Heard, name: str) {
             }
             o.word(text, true)
         }
+        // The game itself has taken these.
+        .Near { .. } | .NearSaid(_) => {}
     }
 }
 
@@ -487,9 +497,9 @@ pub struct Field {
 pub fn Game.field(g: Game, tap: Option<sim.V2>, width: f32, height: f32) -> Option<Field> {
     let (sw, sh) = (sim.fmax(width, 320.0), sim.fmax(height, 200.0))
     let k = scene.screen_scale(sw, sh)
-    if g.screen is .Select {
-        let on = match tap { .Some(p) => scene.select_spot(p.x, p.y, sw, sh, k) is .Name, .None => g.box.typing }
-        return if on { .Some(Field { id: 9, r: scene.select_name(sw, sh, k), text: if g.box.typing { g.box.text.clone() } else { g.name.clone() } }) } else { .None }
+    if g.screen is .Setup {
+        let on = match tap { .Some(p) => scene.setup_name(sw, sh, k).holds(p.x, p.y), .None => g.box.typing }
+        return if on { .Some(Field { id: 9, r: scene.setup_name(sw, sh, k), text: if g.box.typing { g.box.text.clone() } else { g.name.clone() } }) } else { .None }
     }
     if !(g.screen is .Online) { return .None }
     let first: u32 = match g.online.view.place { .Email => 1, .Code => 2, .Name => 3, .Open => 4, .Locked => 6, _ => { return .None } }
@@ -506,7 +516,7 @@ pub fn Game.field(g: Game, tap: Option<sim.V2>, width: f32, height: f32) -> Opti
 pub fn Game.fill(mut g: Game, id: u32, text: str) {
     let f = g.field(.None, 1280.0, 720.0) ?? return
     if f.id != id || f.text == text { return }
-    if g.screen is .Select {
+    if g.screen is .Setup {
         g.box.text = ""
         for k in 0..std.num.min(text.len(), sim.NAME_MAX) { if text.byte(k) >= 32 && text.byte(k) < 127 { g.box.text.push(std.text.from_utf8_slice([text.byte(k)]) ?? "") } }
         return
@@ -598,6 +608,12 @@ fn Game.sit_down(mut g: Game) needs { Host } {
 
 /// Brings what has come back from the server.
 pub fn Game.heard(mut g: Game, h: Heard) {
-    let name = g.name.clone()
-    g.online.heard(h, name)
+    match h {
+        .Near { near } => g.helper_is(near)
+        .NearSaid(line) => g.helper_says(line)
+        _ => {
+            let name = g.name.clone()
+            g.online.heard(h, name)
+        }
+    }
 }

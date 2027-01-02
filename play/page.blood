@@ -22,6 +22,7 @@ pub fn open(files: [u8], seed: u32, watch: bool) -> u64 {
             let name = g.name.clone()
             // The page carries what is said to the server and back.
             g.online.on = true
+            g.helper.able = true
             g.online.session = std.sys.Fs.read_text("session.txt") ?? ""
             let session = g.online.session.clone()
             std.hot.box_new<Page>(Page { game: move g, desk: sound.Desk.new(sound.Bank.new(), 11), name: move name, session: move session })
@@ -70,7 +71,7 @@ pub fn portrait(page: u64, id: u32, data: [u8]) -> bool {
 /// Packs what is to be sent to the server, and returns how many bytes `play_fetch` has to fetch. Each has its kind in
 /// one byte, its length in four, and then what it is: 0 a call, as its number, its method and path, the session and the
 /// body on lines of their own, 1 a room to join, 2 text and 3 bytes for it, 4 to leave it, and
-/// 5 text for the clipboard.
+/// 5 text for the clipboard. For a program on this computer 6 is to call it, 7 a line for it, and 8 to hang up.
 @export("play_mail")
 pub fn mail(page: u64) -> u32 {
     let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
@@ -84,6 +85,9 @@ pub fn mail(page: u64) -> u32 {
             .Hold(bytes) => (3, bytes.clone())
             .Hang => (4, [])
             .Copy(text) => (5, std.bytes.of_str(text))
+            .CallNear => (6, [])
+            .SayNear(line) => (7, std.bytes.of_str(line))
+            .HangNear => (8, [])
         }
         b.push_byte(kind)
         b.push_u32_le(what.len().to_u32())
@@ -103,13 +107,13 @@ pub fn fetch(page: u64, mut out: [u8]) {
 }
 
 /// Brings what the server has said: 0 the answer to call `n`, with `status`, 1 that a room is joined, 2 text and 3 bytes
-/// from it, and 4 that the connection is over, and why.
+/// from it, and 4 that the connection is over, and why. A program on this computer is 5 there, 6 has said a line, or is 7 gone.
 @export("play_heard")
 pub fn heard(page: u64, kind: u32, n: u32, status: u32, what: [u8]) {
     let .Some(p) = std.hot.try_box_take<Page>(page) else { return }
     defer { std.hot.box_put<Page>(page, move p) }
     let text = std.text.from_utf8_slice(what) ?? ""
-    p.game.heard(match kind { 0 => .Answer { n, status: status.to_u64(), body: text }, 1 => .Joined, 2 => .Told(text), 3 => .Steps(what.to_vec()), _ => .Hung(text) })
+    p.game.heard(match kind { 0 => .Answer { n, status: status.to_u64(), body: text }, 1 => .Joined, 2 => .Told(text), 3 => .Steps(what.to_vec()), 5 => .Near { near: true }, 6 => .NearSaid(text), 7 => .Near { near: false }, _ => .Hung(text) })
 }
 
 /// Fills `lr` with the next sound, left and right by turns, a whole number of `sound.BLOCK`s long.
