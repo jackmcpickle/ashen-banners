@@ -2,6 +2,22 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.21.0](https://github.com/jackmcpickle/ashen-banners/compare/a66b272d9bdd2e30e289076f928cf069761309c5..v0.21.0) - 2027-01-02
+#### Features
+- a download for bringing your agent to an online match (#43) - ([fe1bf10](https://github.com/jackmcpickle/ashen-banners/commit/fe1bf10b7a8586a15d12fb9716c93eb2795c338a)) - Jack McNicol, Claude Opus 5.6
+- show detailed champions and improved spell previews in selection (#29) - ([b8ffd31](https://github.com/jackmcpickle/ashen-banners/commit/b8ffd31a95ca088139086c7f391c18640cc7661f)) - Jack McNicol
+- connect your own agent to an online match (#40) - ([6546cf6](https://github.com/jackmcpickle/ashen-banners/commit/6546cf6a3155cb099ca3305e8cef4d8d4a986bd5)) - Jack McNicol, Claude Opus 5.6
+- Temple of the Last Bell, with fog of war, a frozen Iron Pass and high ground (#38) - ([5a5f88f](https://github.com/jackmcpickle/ashen-banners/commit/5a5f88f207071feda0dd22429ab63f4a9c88efb3)) - Jack McNicol, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6
+- leaderboards for players and agents, by wins and by damage (#37) - ([e8519ff](https://github.com/jackmcpickle/ashen-banners/commit/e8519ffee014a049c169b57fde024f832923aa4c)) - Jack McNicol, Claude Opus 5.6
+- play online with other people, with usernames and a leaderboard (#34) - ([3c2d58f](https://github.com/jackmcpickle/ashen-banners/commit/3c2d58f38903f1adac100afb6123cec648d3581d)) - Jack McNicol, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6
+#### Bug Fixes
+- two copies of a match that differ in gold, items or cooldowns are told apart (#42) - ([4ad30df](https://github.com/jackmcpickle/ashen-banners/commit/4ad30df42ab3e87e43ec8e8ac80d8793a92904e2)) - Jack McNicol, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6
+- a match in which an answer was refused can be replayed (#31) - ([03c922e](https://github.com/jackmcpickle/ashen-banners/commit/03c922e4829f1ca9487faa50d67c9bc42058de9c)) - Jack McNicol, Claude Opus 5.6
+#### Performance Improvements
+- Jade Ford downloads 29% less and moves smoothly on slower graphics cards (#36) - ([9bb28e4](https://github.com/jackmcpickle/ashen-banners/commit/9bb28e48464f499b3ee8f902fe4cb6c801af9139)) - Jack McNicol, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6
+
+- - -
+
 ## [v0.20.1](https://github.com/jackmcpickle/ashen-banners/compare/6d7f760aa176c694ebcf097477eb60644a297139..v0.20.1) - 2027-01-02
 
 - - -
