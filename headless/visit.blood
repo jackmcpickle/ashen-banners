@@ -33,7 +33,7 @@ const TICK_NS: u64 = 1000000000 / 60
 const PEEK_NS: u64 = 200000
 
 /// `hello` says who it is and with which password.
-priv fn come(url: str, hello: Hello, program: u64, seed: u64) -> Visitor needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } fails { http.WsConnError } {
+priv fn come(url: str, hello: Hello, program: u64, seed: u64) -> Visitor needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, http.HostLookup } fails { http.WsConnError } {
     let config = http.WsDialConfig { allow_insecure: true, allow_private_ips: true }
     let wire = http.WsConn.connect(url, [], .None, config)?
     wire.send_text(std.json.encode<Hello>(hello), std.sys.Clock.now() + 5000000000) ?? ()
@@ -41,7 +41,7 @@ priv fn come(url: str, hello: Hello, program: u64, seed: u64) -> Visitor needs {
 }
 
 /// Takes what has arrived.
-priv fn Visitor.listen(mut v: Visitor) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { http.WsConnError, Wrong } {
+priv fn Visitor.listen(mut v: Visitor) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { http.WsConnError, Wrong } {
     loop {
         // That nothing comes in time is no failure.
         let got = match try v.wire.next_event(std.sys.Clock.now() + PEEK_NS) {
@@ -73,7 +73,7 @@ priv fn Visitor.listen(mut v: Visitor) needs { std.sys.Net, std.sys.Poll, std.sy
 }
 
 /// A step of their own clock: they walk about and press this and that, and so does their program.
-priv fn Visitor.play(mut v: Visitor) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { http.WsConnError } {
+priv fn Visitor.play(mut v: Visitor) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { http.WsConnError } {
     let .Some(g) = std.mem.replace(mut v.guest, .None) else { return }
     if v.rng.next() % 30 == 0 { v.held = sim.Pad { yaw: (v.rng.next() % 628).to_f32() * 0.01, ahead: 1.0 } }
     let pad = sim.Pad { light: v.rng.next() % 40 == 0, dash: v.rng.next() % 200 == 0, ..v.held }
@@ -88,7 +88,7 @@ priv fn Visitor.play(mut v: Visitor) needs { std.sys.Net, std.sys.Poll, std.sys.
     v.guest = .Some(g)
 }
 
-priv fn Visitor.ask(mut v: Visitor, line: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { http.WsConnError } { v.wire.send_text(line, std.sys.Clock.now() + 1000000000)? }
+priv fn Visitor.ask(mut v: Visitor, line: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { http.WsConnError } { v.wire.send_text(line, std.sys.Clock.now() + 1000000000)? }
 
 /// What they have to tell, or what went wrong.
 priv fn Visitor.account(v: Visitor, name: str, seconds: u64) -> str fails { Wrong } {
@@ -101,7 +101,7 @@ priv fn Visitor.account(v: Visitor, name: str, seconds: u64) -> str fails { Wron
 /// `visit URL [SECONDS] [PASSWORD] [SESSION]`. Without a session the first player is a
 /// guest too, as the second always is, with the word in ASHEN_GUEST. With ASHEN_CODE=file a program has to connect to seat 0,
 /// where it's a champion named Crane that walks the top road: the code for it is written there.
-fn visit(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { Wrong } {
+fn visit(args: Vec<str>) -> u8 needs { std.sys.Net, tls.Tls, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { Wrong } {
     if args.len() < 2 { fail Wrong { why: USAGE.clone() } }
     let seconds = if args.len() > 2 { number_after(args, 1, 3600)? } else { 20 }
     let password = if args.len() > 3 { args[3].clone() } else { "" }
@@ -124,7 +124,7 @@ priv fn Visitor.table(v: Visitor) -> Option<net.TableShown> {
 }
 
 /// Goes on for so many steps of 60 a second.
-priv fn pass(mut a: Visitor, mut b: Visitor, steps: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { Wrong, http.WsConnError } {
+priv fn pass(mut a: Visitor, mut b: Visitor, steps: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong, http.WsConnError } {
     let due = std.sys.Clock.now()
     for _ in 0..steps {
         a.listen()?
@@ -137,7 +137,7 @@ priv fn pass(mut a: Visitor, mut b: Visitor, steps: u64) needs { std.sys.Net, st
     }
 }
 
-priv fn stay(url: str, seconds: u64, password: str, session: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { Wrong, http.WsConnError } {
+priv fn stay(url: str, seconds: u64, password: str, session: str) needs { std.sys.Net, tls.Tls, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { Wrong, http.WsConnError } {
     let reed = Hello { name: "Old Reed", key: "${guest()} Old Reed", password: password.clone(), rules: net.rules() }
     let a = come(url, Hello { name: "Mad T", key: session.clone(), ..reed.clone() }, 0, 1)?
     let first = try come(url, reed, sim.HEROES, 2)
@@ -196,7 +196,7 @@ priv fn Visitor.agents_way(v: Visitor) -> str fails { Wrong } {
     "Crane played as ${sim.hero_name(w.heroes[0].id.to_u64())} and has come ${from_home.to_u64()} m along the top road"
 }
 
-priv fn Visitor.go(move v: Visitor) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+priv fn Visitor.go(move v: Visitor) needs { std.sys.Net, tls.Tls, std.sys.Poll, std.sys.Clock } {
     let Visitor { wire, guest: _, program: _, seen: _, rng: _, held: _, said: _, bytes: _, ahead: _, counted: _ } = move v
     http.WsConn.abort(move wire)
 }

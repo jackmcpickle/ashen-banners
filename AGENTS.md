@@ -29,7 +29,8 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 | `sim/` | game rules: map, pathing, damage, AI |
 | `scene/` | a match turned into meshes, animation, effects and HUD |
 | `sound/` | effects, instruments, score and mixer, and which events play what |
-| `game/` | the program; native hosts in `game/native` |
+| `game/` | the game itself, for the Mac and the browser; native hosts in `game/native` |
+| `app/` | the program around it: windows, captures and programs that play along |
 | `play/` | the game as a web page: its Blood entry point, and a WebGL host in Rust |
 | `web/` | the Jade Ford scene, a page of its own: its rules in Blood, and a WebGL host in Rust |
 | `net/` | a match between people far apart: the lobby's table, the match that decides, and every player's copy of it. `net/README.md` is how it works |
@@ -39,7 +40,7 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 | `tools/` | picture gate, contact sheets, font baker, sound check; `tools/sculpt` makes every model, and `tools/blender` the heads that the browser demo wears |
 | `assets/` | what those tools made; the game only loads it |
 
-Every player but the bots goes through `sim.Pad`, and programs through `sim.Hands` too, which gives them a person's reactions. A program is shown only what the screen shows: a new sign on the HUD or the map belongs in `agent/sight.blood` as well. `game/play.blood` knows seats, not processes: `game/main.blood` carries the lines, as a network host would. `game/online.blood` knows what to say to the game server, and `play/` carries it. Nothing that goes by `Screen` may hold up a match that others are in.
+Every player but the bots goes through `sim.Pad`, and programs through `sim.Hands` too, which gives them a person's reactions. A program is shown only what the screen shows: a new sign on the HUD or the map belongs in `agent/sight.blood` as well. `game/play.blood` knows seats, not processes: `app/main.blood` carries the lines, as a network host would. `game/online.blood` knows what to say to the game server, and `play/` carries it. Nothing that goes by `Screen` may hold up a match that others are in.
 
 `sim/` is pure and deterministic (same seed, same match, on every platform) and its package keeps `caps: []`, as `net/`, `scene/` and `sound/` do. Clocks, files, environment and FFI belong in `game/`.
 
@@ -48,7 +49,7 @@ Every player but the bots goes through `sim.Pad`, and programs through `sim.Hand
 - `ASHEN_SHOT=file` draws one frame offscreen and exits. Use it to look at a change.
 - `ASHEN_SMOKE=secs` opens a real window on the user's screen and plays itself.
 
-`game/main.blood` documents the other capture settings.
+`app/main.blood` documents the other capture settings.
 
 `sh play/run.sh` serves the game to a browser. A change to the Metal host usually needs its twin in `play/src`: see `play/README.md`.
 

@@ -16,9 +16,9 @@ version=$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' workspace.blood)
 [ -n "$version" ] || { echo "refs: no toolchain in workspace.blood" >&2; exit 1; }
 # From the release's own list. A new Blood needs its sums here.
 case $version in
-  0.0.23)
-    arm64=d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e
-    x86_64=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a ;;
+  0.0.30)
+    arm64=db755c912a1de54152ba1cb7bebcc0cf7266356416df4f29e650df3bae96a387
+    x86_64=634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab ;;
   *) echo "refs: add the checksums of Blood $version for Linux to tools/refs.sh" >&2; exit 1 ;;
 esac
 

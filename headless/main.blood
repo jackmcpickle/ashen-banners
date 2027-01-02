@@ -22,9 +22,9 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Thre
             }
             return try {
                 match what { "pilot" => pilot(args)?, "watch" => watch(args)?, "script" => push_script(args)?, "order" => push_order(args)?, "champion" => tell_facts(args)?, "join" => {
-                    provide { std.sys.Host, http.DnsLookup } { join(args)? }
+                    provide { std.sys.Host, http.DnsLookup, tls.Unaudited } { join(args)? }
                 }, "visit" => {
-                    provide { std.sys.Host, http.DnsLookup } { visit(args)? }
+                    provide { std.sys.Host, http.DnsLookup, tls.Unaudited } { visit(args)? }
                 }, "lag" => {
                     toll()?
                     provide { std.tasks.PoolTasks } { lag()? }

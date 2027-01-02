@@ -1,0 +1,14 @@
+/// `app`: the program for the Mac, and for captures anywhere. The game itself is `game`, which the browser's `play` is made of too, and
+/// Blood wants a program in a package that no other one uses.
+Package {
+    name: "app"
+    entry: "game.main"
+    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler, .Process]
+    deps: [
+        Dep { name: "game", caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler, .Process], allow_ffi: true }
+        Dep { name: "sim" }
+        Dep { name: "agent", caps: [.Process, .Clock, .Scheduler] }
+        Dep { name: "scene" }
+        Dep { name: "sound" }
+    ]
+}
