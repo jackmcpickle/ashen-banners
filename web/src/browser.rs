@@ -81,11 +81,15 @@ pub fn start() {
     let bake = program(&g, mesh, include_str!("sun.frag"));
     let shadow = program(&g, mesh, "#version 300 es\nvoid main(){}");
     let gather = program(&g, QUAD, include_str!("gather.frag"));
-    let lit = program(&g, mesh, include_str!("lit.frag"));
+    let lit = program(
+        &g,
+        mesh,
+        &include_str!("lit.frag").replace("FACES", include_str!("../../build/faces.glsl")),
+    );
     let hair = program(
         &g,
         &stirred(include_str!("hair.vert")),
-        include_str!("lit.frag"),
+        &include_str!("lit.frag").replace("FACES", include_str!("../../build/faces.glsl")),
     );
     let magic = program(&g, include_str!("spells.vert"), include_str!("spells.frag"));
     let air = Air::new(&g);

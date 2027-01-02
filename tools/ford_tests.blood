@@ -18,3 +18,20 @@ test "scattering keeps every hair and makes the front an even sample" {
         if n > 900 { assert sim.fabs(early.to_f32() / (n / 10).to_f32() - 0.5) < 0.06 }
     }
 }
+
+test "the shader has a face for each champion and the bandit, in numbers that GLSL takes for floats" {
+    let text = faces()
+    assert text.split("vec4(").len() == 15 && text.split("vec3(").len() == 8
+    let whole: u64 = 0
+    for part in text.replace(")", ",").split(",") { if (std.num.parse_i64(part) ?? -1i64) >= 0 { whole += 1 } }
+    assert whole == 0
+}
+
+test "a brow thins toward its outer end" {
+    for id in 0..6u64 {
+        let k = tools.sculpt.visage(id)
+        let (inner, thick) = k.brow_line(0.009)
+        let (_, thin) = k.brow_line(0.059)
+        assert inner == k.brow[0] && thick == k.brow[3] && thin < thick * 0.5
+    }
+}
