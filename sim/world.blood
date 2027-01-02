@@ -30,7 +30,12 @@ pub struct Hero {
     fury: f32 = 0.0
     /// Seconds until each skill is ready. The fury art's stays at 0: it waits for fury instead.
     cool: [f32; 4]
+    /// Dash charges that are used up, seconds until the next comes back, and until any may be used at all.
+    dash_spent: u8 = 0
+    dash_back: f32 = 0.0
     dash_cool: f32 = 0.0
+    /// Seconds that a Winter's Leash still keeps them from dashing.
+    leash_t: f32 = 0.0
     /// Seconds of sprint left after a dash.
     sprint_t: f32 = 0.0
     combo: u8 = 0

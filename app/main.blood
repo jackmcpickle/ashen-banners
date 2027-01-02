@@ -21,7 +21,7 @@
 ///   ASHEN_LOG=1       while playing, print frames that came late and why, and a summary every ten seconds
 ///   ASHEN_ITEM=n      what the shop screen has chosen: 0..21 an item, 22..27 a slot
 ///   ASHEN_ASK=1       capture with the portal's choice of roads open; 2 with a portal opening and allies called;
-///                     3 having fallen
+///                     3 having fallen; 4 with the dash held by a Winter's Leash
 ///   ASHEN_LEARN=1     capture with skill points and talents waiting to be spent; 2..30 capture at that level, with
 ///                     what the levels before it brought already spent
 ///   ASHEN_TALENT=n    which talent the talent screen has chosen: 0..14, a branch after another
@@ -342,7 +342,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
                 w.heroes[seat].portal_t = 1.2
                 w.heroes[seat].portal_to = 1
                 w.calls[side.ix()] = sim.Call { by: seat.to_u8(), t: 31.0 }
-            } else if ask == 3 {
+            } else if ask == 4 { w.heroes[seat].leash_t = 1.0 } else if ask == 3 {
                 w.units[w.heroes[seat].unit.ix.to_u64()].act = .Dead
                 w.heroes[seat].respawn = 24.0
             }

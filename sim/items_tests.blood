@@ -234,7 +234,7 @@ test "Reach lengthens attacks and leaves skills alone" {
 test "Haste and Dash shorten their waits" {
     let w = armed([item_with(.Haste), item_with(.Dash), NO_ITEM, NO_ITEM, NO_ITEM, NO_ITEM])
     order(mut w, Orders { dash: true })
-    assert fabs(w.heroes[0].dash_cool - DASH_WAIT * (1.0 - w.effect(0, .Dash))) < 0.001
+    assert fabs(w.heroes[0].dash_back - DASH_WAIT * (1.0 - w.effect(0, .Dash))) < 0.001 && w.heroes[0].dash_cool == DASH_T + DASH_GAP
     steps(mut w, 60)
     order(mut w, Orders { skill: 1 })
     assert fabs(w.heroes[0].cool[0] - skill_move(0, 1).cooldown * (1.0 - w.effect(0, .Haste))) < 0.001

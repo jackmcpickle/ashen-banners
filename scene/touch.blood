@@ -130,7 +130,8 @@ pub fn Stage.draw_touch(mut s: Stage, w: sim.World, seat: u64, yaw: f32, p: Pane
     if p.gates { draw_gates(mut s.frame, s.fonts, w, seat, sw, sh, k * GATE_SCALE, false, gate_lift(sw, sh)) }
     if p.shop is .Some(shop) { draw_shop(mut s.frame, s.fonts, w, seat, shop, sw, sh, menu_scale(.Shop, true, sw, sh), false) }
     if v.place is .Match | .Asking && !(w.units[w.heroes[seat].unit.ix.to_u64()].act is .Dead) { draw_stick(mut s.frame, v, sh, u) }
-    draw_touch_buttons(mut s.frame, s.fonts, w, seat, v, sw, sh)
+    let pop = s.dash_pop(w, seat)
+    draw_touch_buttons(mut s.frame, s.fonts, w, seat, v, sw, sh, pop)
     if p.board { draw_board(mut s.frame, s.fonts, w, seat, sw, sh, k) }
 }
 
@@ -145,7 +146,7 @@ priv fn draw_stick(mut fr: Frame, v: TouchView, sh: f32, u: f32) {
 }
 
 /// The buttons alone, as the shop and the talents need them too.
-pub fn draw_touch_buttons(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: TouchView, sw: f32, sh: f32) {
+pub fn draw_touch_buttons(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: TouchView, sw: f32, sh: f32, pop: f32) {
     let u = touch_scale(sw, sh)
     let h = w.heroes[seat]
     let glow = hero_glow(h.id.to_u64())
@@ -163,7 +164,7 @@ pub fn draw_touch_buttons(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: T
                 if held { fr.dial(cx, cy, r + 2.0 * u, 1.0, 0.90, BONE, 1.0) }
             }
             .Dash => {
-                draw_skill(mut fr, f, w, seat, 4, cx, cy, r / 27.0, false)
+                draw_dash(mut fr, f, w, seat, cx, cy, r / 27.0, false, pop)
                 if held { fr.dial(cx, cy, r + 2.0 * u, 1.0, 0.90, BONE, 1.0) }
             }
             .Light => {

@@ -278,32 +278,82 @@ fn draw_plate(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, x: f32, y: f32, 
     }
 }
 
-/// The skill in place `at` of `SKILL_ORDER`, or the dash after them, as an icon that fills as it gets ready.
+const FROST: V3 = V3 { x: 0.42, y: 0.74, z: 1.0 }
+
+/// A spell over a key that can't be used: frost over the icon, a bar across it and runes that turn round it. The ring runs out
+/// with `part`, and all of it thaws in the last moment of `left` seconds.
+fn Frame.bound(mut fr: Frame, cx: f32, cy: f32, r: f32, left: f32, part: f32, time: f32) {
+    let a = sim.clampf(left / 0.25, 0.0, 1.0)
+    let beat: f32 = 1.0 + std.f32.sin(time * 9.0) * 0.25
+    fr.dial(cx, cy, r, 1.0, 0.0, v3(0.02, 0.06, 0.14), 0.72 * a)
+    fr.dial(cx, cy, r, 1.0, 0.55, FROST, 0.22 * beat * a)
+    for n in 0..9u64 {
+        let d = (n.to_f32() - 4.0) * r * 0.17
+        fr.dial(cx + d, cy + d, r * 0.13, 1.0, 0.0, FROST.mul(beat), 0.95 * a)
+    }
+    fr.dial(cx, cy, r + r * 0.10, part, 0.86, FROST.mul(1.3), a)
+    for n in 0..8u64 {
+        let (s, c) = std.f32.sin_cos(time * 2.2 + n.to_f32() * sim.PI / 4.0)
+        fr.dial(cx + c * r * 1.2, cy + s * r * 1.2, r * (if n % 2 == 0 { 0.11 } else { 0.07 }), 1.0, 0.0, FROST.mul(beat).mix(v3(1.0, 1.0, 1.0), 0.35), a)
+    }
+}
+
+/// The dash, with the charges that are left in a corner. While there are some, the ring round it fills towards the next; without
+/// any it waits as a skill does. `pop` goes from 1 to 0 after a charge arrives.
+fn draw_dash(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, cx: f32, cy: f32, k: f32, keys: bool, pop: f32) {
+    let h = w.heroes[seat]
+    let r = 24.0 * k
+    let (left, most) = (w.dashes(seat), w.dash_max(seat))
+    let c = if w.dash_ready(seat) { BONE } else { DIM }
+    let word = if keys { "Space" } else { "Dash" }
+    fr.dial(cx, cy, r + 3.0 * k, 1.0, 0.0, NIGHT, 0.78)
+    fr.dial(cx, cy, r, 1.0, 0.0, hero_glow(h.id.to_u64()).mul(if left > 0 { 0.20 } else { 0.05 }), 1.0)
+    if keys { fr.text_mid(f, BODY, "Dash", cx, cy + 28.0 * k, 15.5 * k, paint(c, 1.0)) }
+    if most == 0 {
+        // Ranged champions have to earn their first.
+        fr.text_mid(f, BODY, word, cx, cy - 17.0 * k, 15.0 * k, paint(DIM, 1.0))
+        fr.text_mid(f, BODY, "level ${sim.DASH_EVERY}", cx, cy - 1.0 * k, 13.0 * k, paint(DIM.mul(1.7), 1.0))
+        return
+    }
+    let back = sim.clampf(h.dash_back / w.dash_recharge(seat), 0.0, 1.0)
+    if left == 0 {
+        fr.dial(cx, cy, r, back, 0.0, v3(0.0, 0.0, 0.0), 0.6)
+        fr.text_mid(f, BODY, "${(w.dash_wait(seat) + 0.99).to_u64()}", cx, cy - 16.0 * k, 28.0 * k, paint(BONE, 1.0))
+    } else {
+        fr.dial(cx, cy, r + 1.0 * k, if left == most { 1.0 } else { 1.0 - back }, 0.90, GOLD, 0.9)
+        fr.text_mid(f, BODY, word, cx, cy - 10.0 * k, 17.0 * k, paint(c, 1.0))
+    }
+    if h.leash_t > 0.0 { fr.bound(cx, cy, r, h.leash_t, sim.fmin(h.leash_t / sim.item_def(21).amount, 1.0), w.time) }
+    let (bx, by, br) = (cx + 20.0 * k, cy - 18.0 * k, (10.0 + pop * 3.0) * k)
+    fr.dial(bx, by, br, 1.0, 0.0, NIGHT, 0.95)
+    fr.dial(bx, by, br, 1.0, 0.86, if left > 0 { GOLD.mul(1.0 + pop) } else { DIM }, 0.9)
+    fr.text_mid(f, BODY, "$left", bx, by - 9.5 * k, 16.5 * k, paint(if left > 0 { BONE } else { DIM.mul(1.7) }, 1.0))
+}
+
+/// The skill in place `at` of `SKILL_ORDER`, as an icon that fills as it gets ready.
 fn draw_skill(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, at: u64, cx: f32, cy: f32, k: f32, keys: bool) {
     let h = w.heroes[seat]
     let id = h.id.to_u64()
     let glow = hero_glow(id)
-    let skill = at < sim.SKILLS
-    let n = if skill { SKILL_ORDER[at] } else { at }
+    let n = SKILL_ORDER[at]
     let r = 24.0 * k
-    let left: f32 = if skill { h.cool[n] } else { h.dash_cool }
-    let whole: f32 = if skill { w.skill_of(seat, (n + 1).to_u8()).cooldown } else { sim.DASH_WAIT }
+    let left = h.cool[n]
+    let whole = w.skill_of(seat, (n + 1).to_u8()).cooldown
     let ready = if n == 2 { h.fury >= 100.0 } else { left <= 0.0 }
     fr.dial(cx, cy, r + 3.0 * k, 1.0, 0.0, NIGHT, 0.78)
-    if skill { fr.skill_icon(id, n + 1, cx, cy, r, if ready { 1.0 } else { 0.40 }) } else { fr.dial(cx, cy, r, 1.0, 0.0, glow.mul(if ready { 0.20 } else { 0.05 }), 1.0) }
+    fr.skill_icon(id, n + 1, cx, cy, r, if ready { 1.0 } else { 0.40 })
     if n == 2 { fr.dial(cx, cy, r + 1.0 * k, h.fury / 100.0, 0.86, glow, 1.0) }
     else if left > 0.0 { fr.dial(cx, cy, r, left / whole, 0.0, v3(0.0, 0.0, 0.0), 0.6) }
     else { fr.dial(cx, cy, r + 1.0 * k, 1.0, 0.90, GOLD, 0.9) }
     let c = if ready { BONE } else { DIM }
-    if left > 0.4 && skill { fr.text_mid(f, BODY, "${(left + 0.99).to_u64()}", cx, cy - 16.0 * k, 28.0 * k, paint(BONE, 1.0)) }
-    else if !skill { fr.text_mid(f, BODY, if keys { "Space" } else { "Dash" }, cx, cy - 10.0 * k, 17.0 * k, paint(c, 1.0)) }
+    if left > 0.4 { fr.text_mid(f, BODY, "${(left + 0.99).to_u64()}", cx, cy - 16.0 * k, 28.0 * k, paint(BONE, 1.0)) }
     if !keys { return }
-    if skill { fr.key_badge(f, SKILL_KEYS[n], cx + 19.0 * k, cy + 15.0 * k, k) }
-    let name = if skill { sim.skill_name(id, n + 1) } else { "Dash" }
+    fr.key_badge(f, SKILL_KEYS[n], cx + 19.0 * k, cy + 15.0 * k, k)
+    let name = sim.skill_name(id, n + 1)
     // The longest names give a little, or they would run into the next.
     fr.text_mid(f, BODY, name, cx, cy + 28.0 * k, 15.5 * k * sim.fmin(82.0 * k / sim.fmax(f.measure(BODY, name, 15.5 * k), 1.0), 1.0), paint(c, 1.0))
-    if skill { fr.rank_pips(h.ranks[n], sim.max_rank(n), cx, cy - 35.0 * k, k) }
-    if skill && w.can_rank(seat, n) {
+    fr.rank_pips(h.ranks[n], sim.max_rank(n), cx, cy - 35.0 * k, k)
+    if w.can_rank(seat, n) {
         // A point to spend, and the key that spends it here.
         let beat: f32 = 1.2 + std.f32.sin(w.time * 5.0) * 0.25
         fr.panel(cx - 21.0 * k, cy - 63.0 * k, 42.0 * k, 21.0 * k, GOLD.mul(0.45), 0.95, 5.0 * k, 0.0, 0.4)
@@ -312,14 +362,15 @@ fn draw_skill(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, at: u64, cx: f32
     }
 }
 
-pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32) {
+pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32, pop: f32) {
     let h = w.heroes[seat]
     let x = 26.0 * k
     let y = sh - 104.0 * k
     draw_plate(mut fr, f, w, seat, x, y, k, true)
     draw_ways(mut fr, f, w, seat, sw, sh, k)
     // Skills, bottom centre.
-    for at in 0..5u64 { draw_skill(mut fr, f, w, seat, at, sw * 0.5 + (at.to_f32() - 2.0) * 91.0 * k, sh - 58.0 * k, k, true) }
+    for at in 0..sim.SKILLS { draw_skill(mut fr, f, w, seat, at, sw * 0.5 + (at.to_f32() - 2.0) * 91.0 * k, sh - 58.0 * k, k, true) }
+    draw_dash(mut fr, f, w, seat, sw * 0.5 + 182.0 * k, sh - 58.0 * k, k, true, pop)
 
     // The way to the talents, over the portal and the call.
     let due = w.talent_points(seat)
@@ -495,7 +546,8 @@ pub struct Panels { gates: bool = false, board: bool = false, shop: Option<Shop>
 
 /// Draws all that lies over a match while it's played.
 pub fn Stage.draw_panels(mut s: Stage, w: sim.World, seat: u64, yaw: f32, p: Panels, sw: f32, sh: f32, k: f32) {
-    draw_hud(mut s.frame, s.fonts, w, seat, sw, sh, k)
+    let pop = s.dash_pop(w, seat)
+    draw_hud(mut s.frame, s.fonts, w, seat, sw, sh, k, pop)
     draw_minimap(mut s.frame, w, seat, sw, sh, k, yaw, s.veil)
     draw_notes(mut s.frame, s.fonts, s.notes, sw, k)
     if p.gates { draw_gates(mut s.frame, s.fonts, w, seat, sw, sh, k) }

@@ -143,7 +143,7 @@ pub fn waits(h: Welcome, s: Sight, key: Key) -> Option<str> {
         return if m.cooldowns[n] <= 0.0 { .None } else { .Some("${h.skills[n].key} isn't ready") }
     }
     match key {
-        .Dash => if m.dash <= 0.0 { .None } else { .Some("dash isn't ready") }
+        .Dash => if m.dashes_max == 0 { .Some("no dash before level ${sim.DASH_EVERY}") } else if m.dashes > 0 && m.dash <= 0.0 { .None } else if m.leashed > 0.0 { .Some("a leash holds your dash") } else { .Some("dash isn't ready") }
         .Item => {
             let has = false
             for id in s.scores[h.seat].items { if id >= 0 { if h.shop[id.to_u64()].has_key { has = true } } }

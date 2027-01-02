@@ -124,7 +124,7 @@ pub fn summary(h: Welcome, s: Sight) -> str {
     let out = "${clock(s.time)}  You are ${who_is(s, h.seat)}, ${h.side}, seat ${h.seat}, on the ${road_name(h.road)} road. Level ${m.level}, ${m.gold} gold\n"
     if s.winner.len() > 0 { out.push("${s.winner} has WON\n") }
     out.push(if m.alive { "health ${(m.hp / sim.fmax(m.max_hp, 1.0) * 100.0 + 0.5).to_u64()}% of ${m.max_hp.to_u64()}, at ${m.x},${m.y}, ${m.act}\n" } else { "DOWN for ${m.respawn} s more${if m.can_buy_back { ", or buy back for ${m.buyback} gold" } else { "" }}\n" })
-    out.push("q ${ready(h, s, .Q, m.cooldowns[0])}, e ${ready(h, s, .E, m.cooldowns[1])}, r ${ready(h, s, .R, m.cooldowns[3])}, f at ${m.fury.to_u64()} of 100 fury, dash ${ready(h, s, .Dash, m.dash)}, portal ${ready(h, s, .Portal, m.portal_wait)}, item ${ready(h, s, .Item, m.item_wait)}\n")
+    out.push("q ${ready(h, s, .Q, m.cooldowns[0])}, e ${ready(h, s, .E, m.cooldowns[1])}, r ${ready(h, s, .R, m.cooldowns[3])}, f at ${m.fury.to_u64()} of 100 fury, dash ${ready(h, s, .Dash, m.dash)} (${m.dashes} of ${m.dashes_max} charges), portal ${ready(h, s, .Portal, m.portal_wait)}, item ${ready(h, s, .Item, m.item_wait)}\n")
     let bag: Vec<str> = []
     for id in s.scores[h.seat].items { if id >= 0 { bag.push(sim.item_name(id.to_u64())) } }
     out.push("carrying ${if bag.is_empty() { "nothing" } else { std.text.join(bag, ", ") }}\n")

@@ -196,6 +196,9 @@ priv fn World.front(w: World, team: Team, lane: u8) -> V2 {
     at
 }
 
+/// Whether a dash may go on a chase: whoever can hold several charges keeps the last to get away with.
+priv fn World.dash_to_spare(w: World, h: u64) -> bool { w.dash_ready(h) && (w.dashes(h) > 1 || w.dash_max(h) == 1) }
+
 /// Whether the item key would blink right now.
 priv fn World.can_blink(w: World, h: u64) -> bool {
     if w.heroes[h].item_cool > 0.0 { return false }
@@ -358,7 +361,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
         }
         o.walk = w.route(h, i, base)
         o.aim = o.walk.angle()
-        if foes > 0 && w.heroes[h].dash_cool <= 0.0 { o.dash = true }
+        if foes > 0 && w.dash_ready(h) { o.dash = true }
         o.use_item = w.item_helps(h, i, foe_near, crowd) || (foes > 0 && w.can_blink(h))
         if crowd > 0 && w.heroes[h].cool[1] <= 0.0 && id != 4 { o.skill = 2 }
         // Shen Yu throws off whoever has caught up with him.
@@ -371,7 +374,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     if aimed {
         o.walk = w.route(h, i, base)
         o.aim = o.walk.angle()
-        if w.heroes[h].dash_cool <= 0.0 { o.dash = true }
+        if w.dash_ready(h) { o.dash = true }
         w.heroes[h].plan = .March
         w.heroes[h].orders = o
         return
@@ -401,10 +404,10 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
         else if w.heroes[h].cool[3] <= 0.0 && !v.kind.fixed() && w.quick_helps(id, t, d) { o.skill = QUICK }
         if w.heroes[h].fury >= 100.0 && d < (if ranged { 11.0 } else { 4.0 }) && (crowd >= 5 || (v.kind is .Hero && v.hp / v.max_hp < 0.75) || v.kind.boss()) { o.skill = 3 }
         // Close the gap on a champion who would rather keep it.
-        if !ranged && v.kind is .Hero && !danger && d > 4.0 && w.heroes[h].dash_cool <= 0.0 && clear_line(w.map, u.pos, v.pos) { o.dash = true }
+        if !ranged && v.kind is .Hero && !danger && d > 4.0 && w.dash_to_spare(h) && clear_line(w.map, u.pos, v.pos) { o.dash = true }
         // Read a wind-up now and then: step out of it or raise a guard.
         if v.kind is .Hero && v.act is .Heavy | .Skill && v.act_t < 0.25 && d < 4.0 && w.rng.unit() < 0.4 {
-            if w.heroes[h].dash_cool <= 0.0 { o.dash = true } else { o.guard = true }
+            if w.dash_ready(h) { o.dash = true } else { o.guard = true }
             o.light = false
             o.heavy = false
         }

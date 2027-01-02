@@ -132,7 +132,7 @@ pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     }
     if armed && b.via is .Attack && t.hero != NO_HERO && !blocked {
         let foe = t.hero.to_u64()
-        w.heroes[foe].dash_cool = fmax(w.heroes[foe].dash_cool, w.effect(h, .Leash))
+        w.heroes[foe].leash_t = fmax(w.heroes[foe].leash_t, w.effect(h, .Leash))
     }
     let what: What = if blocked { .Block } else if crit { .Crit } else { .Hit }
     w.emit(Event { what, pos: t.pos, z: t.z + 1.1 * t.radius / 0.45, value: dmg, dir: dir.angle(), hero: b.hero, team: b.team, size: b.impact / 10.0 })

@@ -35,6 +35,9 @@ pub struct Stage {
     told_guard: bool = false
     /// Whether to show what each kill paid.
     show_gains: bool = true
+    /// The dash charges shown last, and when one more arrived.
+    dashes: u8 = 255
+    dash_up: f32 = -1.0
     /// What the player's side sees. Shows everything until a match sets a side.
     veil: Veil
 }
@@ -80,6 +83,14 @@ priv fn Stage.clear_way(s: Stage, back: V3, pitch: f32, d: f32) -> f32 {
         if s.ground.at(sim.v2(p.x, -p.z)) + 0.45 > p.y { return (k - 1).to_f32() / 12.0 }
     }
     1.0
+}
+
+/// How new the latest dash charge is: 1 as it arrives, 0 once that is old news.
+fn Stage.dash_pop(mut s: Stage, w: sim.World, seat: u64) -> f32 {
+    let now = w.dashes(seat)
+    if s.dt <= 0.0 { s.dash_up = -1.0 } else if now > s.dashes { s.dash_up = s.time }
+    s.dashes = now
+    if s.dash_up < 0.0 { 0.0 } else { sim.clampf(1.0 - (s.time - s.dash_up) / 0.4, 0.0, 1.0) }
 }
 
 /// Follows `seat` from behind, `yaw` and `pitch` set by the mouse.

@@ -149,7 +149,8 @@ The last one stands still. A line that can't be followed is refused, with the re
 `me` is your champion, with everything the bottom of the screen tells you. `scores` is the table behind Tab: each
 line has the `player`, whether they are a `human`, a `bot` or an `agent` (`played_by`), and their `champion`. `near` holds
 whoever is close enough to make out: what they are doing (`act`) and for how long (`since`), which way they face, and the part of
-their health that is left (`life`). `map` has everyone else, as a dot on the map in the corner. `shots` and `ground` are what
+their health that is left (`life`). Of your own dash, `dashes` says how many charges are left out of `dashes_max`, `dash` in how many seconds you can
+dash again, and `dash_back` when the next charge comes back. `leashed` is how long a Winter's Leash still forbids it. Shen Yu and Han Lian have none before level 5. `map` has everyone else, as a dot on the map in the corner. `shots` and `ground` are what
 flies and what burns near you. An enemy champion or soldier in neither `near` nor `map` is [hidden by the fog](#the-fog). Places are in metres from the south-west corner, and directions in degrees: 0 is east and 90 north.
 `sight.blood` describes every field.
 

@@ -216,6 +216,7 @@ test "a melee champion's dash goes further than a ranged one's, and ends in a sp
         let from = v2(114.0, 113.4)
         let i = put_hero(mut w, from)
         let along = v2(134.0, 126.0).sub(BRIDGE).norm()
+        w.heroes[0].level = DASH_EVERY
         order(mut w, Orders { dash: true, walk: along })
         while w.units[i].act is .Dash { w.step() }
         reach[id] = w.units[i].pos.dist(from)
@@ -227,6 +228,56 @@ test "a melee champion's dash goes further than a ranged one's, and ends in a sp
         assert fabs(w.units[i].vel.length() / w.units[i].speed - 1.0) < 0.01
     }
     for a in 0..HEROES { for b in 0..HEROES { if melee(a) && !melee(b) { assert reach[a] > reach[b] + 2.0 } } }
+}
+
+test "a dash charge comes every five levels, and ranged champions stay one behind" {
+    for id in 0..HEROES {
+        let less: u8 = if melee(id) { 0 } else { 1 }
+        for (level, most) in [(1u32, 1u8), (4, 1), (5, 2), (9, 2), (10, 3), (15, 4), (19, 4), (20, 5), (MAX_LEVEL, 5)] { assert dash_cap(id, level) == most - less }
+    }
+    // Shen Yu can't dash at all before the first.
+    let w = arena(3)
+    let i = put_hero(mut w, v2(112.0, 112.0))
+    order(mut w, Orders { dash: true })
+    assert !(w.units[i].act is .Dash) && !w.dash_ready(0)
+    // Until that press is forgotten.
+    steps(mut w, 30)
+    while w.heroes[0].level < DASH_EVERY { w.give_xp(0, xp_need(w.heroes[0].level)) }
+    order(mut w, Orders { dash: true })
+    assert w.units[i].act is .Dash && w.dashes(0) == 0
+}
+
+test "dashes wait for the last to end, and charges come back one after another" {
+    let w = arena(0)
+    let i = put_hero(mut w, v2(112.0, 112.0))
+    w.heroes[0].level = 20
+    let starts: Vec<u64> = []
+    let was = false
+    for t in 0..300u64 {
+        w.units[i].pos = v2(112.0, 112.0)
+        order(mut w, Orders { dash: true })
+        let now = w.units[i].act is .Dash
+        if now && !was { starts.push(t) }
+        was = now
+    }
+    assert starts.len() == 5 && w.dashes(0) == 0
+    let gap = ((DASH_T + DASH_GAP) / DT).to_u64()
+    for n in 1..5u64 { assert starts[n] - starts[n - 1] >= gap && starts[n] - starts[n - 1] <= gap + 2 }
+    // Let the press that is still remembered go stale.
+    let whole = (DASH_WAIT / DT).to_u64()
+    steps(mut w, whole - 300 + 6)
+    assert w.dashes(0) == 1
+    steps(mut w, whole - 12)
+    assert w.dashes(0) == 1
+    steps(mut w, 18)
+    assert w.dashes(0) == 2
+    // A new level of five brings its charge at once.
+    w.heroes[0].level = 4
+    w.heroes[0].dash_spent = 1
+    w.heroes[0].dash_back = DASH_WAIT
+    assert w.dashes(0) == 0
+    w.give_xp(0, xp_need(4))
+    assert w.dashes(0) == 1
 }
 
 test "a beast and a tower turn on whoever is nearest, from either side" {

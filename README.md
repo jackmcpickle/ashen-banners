@@ -132,7 +132,9 @@ Soldiers rise with the champions on both sides: every wave is as tough as their 
 From the 40th minute both citadels crumble by themselves, faster for a side with fewer towers, and none lasts longer
 than five minutes. If both would fall at once, the side with more champions felled wins.
 
-Melee champions dash further than ranged ones and come out of it at a sprint. A tower burns a champion
+Melee champions dash further than ranged ones and come out of it at a sprint. They start with one dash charge and hold one more
+at levels 5, 10, 15 and 20. Ranged champions start without any, so their first comes at level 5. A charge takes 6 seconds to
+come back, one after another, and the number beside the dash says how many are left. A tower burns a champion
 harder with every shot in a row, so go in with your troops, and leave its reach when it takes aim at you.
 
 ## Champions

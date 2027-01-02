@@ -180,6 +180,9 @@ priv fn Instinct.picture(mut n: Instinct, h: Welcome, s: Sight) {
     n.hp = m.hp
     n.w.heroes[n.seat].fury = m.fury
     n.w.heroes[n.seat].dash_cool = m.dash
+    n.w.heroes[n.seat].dash_back = m.dash_back
+    n.w.heroes[n.seat].leash_t = m.leashed
+    n.w.heroes[n.seat].dash_spent = m.dashes_max - std.num.min(m.dashes, m.dashes_max)
     n.w.heroes[n.seat].item_cool = m.item_wait
     n.w.heroes[n.seat].portal_cool = m.portal_wait
     n.w.heroes[n.seat].portal_t = m.portal_opens
@@ -234,6 +237,9 @@ priv fn Instinct.foresee(mut n: Instinct) {
     }
     for c in mut n.w.heroes[n.seat].cool { c -= LATE }
     n.w.heroes[n.seat].dash_cool -= LATE
+    n.w.heroes[n.seat].dash_back -= LATE
+    n.w.heroes[n.seat].leash_t -= LATE
+    if n.w.heroes[n.seat].dash_spent > 0 && n.w.heroes[n.seat].dash_back <= 0.0 { n.w.heroes[n.seat].dash_spent -= 1 }
 }
 
 /// Whether to leave the champions around alone: too hurt, or too few and too weak.

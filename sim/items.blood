@@ -30,7 +30,7 @@ pub enum Effect {
     Thorns
     /// Champions of your side near you regain this part of their health every second.
     Mend
-    /// The dash comes back sooner by this part.
+    /// Dash charges come back sooner by this part.
     Dash
     /// Extra damage against bodies below `FALTER` of their health.
     Execute
@@ -119,7 +119,7 @@ pub fn item_def(id: u64) -> ItemDef {
         17 => ItemDef { tier: .Great, price: 3100.0, power: 22.0, spirit: 18.0, speed: 0.8, effect: .Blink, amount: 9.0, cooldown: 14.0 }
         18 => ItemDef { tier: .Great, price: 3500.0, spirit: 20.0, hp: 400.0, armor: 18.0, ward: 13.0, effect: .Toll, amount: 1.0, cooldown: 30.0 }
         20 => ItemDef { tier: .Crafted, price: 1250.0, power: 11.0, armor: 15.0, ward: 13.0, effect: .Chill, amount: 0.2 }
-        21 => ItemDef { tier: .Great, price: 3400.0, power: 32.0, armor: 18.0, ward: 15.0, speed: 0.9, effect: .Leash, amount: 0.6 }
+        21 => ItemDef { tier: .Great, price: 3400.0, power: 32.0, armor: 18.0, ward: 15.0, speed: 0.9, effect: .Leash, amount: 1.5 }
         _ => ItemDef { tier: .Great, price: 3300.0, spirit: 39.0, hp: 200.0, regen: 6.0, effect: .Bloom, amount: 0.3, cooldown: 28.0 }
     }
 }
@@ -202,7 +202,7 @@ pub fn effect_text(d: ItemDef) -> str {
         .Burn => "Skills set enemies alight: ${percent(d.amount)} of your spirit a second, for three seconds."
         .Thorns => "Whoever strikes you takes back ${percent(d.amount)} of the blow."
         .Mend => "You and champions near you regain ${tenths(d.amount * 100.0)}% of their health a second."
-        .Dash => "Your dash is ready ${percent(d.amount)} sooner."
+        .Dash => "Your dash charges come back ${percent(d.amount)} sooner."
         .Execute => "${percent(d.amount)} more damage to enemies below ${percent(FALTER)} health."
         .Surge => "After a skill, your next attack calls lightning on the target and everyone beside it. Every ${tenths(d.cooldown)} s at most."
         .Stand => "A blow that would fell you leaves you standing, shielded for ${percent(d.amount)} of your health. Every ${tenths(d.cooldown)} s at most."
