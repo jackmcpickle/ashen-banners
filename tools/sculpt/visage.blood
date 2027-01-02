@@ -21,7 +21,7 @@ pub struct Visage {
     full: [f32; 2]
     /// Where the hair starts over the middle of the forehead.
     hair: f32
-    /// See `tools.ford.brow_line`.
+    /// The height of its inner end, its arch, its climb and half its width: see `brow_line`.
     brow: [f32; 4]
     skin: scene.V3
     red: scene.V3
@@ -88,6 +88,12 @@ pub fn visage(id: u64) -> Visage {
     }
 }
 
+/// The height of a brow at `z` to the side, and half its width there. `lit.frag` tints the skin along the same line.
+pub fn Visage.brow_line(k: Visage, z: f32) -> (f32, f32) {
+    let t = sim.clampf((z - 0.009) / 0.050, 0.0, 1.0)
+    (k.brow[0] + k.brow[1] * std.f32.sin(t * 2.65) + k.brow[2] * t, k.brow[3] * (1.0 - 0.60 * t * t))
+}
+
 pub fn Visage.place(k: Visage) -> scene.Mat { scene.Mat.at(k.at).scale(k.size, k.size, k.size) }
 fn Visage.socket(k: Visage) -> Socket { Socket { eye: k.eye, r: k.ball, iris: 0.0058, rest: 0.40, tilt: 0.30, lift: k.slit[2] - 0.0056 } }
 
@@ -145,10 +151,8 @@ fn Bust.face(b: Bust, drawn: bool) -> Raw {
         let tail = seg(v(0.0, q.y, q.z), end, end.add(v(0.0, 0.0042, 0.0085)), 0.0017, 0.0002)
         c = c.mix(k.lash, 0.80 * k.liner * step(0.0007, -0.0001, tail) * step(0.026, 0.034, q.x))
         if drawn {
-            let line = k.brow
-            let w = sat((q.z - 0.009) / 0.050)
-            let high = line[0] + line[1] * std.f32.sin(w * 2.65) + line[2] * w
-            c = c.mix(k.ink, step(1.2, 0.8, ab(q.y - high) / (line[3] * (1.0 - 0.60 * w * w))) * step(0.007, 0.011, q.z) * step(0.060, 0.052, q.z) * step(0.040, 0.045, q.x))
+            let (high, wide) = k.brow_line(q.z)
+            c = c.mix(k.ink, step(1.2, 0.8, ab(q.y - high) / wide) * step(0.007, 0.011, q.z) * step(0.060, 0.052, q.z) * step(0.040, 0.045, q.x))
         }
         Paint { col: c, mat: scene.SKIN, gloss: 0.48 + 0.25 * red }
     })

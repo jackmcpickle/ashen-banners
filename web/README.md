@@ -56,7 +56,7 @@ The [beard reference](https://commons.wikimedia.org/wiki/File:Photography-wallpa
 
 Hair and beards are described lock by lock in tools/sculpt/tresses.blood and whiskers.blood, after the portraits. The solid undercoat is those locks melted together, and the exporter lays long hairs along the same curves, fourteen lengths to each. The undercoat carries the way it runs in place of a colour, so that the shine lies across it. Springs swing the locks, and the shaders add a small stir that both the solid and the hairs share.
 
-The lit shader evaluates pores, creases, cloth weave and metal wear in bind space, so the detail follows the model. FLESH in lit.frag gives each champion their own age, colour and dryness of skin. The tables of heads and brows there repeat those in tools/ford_hair.blood and tools/sculpt/visage.blood: change them together. The skin lighting approximates scattering with a colour-dependent diffuse response.
+The lit shader evaluates pores, creases, cloth weave and metal wear in bind space, so the detail follows the model. FLESH in lit.frag gives each champion their own age, colour and dryness of skin. Its tables of heads, brows and noses are written by tools/ford_faces.blood from tools/sculpt/visage.blood. The skin lighting approximates scattering with a colour-dependent diffuse response.
 
 ## Checking a close-camera change
 

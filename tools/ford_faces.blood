@@ -1,0 +1,27 @@
+/// The champions' faces as the lit shader wants them, so that their measures are written down only once.
+namespace tools.ford
+
+/// A row of numbers as GLSL.
+priv fn row(x: [f32]) -> str {
+    let all: Vec<str> = []
+    for n in x { all.push(if n.fract() == 0.0 { "${n.to_i64()}." } else { "$n" }) }
+    "vec${x.len()}(${std.text.join(all, ",")})"
+}
+
+/// Tables with a row for each champion and then the bandit, who wears skin too and was not sculpted from a `Visage`.
+fn faces() -> str {
+    let (heads, brows, profiles): (Vec<str>, Vec<str>, Vec<str>) = ([], [], [])
+    for id in 0..6u64 {
+        let k = tools.sculpt.visage(id)
+        heads.push(row([k.at.x, k.at.y, k.at.z, k.size]))
+        brows.push(row(k.brow))
+        profiles.push(row([k.foot, k.wing, k.mouth]))
+    }
+    heads.push(row([0.024, 1.772, 0.0, 1.20]))
+    brows.push(row([0.008, 0.001, 0.018, 0.005]))
+    profiles.push(row([-0.040, 0.018, -0.066]))
+    let out = "// Where each head was sculpted, and its scale.\nconst vec4 HEAD[7]=vec4[7](${std.text.join(heads, ",")});\n"
+    out.push("// The brows: inner height, arch, climb and half width.\nconst vec4 BROW[7]=vec4[7](${std.text.join(brows, ",")});\n")
+    out.push("// Nose base, half width and lip line in head space.\nconst vec3 PROFILE[7]=vec3[7](${std.text.join(profiles, ",")});\n")
+    out
+}

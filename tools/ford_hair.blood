@@ -7,20 +7,9 @@ priv fn outward(p: scene.Point) -> scene.V3 {
     scene.v3(p.normal[0].to_f32(), p.normal[1].to_f32(), p.normal[2].to_f32()).norm()
 }
 
-/// Where each head was sculpted, and how much larger than life. The lit shader has the same table.
-priv fn head_of(id: u64) -> (scene.V3, f32) {
-    match id {
-        0 => (scene.v3(0.024, 1.772, 0.0), 1.16)
-        1 => (scene.v3(0.018, 1.768, 0.0), 1.16)
-        2 => (scene.v3(0.085, 1.822, 0.0), 1.13)
-        3 => (scene.v3(0.026, 1.818, 0.0), 1.13)
-        4 => (scene.v3(0.018, 1.772, 0.0), 1.13)
-        _ => (scene.v3(0.018, 1.790, 0.0), 1.06)
-    }
-}
 priv fn local_head(id: u64, pos: scene.V3) -> scene.V3 {
-    let (at, size) = head_of(id)
-    pos.sub(at).mul(1.0 / size)
+    let k = tools.sculpt.visage(id)
+    pos.sub(k.at).mul(1.0 / k.size)
 }
 
 /// Which way the hair on each spring bone runs, root to tip. Zero where a bone carries none.
@@ -59,11 +48,8 @@ priv fn comb(q: scene.V3, brow: bool) -> scene.V3 {
 
 /// A shallow arch with a thicker inner third. Thin the roots at both ends.
 priv fn brow_density(id: u64, q: scene.V3) -> f32 {
-    let b = tools.sculpt.visage(id).brow
     let z = sim.fabs(q.z)
-    let t = sim.clampf((z - 0.009) / 0.050, 0.0, 1.0)
-    let y = b[0] + b[1] * std.f32.sin(t * 2.65) + b[2] * t
-    let width = b[3] * (1.0 - 0.60 * t * t)
+    let (y, width) = tools.sculpt.visage(id).brow_line(z)
     let ends = std.f32.smoothstep(0.007, 0.014, z) * (1.0 - std.f32.smoothstep(0.049, 0.060, z))
     ends * (1.0 - std.f32.smoothstep(0.5, 1.3, sim.fabs(q.y - y) / width))
 }
@@ -80,7 +66,7 @@ priv fn lashes(mut data: Vec<u8>, id: u64, rng_seed: u64) -> u32 {
     let rng = sim.Rng.new(rng_seed)
     let woman = id == 1 || id == 4
     let (eye, l) = lid_line(id)
-    let (at, size) = head_of(id)
+    let k = tools.sculpt.visage(id)
     let n: u64 = if woman { 150 } else { 80 }
     let count: u32 = 0
     for i in 0..n * 2 {
@@ -91,7 +77,7 @@ priv fn lashes(mut data: Vec<u8>, id: u64, rng_seed: u64) -> u32 {
         let r = l[0] + 0.0022
         let deep = r * r - (y - eye.y) * (y - eye.y) - (z - eye.z) * (z - eye.z)
         let x = eye.x + std.f32.sqrt(sim.fmax(deep, 0.0))
-        let root = at.add(scene.v3(x, y + rng.span(-0.0002, 0.0006), z * side).mul(size))
+        let root = k.at.add(scene.v3(x, y + rng.span(-0.0002, 0.0006), z * side).mul(k.size))
         let along = scene.v3(1.0 - 0.55 * t, 0.10, side * (0.95 * t - 0.12 + rng.span(-0.12, 0.12))).norm()
         let up = scene.v3(-0.10, 1.0, 0.0)
         let normal = up.sub(along.mul(up.dot(along))).norm()
@@ -149,8 +135,8 @@ priv fn fibres(mut out: Vec<u8>, l: scene.Level, id: u64, locks: [tools.sculpt.T
     for i in 0..l.idx.len() / 3 {
         let a = l.verts[l.idx[i * 3].to_u64()]
         let q0 = local_head(id, spot(a))
-        let brow = a.surface[0] == 4 && q0.y > 0.004 && q0.y < 0.062 && q0.x > 0.045 && a.bones[0].to_u64() == scene.B_HEAD
-        if !brow && a.surface[0] != 14 { continue }
+        let brow = a.surface[0] == SKIN && q0.y > 0.004 && q0.y < 0.062 && q0.x > 0.045 && a.bones[0].to_u64() == scene.B_HEAD
+        if !brow && a.surface[0] != HAIR { continue }
         let b = l.verts[l.idx[i * 3 + 1].to_u64()]
         let c = l.verts[l.idx[i * 3 + 2].to_u64()]
         let ab = spot(b).sub(spot(a))
