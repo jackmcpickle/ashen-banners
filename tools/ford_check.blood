@@ -1,0 +1,230 @@
+/// Checks what tools.ford.main wrote for the browser: every index, joint and weight, and that everyone stays inside
+/// the balls that `web` culls by, all through the loop. Cloth that cuts through cloth it can't see.
+namespace tools.ford_check
+
+const FRAMES: u64 = 360
+
+/// Something in the files is wrong.
+struct Wrong { what: str }
+
+priv struct Tape { b: Vec<u8>, at: u64 = 0 }
+
+priv fn expect(ok: bool, what: str) fails { Wrong } { if !ok { fail Wrong { what: what.clone() } } }
+
+priv fn Tape.word(mut t: Tape) -> u64 {
+    t.at += 4
+    std.bytes.load_u32_le(t.b, t.at - 4).to_u64()
+}
+priv fn Tape.real(t: Tape, at: u64) -> f32 { std.f32.from_bits(std.bytes.load_u32_le(t.b, at)) }
+priv fn Tape.spot(t: Tape, at: u64) -> scene.V3 { scene.v3(t.real(at), t.real(at + 4), t.real(at + 8)) }
+
+priv fn finite(v: scene.V3) -> bool { std.f32.is_finite(v.x + v.y + v.z) }
+
+priv fn Tape.indices(mut t: Tape, verts: u64, count: u64) fails { Wrong } {
+    expect(count > 0 && count % 3 == 0, "a mesh has part of a triangle")?
+    for _ in 0..count {
+        let i: u64 = 0
+        if verts <= 65535 {
+            i = t.b[t.at].to_u64() + t.b[t.at + 1].to_u64() * 256
+            t.at += 2
+        } else {
+            i = t.word()
+        }
+        if i >= verts { fail Wrong { what: "index $i of $verts vertices" } }
+    }
+}
+
+/// Pictures, a colour and a bump map at a time.
+priv fn Tape.maps(mut t: Tape, pairs: u64) fails { Wrong } {
+    for k in 0..pairs * 2 {
+        let side = t.word()
+        let bytes = t.word()
+        expect(side > 0 && side & (side - 1) == 0, "a map's side isn't a power of two")?
+        expect(bytes == (side + 3) / 4 * ((side + 3) / 4) * (if k % 2 == 0 { 8 } else { 16 }), "a map has the wrong length")?
+        t.at += bytes
+    }
+}
+
+/// The joints and weights at `at`.
+priv fn Tape.hangs(t: Tape, at: u64) fails { Wrong } {
+    let sum: u64 = 0
+    for k in 0..4 {
+        if t.b[at + k].to_u64() >= web.BONES { fail Wrong { what: "a vertex hangs on a joint that isn't there" } }
+        sum += t.b[at + 4 + k].to_u64()
+    }
+    if sum != 255 { fail Wrong { what: "weights add up to $sum" } }
+}
+
+/// Where the joints at `hangs` take the place at `at`.
+priv fn Tape.skinned(t: Tape, at: u64, hangs: u64, pose: [scene.Mat]) -> scene.V3 {
+    let p = t.spot(at)
+    let sum = scene.v3(0.0, 0.0, 0.0)
+    for k in 0..4 {
+        let w = t.b[hangs + 4 + k]
+        if w != 0 { sum = sum.add(pose[t.b[hangs + k].to_u64()].point(p).mul(w.to_f32() / 255.0)) }
+    }
+    sum
+}
+
+/// All joints of a figure in each frame, one pose after another.
+priv fn poses(v: web.Visit, figure: u64) -> Vec<scene.Mat> {
+    let all = Vec.with_capacity<scene.Mat>(FRAMES * web.BONES)
+    for f in 0..FRAMES {
+        for bone in 0..web.BONES { all.push(v.joint_at(figure, f.to_f32() / 60.0, bone)) }
+    }
+    move all
+}
+
+/// A champion's spell, from their own joints.
+priv fn spell(v: web.Visit, hero: u64) -> f32 fails { Wrong } {
+    let s = web.Spells {}
+    let (centre, reach) = (web.middle(hero), 0.0f32)
+    for f in 0..FRAMES {
+        let light = s.cast(v.casters, .Some(hero), f.to_f32() / 60.0, centre.add(scene.v3(0.0, 0.0, 2.0)))[hero]
+        expect(finite(light.at) && finite(light.glow), "a spell's light is nowhere")?
+        expect(s.corners.len() % (3 * web.STRIDE) == 0, "a spell has part of a triangle")?
+        for i in 0..s.corners.len() / web.STRIDE {
+            let c = i * web.STRIDE
+            let sum: f32 = 0.0
+            for k in 0..web.STRIDE { sum += s.corners[c + k] }
+            if !std.f32.is_finite(sum) { fail Wrong { what: "a spell's corner is nowhere" } }
+            if s.corners[c + 11] < 0.0 || s.corners[c + 11] > 1.0 { fail Wrong { what: "a spell covers ${s.corners[c + 11]}" } }
+            reach = sim.fmax(reach, scene.v3(s.corners[c], s.corners[c + 1], s.corners[c + 2]).sub(centre).length())
+        }
+    }
+    // Han's arrows fly at 13 metres per second for up to 0.42 seconds.
+    expect(if hero == 4 { reach >= 6.0 && reach < 7.5 } else { reach >= 0.5 && reach < 3.0 }, "spell $hero reaches $reach m")?
+    reach
+}
+
+/// A champion's mesh, then the short and the long hairs. Returns how far body and hair reach.
+priv fn champion(mut t: Tape, v: web.Visit, hero: u64) -> (f32, f32) fails { Wrong } {
+    let pose = poses(v, hero)
+    let reach: [f32; 2] = [0.0, 0.0]
+    for draw in 0..3 {
+        let hair = draw != 0
+        let part: u64 = if hair { 1 } else { 0 }
+        expect(t.word() == (if hair { hero + 10 } else { hero }), "the draws are out of order")?
+        let count = t.word()
+        let other = t.word()
+        let from = t.at
+        t.at += count * 64
+        if hair {
+            expect(count % other == 0, "a hair lacks a length")?
+        } else {
+            t.indices(count, other)?
+            t.maps(if hero == 5 { 4 } else { 1 })?
+        }
+        for i in 0..count {
+            let numbers: u64 = if hair { 13 } else { 14 }
+            let sum: f32 = 0.0
+            for k in 0..numbers { sum += t.real(from + i * 64 + k * 4) }
+            if !std.f32.is_finite(sum) { fail Wrong { what: "vertex $i of champion $hero is nowhere" } }
+            t.hangs(from + i * 64 + 56)?
+        }
+        for f in 0..FRAMES {
+            let now = pose.view_of()[f * web.BONES..(f + 1) * web.BONES]
+            let centre = if hair { now[4].point(scene.v3(0.0, 1.8, 0.0)) } else { web.middle(hero) }
+            for i in 0..count {
+                let at = from + i * 64
+                // Allow for arch correction near the feet and flutter at the ends.
+                let margin = if hair { sim.fabs(t.real(at + 36)) * 1.5 + 0.065 } else { if t.real(at + 4) < 0.5 { 0.24 } else { 0.06 } }
+                let far = t.skinned(at, at + 56, now).sub(centre).length() + margin
+                if far > reach[part] { reach[part] = far }
+            }
+        }
+    }
+    expect(reach[0] <= web.BODY_RADIUS[hero] && reach[1] <= web.HAIR_RADIUS[hero], "champion $hero reaches ${reach[0]} m and their hair ${reach[1]} m, past what web culls by")?
+    (reach[0], reach[1])
+}
+
+priv fn creature(mut t: Tape, v: web.Visit, id: u64) -> (f32, f32) fails { Wrong } {
+    expect(t.word() == 16 + id, "the creatures are out of order")?
+    let count = t.word()
+    let indices = t.word()
+    let from = t.at
+    t.at += count * 32
+    let figure = web.HEROES + id
+    let (start, end) = (poses(v, figure), v.duration() - 0.001)
+    let same = true
+    for bone in 0..web.BONES {
+        let (a, b) = (start[bone], v.joint_at(figure, end, bone))
+        for d in [a.x.sub(b.x), a.y.sub(b.y), a.z.sub(b.z), a.t.sub(b.t)] { same = same && d.length() < 0.0003 }
+    }
+    expect(same, "creature $id jumps where its loop repeats")?
+    for m in start { if !finite(m.point(scene.v3(1.0, 1.0, 1.0))) { fail Wrong { what: "creature $id has a joint nowhere" } } }
+    let (low, high) = (std.f32.INFINITY, -std.f32.INFINITY)
+    for i in 0..count {
+        let at = from + i * 32
+        t.hangs(at + 24)?
+        let n = scene.v3(t.b[at + 12].to_i8().to_f32(), t.b[at + 13].to_i8().to_f32(), t.b[at + 14].to_i8().to_f32()).mul(1.0 / 127.0)
+        if sim.fabs(n.length() - 1.0) > 0.02 { fail Wrong { what: "creature $id has a normal ${n.length()} long" } }
+        let y = t.skinned(at, at + 24, start.view_of()[0..web.BONES]).y
+        low = sim.fmin(low, y)
+        high = sim.fmax(high, y)
+    }
+    // The deck is at 1.065 m. A boss must be all out of its lair by frame zero.
+    let tall: [f32; 5] = [2.0, 2.5, 3.0, 5.0, 4.0]
+    expect(low >= 0.75 && low < 1.3 && high > tall[id], "creature $id spans $low to $high m")?
+    t.indices(count, indices)?
+    t.maps(1)?
+    (low, high)
+}
+
+/// The scenery, to the end of the file.
+priv fn scenery(mut t: Tape) -> u64 fails { Wrong } {
+    let triangles: u64 = 0
+    while t.at < t.b.len() {
+        let material = t.word()
+        let count = t.word()
+        let indices = t.word()
+        expect(material >= 6 && material <= 9, "material $material isn't scenery")?
+        let (centre, r) = (t.spot(t.at), t.real(t.at + 12))
+        t.at += 16
+        for i in 0..count {
+            let at = t.at + i * 56
+            let normal = t.spot(at + 12)
+            if !finite(t.spot(at)) || sim.fabs(normal.length() - 1.0) > 0.001 { fail Wrong { what: "a part of the scenery has a bad vertex" } }
+            if t.spot(at).sub(centre).length() > r + 0.001 { fail Wrong { what: "a part of the scenery reaches out of its ball" } }
+        }
+        t.at += count * 56
+        t.indices(count, indices)?
+        triangles += indices / 3
+    }
+    triangles
+}
+
+priv fn check() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Wrong } {
+    let bank = std.sys.Fs.read("build/bank.r8")?
+    expect(bank.len() == 640 * 640 && bank.contains(0) && bank.contains(255), "the river's banks are missing")?
+    let v = web.Visit.read(std.sys.Fs.read("build/loops.bin")?)
+    let t = Tape { b: std.sys.Fs.read("build/ford.bin")? }
+    for hero in 0..web.HEROES {
+        let cast = spell(v, hero)?
+        let (body, hair) = champion(mut t, v, hero)?
+        std.sys.Stdio.write_out("champion $hero: body $body m, hair $hair m, spell $cast m\n")?
+    }
+    for id in 0..web.BEASTS {
+        let (low, high) = creature(mut t, v, id)?
+        std.sys.Stdio.write_out("creature $id: $low to $high m\n")?
+    }
+    std.sys.Stdio.write_out("scenery: ${scenery(mut t)?} triangles\n")?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            check()?
+            0
+        } catch {
+            std.sys.IoError { path, .. } => {
+                std.sys.Stdio.eprintln("can't read $path: run tools.ford.main first")
+                1
+            }
+            Wrong { what } => {
+                std.sys.Stdio.eprintln(what)
+                1
+            }
+        }
+    }
+}
