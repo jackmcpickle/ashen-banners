@@ -1,0 +1,35 @@
+namespace game
+
+/// The levels that were told last, or nothing.
+priv fn told(d: sound.Director) -> Option<(f32, f32)> {
+    let out: Option<(f32, f32)> = .None
+    for s in d.out { if s is .Levels { music, effects } { out = .Some((music, effects)) } }
+    out
+}
+
+test "volumes go from 0 to 10 and no further, and only while paused" {
+    let d = sound.Director.new(1)
+    let v = Volumes {}
+    v.keys(Input { pressed: KEY_D | KEY_W }, false, mut d)
+    assert v.music == 7 && v.effects == 8 && d.out.is_empty()
+    for _ in 0..12 { v.keys(Input { pressed: KEY_D | KEY_W }, true, mut d) }
+    assert v.music == 10 && v.effects == 10 && told(d) == .Some((1.0, 1.0))
+    for _ in 0..12 { v.keys(Input { pressed: KEY_A | KEY_S }, true, mut d) }
+    assert v.music == 0 && v.effects == 0 && told(d) == .Some((0.0, 0.0))
+}
+
+test "M mutes at any time, and touching a volume is heard again" {
+    let d = sound.Director.new(1)
+    let v = Volumes {}
+    v.keys(Input { pressed: KEY_M }, false, mut d)
+    assert v.muted && told(d) == .Some((0.0, 0.0)) && v.music == 7
+    v.keys(Input { pressed: KEY_D }, true, mut d)
+    assert !v.muted && v.music == 8
+    v.click(.Sound, mut d)
+    assert v.muted
+    v.click(.Music { level: 3 }, mut d)
+    assert !v.muted && v.music == 3 && v.effects == 8
+    v.click(.Sound, mut d)
+    v.click(.Effects { level: 1 }, mut d)
+    assert !v.muted && v.effects == 1
+}
