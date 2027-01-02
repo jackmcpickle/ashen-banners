@@ -1,0 +1,86 @@
+/// The look of the menus: what is written on them can be read, and on a phone they are as large as fits. `SIZES`, `inside` and
+/// `apart` live in shop_tests.blood, `SCREENS` and `armed` in touch_tests.blood, `plain_fonts` in scene_tests.blood.
+namespace scene
+
+/// How bright a colour is on the screen, which shows nothing above 1. All colours here are in linear light already.
+priv fn brightness(c: V3) -> f32 { sim.fmin(c.x, 1.0) * 0.2126 + sim.fmin(c.y, 1.0) * 0.7152 + sim.fmin(c.z, 1.0) * 0.0722 }
+
+/// The contrast of two colours as WCAG has it, from 1 to 21. Reading takes 4.5.
+priv fn contrast(a: V3, b: V3) -> f32 {
+    let (x, y) = (brightness(a) + 0.05, brightness(b) + 0.05)
+    sim.fmax(x, y) / sim.fmin(x, y)
+}
+
+test "every button can be read, lit or not, and one that does nothing looks so" {
+    for rank in [Rank.Main, .Plain, .Quiet, .Chosen, .Grave] { for feel in [Feel.Rest, .Lit] {
+        let c = button_look(rank, feel)
+        // The polish on the main one makes its foot darker and its head lighter.
+        let polish: f32 = if rank is .Main { 0.15 } else { 0.0 }
+        for part in [1.0 - polish, 1.0 + polish] { assert contrast(c.word, c.ground.mul(part)) >= 4.5 }
+        // An edge that can be told from the ground of a modal shows where the button is.
+        if !(rank is .Quiet) { assert contrast(SIGN.mix(c.edge, c.line), SIGN) >= 3.0 }
+        let off = button_look(rank, .Off)
+        assert contrast(off.word, off.ground) < contrast(c.word, c.ground)
+    } }
+    assert contrast(button_look(.Main, .Rest).ground, SIGN) > contrast(button_look(.Plain, .Lit).ground, SIGN) * 2.0
+}
+
+test "words on a plaque and its tiles can be read, whoever's they are" {
+    for ground in [SIGN, TRAY, v3(0.026, 0.020, 0.020)] { for word in [BONE, MUTED, GOLD.mul(1.3), WRONG.mul(0.80), RIGHT, team_word(.Jade), team_word(.Cinder)] { assert contrast(word, ground) >= 4.5 } }
+    for team in [sim.Team.Jade, .Cinder] { for feel in [Feel.Rest, .Lit, .Held] {
+        let ground = tile_ground(team_ui(team), feel)
+        for word in [BONE, MUTED, team_word(team), RIGHT, kind_ui(.Agent)] { assert contrast(word, ground) >= 4.5 }
+        for id in 0..sim.HEROES { assert contrast(hero_glow(id).mix(BONE, 0.45), ground) >= 4.5 }
+    } }
+}
+
+test "under a thumb every menu is as large as fits, and clear of the way out" {
+    let w = armed()
+    for size in SCREENS {
+        let (sw, sh) = (size[0], size[1])
+        let all = Rect { x: 0.0, y: 0.0, w: sw, h: sh }
+        for m in [Menu.Table, .Lobby, .Shop, .Talents, .Pause] {
+            let k = menu_scale(m, true, sw, sh)
+            assert m is .Shop | .Talents || k > screen_scale(sw, sh) * 0.99
+            let r = match m { .Table => setup_panel(sw, sh, k), .Lobby => lobby_panel(sw, sh, k), .Shop => shop_frame(sw, sh, k), .Talents => talent_frame(sw, sh, k), .Pause => pause_frame(sw, sh, k) }
+            assert inside(r, all)
+            if m is .Shop | .Talents { for b in touch_buttons(w, 0, if m is .Shop { .Shop } else { .Talents }, sw, sh) { assert apart(r, b.r) } }
+        }
+    }
+    // On a phone that is a good deal.
+    assert menu_scale(.Shop, true, 844.0, 390.0) > screen_scale(844.0, 390.0) * 1.3 && menu_scale(.Pause, true, 844.0, 390.0) > screen_scale(844.0, 390.0) * 1.3
+    for size in SIZES { for m in [Menu.Table, .Lobby, .Shop, .Talents, .Pause] { assert menu_scale(m, false, size[0], size[1]) == screen_scale(size[0], size[1]) } }
+}
+
+test "for fingers no menu speaks of keys, and all of them can be drawn" {
+    let f = plain_fonts()
+    for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
+    let w = armed()
+    for keys in [true, false] {
+        let counts: Vec<u64> = []
+        for n in 0..6u64 {
+            let fr = Frame.new()
+            match n {
+                0 => draw_title(mut fr, f, .Jade, 0.0, TitleView { online: true, keys }, 1280.0, 720.0)
+                1 => draw_setup(mut fr, f, Seats.new(0, .Jade), NameBox {}, .No, 0, .None, 1280.0, 720.0, 1.0, keys)
+                2 => draw_select(mut fr, f, 0, .Jade, "You, middle road", SelectView {}, 1.0, 1280.0, 720.0, 1.0, keys)
+                3 => draw_shop(mut fr, f, w, 0, Shop { open: true }, 1280.0, 720.0, 1.0, keys)
+                4 => draw_talents(mut fr, f, w, 0, TalentView {}, 1280.0, 720.0, 1.0, keys)
+                _ => draw_pause(mut fr, f, w, 0, PauseView {}, 1280.0, 720.0, 1.0, keys)
+            }
+            // A cap is the only panel with this polish.
+            let caps: u64 = 0
+            for q in fr.quads { if q.misc[0] == 0.0 && q.misc[3] == 0.6 { caps += 1 } }
+            counts.push(caps)
+        }
+        // The pause screen names the buttons on the glass in the same way.
+        for n in 0..5u64 { assert (counts[n] > 0) == keys }
+    }
+}
+
+test "the way on after a match can be clicked, and lies on the screen" {
+    for size in SIZES {
+        let k = screen_scale(size[0], size[1])
+        assert inside(end_button(size[0], size[1], k), Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] })
+    }
+}

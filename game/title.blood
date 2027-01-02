@@ -28,7 +28,7 @@ fn Game.cover(mut g: Game, input: Input, sw: f32, sh: f32, dt: f32) {
     if input.hit(KEY_T) { g.side = g.side.foe() }
     if old != g.side { g.director.ui(sound.UI_MOVE) }
     g.cinder = sim.clampf(g.cinder + (if g.side is .Cinder { 3.0 } else { -3.0 }) * dt, 0.0, 1.0)
-    scene.draw_title(mut g.stage.frame, g.stage.fonts, g.side, g.cinder, over, g.online.on, sw, sh)
+    scene.draw_title(mut g.stage.frame, g.stage.fonts, g.side, g.cinder, scene.TitleView { over: if g.touch.here { .None } else { over }, online: g.online.on, keys: !g.touch.here }, sw, sh)
     if g.online.on && (input.typed_letter('o') || (click && over is .Online)) {
         g.screen = .Online
         g.online.open()

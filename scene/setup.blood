@@ -114,20 +114,21 @@ pub fn setup_buttons(s: Seats, h: Helped, sw: f32, sh: f32, k: f32) -> Vec<Lobby
     let out: Vec<LobbyButton> = []
     for at in 0..sim.HEROES {
         let b = setup_tile(at, p, k)
-        out.push(LobbyButton { r: Rect { x: b.x, y: b.y, w: b.w, h: 102.0 * k }, label: "", deed: .Pick { at } })
-        out.push(LobbyButton { r: within(b, 10.0, 108.0, 52.0, 42.0, k), label: "<", deed: .Turn { at, on: false } })
-        out.push(LobbyButton { r: within(b, 66.0, 108.0, 52.0, 42.0, k), label: ">", deed: .Turn { at, on: true } })
-        out.push(LobbyButton { r: within(b, 122.0, 108.0, 102.0, 42.0, k), label: "Random", deed: .Random { at }, on: s.pick[at].to_u64() < sim.HEROES })
-        out.push(LobbyButton { r: within(b, 228.0, 108.0, 106.0, 42.0, k), label: "Skills", deed: .Pick { at } })
+        // The champion stands between the way to the one before and the one after.
+        out.push(LobbyButton { r: within(b, 60.0, 36.0, 224.0, 68.0, k), label: "", deed: .Pick { at } })
+        out.push(LobbyButton { r: within(b, 14.0, 38.0, 42.0, 64.0, k), label: "<", deed: .Turn { at, on: false } })
+        out.push(LobbyButton { r: within(b, 292.0, 38.0, 42.0, 64.0, k), label: ">", deed: .Turn { at, on: true } })
+        out.push(LobbyButton { r: within(b, 14.0, 110.0, 158.0, 38.0, k), label: "Random", deed: .Random { at }, rank: .Quiet, on: s.pick[at].to_u64() < sim.HEROES })
+        out.push(LobbyButton { r: within(b, 176.0, 110.0, 158.0, 38.0, k), label: "See skills", deed: .Pick { at }, rank: .Quiet })
         let you = s.at[at] is .Human
-        out.push(LobbyButton { r: within(b, 10.0, 156.0, 160.0, 42.0, k), label: if you { "Look on" } else { "Sit here" }, deed: if you { .Watch } else { .Sit { at } } })
-        if h != (.No) && !you { out.push(LobbyButton { r: within(b, 174.0, 156.0, 160.0, 42.0, k), label: if s.at[at] is .Agent { "A bot" } else { "My agent" }, deed: if s.at[at] is .Agent { .Bot { at } } else { .Agent { at } } }) }
+        out.push(LobbyButton { r: within(b, 14.0, 154.0, 158.0, 42.0, k), label: if you { "Look on" } else { "Sit here" }, deed: if you { .Watch } else { .Sit { at } }, rank: if you { .Quiet } else { .Plain } })
+        if h != (.No) && !you { out.push(LobbyButton { r: within(b, 176.0, 154.0, 158.0, 42.0, k), label: if s.at[at] is .Agent { "A bot" } else { "My agent" }, deed: if s.at[at] is .Agent { .Bot { at } } else { .Agent { at } } }) }
     }
     out.push(LobbyButton { r: setup_name(sw, sh, k), label: "", deed: .YourName })
-    if explains(s, h) { for n in 0..2u64 { out.push(LobbyButton { r: within(p, 26.0 + n.to_f32() * 262.0, 536.0, 254.0, 44.0, k), label: if n == 0 { "Copy the command" } else { "Copy to start again" }, deed: .Copy { at: n }, main: n == 0 }) } }
+    if explains(s, h) { for n in 0..2u64 { out.push(LobbyButton { r: within(p, 26.0 + n.to_f32() * 262.0, 536.0, 254.0, 44.0, k), label: if n == 0 { "Copy the command" } else { "Copy to start again" }, deed: .Copy { at: n }, rank: if n == 0 { .Main } else { .Plain } }) } }
     out.push(LobbyButton { r: within(p, 26.0, 592.0, 150.0, 46.0, k), label: "Back", deed: .Back })
     out.push(LobbyButton { r: within(p, 192.0, 592.0, 250.0, 46.0, k), label: "All at random", deed: .Shuffle })
-    out.push(LobbyButton { r: within(p, SETUP_W - 296.0, 592.0, 270.0, 46.0, k), label: "Begin the match", deed: .Start, main: true })
+    out.push(LobbyButton { r: within(p, SETUP_W - 296.0, 592.0, 270.0, 46.0, k), label: "Begin the match", deed: .Start, rank: if explains(s, h) { .Plain } else { .Main } })
     out
 }
 
@@ -137,52 +138,55 @@ pub fn setup_deed(s: Seats, h: Helped, x: f32, y: f32, sw: f32, sh: f32, k: f32)
     .None
 }
 
-pub fn draw_setup(mut fr: Frame, f: Fonts, s: Seats, name: NameBox, h: Helped, copied: u64, over: LobbyDeed, sw: f32, sh: f32, k: f32) {
+pub fn draw_setup(mut fr: Frame, f: Fonts, s: Seats, name: NameBox, h: Helped, copied: u64, over: LobbyDeed, sw: f32, sh: f32, k: f32, keys: bool = true) {
     let p = setup_panel(sw, sh, k)
-    fr.panel(0.0, 0.0, sw, sh, NIGHT, 0.55, 0.0, 0.0, 0.0)
-    fr.panel(p.x, p.y, p.w, p.h, NIGHT, 0.88, 10.0 * k, 0.0, 0.0)
-    fr.panel(p.x, p.y, p.w, p.h, GOLD, 0.6, 10.0 * k, 1.5 * k, 0.0)
+    fr.shade(sw, sh)
+    fr.modal(p, k)
     let _ = fr.text(f, TITLE, "Who plays", p.x + 28.0 * k, p.y + 18.0 * k, 38.0 * k, paint(BONE, 1.0))
     for at in 0..sim.HEROES {
         let b = setup_tile(at, p, k)
         let team = seat_side(at)
         let you = s.at[at] is .Human
         let near = over == (.Pick { at: at })
-        fr.panel(b.x, b.y, b.w, b.h, if you { GOLD.mul(0.16) } else { team_ui(team).mul(if near { 0.14 } else { 0.07 }) }, 0.92, 7.0 * k, 0.0, 0.0)
-        fr.panel(b.x, b.y, b.w, b.h, if you { GOLD.mul(1.4) } else { team_ui(team) }, if you { 1.0 } else { 0.6 }, 7.0 * k, (if you { 2.6 } else { 1.2 }) * k, 0.0)
-        let _ = fr.text(f, BODY, "${team_name(team)}, ${lane_name(at % sim.LANES).lower()}", b.x + 12.0 * k, b.y + 9.0 * k, 17.0 * k, paint(team_ui(team).mul(1.5), 1.0))
-        fr.text_right(f, BODY, if you { "You" } else if s.at[at] is .Agent && h is .Here { "Agent, connected" } else if s.at[at] is .Agent && h is .Waiting { "Agent, not here yet" } else { sim.player_kind(s.at[at]) }, b.x + b.w - 14.0 * k, b.y + 7.0 * k, 21.0 * k, paint(kind_ui(s.at[at]).mul(if s.at[at] is .Bot { 2.2 } else { 1.0 }), 1.0))
+        fr.tile(b, team_ui(team), if you { .Held } else { under(near) }, k)
+        let _ = fr.text(f, BODY, "${team_name(team)}, ${lane_name(at % sim.LANES).lower()}", b.x + 16.0 * k, b.y + 8.0 * k, 17.0 * k, paint(team_word(team), 1.0))
+        fr.text_right(f, BODY, if you { "You" } else if s.at[at] is .Agent && h is .Here { "Agent, connected" } else if s.at[at] is .Agent && h is .Waiting { "Agent, not here yet" } else { sim.player_kind(s.at[at]) }, b.x + b.w - 14.0 * k, b.y + 7.0 * k, 19.0 * k, paint(if s.at[at] is .Bot { MUTED } else if s.at[at] is .Agent && h is .Here { RIGHT.mul(1.15) } else { kind_ui(s.at[at]) }, 1.0))
         let id = s.pick[at].to_u64()
         let known = id < sim.HEROES
-        let (cx, cy) = (b.x + 44.0 * k, b.y + 66.0 * k)
-        fr.dial(cx, cy, 28.0 * k, 1.0, 0.0, if known { hero_glow(id) } else { DIM }, 0.9)
-        if known { fr.skill_icon(id, 1, cx, cy, 26.0 * k, 1.0) } else { fr.text_mid(f, TITLE, "?", cx, cy - 20.0 * k, 34.0 * k, paint(DIM.mul(2.0), 1.0)) }
-        fr.text_fit(f, TITLE, if known { sim.hero_name(id) } else { "Random champion" }, b.x + 84.0 * k, b.y + 38.0 * k, 28.0 * k, b.w - 98.0 * k, paint(if known { hero_glow(id).mix(BONE, 0.45) } else { BONE }, 1.0))
-        fr.text_fit(f, BODY, if known { "${sim.hero_title(id)}  -  ${sim.hero_weapon(id)}" } else { "Dealt when the match begins" }, b.x + 85.0 * k, b.y + 73.0 * k, 17.0 * k, b.w - 98.0 * k, paint(DIM.mul(2.2), 1.0))
+        let (cx, cy) = (b.x + 92.0 * k, b.y + 70.0 * k)
+        fr.dial(cx, cy, 28.0 * k, 1.0, 0.0, if known { hero_glow(id) } else { TRAY.mul(1.6) }, 1.0)
+        if known { fr.skill_icon(id, 1, cx, cy, 26.0 * k, 1.0) } else {
+            fr.dial(cx, cy, 28.0 * k, 1.0, 0.93, GOLD, 0.6)
+            fr.text_mid(f, TITLE, "?", cx, cy - 20.0 * k, 34.0 * k, paint(MUTED, 1.0))
+        }
+        fr.text_fit(f, TITLE, if known { sim.hero_name(id) } else { "Anyone" }, b.x + 130.0 * k, b.y + 40.0 * k, 28.0 * k, 152.0 * k, paint(if known { hero_glow(id).mix(BONE, 0.45) } else { BONE }, 1.0))
+        fr.text_fit(f, BODY, if known { sim.hero_title(id) } else { "Dealt at the start" }, b.x + 131.0 * k, b.y + 74.0 * k, 17.0 * k, 150.0 * k, paint(MUTED, 1.0))
     }
-    for b in setup_buttons(s, h, sw, sh, k) { if b.label.len() > 0 { draw_button(mut fr, f, b, b.deed == over, k) } }
+    for b in setup_buttons(s, h, sw, sh, k) { if b.label.len() > 0 { fr.button(f, b.r, b.label, b.rank, b.feel(over), k) } }
     draw_name(mut fr, f, name, over is .YourName, setup_name(sw, sh, k), k)
+    if keys && !name.typing {
+        let b = setup_name(sw, sh, k)
+        fr.key_badge(f, "N", b.x + b.w - 18.0 * k, b.y + b.h * 0.5, k)
+    }
     if explains(s, h) {
         let _ = fr.text(f, BODY, if copied == 0 { "Your agent plays from this computer. Copy the command, and run it in a terminal here." } else { "Copied. Run it in a terminal on this computer, and the tile says when your agent is there." }, p.x + 28.0 * k, p.y + 504.0 * k, 21.0 * k, paint(BONE, 1.0))
-        let _ = fr.text(f, BODY, "Allow it if your browser asks about this computer.", p.x + 556.0 * k, p.y + 537.0 * k, 17.0 * k, paint(DIM.mul(2.2), 1.0))
-        let _ = fr.text(f, BODY, "Safari can't do this: use Chrome, Edge, Firefox or the Mac app.", p.x + 556.0 * k, p.y + 559.0 * k, 17.0 * k, paint(DIM.mul(2.2), 1.0))
+        let _ = fr.text(f, BODY, "Allow it if your browser asks about this computer.", p.x + 556.0 * k, p.y + 537.0 * k, 17.0 * k, paint(MUTED, 1.0))
+        let _ = fr.text(f, BODY, "Safari can't do this: use Chrome, Edge, Firefox or the Mac app.", p.x + 556.0 * k, p.y + 559.0 * k, 17.0 * k, paint(MUTED, 1.0))
         return
     }
     fr.text_mid(f, BODY, if s.watching() { "You look on. Sit down somewhere to play." } else { "Sit on any road, on either side. Two never share a champion: choose one that is taken, and the two change." }, p.x + p.w * 0.5, p.y + 508.0 * k, 20.0 * k, paint(BONE, 0.95))
-    fr.text_mid(f, BODY, "1 to 6 take a seat     A and D change your champion     T changes side     N changes your name     Return begins", p.x + p.w * 0.5, p.y + 544.0 * k, 18.0 * k, paint(DIM.mul(2.0), 1.0))
+    if keys { fr.hints(f, [["1_to_6", "Take a seat"], ["A D", "Change champion"], ["T", "Change side"], ["N", "Change name"], ["Return", "Begin"]], p.x + p.w * 0.5, p.y + 542.0 * k, k) }
 }
 
 priv fn draw_name(mut fr: Frame, f: Fonts, name: NameBox, over: bool, b: Rect, k: f32) {
-    let lit = name.typing || over
-    fr.panel(b.x, b.y, b.w, b.h, if name.typing { GOLD.mul(0.16) } else { NIGHT }, if lit { 0.92 } else { 0.70 }, 8.0 * k, 0.0, 0.0)
-    fr.panel(b.x, b.y, b.w, b.h, GOLD.mul(1.4), if name.typing { 1.0 } else if lit { 0.5 } else { 0.25 }, 8.0 * k, 1.5 * k, 0.0)
-    let _ = fr.text(f, BODY, if name.typing { "Your name     Return keeps it, Esc doesn't" } else { "Your name" }, b.x + 12.0 * k, b.y + 3.0 * k, 15.0 * k, paint(DIM.mul(2.0), 1.0))
+    fr.field(b, if name.typing { .Held } else { under(over) }, k)
+    let _ = fr.text(f, BODY, if name.typing { "Your name     Return keeps it, Esc doesn't" } else { "Your name" }, b.x + 12.0 * k, b.y + 3.0 * k, 15.0 * k, paint(MUTED, 1.0))
     let shown = if name.typing || name.text.len() > 0 { name.text.clone() } else { "Player" }
     let px = 24.0 * k * sim.fmin((b.w - 50.0 * k) / sim.fmax(f.measure(BODY, shown, 24.0 * k), 1.0), 1.0)
     let end = fr.text(f, BODY, shown, b.x + 12.0 * k, b.y + 20.0 * k, px, paint(BONE, 1.0))
     if name.typing {
         if name.t - std.f32.floor(name.t) < 0.6 { fr.panel(end + 2.0 * k, b.y + 23.0 * k, 2.0 * k, 21.0 * k, BONE, 1.0, 0.0, 0.0, 0.0) }
-    } else { fr.key_badge(f, "N", b.x + b.w - 18.0 * k, b.y + b.h * 0.5, k) }
+    }
 }
 
 /// For whom the champion screen is open.

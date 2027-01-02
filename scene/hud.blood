@@ -445,24 +445,24 @@ fn draw_map(mut fr: Frame, w: sim.World, seat: u64, frame: Rect, x: f32, y: f32,
 pub fn draw_board(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32) {
     let x = sw * 0.5 - 450.0 * k
     let y = sh * 0.5 - 190.0 * k
-    fr.panel(x, y, 900.0 * k, 372.0 * k, NIGHT, 0.88, 9.0 * k, 0.0, 0.0)
+    fr.modal(Rect { x, y, w: 900.0 * k, h: 372.0 * k }, k)
     let heads: [str; 7] = ["Player", "Level", "Defeats", "Deaths", "Assists", "Routed", "Gold"]
     let cols: [f32; 7] = [28.0, 300.0, 370.0, 448.0, 520.0, 594.0, 662.0]
     for t in 0..2u64 {
         let team: sim.Team = if t == 0 { .Jade } else { .Cinder }
         let ty = y + (16.0 + t.to_f32() * 178.0) * k
         let _ = fr.text(f, TITLE, team_name(team), x + 28.0 * k, ty, 25.0 * k, paint(team_ui(team).mul(1.2), 1.0))
-        for c in 1..7u64 { fr.text_mid(f, BODY, heads[c], x + cols[c] * k, ty + 10.0 * k, 16.0 * k, paint(DIM.mul(1.6), 1.0)) }
-        fr.text_mid(f, BODY, "Items", x + 794.0 * k, ty + 10.0 * k, 16.0 * k, paint(DIM.mul(1.6), 1.0))
+        for c in 1..7u64 { fr.text_mid(f, BODY, heads[c], x + cols[c] * k, ty + 10.0 * k, 16.0 * k, paint(MUTED, 1.0)) }
+        fr.text_mid(f, BODY, "Items", x + 794.0 * k, ty + 10.0 * k, 16.0 * k, paint(MUTED, 1.0))
         for n in 0..3u64 {
             let h = w.heroes[t * 3 + n]
             let ry = ty + (38.0 + n.to_f32() * 40.0) * k
-            if t * 3 + n == seat { fr.panel(x + 14.0 * k, ry - 2.0 * k, 872.0 * k, 35.0 * k, GOLD, 0.13, 5.0 * k, 0.0, 0.0) }
+            if t * 3 + n == seat { fr.panel(x + 14.0 * k, ry - 2.0 * k, 872.0 * k, 35.0 * k, GOLD, 0.16, 3.0 * k, 0.0, 0.0) }
             let id = h.id.to_u64()
             let who = w.cast.who[t * 3 + n]
             let _ = fr.kind_tag(f, who, x + 28.0 * k, ry + 8.0 * k, 13.0 * k)
             fr.text_fit(f, BODY, w.cast.name(t * 3 + n), x + 82.0 * k, ry - 2.0 * k, 20.0 * k, 185.0 * k, paint(BONE, 1.0))
-            fr.text_fit(f, BODY, "${sim.hero_name(id)}, ${sim.hero_title(id)}", x + 82.0 * k, ry + 17.0 * k, 14.0 * k, 185.0 * k, paint(DIM.mul(1.7), 1.0))
+            fr.text_fit(f, BODY, "${sim.hero_name(id)}, ${sim.hero_title(id)}", x + 82.0 * k, ry + 17.0 * k, 14.0 * k, 185.0 * k, paint(MUTED, 1.0))
             let vals: [u32; 6] = [h.level, h.kills, h.deaths, h.assists, h.kos, h.gold.to_u32()]
             for c in 0..6u64 { fr.text_mid(f, BODY, "${vals[c]}", x + cols[c + 1] * k, ry + 2.0 * k, 23.0 * k, paint(BONE, 1.0)) }
             // No waits here: the other side's timers are theirs to keep.
@@ -471,14 +471,20 @@ pub fn draw_board(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh:
     }
 }
 
-pub fn draw_end(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32, keys: bool = true) {
+/// `lit` is whether the pointer is on the button.
+pub fn draw_end(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32, lit: bool = false) {
     let .Some(t) = w.winner else { return }
     let won = t == w.heroes[seat].team
     draw_board(mut fr, f, w, seat, sw, sh + 70.0 * k, k)
     fr.text_mid(f, TITLE, if won { "Victory" } else { "Defeat" }, sw * 0.5, sh * 0.5 - 250.0 * k, 72.0 * k, paint(if won { GOLD.mul(1.4) } else { v3(0.75, 0.13, 0.07) }, 1.0))
-    fr.text_mid(f, BODY, "The Last Bell of the ${team_name(t.foe())} broke at ${clock(w.time)}.   ${if keys { "Return to choose again" } else { "Tap to choose again" }}", sw * 0.5, sh - 40.0 * k, 21.0 * k, paint(BONE, 1.0))
+    let b = end_button(sw, sh, k)
+    fr.screen(Rect { x: sw * 0.5 - 250.0 * k, y: b.y - 46.0 * k, w: 500.0 * k, h: b.h + 58.0 * k }, k)
+    fr.text_mid(f, BODY, "The Last Bell of the ${team_name(t.foe())} broke at ${clock(w.time)}", sw * 0.5, b.y - 34.0 * k, 21.0 * k, paint(BONE, 1.0))
+    fr.button(f, b, "Play again", .Main, under(lit), k)
 }
 
+/// The way on once a match has ended.
+pub fn end_button(sw: f32, sh: f32, k: f32) -> Rect { Rect { x: sw * 0.5 - 130.0 * k, y: sh - 66.0 * k, w: 260.0 * k, h: 46.0 * k } }
 
 /// How much larger than on a screen of 1180 by 720 points everything on it is drawn. All of it fits at any size.
 pub fn screen_scale(sw: f32, sh: f32) -> f32 { sim.fmin(sh / 720.0, sw / 1180.0) }

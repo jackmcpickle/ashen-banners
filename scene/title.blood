@@ -37,32 +37,42 @@ pub fn Frame.draw_paintings(mut fr: Frame, cinder: f32, sw: f32, sh: f32) {
     }
 }
 
-pub fn draw_title(mut fr: Frame, f: Fonts, side: sim.Team, cinder: f32, over: TitleSpot, online: bool, sw: f32, sh: f32) {
+/// What the title shows: what the pointer is on, whether matches with others are offered, and whether to tell what the keys do.
+@derive(Copy)
+pub struct TitleView { over: TitleSpot = TitleSpot.None, online: bool = false, keys: bool = true }
+
+pub fn draw_title(mut fr: Frame, f: Fonts, side: sim.Team, cinder: f32, v: TitleView, sw: f32, sh: f32) {
     let k = title_scale(sw, sh)
     let x = sw * 0.245
     let y = sh * 0.5
     fr.draw_paintings(cinder, sw, sh)
     let gold = ink(1.0, 0.73, 0.35)
     let white = ink(1.0, 0.91, 0.73)
-    let accent = if side is .Jade { ink(0.22, 0.95, 0.77) } else { ink(1.0, 0.32, 0.12) }
     fr.text_mid(f, TITLE, "TEMPLE OF THE", x, y - 218.0 * k, 54.0 * k, white)
     fr.text_mid(f, TITLE, "LAST BELL", x, y - 164.0 * k, 104.0 * k, gold)
+    fr.text_mid(f, TITLE, "Choose your side", x, y + 2.0 * k, 20.0 * k, white)
     for d in [-1.0f32, 1.0] {
-        fr.panel(x + (d * 152.0 - 42.0) * k, y + 14.0 * k, 84.0 * k, 1.5 * k, gold.col, 0.7, 0.0, 0.0, 0.0)
+        fr.panel(x + (d * 151.0 - 41.0) * k, y + 15.0 * k, 82.0 * k, 1.5 * k, gold.col, 0.6, 0.0, 0.0, 0.0)
+        fr.plaque(Rect { x: x + (d * 103.0 - 5.0) * k, y: y + 10.8 * k, w: 10.0 * k, h: 10.0 * k }, gold.col, 1.0, 5.0 * k)
     }
-    fr.text_mid(f, TITLE, "Choose your side", x, y, 20.0 * k, white)
-    for spot in [TitleSpot.Jade, TitleSpot.Cinder, TitleSpot.Enter, TitleSpot.Online] {
-        if spot is .Online && !online { continue }
+    for spot in [TitleSpot.Jade, TitleSpot.Cinder] {
         let r = title_box(spot, sw, sh)
-        let active = (spot is .Jade && side is .Jade) || (spot is .Cinder && side is .Cinder)
-        let tint = if active { accent } else if spot is .Enter || spot == over { gold } else { white }
-        let label = if spot is .Enter { "Single player" } else if spot is .Online { "Play online" } else if spot is .Jade { "Jade Court" } else { "Cinder Host" }
-        fr.panel(r.x, r.y, r.w, r.h, v3(0.005, 0.009, 0.012), 0.87, 3.0 * k, 0.0, 0.0)
-        if active || spot == over { fr.panel(r.x, r.y, r.w, r.h, tint.col, 0.15, 3.0 * k, 0.0, 0.0) }
-        fr.panel(r.x, r.y, r.w, r.h, tint.col, if active || spot is .Enter { 1.0 } else { 0.5 }, 3.0 * k, 1.5 * k, 0.0)
-        fr.text_mid(f, TITLE, label, r.x + r.w * 0.5, r.y + r.h * 0.23, r.h * 0.41, tint)
+        let team: sim.Team = if spot is .Jade { .Jade } else { .Cinder }
+        if team != side {
+            fr.button(f, r, team_name(team), .Plain, under(spot == v.over), k)
+            continue
+        }
+        let col = team_ui(team)
+        fr.plaque(r, SIGN.mix(col, 0.20), 1.0, 7.0 * k)
+        fr.plaque(r, col.mul(1.5), 1.0, 7.0 * k, 2.2 * k)
+        fr.text_mid(f, TITLE, team_name(team), r.x + r.w * 0.5, r.y + (r.h - 22.0 * 1.15 * k) * 0.5, 22.0 * k, white)
     }
-    fr.text_mid(f, BODY, if online { "T   Switch sides         Enter   Continue         O   Play online" } else { "T   Switch sides         Enter   Continue" }, x, y + (if online { 250.0 } else { 207.0 }) * k, 18.0 * k, white)
+    fr.button(f, title_box(.Enter, sw, sh), "Single player", .Main, under(v.over is .Enter), k)
+    if v.online { fr.button(f, title_box(.Online, sw, sh), "Play online", .Plain, under(v.over is .Online), k) }
+    if v.keys {
+        let y = y + (if v.online { 252.0 } else { 207.0 }) * k
+        if v.online { fr.hints(f, [["T", "Switch sides"], ["Enter", "Continue"], ["O", "Play online"]], x, y, k) } else { fr.hints(f, [["T", "Switch sides"], ["Enter", "Continue"]], x, y, k) }
+    }
     // The temple needs no label: the game bears its name.
     if side is .Cinder { fr.text_right(f, TITLE, "Iron Pass", sw - 38.0 * k, sh - 54.0 * k, 22.0 * k, gold) }
 }

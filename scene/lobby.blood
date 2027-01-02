@@ -72,7 +72,10 @@ pub struct LobbyView {
     can_start: bool = false
 }
 
-pub struct LobbyButton { r: Rect, label: str, deed: LobbyDeed, main: bool = false, on: bool = true }
+pub struct LobbyButton { r: Rect, label: str, deed: LobbyDeed, rank: Rank = Rank.Plain, on: bool = true }
+
+/// `over` is what the pointer is on.
+fn LobbyButton.feel(b: LobbyButton, over: LobbyDeed) -> Feel { if b.on { under(b.deed == over) } else { .Off } }
 
 const PANEL_W: f32 = 940.0
 const PANEL_H: f32 = 560.0
@@ -105,20 +108,20 @@ pub fn lobby_buttons(v: LobbyView, sw: f32, sh: f32, k: f32) -> Vec<LobbyButton>
     out.push(LobbyButton { r: within(p, 24.0, low, 150.0, 46.0, k), label: if v.place is .Table { "Leave room" } else { "Back" }, deed: .Back })
     let under = within(p, 250.0, 190.0 + names.len().to_f32() * 92.0, 440.0, 52.0, k)
     match v.place {
-        .Email => out.push(LobbyButton { r: under, label: "Send me a code", deed: .Send, main: true, on: !v.busy })
-        .Code => out.push(LobbyButton { r: under, label: "Sign in", deed: .Enter, main: true, on: !v.busy })
-        .Name => out.push(LobbyButton { r: under, label: "Take this name", deed: .TakeName, main: true, on: v.free && !v.busy })
+        .Email => out.push(LobbyButton { r: under, label: "Send me a code", deed: .Send, rank: .Main, on: !v.busy })
+        .Code => out.push(LobbyButton { r: under, label: "Sign in", deed: .Enter, rank: .Main, on: !v.busy })
+        .Name => out.push(LobbyButton { r: under, label: "Take this name", deed: .TakeName, rank: .Main, on: v.free && !v.busy })
         .Leaders => {
-            for n in 0..BOARDS.len() { out.push(LobbyButton { r: within(p, 24.0 + n.to_f32() * 224.0, 68.0, 220.0, 34.0, k), label: BOARDS[n].clone(), deed: .Tab { n }, main: n == v.tab }) }
+            for n in 0..BOARDS.len() { out.push(LobbyButton { r: within(p, 24.0 + n.to_f32() * 224.0, 68.0, 220.0, 34.0, k), label: BOARDS[n].clone(), deed: .Tab { n }, rank: if n == v.tab { .Chosen } else { .Quiet } }) }
             out.push(LobbyButton { r: within(p, PANEL_W - 274.0, low, 250.0, 46.0, k), label: "Change my name", deed: .Rename })
         }
-        .Open => out.push(LobbyButton { r: under, label: "Open the room", deed: .OpenRoom, main: true, on: !v.busy })
-        .Locked => out.push(LobbyButton { r: under, label: "Go in", deed: .Unlock, main: true, on: !v.busy })
+        .Open => out.push(LobbyButton { r: under, label: "Open the room", deed: .OpenRoom, rank: .Main, on: !v.busy })
+        .Locked => out.push(LobbyButton { r: under, label: "Go in", deed: .Unlock, rank: .Main, on: !v.busy })
         .Rooms => {
             for n in 0..std.num.min(v.rooms.len(), ROOMS_SHOWN) { out.push(LobbyButton { r: within(p, 24.0, 84.0 + n.to_f32() * 64.0, PANEL_W - 48.0, 58.0, k), label: "", deed: .Room { n }, on: v.rooms[n].fits && !v.busy }) }
-            out.push(LobbyButton { r: within(p, 190.0, low, 150.0, 46.0, k), label: "Sign out", deed: .SignOut })
+            out.push(LobbyButton { r: within(p, 190.0, low, 150.0, 46.0, k), label: "Sign out", deed: .SignOut, rank: .Quiet })
             out.push(LobbyButton { r: within(p, 356.0, low, 200.0, 46.0, k), label: "Leaderboard", deed: .Leaders })
-            out.push(LobbyButton { r: within(p, PANEL_W - 274.0, low, 250.0, 46.0, k), label: "Open a room", deed: .NewRoom, main: true, on: !v.busy })
+            out.push(LobbyButton { r: within(p, PANEL_W - 274.0, low, 250.0, 46.0, k), label: "Open a room", deed: .NewRoom, rank: .Main, on: !v.busy })
         }
         .Table => {
             for at in 0..v.tiles.len() {
@@ -126,8 +129,8 @@ pub fn lobby_buttons(v: LobbyView, sw: f32, sh: f32, k: f32) -> Vec<LobbyButton>
                 let b = tile_box(at, p, k)
                 if t.who == "nobody" {
                     out.push(LobbyButton { r: part(b, 0, k), label: "Sit here", deed: .Sit { at } })
-                    out.push(LobbyButton { r: part(b, 1, k), label: "My agent", deed: .Agent { at } })
-                    if v.host { out.push(LobbyButton { r: part(b, 2, k), label: "A bot", deed: .Bot { at } }) }
+                    out.push(LobbyButton { r: part(b, 1, k), label: "My agent", deed: .Agent { at }, rank: .Quiet })
+                    if v.host { out.push(LobbyButton { r: part(b, 2, k), label: "A bot", deed: .Bot { at }, rank: .Quiet }) }
                     continue
                 }
                 let may = t.yours || (v.host && t.who == "bot")
@@ -136,11 +139,11 @@ pub fn lobby_buttons(v: LobbyView, sw: f32, sh: f32, k: f32) -> Vec<LobbyButton>
                     out.push(LobbyButton { r: Rect { x: b.x + 54.0 * k, y: b.y + 98.0 * k, w: 40.0 * k, h: 32.0 * k }, label: ">", deed: .Turn { at, on: true } })
                 }
                 if t.code.len() > 0 { out.push(LobbyButton { r: part(b, 1, k), label: "Connect", deed: .Copy { at } }) }
-                if may || v.host { out.push(LobbyButton { r: part(b, 2, k), label: if t.yours { "Get up" } else { "Remove" }, deed: .Clear { at } }) }
+                if may || v.host { out.push(LobbyButton { r: part(b, 2, k), label: if t.yours { "Get up" } else { "Remove" }, deed: .Clear { at }, rank: .Quiet }) }
                 if t.champion is .Some(_) { out.push(LobbyButton { r: Rect { x: b.x, y: b.y, w: b.w, h: 92.0 * k }, label: "", deed: .Look { at } }) }
             }
-            if v.tiles.any(|t| t.yours) { out.push(LobbyButton { r: within(p, PANEL_W - 494.0, low, 210.0, 46.0, k), label: if v.ready { "Not ready yet" } else { "I'm ready" }, deed: .Ready, main: !v.ready }) }
-            if v.host { out.push(LobbyButton { r: within(p, PANEL_W - 274.0, low, 250.0, 46.0, k), label: "Begin the match", deed: .Start, main: true, on: v.can_start }) }
+            if v.tiles.any(|t| t.yours) { out.push(LobbyButton { r: within(p, PANEL_W - 494.0, low, 210.0, 46.0, k), label: if v.ready { "Not ready yet" } else { "I'm ready" }, deed: .Ready, rank: if v.ready { .Plain } else { .Main } }) }
+            if v.host { out.push(LobbyButton { r: within(p, PANEL_W - 274.0, low, 250.0, 46.0, k), label: "Begin the match", deed: .Start, rank: .Main, on: v.can_start }) }
         }
         .Wait => {}
     }
@@ -165,17 +168,16 @@ priv fn lobby_title(v: LobbyView) -> str {
 /// `over` is what the pointer is on.
 pub fn draw_lobby(mut fr: Frame, f: Fonts, v: LobbyView, over: LobbyDeed, sw: f32, sh: f32, k: f32) {
     let p = lobby_panel(sw, sh, k)
-    fr.panel(0.0, 0.0, sw, sh, NIGHT, 0.55, 0.0, 0.0, 0.0)
-    fr.panel(p.x, p.y, p.w, p.h, NIGHT, 0.88, 10.0 * k, 0.0, 0.0)
-    fr.panel(p.x, p.y, p.w, p.h, GOLD, 0.6, 10.0 * k, 1.5 * k, 0.0)
+    fr.shade(sw, sh)
+    fr.modal(p, k)
     fr.text_fit(f, TITLE, lobby_title(v), p.x + 26.0 * k, p.y + 16.0 * k, 38.0 * k, 600.0 * k, paint(BONE, 1.0))
     let names = lobby_fields(v.place)
+    if names.len() > 0 { fr.rule(p.x + 26.0 * k, p.y + 74.0 * k, p.w - 52.0 * k, k) }
     for n in 0..names.len() {
         let r = field_box(n, p, k)
         let on = v.field == n
         let _ = fr.text(f, BODY, names[n], r.x + 2.0 * k, r.y - 26.0 * k, 19.0 * k, paint(GOLD.mul(1.3), 1.0))
-        fr.panel(r.x, r.y, r.w, r.h, if on { GOLD.mul(0.16) } else { v3(0.03, 0.028, 0.03) }, 0.95, 6.0 * k, 0.0, 0.0)
-        fr.panel(r.x, r.y, r.w, r.h, GOLD, if on { 1.0 } else { 0.35 }, 6.0 * k, 1.5 * k, 0.0)
+        fr.field(r, if on { .Held } else { under(over == (.Field { n: n })) }, k)
         // The end of a long one is what's being written.
         let text = v.fields[n].clone()
         while text.len() > 1 && f.measure(BODY, text, 24.0 * k) > r.w - 30.0 * k { text = text[1..text.len()].clone() }
@@ -188,32 +190,22 @@ pub fn draw_lobby(mut fr: Frame, f: Fonts, v: LobbyView, over: LobbyDeed, sw: f3
             let l = v.rooms[n]
             let r = within(p, 24.0, 84.0 + n.to_f32() * 64.0, PANEL_W - 48.0, 58.0, k)
             let dim: f32 = if l.fits { 1.0 } else { 0.4 }
-            fr.panel(r.x, r.y, r.w, r.h, if over == (.Room { n: n }) { GOLD.mul(0.18) } else { v3(0.046, 0.041, 0.040) }, 0.9, 6.0 * k, 0.0, 0.0)
+            fr.tile(r, if l.fits { GOLD } else { DIM }, under(l.fits && over == (.Room { n: n })), k)
             fr.text_fit(f, TITLE, l.name, r.x + 16.0 * k, r.y + 6.0 * k, 25.0 * k, 430.0 * k, paint(BONE, dim))
-            fr.text_fit(f, BODY, l.who, r.x + 16.0 * k, r.y + 35.0 * k, 17.0 * k, 520.0 * k, paint(DIM.mul(2.2), dim))
+            fr.text_fit(f, BODY, l.who, r.x + 16.0 * k, r.y + 35.0 * k, 17.0 * k, 520.0 * k, paint(MUTED, dim))
             fr.text_right(f, BODY, l.state, r.x + r.w - 16.0 * k, r.y + 8.0 * k, 20.0 * k, paint(GOLD.mul(1.3), dim))
-            if l.locked { fr.text_right(f, BODY, "Needs a password", r.x + r.w - 16.0 * k, r.y + 34.0 * k, 17.0 * k, paint(DIM.mul(2.2), dim)) }
+            if l.locked { fr.text_right(f, BODY, "Needs a password", r.x + r.w - 16.0 * k, r.y + 34.0 * k, 17.0 * k, paint(MUTED, dim)) }
         }
-        if v.rooms.len() > ROOMS_SHOWN { fr.text_mid(f, BODY, "and ${v.rooms.len() - ROOMS_SHOWN} more", p.x + p.w * 0.5, p.y + 470.0 * k, 17.0 * k, paint(DIM.mul(2.0), 1.0)) }
+        if v.rooms.len() > ROOMS_SHOWN { fr.text_mid(f, BODY, "and ${v.rooms.len() - ROOMS_SHOWN} more", p.x + p.w * 0.5, p.y + 470.0 * k, 17.0 * k, paint(MUTED, 1.0)) }
     }
     if v.place is .Rooms && v.username.len() > 0 { fr.text_right(f, BODY, "Signed in as ${v.username}", p.x + p.w - 26.0 * k, p.y + 34.0 * k, 19.0 * k, paint(GOLD.mul(1.3), 1.0)) }
     if v.place is .Leaders { draw_leaders(mut fr, f, v, p, k) }
-    if v.place is .Table { draw_table(mut fr, f, v, p, k) }
+    if v.place is .Table { draw_table(mut fr, f, v, over, p, k) }
     for b in lobby_buttons(v, sw, sh, k) {
         if b.label.len() == 0 { continue }
-        draw_button(mut fr, f, b, b.deed == over, k)
+        fr.button(f, b.r, b.label, b.rank, b.feel(over), k)
     }
-    if v.word.len() > 0 { fr.text_mid(f, BODY, v.word, p.x + p.w * 0.5, p.y + (if v.place is .Table { 462.0 } else { 440.0 }) * k, 20.0 * k, paint(if v.bad { v3(1.0, 0.42, 0.28) } else { BONE }, 1.0)) }
-}
-
-fn draw_button(mut fr: Frame, f: Fonts, b: LobbyButton, over: bool, k: f32) {
-    let lit = b.on && over
-    let a: f32 = if b.on { 1.0 } else { 0.35 }
-    let small = b.r.h < 42.0 * k
-    fr.panel(b.r.x, b.r.y, b.r.w, b.r.h, if b.main { GOLD.mul(if lit { 0.75 } else { 0.42 }) } else if lit { GOLD.mul(0.3) } else { v3(0.07, 0.062, 0.058) }, 0.95 * a, 6.0 * k, 0.0, 0.0)
-    fr.panel(b.r.x, b.r.y, b.r.w, b.r.h, GOLD, (if lit || b.main { 1.0 } else { 0.45 }) * a, 6.0 * k, 1.2 * k, 0.0)
-    let px: f32 = (if small { 17.0 } else { 23.0 }) * k
-    fr.text_mid(f, if small { BODY } else { TITLE }, b.label, b.r.x + b.r.w * 0.5, b.r.y + (b.r.h - px * 1.15) * 0.5, px, paint(BONE, a))
+    if v.word.len() > 0 { fr.text_mid(f, BODY, v.word, p.x + p.w * 0.5, p.y + (if v.place is .Table { 462.0 } else { 440.0 }) * k, 20.0 * k, paint(if v.bad { WRONG } else { BONE }, 1.0)) }
 }
 
 priv fn draw_leaders(mut fr: Frame, f: Fonts, v: LobbyView, p: Rect, k: f32) {
@@ -232,42 +224,41 @@ priv fn draw_leaders(mut fr: Frame, f: Fonts, v: LobbyView, p: Rect, k: f32) {
         // Whoever stands further down has a line of their own, with a gap above.
         let low = if n > 0 && l.rank > v.leaders[n - 1].rank + 1 && l.you { 8.0 } else { 0.0 }
         let r = within(p, 24.0, 129.0 + n.to_f32() * 32.0 + low, PANEL_W - 48.0, 29.0, k)
-        fr.panel(r.x, r.y, r.w, r.h, if l.you { GOLD.mul(0.28) } else { v3(0.046, 0.041, 0.040) }, 0.9, 5.0 * k, 0.0, 0.0)
-        fr.text_right(f, BODY, "${l.rank}", r.x + 40.0 * k, r.y + 4.0 * k, 20.0 * k, paint(if l.rank <= 3 { GOLD.mul(1.5) } else { DIM.mul(2.2) }, 1.0))
+        fr.panel(r.x, r.y, r.w, r.h, if l.you { v3(0.150, 0.100, 0.044) } else { TRAY }, 0.9, 3.0 * k, 0.0, 0.0)
+        fr.text_right(f, BODY, "${l.rank}", r.x + 40.0 * k, r.y + 4.0 * k, 20.0 * k, paint(if l.rank <= 3 { GOLD.mul(1.5) } else { MUTED }, 1.0))
         fr.text_fit(f, TITLE, l.name, r.x + 58.0 * k, r.y + 3.0 * k, 20.0 * k, 320.0 * k, paint(BONE, 1.0))
         let marks = [l.won, l.played, l.damage, l.kills, l.deaths, l.assists]
         for c in 0..6u64 { fr.text_right(f, BODY, "${marks[c]}", p.x + ends[c] * k, r.y + 4.0 * k, 19.0 * k, paint(if c == by { GOLD.mul(1.5) } else { BONE }, 1.0)) }
     }
 }
 
-priv fn draw_table(mut fr: Frame, f: Fonts, v: LobbyView, p: Rect, k: f32) {
+priv fn draw_table(mut fr: Frame, f: Fonts, v: LobbyView, over: LobbyDeed, p: Rect, k: f32) {
     for at in 0..v.tiles.len() {
         let t = v.tiles[at]
         let b = tile_box(at, p, k)
         let team: sim.Team = if at < sim.LANES { .Jade } else { .Cinder }
         let empty = t.who == "nobody"
-        fr.panel(b.x, b.y, b.w, b.h, if empty { v3(0.02, 0.019, 0.021) } else { team_ui(team).mul(0.08) }, 0.92, 7.0 * k, 0.0, 0.0)
-        fr.panel(b.x, b.y, b.w, b.h, team_ui(team), if empty { 0.3 } else { 0.9 }, 7.0 * k, (if t.yours { 2.4 } else { 1.2 }) * k, 0.0)
-        let _ = fr.text(f, BODY, "${team_name(team)}, ${lane_name(at % sim.LANES).lower()}", b.x + 12.0 * k, b.y + 8.0 * k, 15.0 * k, paint(team_ui(team).mul(1.5), 1.0))
+        fr.tile(b, team_ui(team), if t.yours { .Held } else { under(over == (.Look { at: at })) }, k)
+        let _ = fr.text(f, BODY, "${team_name(team)}, ${lane_name(at % sim.LANES).lower()}", b.x + 16.0 * k, b.y + 8.0 * k, 15.0 * k, paint(team_word(team), 1.0))
         if empty {
-            let _ = fr.text(f, TITLE, "Empty", b.x + 12.0 * k, b.y + 34.0 * k, 25.0 * k, paint(DIM.mul(1.6), 1.0))
-            let _ = fr.text(f, BODY, "A bot plays if nobody comes", b.x + 12.0 * k, b.y + 66.0 * k, 16.0 * k, paint(DIM.mul(1.9), 1.0))
+            let _ = fr.text(f, TITLE, "Empty", b.x + 16.0 * k, b.y + 34.0 * k, 25.0 * k, paint(MUTED, 1.0))
+            let _ = fr.text(f, BODY, "A bot plays if nobody comes", b.x + 16.0 * k, b.y + 66.0 * k, 16.0 * k, paint(MUTED, 1.0))
             continue
         }
         let name = if t.who == "bot" { "A bot" } else if t.who == "agent" { if t.name.len() > 0 { t.name.clone() } else { "${t.owner}'s agent" } } else { t.name.clone() }
-        fr.text_fit(f, TITLE, if name.len() > 0 { name } else { "Player" }, b.x + 12.0 * k, b.y + 28.0 * k, 25.0 * k, (if t.who == "agent" { 138.0 } else { 268.0 }) * k, paint(if t.who == "agent" { kind_ui(.Agent) } else { BONE }, 1.0))
+        fr.text_fit(f, TITLE, if name.len() > 0 { name } else { "Player" }, b.x + 16.0 * k, b.y + 28.0 * k, 25.0 * k, (if t.who == "agent" { 138.0 } else { 268.0 }) * k, paint(if t.who == "agent" { kind_ui(.Agent) } else { BONE }, 1.0))
         let hero = match t.champion { .Some(id) => sim.hero_name(id), .None => "Any champion" }
-        let _ = fr.text(f, BODY, hero, b.x + 12.0 * k, b.y + 62.0 * k, 20.0 * k, paint(if t.champion is .Some(id) { hero_glow(id).mix(BONE, 0.4) } else { DIM.mul(2.0) }, 1.0))
-        if t.who != "bot" { fr.text_right(f, BODY, if t.ready { "Ready" } else { "Not ready" }, b.x + b.w - 12.0 * k, b.y + 8.0 * k, 16.0 * k, paint(if t.ready { v3(0.35, 0.95, 0.5) } else { DIM.mul(2.0) }, 1.0)) }
-        if t.who == "agent" { fr.text_right(f, BODY, if t.linked { "Connected" } else { "Plays the plain script" }, b.x + b.w - 12.0 * k, b.y + 31.0 * k, 15.0 * k, paint(if t.linked { v3(0.35, 0.95, 0.5) } else { DIM.mul(2.0) }, 1.0)) }
-        if t.who == "agent" && t.name.len() > 0 { fr.text_right(f, BODY, "of ${t.owner}", b.x + b.w - 12.0 * k, b.y + 64.0 * k, 16.0 * k, paint(DIM.mul(2.0), 1.0)) }
+        let _ = fr.text(f, BODY, hero, b.x + 16.0 * k, b.y + 62.0 * k, 20.0 * k, paint(if t.champion is .Some(id) { hero_glow(id).mix(BONE, 0.4) } else { MUTED }, 1.0))
+        if t.who != "bot" { fr.text_right(f, BODY, if t.ready { "Ready" } else { "Not ready" }, b.x + b.w - 12.0 * k, b.y + 8.0 * k, 16.0 * k, paint(if t.ready { RIGHT.mul(1.15) } else { MUTED }, 1.0)) }
+        if t.who == "agent" { fr.text_right(f, BODY, if t.linked { "Connected" } else { "Plays the plain script" }, b.x + b.w - 12.0 * k, b.y + 31.0 * k, 15.0 * k, paint(if t.linked { RIGHT.mul(1.15) } else { MUTED }, 1.0)) }
+        if t.who == "agent" && t.name.len() > 0 { fr.text_right(f, BODY, "of ${t.owner}", b.x + b.w - 12.0 * k, b.y + 64.0 * k, 16.0 * k, paint(MUTED, 1.0)) }
     }
     // Who the champion of the chosen tile is, and what they can do.
     let b = within(p, 24.0, 370.0, PANEL_W - 48.0, 84.0, k)
-    fr.panel(b.x, b.y, b.w, b.h, v3(0.03, 0.028, 0.03), 0.9, 7.0 * k, 0.0, 0.0)
+    fr.plaque(b, TRAY, 0.9, 8.0 * k)
     let who: Option<u64> = if v.look < v.tiles.len() { v.tiles[v.look].champion } else { .None }
     let .Some(id) = who else {
-        let _ = fr.text(f, BODY, "Choose a champion with < and > on your tile, or play whoever is left.", b.x + 16.0 * k, b.y + 30.0 * k, 19.0 * k, paint(DIM.mul(2.2), 1.0))
+        let _ = fr.text(f, BODY, "Choose a champion with < and > on your tile, or play whoever is left.", b.x + 16.0 * k, b.y + 30.0 * k, 19.0 * k, paint(MUTED, 1.0))
         return
     }
     let _ = fr.text(f, TITLE, "${sim.hero_name(id)}, ${sim.hero_title(id)}", b.x + 16.0 * k, b.y + 8.0 * k, 23.0 * k, paint(hero_glow(id).mix(BONE, 0.4), 1.0))

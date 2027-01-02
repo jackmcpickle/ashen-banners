@@ -1,0 +1,146 @@
+/// How the menus look: plaques of dark lacquer with bronze edges and their corners cut in, as the signs of the temple have
+/// them, and one kind of button in a few ranks. Colour says what matters, and never alone: words or a shape say it too.
+/// `plaque_tests` holds every pair of words and ground to the contrast that reading takes.
+namespace scene
+
+/// The ground of a plaque, and of what lies on it.
+const SIGN: V3 = V3 { x: 0.016, y: 0.012, z: 0.013 }
+const TRAY: V3 = V3 { x: 0.036, y: 0.028, z: 0.026 }
+/// Words that matter less than those in BONE, and dark ones for bronze.
+const MUTED: V3 = V3 { x: 0.47, y: 0.41, z: 0.32 }
+const SOOT: V3 = V3 { x: 0.020, y: 0.011, z: 0.006 }
+/// What went wrong, or can't be paid.
+const WRONG: V3 = V3 { x: 1.0, y: 0.36, z: 0.22 }
+/// What is as it should be.
+const RIGHT: V3 = V3 { x: 0.16, y: 0.80, z: 0.48 }
+
+/// How much a button matters. A screen has one of `Main` at most, and what can't be undone is `Grave`.
+@derive(Copy, Eq)
+pub enum Rank { Main, Plain, Quiet, Chosen, Grave }
+
+/// How something takes the pointer and the keys: it waits, the pointer is on it, it is yours or the one that is written in, or
+/// it does nothing now.
+@derive(Copy, Eq)
+pub enum Feel { Rest, Lit, Held, Off }
+
+/// For something that can be used, by whether the pointer is on it.
+fn under(pointer: bool) -> Feel { if pointer { .Lit } else { .Rest } }
+
+/// The colours of a button: its ground and how much that covers, its edge and how strong that is, and its words.
+@derive(Copy)
+struct ButtonLook { ground: V3, cover: f32, edge: V3, line: f32, word: V3 }
+
+fn button_look(rank: Rank, feel: Feel) -> ButtonLook {
+    let lit = feel is .Lit | .Held
+    if feel is .Off { return ButtonLook { ground: TRAY, cover: 0.55, edge: DIM, line: 0.30, word: MUTED.mul(0.50) } }
+    match rank {
+        .Main => ButtonLook { ground: GOLD.mul(if lit { 1.02 } else { 0.76 }), cover: 1.0, edge: GOLD.mul(1.5), line: 1.0, word: SOOT }
+        .Plain => ButtonLook { ground: if lit { v3(0.130, 0.088, 0.046) } else { v3(0.056, 0.042, 0.035) }, cover: 1.0, edge: GOLD.mul(if lit { 1.4 } else { 0.9 }), line: if lit { 1.0 } else { 0.60 }, word: BONE }
+        .Quiet => ButtonLook { ground: if lit { v3(0.110, 0.076, 0.042) } else { TRAY }, cover: if lit { 1.0 } else { 0.45 }, edge: GOLD, line: if lit { 0.9 } else { 0.24 }, word: if lit { BONE } else { MUTED.mul(1.15) } }
+        .Chosen => ButtonLook { ground: v3(0.150, 0.100, 0.044), cover: 1.0, edge: GOLD.mul(1.5), line: 1.0, word: v3(1.0, 0.86, 0.62) }
+        .Grave => ButtonLook { ground: if lit { v3(0.30, 0.045, 0.028) } else { v3(0.165, 0.030, 0.020) }, cover: 1.0, edge: v3(0.85, 0.24, 0.13), line: if lit { 1.0 } else { 0.65 }, word: BONE }
+    }
+}
+
+/// Words on a ground that light ones need an edge on, and dark ones don't.
+priv fn word_ink(c: V3) -> Ink { Ink { col: c, a: 1.0, edge: if c.x < 0.1 { 0.0 } else { 0.75 } } }
+
+/// `r` with a margin inside it, or around it if `by` is below zero.
+fn Rect.inset(r: Rect, by: f32) -> Rect { Rect { x: r.x + by, y: r.y + by, w: r.w - by * 2.0, h: r.h - by * 2.0 } }
+
+/// A panel with its corners cut in by `cut`.
+fn Frame.plaque(mut fr: Frame, r: Rect, col: V3, a: f32, cut: f32, line: f32 = 0.0, sheen: f32 = 0.0) { fr.panel(r.x, r.y, r.w, r.h, col, a, 0.0 - cut, line, sheen) }
+
+/// Darkens what is behind a modal.
+fn Frame.shade(mut fr: Frame, sw: f32, sh: f32) { fr.panel(0.0, 0.0, sw, sh, NIGHT, 0.58, 0.0, 0.0, 0.0) }
+
+/// The plaque that a screen of its own stands on: a bronze edge, and a thin line inside it.
+fn Frame.modal(mut fr: Frame, r: Rect, k: f32) {
+    fr.plaque(r, SIGN, 0.965, 16.0 * k)
+    fr.plaque(r, GOLD, 0.85, 16.0 * k, 1.8 * k, 0.5)
+    fr.plaque(r.inset(5.0 * k), GOLD, 0.20, 14.0 * k, 1.0 * k)
+}
+
+/// A plaque over a scene that is to be looked at: lighter, with one edge.
+fn Frame.screen(mut fr: Frame, r: Rect, k: f32) {
+    fr.plaque(r, SIGN, 0.86, 12.0 * k)
+    fr.plaque(r, GOLD, 0.45, 12.0 * k, 1.3 * k)
+}
+
+/// A line under a heading with a small star in its middle.
+fn Frame.rule(mut fr: Frame, x: f32, y: f32, w: f32, k: f32) {
+    let (half, s) = (w * 0.5 - 12.0 * k, 9.0 * k)
+    for left in [x, x + w - half] { fr.panel(left, y - 0.6 * k, half, 1.2 * k, GOLD, 0.45, 0.0, 0.0, 0.0) }
+    fr.plaque(Rect { x: x + (w - s) * 0.5, y: y - s * 0.5, w: s, h: s }, GOLD.mul(1.4), 1.0, s * 0.5)
+}
+
+fn tile_ground(mark: V3, feel: Feel) -> V3 { if feel is .Held { v3(0.058, 0.041, 0.022) } else { TRAY.mul(0.72).mix(mark, if feel is .Lit { 0.060 } else { 0.026 }) } }
+
+/// The colour of a side, light enough to write with.
+fn team_word(t: sim.Team) -> V3 { team_ui(t).mul(1.4).mix(BONE, 0.15) }
+
+/// Something on a modal that belongs together, such as a seat at the table. `mark` is the colour of whose it is, as a band
+/// down its left side, and yours has an edge of gold.
+fn Frame.tile(mut fr: Frame, r: Rect, mark: V3, feel: Feel, k: f32) {
+    let cut = 8.0 * k
+    fr.plaque(r, tile_ground(mark, feel), 0.96, cut)
+    fr.panel(r.x + 1.5 * k, r.y + cut + 2.0 * k, 4.0 * k, r.h - (cut + 2.0 * k) * 2.0, mark, 1.0, 1.5 * k, 0.0, 0.0)
+    fr.plaque(r, if feel is .Held { GOLD.mul(1.5) } else { mark }, match feel { .Held => 1.0, .Lit => 0.75, _ => 0.38 }, cut, (if feel is .Held { 2.2 } else { 1.2 }) * k)
+}
+
+/// The ground of a button, for one that holds more than a word. Returns what to write on it with.
+fn Frame.coated(mut fr: Frame, r: Rect, rank: Rank, feel: Feel, k: f32) -> Ink {
+    let c = button_look(rank, feel)
+    let cut = sim.fmin(7.0 * k, r.h * 0.18)
+    let main = rank is .Main && !(feel is .Off)
+    fr.plaque(r, c.ground, c.cover, cut, 0.0, if main { 0.30 } else { 0.0 })
+    fr.plaque(r, c.edge, c.line, cut, 1.3 * k)
+    if main { fr.plaque(r.inset(3.5 * k), SOOT, 0.30, cut * 0.8, 1.0 * k) }
+    word_ink(c.word)
+}
+
+/// A button. What it says is as large as its height and width allow.
+fn Frame.button(mut fr: Frame, f: Fonts, r: Rect, label: str, rank: Rank, feel: Feel, k: f32) {
+    let ink = fr.coated(r, rank, feel, k)
+    let font = if r.h < 40.0 * k { BODY } else { TITLE }
+    let px = sim.fmin(r.h * 0.52, (if r.h < 40.0 * k { 17.0 } else if r.h < 54.0 * k { 22.0 } else { 28.0 }) * k)
+    // An arrow is a picture, not a word.
+    if label.len() == 1 { px = sim.fmin(r.h * 0.62, 30.0 * k) }
+    px *= sim.fmin((r.w - 12.0 * k) / sim.fmax(f.measure(font, label, px), 1.0), 1.0)
+    fr.text_mid(f, font, label, r.x + r.w * 0.5, r.y + (r.h - px * 1.15) * 0.5, px, ink)
+}
+
+/// Where something is written: sunk into the plaque, with an edge of gold while it takes the keys.
+fn Frame.field(mut fr: Frame, r: Rect, feel: Feel, k: f32) {
+    let typing = feel is .Held
+    fr.plaque(r, v3(0.008, 0.006, 0.007), 1.0, 6.0 * k)
+    fr.plaque(r, GOLD.mul(if typing { 1.5 } else { 1.0 }), match feel { .Held => 1.0, .Lit => 0.8, _ => 0.42 }, 6.0 * k, (if typing { 1.8 } else { 1.2 }) * k)
+}
+
+/// What the keys do: pairs of keys, as `caps` has them, and words, in a row about `mid`.
+fn Frame.hints(mut fr: Frame, f: Fonts, pairs: [[str; 2]], mid: f32, y: f32, k: f32) {
+    let wide: f32 = 0.0 - 22.0 * k
+    for p in pairs { wide += caps_width(f, p[0], k) + 4.0 * k + f.measure(BODY, p[1], 17.0 * k) + 22.0 * k }
+    let x = mid - wide * 0.5
+    for p in pairs {
+        x = fr.caps(f, p[0], x, y, k) + 4.0 * k
+        x = fr.text(f, BODY, p[1], x, y + 1.5 * k, 17.0 * k, paint(MUTED.mul(1.15), 1.0)) + 22.0 * k
+    }
+}
+
+/// How large a menu is drawn. Beside a mouse all of them go by the screen; under a thumb each is as large as fits, and the shop
+/// and the talents leave room above for the way out.
+@derive(Copy, Eq)
+pub enum Menu { Table, Lobby, Shop, Talents, Pause }
+
+pub fn menu_scale(m: Menu, touch: bool, sw: f32, sh: f32) -> f32 {
+    if !touch { return screen_scale(sw, sh) }
+    let (w, h, out): (f32, f32, f32) = match m {
+        .Table => (SETUP_W, SETUP_H, 0.0), .Lobby => (PANEL_W, PANEL_H, 0.0), .Pause => (PAUSE_W, PAUSE_H, 0.0)
+        .Shop => (SHOP_W, SHOP_H, 1.0), .Talents => (TALENT_W, TALENT_H, 1.0)
+    }
+    sim.fmin((sw - 8.0) / (w + 4.0), (sh - 8.0 - out * 48.0 * touch_scale(sw, sh)) / (h + 4.0))
+}
+
+/// How far from the top a menu `h` high stands: in the middle, or at the foot if it fills the screen, clear of what is above.
+fn menu_top(h: f32, sh: f32) -> f32 { if h > sh * 0.8 { sh - h - sim.fmin(4.0, sh - h) } else { (sh - h) * 0.5 } }

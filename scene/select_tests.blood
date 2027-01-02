@@ -4,7 +4,7 @@
 namespace scene
 
 priv fn select_spots(sw: f32, sh: f32, k: f32) -> Vec<Rect> {
-    let out: Vec<Rect> = [select_right(sw, k), select_choose(sw, k), select_whose(sw, k), select_back(sw, k)]
+    let out: Vec<Rect> = [select_right(sw, k), select_choose(sw, k), select_whose(k), select_back(sw, k)]
     for at in 0..sim.SKILLS { out.push(select_skill(at, k)) }
     for id in 0..sim.HEROES { out.push(select_champion(id, sw, sh, k)) }
     out

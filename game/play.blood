@@ -265,7 +265,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
     let alpha: f32 = 1.0
     if g.box.typing {
         g.box.t += dt
-        g.write_name(mut input, scene.setup_name(sw, sh, k).holds(input.mouse_x, input.mouse_y))
+        g.write_name(mut input, scene.setup_name(sw, sh, scene.menu_scale(.Table, g.touch.here, sw, sh)).holds(input.mouse_x, input.mouse_y))
     }
     g.volumes.keys(input, g.screen is .Pause, mut g.director)
     // The match that others are in too goes on whatever is on the screen, and ends when they say so.
@@ -277,7 +277,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
     if g.screen is .Talents | .Pause && g.online.playing() { g.play_on(sim.Pad { yaw: g.yaw }, dt) }
     match g.screen {
         .Online => {
-            g.lobby(mut input, sw, sh, k, dt)
+            g.lobby(mut input, sw, sh, scene.menu_scale(.Lobby, g.touch.here, sw, sh), dt)
             if g.online.playing() { g.sit_down() }
         }
         .Title => {
@@ -288,7 +288,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
         }
         .Setup => {
             g.seek(dt)
-            g.setup(input, seed, sw, sh, k)
+            g.setup(input, seed, sw, sh, scene.menu_scale(.Table, g.touch.here, sw, sh))
         }
         .Select => g.select(input, sw, sh, k, dt)
         .Play | .End => {
@@ -308,7 +308,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                 // The key that closed the shop has done its work.
                 input.pressed &= ~KEY_ESC
             } else if g.shop.open {
-                let trade = g.shop.steer(shop_input(input), g.w, g.seat, sw, sh, k)
+                let trade = g.shop.steer(shop_input(input), g.w, g.seat, sw, sh, scene.menu_scale(.Shop, g.touch.here, sw, sh))
                 now.buy = trade.buy
                 now.sell = trade.sell
             }
@@ -362,14 +362,16 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                     }
                 }
             } else {
-                scene.draw_end(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k, !g.touch.here)
-                if input.hit(KEY_RETURN) || input.hit(KEY_ESC) {
+                let over = scene.end_button(sw, sh, k).holds(input.mouse_x, input.mouse_y)
+                scene.draw_end(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k, over)
+                if input.hit(KEY_RETURN | KEY_ESC) || (over && input.hit(KEY_LEFT_CLICK)) {
                     g.leave()
                 }
             }
         }
         // The match holds still, so that every key is free for a talent.
         .Talents => {
+            let k = scene.menu_scale(.Talents, g.touch.here, sw, sh)
             let what = g.talents.steer(talent_input(input), g.w, g.seat, sw, sh, k)
             if what > 0 && g.online.playing() {
                 g.online.pad.learn = what
@@ -380,7 +382,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             }
             g.stage.follow(g.w, g.seat, g.yaw, g.pitch, g.dist, 1.0, false)
             g.stage.world(g.w, g.seat, 1.0)
-            scene.draw_talents(mut g.stage.frame, g.stage.fonts, g.w, g.seat, g.talents, sw, sh, k)
+            scene.draw_talents(mut g.stage.frame, g.stage.fonts, g.w, g.seat, g.talents, sw, sh, k, !g.touch.here)
             if g.touch_view() is .Some(v) { scene.draw_touch_buttons(mut g.stage.frame, g.stage.fonts, g.w, g.seat, v, sw, sh) }
             if input.hit(KEY_ESC | KEY_N) {
                 g.go(.Play)
@@ -389,9 +391,10 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
         .Pause => {
             g.stage.follow(g.w, g.seat, g.yaw, g.pitch, g.dist, 1.0, false)
             g.stage.world(g.w, g.seat, 1.0)
+            let k = scene.menu_scale(.Pause, g.touch.here, sw, sh)
             let spot: scene.PauseSpot = if input.hit(KEY_LEFT_CLICK) { scene.pause_spot(input.mouse_x, input.mouse_y, sw, sh, k) } else { .None }
             g.volumes.click(spot, mut g.director)
-            scene.draw_pause(mut g.stage.frame, g.stage.fonts, g.w, g.seat, g.volumes.view(g.stage.show_gains, input), sw, sh, k)
+            scene.draw_pause(mut g.stage.frame, g.stage.fonts, g.w, g.seat, g.volumes.view(g.stage.show_gains, input), sw, sh, k, !g.touch.here)
             if input.hit(KEY_G) || spot is .Gains {
                 g.stage.show_gains = !g.stage.show_gains
                 g.director.ui(sound.UI_MOVE)

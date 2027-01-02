@@ -66,16 +66,16 @@ pub fn gate_card(n: u64, sw: f32, sh: f32, k: f32, lift: f32 = 0.0) -> Rect {
 /// Asks where the portal should lead.
 pub fn draw_gates(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32, keys: bool = true, lift: f32 = 0.0) {
     let all = gate_card(0, sw, sh, k, lift)
-    fr.panel(all.x - 8.0 * k, all.y - 32.0 * k, 548.0 * k, 106.0 * k, NIGHT, 1.0, 8.0 * k, 0.0, 0.0)
+    fr.modal(Rect { x: all.x - 12.0 * k, y: all.y - 36.0 * k, w: 556.0 * k, h: 110.0 * k }, k)
     fr.text_mid(f, BODY, if keys { "Open a portal to?     T again goes home     Esc closes" } else { "Open a portal to?" }, sw * 0.5, all.y - 27.0 * k, 18.0 * k, paint(BONE, 1.0))
     for n in 0..4u64 {
         let r = gate_card(n, sw, sh, k, lift)
         let (name, place) = gate_words(w, w.heroes[seat].team, n.to_u8() + 1)
-        fr.panel(r.x, r.y, r.w, r.h, WAY.mul(0.10), 1.0, 7.0 * k, 0.0, 0.0)
-        fr.panel(r.x, r.y, r.w, r.h, WAY, 0.8, 7.0 * k, 1.4 * k, 0.0)
-        let x = fr.caps(f, "${n + 1}", r.x + 8.0 * k, r.y + 8.0 * k, k)
+        fr.plaque(r, TRAY.mix(WAY, 0.07), 1.0, 7.0 * k)
+        fr.plaque(r, WAY, 0.8, 7.0 * k, 1.4 * k)
+        let x = if keys { fr.caps(f, "${n + 1}", r.x + 10.0 * k, r.y + 8.0 * k, k) } else { r.x + 8.0 * k }
         fr.text_fit(f, BODY, name, x + 3.0 * k, r.y + 9.0 * k, 19.0 * k, r.x + r.w - x - 9.0 * k, paint(BONE, 1.0))
-        fr.text_fit(f, BODY, place, r.x + 10.0 * k, r.y + 38.0 * k, 16.0 * k, r.w - 20.0 * k, paint(DIM.mul(2.0), 1.0))
+        fr.text_fit(f, BODY, place, r.x + 11.0 * k, r.y + 38.0 * k, 16.0 * k, r.w - 22.0 * k, paint(MUTED, 1.0))
     }
 }
 
