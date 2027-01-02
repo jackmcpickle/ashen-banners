@@ -133,7 +133,7 @@ buildings and the beasts always show.
 
 A side sees what its living champions see within 34 metres, its towers and citadel within 22 and its soldiers within 14. Cliffs,
 walls and trees are in the way, so roads, trails and the river lie open, and someone in the woods is soon out of sight: a single tree
-between you is enough. Towers look over single trees, and nothing hides anyone within 4 metres. It is the same for both: whoever you
+between you is enough, or something big that stands there, such as a statue, a shrine, a cart or a ruin. Towers look over those and over single trees, and nothing hides anyone within 4 metres. It is the same for both: whoever you
 can't see for a tree can't see you. All champions see equally far, whatever their weapon reaches, and a blow or a shot into the fog hits
 whoever is there.
 

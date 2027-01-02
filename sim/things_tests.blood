@@ -1,0 +1,68 @@
+/// The big things in the woods, and whom they hide.
+namespace sim
+
+test "a thing of every kind hides whoever stands behind it, both ways, and nobody beside it, and towers see over it" {
+    let m = Map.new()
+    let kinds: Vec<ThingKind> = []
+    for t in m.things {
+        if kinds.contains(t.kind) { continue }
+        for turn in 0..16u64 {
+            let dir = from_angle(turn.to_f32() * PI / 8.0)
+            let side = v2(0.0 - dir.y, dir.x)
+            let (a, b) = (t.at.sub(dir.mul(3.0)), t.at.add(dir.mul(3.0)))
+            // Somewhere that nothing else is in the way, and someone in front of it is in plain sight: as far to one side as the thing is wide, and a little.
+            let clear = side.mul(t.girth(dir) + 0.1)
+            if !m.in_sight(a.add(clear), b.add(clear), false, 0.0) || !m.in_sight(a, b, true, 0.0) || !m.in_sight(a, t.at.sub(dir.mul(1.0)), false, 0.0) { continue }
+            let edge = side.mul(t.girth(dir) - 0.1)
+            for (p, q) in [(a, b), (b, a), (a.add(edge), b.add(edge)), (b.add(edge), a.add(edge))] { assert !m.in_sight(p, q, false, 0.0) }
+            assert m.in_sight(b, a, true, 0.0)
+            assert m.in_sight(b.add(clear), a.add(clear), false, 0.0)
+            kinds.push(t.kind)
+            break
+        }
+    }
+    assert kinds.len() == 8
+}
+
+test "a fence hides a person from in front and not from its end" {
+    let t = Thing { kind: .Stakes, at: MID, facing: v2(1.0, 0.0), deep: 0.45, wide: 1.6 }
+    assert fabs(t.girth(v2(1.0, 0.0)) - 1.6) < 0.001 && fabs(t.girth(v2(0.0, 1.0)) - 0.45) < 0.001 && fabs(t.girth(v2(-1.0, 0.0)) - 1.6) < 0.001
+}
+
+test "every thing has one as big at the mirrored place, but for the tomb's" {
+    let m = Map.new()
+    let alone: u64 = 0
+    for t in m.things {
+        if t.at.dist(TOMB) < 24.0 {
+            alone += 1
+            continue
+        }
+        let n = m.standing[cell_of(mirror(t.at))].to_u64()
+        assert n > 0
+        let o = m.things[n - 1]
+        assert o.at.dist(mirror(t.at)) < 0.01 && o.deep == t.deep && o.wide == t.wide && o.facing.add(t.facing).length() < 0.001
+    }
+    assert alone > 5 && m.things.len() > alone + 60 && m.things.len() < 255
+}
+
+test "things stand in the woods, clear of roads, towers, gates and trees" {
+    let m = Map.new()
+    let listed: u64 = 0
+    for n in m.standing { if n > 0 { listed += 1 } }
+    assert listed == m.things.len()
+    for k in 0..m.things.len() {
+        let t = m.things[k]
+        assert m.standing[cell_of(t.at)].to_u64() == k + 1 && m.trees[cell_of(t.at)] == 0 && m.tile_at(t.at) is .Forest | .Dense
+        for lane in 0..LANES { assert polyline_dist(t.at, lane_points(lane)) > 5.4 }
+        for slot in 0..8u64 { assert t.at.dist(tower_pos(.Jade, slot)) > 3.4 && t.at.dist(tower_pos(.Cinder, slot)) > 3.4 }
+        // The gateways end `GATE_DEEP` metres out from the court.
+        assert t.at.dist(v2(22.0, 22.0)) > 17.5 + GATE_DEEP && t.at.dist(mirror(v2(22.0, 22.0))) > 17.5 + GATE_DEEP
+    }
+}
+
+test "a map becomes another by its ground alone, as nothing else ever changes" {
+    let (a, b) = (Map.new(), Map.new())
+    let _ = a.open_near(CRACK, 5.0, .Cracked)
+    b.become(a)
+    assert b.tiles == a.tiles && b.trees == a.trees && b.standing == a.standing && b.view == a.view && b.room == a.room && b.secret == a.secret && b.lanes == a.lanes
+}

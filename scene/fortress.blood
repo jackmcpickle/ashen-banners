@@ -116,10 +116,10 @@ priv fn ramparts(map: sim.Map, mut g: Ground, mut taken: Vec<bool>, jade: bool) 
         let m = Mat.at(lift(mid, 0.0)).rot_y(n.angle())
         for piece in [K_GATE_STONE, K_GATE_HALL] { g.props.push(Prop { mesh: KIT_MESH + piece, m: m.scale(1.0, 1.0, wide / GATE_W), col, r: 8.0, girth: wide * 0.55, top: 12.5 }) }
         claim(mut taken, mid, wide * 0.5 + 0.6)
-        // Out along the lane: fires and guardians, then stakes and flags at the edge of the woods.
+        // Out along the lane: fires, then stakes and flags at the edge of the woods. The statues are in `Map.things`.
         for s in 0..2u64 {
             let k: f32 = if s == 0 { 1.0 } else { -1.0 }
-            for (out, off, what) in [(23.0f32, 0.9f32, KIT_MESH + K_FIRE_BOWL), (26.0, 1.9, M_GUARDIAN), (27.6, 1.1, KIT_MESH + K_FIRE_BOWL), (29.4, 1.0, KIT_MESH + pennant_of(jade)), (32.0, 1.9, KIT_MESH + K_BARRIER), (35.8, 1.0, KIT_MESH + (if jade { K_PENNANT } else { K_STREAMER }))] {
+            for (out, off, what) in [(23.0f32, 0.9f32, KIT_MESH + K_FIRE_BOWL), (27.6, 1.1, KIT_MESH + K_FIRE_BOWL), (29.4, 1.0, KIT_MESH + pennant_of(jade)), (32.0, 1.9, KIT_MESH + K_BARRIER), (35.8, 1.0, KIT_MESH + (if jade { K_PENNANT } else { K_STREAMER }))] {
                 // The Iron Pass lights more of its road.
                 if jade && out == 27.6 { continue }
                 let c = heart.add(n.mul(out))
@@ -132,8 +132,9 @@ priv fn ramparts(map: sim.Map, mut g: Ground, mut taken: Vec<bool>, jade: bool) 
                     g.fire(q, n.angle())
                     continue
                 }
-                let tint = if what == M_GUARDIAN { if jade { v3(0.235, 0.235, 0.250) } else { v3(0.120, 0.140, 0.185) } } else { col }
-                g.props.push(Prop { mesh: what, m: g.mat(q, if what == KIT_MESH + K_STREAMER { FLY } else { n.angle() }, 0.12), col: tint, r: 3.0, girth: 0.9, top: if what == KIT_MESH + pennant_of(jade) { 4.3 } else { 2.6 }, far: if what == M_GUARDIAN { 78.0 } else { 125.0 } })
+                // People see over the crossed stakes.
+                let tall: f32 = if what == KIT_MESH + K_BARRIER { 0.68 } else { 1.0 }
+                g.props.push(Prop { mesh: what, m: g.mat(q, if what == KIT_MESH + K_STREAMER { FLY } else { n.angle() }, 0.12).scale(1.0, tall, 1.0), col, r: 3.0, girth: 0.9, top: if what == KIT_MESH + pennant_of(jade) { 4.3 } else { 1.1 } })
             }
             if !jade { rocks_beside(map, mut g, mut taken, heart, n, across.mul(k)) }
             // No tree closes in on the gate from the thickets beside it, where nobody walks.

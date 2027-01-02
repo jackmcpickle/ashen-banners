@@ -1,0 +1,140 @@
+/// The big things that people made or left in the woods: shrines, statues, ruins, carts and the like. They hide whoever
+/// stands behind them, as trees do, though nobody has to walk round them and no shot stops at them. The scenery is
+/// drawn from this list. What is thin or low, such as flags, fires and logs, hides nobody and isn't here.
+namespace sim
+
+@derive(Copy, Eq)
+pub enum ThingKind {
+    Ruin, Guardian, Shrine, Cart
+    /// A rick of straw.
+    Rick
+    /// A fence of sharpened stakes.
+    Stakes
+    Crystal
+    /// Weapons left round a standing stone.
+    Relics
+}
+
+/// `at` is the middle of a cell, and `facing` a way of length 1. Half of it reaches `deep` metres along that way and
+/// `wide` metres to either side.
+@derive(Copy)
+pub struct Thing { kind: ThingKind, at: V2, facing: V2, deep: f32, wide: f32 }
+
+/// How far a thing reaches to either side of its middle for someone who looks along `dir`.
+pub fn Thing.girth(t: Thing, dir: V2) -> f32 {
+    let (across, along) = ((t.facing.x * dir.y - t.facing.y * dir.x) * t.deep, t.facing.dot(dir) * t.wide)
+    std.f32.sqrt(across * across + along * along)
+}
+
+/// What stands at a place and at its mirrored one: as big on both, whatever they look like.
+@derive(Copy)
+struct Twins { near: ThingKind, far: ThingKind, deep: f32, wide: f32 }
+
+const RUINS: Twins = Twins { near: .Ruin, far: .Ruin, deep: 0.60, wide: 0.60 }
+const GUARDIANS: Twins = Twins { near: .Guardian, far: .Guardian, deep: 1.15, wide: 0.85 }
+const CRYSTALS: Twins = Twins { near: .Crystal, far: .Crystal, deep: 0.70, wide: 0.40 }
+
+/// What the road of lane `n` has beside it at stop `k` on Jade's half. Lane 0 is a pilgrims' way, lane 1 a war road, and
+/// lane 2 runs past farms; lanes 0 and 2 change places on the other half. Nothing at some stops: see `roadside` in
+/// scene/terrain.blood for what's thin.
+priv fn trade(n: u64, k: u64) -> Option<Twins> {
+    let shrine = Twins { near: .Shrine, far: .Rick, deep: 0.70, wide: 0.70 }
+    let statue = Twins { near: .Guardian, far: .Cart, deep: 1.15, wide: 0.85 }
+    match n {
+        0 => .Some([shrine, statue, shrine, RUINS][k % 4])
+        1 => match k % 5 { 0 | 3 => .Some(Twins { near: .Stakes, far: .Stakes, deep: 0.45, wide: 1.60 }), 1 => .Some(Twins { near: .Relics, far: .Relics, deep: 0.65, wide: 0.65 }), 2 => .Some(Twins { near: .Cart, far: .Cart, deep: 1.15, wide: 0.85 }), _ => .None }
+        _ => match k % 4 { 0 | 3 => .Some(Twins { near: .Rick, far: .Shrine, ..shrine }), 1 => .Some(Twins { near: .Cart, far: .Guardian, ..statue }), _ => .None }
+    }
+}
+
+/// Whether a thing may stand in cell `c`: off the roads, trails, tower pads and gateways, with `margin` more cells of the woods
+/// on every side, and clear of trees and of the other things.
+priv fn Map.has_room(m: Map, c: u64, margin: i64) -> bool {
+    let p = cell_center(c)
+    for dy in 0 - margin..margin + 1 { for dx in 0 - margin..margin + 1 {
+        let .Some(k) = beside_cell(c, dx, dy) else { return false }
+        let q = cell_center(k)
+        if !(m.tiles[k] is .Forest | .Dense) || in_cove(q.x, q.y) { return false }
+    } }
+    for dy in -3i64..4 { for dx in -3i64..4 {
+        let .Some(k) = beside_cell(c, dx, dy) else { continue }
+        if m.trees[k] > 0 && cell_center(k).dist(p) < 1.1 + m.trees[k].to_f32() * 0.1 { return false }
+    } }
+    let apart: f32 = if margin > 0 { 2.6 } else { 1.6 }
+    !m.things.any(|t| t.at.dist(p) < apart)
+}
+
+/// Puts one thing in the cell at `p`.
+priv fn Map.put(mut m: Map, kind: ThingKind, p: V2, facing: V2, size: Twins) {
+    m.things.push(Thing { kind, at: cell_center(cell_of(p)), facing, deep: size.deep, wide: size.wide })
+    m.standing[cell_of(p)] = m.things.len().to_u8()
+}
+
+/// Puts a pair of things at `p` and at its mirrored place, if both have room for one. Says whether they had.
+priv fn Map.put_twins(mut m: Map, t: Twins, p: V2, facing: V2, margin: i64) -> bool {
+    let q = mirror(cell_center(cell_of(p)))
+    if !m.has_room(cell_of(p), margin) || !m.has_room(cell_of(q), margin) { return false }
+    m.put(t.near, p, facing, t)
+    m.put(t.far, q, facing.mul(-1.0), t)
+    true
+}
+
+/// The same at the first place with room near `p`: a step or two along `way`, or further `out`.
+priv fn Map.squeeze_in(mut m: Map, t: Twins, p: V2, facing: V2, way: V2, out: V2) {
+    for o in 0..4u64 { for s in [0.0f32, 1.0, -1.0, 2.0, -2.0] {
+        if m.put_twins(t, p.add(way.mul(s)).add(out.mul(o.to_f32())), facing, 1) { return }
+    } }
+}
+
+/// `n` things in a circle round `c`, wherever there are woods, and the same round its mirrored place.
+priv fn Map.ring(mut m: Map, t: Twins, c: V2, r: f32, n: u64) {
+    for k in 0..n {
+        let way = from_angle((k.to_f32() + 0.5) / n.to_f32() * TAU)
+        let _ = m.put_twins(t, c.add(way.mul(r + (scramble(k, c.x.to_u64()) % 100).to_f32() * 0.008)), way, 0)
+    }
+}
+
+/// Places them all. Needs the trees, which were there first.
+fn Map.furnish(mut m: Map) {
+    m.standing = Vec.filled<u8>(SIZE * SIZE, 0)
+    // A pair of statues outside each gate.
+    let heart = v2(22.0, 22.0)
+    for lane in 0..LANES {
+        let way = lane_points(lane)[1].sub(heart).norm()
+        for side in [1.0f32, -1.0] {
+            let out = v2(0.0 - way.y, way.x).mul(side)
+            let p = heart.add(way.mul(26.0))
+            while p.dist(heart) < 40.0 && !m.tile_at(p).wild() { p = p.add(out.mul(0.2)) }
+            m.squeeze_in(GUARDIANS, p.add(out.mul(1.5)), way, way, out)
+        }
+    }
+    for lane in 0..LANES {
+        let pts = lane_points(lane)
+        let run: u64 = 0
+        for k in 1..pts.len() {
+            let way = pts[k].sub(pts[k - 1]).norm()
+            let at: f32 = 7.6
+            while at < pts[k].dist(pts[k - 1]) + 2.6 {
+                run += 1
+                // On either side in turn, back among the trees.
+                let out = v2(0.0 - way.y, way.x).mul(if run % 2 == 0 { -1.0 } else { 1.0 })
+                let p = pts[k - 1].add(way.mul(at)).add(out.mul(7.0))
+                at += 6.0
+                // Jade's half; the other answers it. The crossings have scenery of their own.
+                if p.x + p.y > SIZEF || p.dist(MID) < 27.0 || p.dist(BEND) < 27.0 || p.dist(mirror(BEND)) < 27.0 { continue }
+                if trade(lane, run / 2) is .Some(t) { m.squeeze_in(t, p, out.mul(-1.0), way, out) }
+            }
+        }
+    }
+    m.ring(CRYSTALS, MOONWELL, 5.5, 11)
+    m.ring(RUINS, PASSAGE, 4.1, 7)
+    for p in [SPRING, across(SPRING)] { m.ring(CRYSTALS, p, 4.6, 9) }
+    // The tomb has no counterpart.
+    for (t, r, n) in [(RUINS, 8.9f32, 15u64), (CRYSTALS, 10.6, 13)] {
+        for k in 0..n {
+            let way = from_angle((k.to_f32() + 0.5) / n.to_f32() * TAU)
+            let p = TOMB.add(way.mul(r))
+            if m.has_room(cell_of(p), 0) { m.put(t.near, p, way, t) }
+        }
+    }
+}

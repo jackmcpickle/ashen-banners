@@ -314,7 +314,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
 
 /// Becomes the same match as `o`, which began as this one did. Cheaper than a clone: what never changes stays.
 pub fn World.become(mut w: World, o: World) {
-    w.map = o.map.clone()
+    w.map.become(o.map)
     w.units = o.units.clone()
     w.heroes = o.heroes.clone()
     w.shots = o.shots.clone()

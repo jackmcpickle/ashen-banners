@@ -41,9 +41,16 @@ pub struct Map {
     room: Vec<u8>
     /// How wide the tree in each cell blocks the view, in tenths of a metre from the middle of the cell; 0 for none.
     trees: Vec<u8>
+    /// The big things that stand in the woods, and for each cell which of them has its middle there, counted from 1; 0
+    /// for none.
+    things: Vec<Thing>
+    standing: Vec<u8>
     /// What a line of sight meets in each cell: see `view_of`.
     view: Vec<u8>
 }
+
+/// Becomes the same map as `o`, which was made as this one was. Only the ground ever changes after that.
+fn Map.become(mut m: Map, o: Map) { m.tiles = o.tiles.clone() }
 
 /// Whether cell `c` gives away a place that isn't among those `found`. Maps show it as woods.
 pub fn Map.hides(m: Map, c: u64, found: u32) -> bool {
@@ -228,6 +235,8 @@ pub fn Map.new() -> Map {
         secret: Vec.filled<u8>(n, 0),
         room: [],
         trees: [],
+        things: [],
+        standing: [],
         view: [],
     }
     for y in 0..SIZE {
@@ -330,6 +339,7 @@ pub fn Map.new() -> Map {
     for t in m.tiles { open.push(!t.solid()) }
     m.room = room_of(open)
     m.trees = plant_trees(m)
+    m.furnish()
     m.view = view_of(m)
     move m
 }

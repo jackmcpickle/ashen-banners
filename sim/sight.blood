@@ -1,6 +1,6 @@
 /// The fog of war. It hides the champions and soldiers of the other side and nothing else: the ground, the buildings and
-/// the beasts are known to all. A side sees with the eyes of everyone who fights for it. High ground and trees stand in
-/// the way, so the roads and trails lie open, and the woods hide whoever keeps a tree between. How far anyone sees has
+/// the beasts are known to all. A side sees with the eyes of everyone who fights for it. High ground, trees and big things
+/// stand in the way, so the roads and trails lie open, and the woods hide whoever keeps a tree between. How far anyone sees has
 /// nothing to do with how far they strike: a blow or a shot into the fog hits whoever is there.
 namespace sim
 

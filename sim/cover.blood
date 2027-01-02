@@ -1,4 +1,4 @@
-/// What stands between two people: the trees of the woods, and how high the ground lies. The scenery is planted from
+/// What stands between two people: the trees of the woods, the things in `things.blood`, and how high the ground lies. The scenery is planted from
 /// the same numbers, so a tree that hides someone is a tree on the screen.
 namespace sim
 
@@ -80,10 +80,10 @@ pub fn Tile.high(t: Tile) -> bool { t is .Cliff | .Dense | .Cracked | .Sealed }
 const HIGH: u8 = 0
 const LEAFY: u8 = 1
 const CLEAR: u8 = 2
-/// How many cells off the widest tree can still touch a cell.
+/// How many cells off the widest tree or thing can still touch a cell.
 const TREE_SPAN: i64 = 2
 
-/// What a line of sight meets in each cell: `HIGH` ground, `LEAFY` where a tree reaches into it, or `CLEAR` and the
+/// What a line of sight meets in each cell: `HIGH` ground, `LEAFY` where a tree or a thing reaches into it, or `CLEAR` and the
 /// number of cells in every direction that are clear as well. Ground only ever opens, so this can fall behind but
 /// never promise too much.
 fn view_of(m: Map) -> Vec<u8> {
@@ -94,8 +94,12 @@ fn view_of(m: Map) -> Vec<u8> {
         if m.tiles[c].high() && !in_cove(p.x, p.y) { out[c] = HIGH }
     }
     for c in 0..n {
-        if m.trees[c] == 0 { continue }
+        if m.trees[c] == 0 && m.standing[c] == 0 { continue }
         let r = m.trees[c].to_f32() * 0.1
+        if m.standing[c] > 0 {
+            let t = m.things[m.standing[c].to_u64() - 1]
+            r = fmax(t.deep, t.wide)
+        }
         for dy in 0 - TREE_SPAN..TREE_SPAN + 1 { for dx in 0 - TREE_SPAN..TREE_SPAN + 1 {
             let .Some(k) = beside_cell(c, dx, dy) else { continue }
             let off = v2(fmax(fabs(dx.to_f32()) - 0.5, 0.0), fmax(fabs(dy.to_f32()) - 0.5, 0.0))
@@ -115,16 +119,18 @@ priv fn beside_cell(c: u64, dx: i64, dy: i64) -> Option<u64> {
     if x < 0 || y < 0 || x >= SIZE.to_i64() || y >= SIZE.to_i64() { .None } else { .Some(cell(x.to_u64(), y.to_u64())) }
 }
 
-/// Whether a tree that reaches into cell `c` stands in the way of a look from `a` along `dir` for `long` metres. One
-/// beside or behind either end is not in the way. From `above`, single trees aren't either.
+/// Whether a tree or a thing that reaches into cell `c` stands in the way of a look from `a` along `dir` for `long` metres. One
+/// beside or behind either end is not in the way. From `above`, single trees and things aren't either.
 priv fn Map.leaves(m: Map, c: u64, a: V2, dir: V2, long: f32, above: bool) -> bool {
     for dy in 0 - TREE_SPAN..TREE_SPAN + 1 { for dx in 0 - TREE_SPAN..TREE_SPAN + 1 {
         let .Some(k) = beside_cell(c, dx, dy) else { continue }
-        let r = m.trees[k]
-        if r == 0 || (above && r <= TREE_R) { continue }
+        let (r, n) = (m.trees[k], m.standing[k])
+        if if above { r <= TREE_R } else { r == 0 && n == 0 } { continue }
         let to = cell_center(k).sub(a)
         let along = to.dot(dir)
-        if along > 0.0 && along < long && fabs(to.x * dir.y - to.y * dir.x) * 10.0 < r.to_f32() { return true }
+        if along <= 0.0 || along >= long { continue }
+        let wide = if n > 0 { m.things[n.to_u64() - 1].girth(dir) } else { r.to_f32() * 0.1 }
+        if fabs(to.x * dir.y - to.y * dir.x) < wide { return true }
     } }
     false
 }

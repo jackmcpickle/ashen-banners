@@ -285,13 +285,14 @@ pub fn build_ground(map: sim.Map) -> (Ground, Mesh) {
         }
     }
     let taken = Vec.filled<bool>(sim.SIZE * sim.SIZE, false)
+    furnish(map, mut g, mut taken)
     ford(map, mut g, mut taken)
     roadside(map, mut g, mut taken)
     for jade in [true, false] {
         ramparts(map, mut g, mut taken, jade)
         crane_court(mut g, mut taken, jade)
     }
-    secrets(map, mut g, mut taken)
+    secrets(mut g, mut taken)
     scatter(map, mut g, taken, solid, wet, dry)
     g.settle()
     (move g, move m)
@@ -325,9 +326,37 @@ priv fn Ground.lamp(mut g: Ground, kind: u64, p: sim.V2, turn: f32) {
     g.props.push(Prop { mesh: kind, m: g.mat(p, turn, 0.0), col: lamp_color(kind), r: 2.6, girth: 0.25, top: 2.4, far: 95.0, halo: if kind == M_BRAZIER { 1.5 } else { 1.2 }, lamp: high })
 }
 
-/// What stands along the roads. Each lane has its own trade: the western one is a pilgrims' way of
-/// shrines and stone lanterns, the middle one a war road, the southern one runs past farms.
-/// Anything that looks solid goes on solid ground, off the verge.
+/// The mesh of a big thing, and how large it's drawn to be as wide as the rules say.
+fn thing_look(k: sim.ThingKind) -> (u64, f32) {
+    match k {
+        .Ruin => (M_RUIN, 1.15), .Guardian => (M_GUARDIAN, 1.25), .Shrine => (M_SHRINE, 1.45), .Cart => (M_CART, 1.25), .Rick => (M_RICK, 0.88)
+        .Stakes => (M_STAKES, 1.0), .Crystal => (M_SPIKE, 1.30), .Relics => (M_RELICS, 1.0)
+    }
+}
+
+/// Draws everything in `Map.things`, each just where it hides people.
+priv fn furnish(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
+    for t in map.things {
+        let (mesh, size) = thing_look(t.kind)
+        let stone = v3(0.24, 0.235, 0.225).mix(v3(0.120, 0.140, 0.185), cold_at(t.at.x, t.at.y))
+        let col = match t.kind {
+            .Shrine => lamp_color(mesh), .Guardian => stone
+            // Blue round the moonwells, brighter at the springs, and dark at the tomb.
+            .Crystal => if t.at.dist(sim.TOMB) < 14.0 { v3(0.11, 0.105, 0.125) } else if sim.springs().any(|p| p.dist(t.at) < 8.0) { v3(0.10, 0.36, 0.46) } else { v3(0.12, 0.26, 0.48) }
+            _ => v3(1.0, 1.0, 1.0)
+        }
+        let glow: f32 = if t.kind is .Crystal && t.at.dist(sim.TOMB) > 14.0 { 0.28 } else { 0.0 }
+        let high: f32 = match t.kind { .Ruin | .Guardian => 3.6, .Shrine => 3.2, .Relics => 1.9, .Crystal => 2.7, _ => 2.1 }
+        let m = g.mat(t.at, t.facing.angle(), 0.10)
+        g.props.push(Prop { mesh, m: m.scale(size, size, size), col, glow, r: 3.8, far: 85.0, girth: sim.fmax(t.deep, t.wide), top: high, halo: if t.kind is .Shrine { 0.9 } else { 0.0 }, lamp: 1.1 })
+        // The stone that the weapons were left at is what hides people.
+        if t.kind is .Relics { g.props.push(Prop { mesh: KIT_MESH + K_BOULDER, m: m.move_by(-0.10, -0.15, 0.0).scale(0.72, 2.0, 0.66), col: stone.mul(3.6), r: 2.2, girth: t.wide, top: 1.9 }) }
+        claim(mut taken, t.at, sim.fmax(t.deep, t.wide) + 0.3)
+    }
+}
+
+/// The lamps along the roads, and what's thin or low beside them: banners of the war road, and logs by the farms. Big
+/// things stand there too, which `sim.Map.furnish` places.
 priv fn roadside(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
     for lane in 0..sim.LANES {
         let pts = sim.lane_points(lane)
@@ -347,35 +376,28 @@ priv fn roadside(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
                     g.lamp([M_LANTERN, M_BRAZIER, M_POST_LAMP][lane], p, n.angle() + (if lane == 2 { side * 1.57 } else { 0.0 }))
                     claim(mut taken, p, 0.5)
                 }
-                // The other side of the road, back among the trees.
-                let far: f32 = if lane == 0 { 6.7 } else { 7.1 }
-                let q = pts[k - 1].add(n.mul(at + 2.6)).sub(across.mul(side * far))
-                let open = from_ford(q) < 27.0 || rooted(map, q, 1.5) || !map.tile_at(q).wild() || !map.tile_at(q.add(n)).wild() || !map.tile_at(q.sub(n)).wild()
-                if !open {
-                    let faces = n.angle() + side * sim.PI * 0.5
-                    let what: u64 = match lane { 0 => [M_SHRINE, M_GUARDIAN, M_SHRINE, M_RUIN][run / 2 % 4], 1 => [M_STAKES, M_RELICS, M_CART, M_STAKES, M_BANNER][run / 2 % 5], _ => [M_RICK, M_CART, M_LOG, M_RICK][run / 2 % 4] }
-                    let col = if what == M_SHRINE { lamp_color(what) } else if what == M_BANNER { v3(0.16, 0.13, 0.10) } else if what == M_LOG { v3(0.075, 0.130, 0.040) } else { v3(0.24, 0.235, 0.225) }
-                    let size: f32 = if what == M_GUARDIAN { 0.85 } else if what == M_RUIN { 0.8 } else { 1.0 }
-                    let turn: f32 = if what == M_CART || what == M_LOG { faces + 1.9 } else { faces }
-                    g.props.push(Prop { mesh: what, m: g.mat(q, turn, 0.10).scale(size, size, size), col, r: 3.5, far: 85.0, girth: if what == M_BANNER { 0.4 } else { 1.0 }, top: if what == M_BANNER { 5.2 } else { 2.4 }, halo: if what == M_SHRINE { 0.9 } else { 0.0 }, lamp: 1.1 })
-                    claim(mut taken, q, 1.5)
-                }
+                let q = pts[k - 1].add(n.mul(at + 2.6)).sub(across.mul(side * 7.1))
+                let slot = run / 2 % 5
                 at += 6.0
+                if !(lane == 1 && slot == 4 || lane == 2 && slot == 2) || from_ford(q) < 27.0 || taken[sim.cell_of(q)] || rooted(map, q, 2.0) || !map.tile_at(q).wild() { continue }
+                let faces = n.angle() + side * sim.PI * 0.5
+                if lane == 1 { g.props.push(Prop { mesh: M_BANNER, m: g.mat(q, faces, 0.10), col: v3(0.16, 0.13, 0.10), r: 3.5, far: 85.0, girth: 0.4, top: 5.2 }) }
+                else { g.props.push(Prop { mesh: M_LOG, m: g.mat(q, faces + 1.9, 0.10), col: v3(0.075, 0.130, 0.040), r: 2.0, far: 85.0 }) }
+                claim(mut taken, q, 1.2)
             }
         }
     }
 }
 
-/// The hidden places: moonwells ringed with crystal, a tomb among broken columns, the drowned way.
-priv fn secrets(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
+/// The hidden places: moonwells ringed with crystal, a tomb among broken columns, the drowned way. The rings are in
+/// `Map.things`.
+priv fn secrets(mut g: Ground, mut taken: Vec<bool>) {
     let moon = v3(0.45, 0.72, 1.25)
     for t in 0..2u64 {
         let well = if t == 0 { sim.MOONWELL } else { sim.mirror(sim.MOONWELL) }
         g.props.push(Prop { mesh: M_WELL, m: g.mat(well, 0.0, 0.0), col: moon, glow: 0.5, r: 3.0, halo: 3.0, lamp: 0.8 })
         claim(mut taken, well, 2.4)
-        ring_of(map, mut g, mut taken, well, 5.5, 11, M_SPIKE, v3(0.12, 0.26, 0.48), 0.25)
         let mouth = if t == 0 { sim.PASSAGE } else { sim.mirror(sim.PASSAGE) }
-        ring_of(map, mut g, mut taken, mouth, 4.1, 7, M_RUIN, v3(1.0, 1.0, 1.0), 0.0)
         // The mouth itself: dark water that glows.
         g.props.push(Prop { mesh: M_WELL, m: g.mat(mouth, 0.4, 0.42).scale(0.62, 1.0, 0.62), col: v3(0.10, 0.42, 0.50), glow: 0.4, r: 2.0, halo: 1.6, lamp: 0.6 })
         claim(mut taken, mouth, 1.6)
@@ -384,25 +406,10 @@ priv fn secrets(map: sim.Map, mut g: Ground, mut taken: Vec<bool>) {
     for p in sim.springs() {
         g.props.push(Prop { mesh: M_WELL, m: g.mat(p, 0.0, 0.0).scale(0.72, 1.0, 0.72), col: v3(0.35, 0.95, 1.20), glow: 0.7, r: 2.4, halo: 3.2, lamp: 0.8 })
         claim(mut taken, p, 2.6)
-        ring_of(map, mut g, mut taken, p, 4.6, 9, M_SPIKE, v3(0.10, 0.36, 0.46), 0.3)
     }
-    ring_of(map, mut g, mut taken, sim.TOMB, 8.9, 15, M_RUIN, v3(1.0, 1.0, 1.0), 0.0)
-    ring_of(map, mut g, mut taken, sim.TOMB, 10.6, 13, M_SPIKE, v3(0.11, 0.105, 0.125), 0.0)
     for k in 0..5u64 {
         let q = sim.TOMB.add(sim.from_angle(k.to_f32() * 1.26 + 0.3).mul(5.6))
         g.props.push(Prop { mesh: M_RELICS, m: g.mat(q, k.to_f32() * 2.0, 0.0), col: v3(1.0, 1.0, 1.0), r: 2.0 })
-    }
-}
-
-/// Stands `n` things in a circle, wherever the ground there is solid.
-priv fn ring_of(map: sim.Map, mut g: Ground, mut taken: Vec<bool>, c: sim.V2, r: f32, n: u64, mesh: u64, col: V3, glow: f32) {
-    for k in 0..n {
-        let a = (k.to_f32() + 0.5) / n.to_f32() * sim.TAU
-        let p = c.add(sim.from_angle(a).mul(r + noise(k.to_f32() * 2.3, c.x) * 0.8))
-        if !map.tile_at(p).wild() || rooted(map, p, 1.2) { continue }
-        let s: f32 = (0.75 + noise(k.to_f32() * 3.7, c.y) * 0.55) * (if mesh == M_SPIKE { 0.5 } else { 1.0 })
-        g.props.push(Prop { mesh, m: g.mat(p, a * 3.1, 0.15).scale(s * 0.95, s * 1.10, s * 0.95), col, glow, r: 5.0, girth: 0.8, top: 3.6 })
-        claim(mut taken, p, 1.1)
     }
 }
 
@@ -471,19 +478,19 @@ priv fn Ground.bank(mut g: Ground, p: sim.V2, pick: f32, size: f32, hue: f32) {
     } else if pick < 0.90 { g.plant(M_FERN, m.scale(size, size, size), size, v3(0.062, 0.130, 0.042).mul(hue)) }
 }
 
-/// Whether a tree that somebody can walk up to stands within `r` of `p`. The rules put it there, so what's only
-/// scenery makes room for it.
+/// Whether a tree or a big thing that somebody can walk up to stands within `r` of `p`. The rules put it there, so
+/// what's only scenery makes room for it.
 pub fn rooted(map: sim.Map, p: sim.V2, r: f32) -> bool {
     for y in sim.coord(p.y - r)..sim.coord(p.y + r) + 1 {
         for x in sim.coord(p.x - r)..sim.coord(p.x + r) + 1 {
             let c = sim.cell(x, y)
-            if map.trees[c] > 0 && !map.tiles[c].solid() && sim.cell_center(c).dist(p) <= r { return true }
+            if (map.trees[c] > 0 || map.standing[c] > 0) && !map.tiles[c].solid() && sim.cell_center(c).dist(p) <= r { return true }
         }
     }
     false
 }
 
-/// `p`, or the first place along `way` from it with no such tree within `r`.
+/// `p`, or the first place along `way` from it with nothing like that within `r`.
 priv fn beside_trees(map: sim.Map, p: sim.V2, way: sim.V2, r: f32) -> sim.V2 {
     for k in 0..12u64 {
         let q = p.add(way.mul(k.to_f32() * 0.25))
