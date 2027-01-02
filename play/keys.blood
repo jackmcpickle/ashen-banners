@@ -1,0 +1,47 @@
+/// What the browser tells of the keyboard and the mouse: see `game.Browsed`.
+namespace play
+
+// What the page tells of, for `act`.
+const KEY_DOWN: u32 = 0
+const KEY_AGAIN: u32 = 1
+const KEY_UP: u32 = 2
+/// The page lost the keyboard, and won't hear keys go up.
+const KEYS_LOST: u32 = 3
+const CLICK: u32 = 4
+const RIGHT_CLICK: u32 = 5
+const LET_GO: u32 = 6
+/// The mouse moved while the game holds it, or else where it points.
+const TURN: u32 = 7
+const POINT: u32 = 8
+const WHEEL: u32 = 9
+/// Escape gives the pointer back before the page hears of the key, so the loss itself is the key.
+const POINTER_LOST: u32 = 10
+
+/// Something that the player did. `code` is where a key lies and `writes` what it writes. Returns whether the browser must
+/// leave it alone.
+@export("play_act")
+pub fn act(page: u64, what: u32, code: [u8], writes: [u8], x: f32, y: f32) -> bool {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return false }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let name = std.text.from_utf8_slice(code) ?? ""
+    match what {
+        KEY_DOWN | KEY_AGAIN => return p.keys.key(name, std.text.from_utf8_slice(writes) ?? "", what == KEY_AGAIN)
+        KEY_UP => p.keys.lift(game.key_bit(name))
+        KEYS_LOST => p.keys.state.down = 0
+        CLICK => p.keys.press(game.KEY_LEFT_CLICK)
+        RIGHT_CLICK => p.keys.press(game.KEY_RIGHT_CLICK)
+        LET_GO => p.keys.lift(game.KEY_LEFT_CLICK | game.KEY_RIGHT_CLICK)
+        TURN => {
+            p.keys.state.mouse_dx += x
+            p.keys.state.mouse_dy += y
+        }
+        POINT => {
+            p.keys.state.mouse_x = x
+            p.keys.state.mouse_y = y
+        }
+        WHEEL => p.keys.state.wheel += y
+        POINTER_LOST => p.keys.state.pressed |= game.KEY_ESC
+        _ => {}
+    }
+    false
+}

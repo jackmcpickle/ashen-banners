@@ -1,0 +1,38 @@
+namespace game
+
+priv fn Browsed.tick(mut k: Browsed) -> Input { k.take(0.016, 800.0, 600.0, false) }
+
+test "a press is told once, and a held key until it lifts" {
+    let k = Browsed {}
+    assert k.key("KeyW", "w", false)
+    k.state.mouse_dx += 3.0
+    let a = k.tick()
+    assert a.hit(KEY_W) && a.on(KEY_W) && a.mouse_dx == 3.0
+    // Held, it repeats, and that is no press.
+    assert k.key("KeyW", "w", true)
+    let b = k.tick()
+    assert !b.hit(KEY_W) && b.on(KEY_W) && b.mouse_dx == 0.0 && b.letters() == ['w']
+    k.lift(key_bit("KeyW"))
+    assert k.tick().down == 0
+}
+
+test "letters are told once and in order, and other keys write nothing" {
+    let k = Browsed {}
+    for key in ["J", "o", "Shift", "é", "Backspace", "Enter", " "] { k.write(key) }
+    assert k.tick().letters() == ['J', 'o', 8, ' ']
+    for _ in 0..20 { k.write("a") }
+    assert k.tick().letters().len() == 8 && k.tick().typed == 0
+}
+
+test "each key has a bit of its own, and keys that the game doesn't use are left to the browser" {
+    let all: u64 = 0
+    let used = ["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "KeyR", "KeyT", "KeyB", "KeyF", "KeyM", "KeyG", "KeyC", "KeyV", "KeyN", "KeyZ", "KeyX", "Space", "ShiftLeft", "Tab", "Escape", "Enter", "Backspace", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6"]
+    for code in used {
+        let bit = key_bit(code)
+        assert bit != 0 && all & bit == 0
+        all |= bit
+    }
+    let k = Browsed {}
+    for code in ["F5", "F12", "Digit0", "Digit7", "Digit", "", "MetaLeft", "AudioVolumeUp"] { assert !k.key(code, code, false) }
+    assert k.tick().pressed == 0
+}

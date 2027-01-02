@@ -4,7 +4,6 @@
 mod abi;
 #[cfg(target_arch = "wasm32")]
 mod draw;
-mod keys;
 #[cfg(target_arch = "wasm32")]
 mod online;
 #[cfg(target_arch = "wasm32")]

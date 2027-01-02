@@ -1,9 +1,9 @@
 //! The page: fetches the game and its files, answers what the game asks of its host, and runs its frames.
-use crate::{abi::*, draw::Host, keys, keys::Keys, online};
+use crate::{abi::*, draw::Host, online};
 use bytemuck::{Pod, Zeroable};
 use glow::HasContext;
 use js_sys::{Array, Function, Object, Reflect, Uint8Array, WebAssembly};
-use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+use std::{cell::{Cell, RefCell}, collections::VecDeque, rc::Rc};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, convert::FromWasmAbi};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::*;
@@ -37,11 +37,12 @@ type Frame = RefCell<Option<Closure<dyn FnMut(f64)>>>;
 
 pub struct Page {
     host: RefCell<Host>,
-    keys: RefCell<Keys>,
+    /// The page in Blood, once it runs, and whether the game wants the pointer for looking around.
+    handle: RefCell<JsValue>,
+    want: Cell<bool>,
     canvas: HtmlCanvasElement,
     /// The game's exports, once it runs.
     game: RefCell<Option<Object>>,
-    input: RefCell<Input>,
     trouble: RefCell<Option<String>>,
 }
 
@@ -66,6 +67,18 @@ impl Page {
     pub fn call(&self, name: &str, args: &[JsValue]) -> Result<JsValue, JsValue> {
         let f: Function = Reflect::get(self.game.borrow().as_ref().unwrap(), &name.into())?.dyn_into()?;
         f.apply(&JsValue::NULL, &args.iter().collect())
+    }
+
+    /// Tells the game of something that the player did. True if the browser must leave it alone.
+    fn act(&self, what: Act, code: &str, writes: &str, x: f32, y: f32) -> bool {
+        let words = [code.as_bytes(), writes.as_bytes()].concat();
+        let (n, more) = (code.len() as u32, writes.len() as u32);
+        let told = self.room(n + more, |at, _| {
+            self.bytes(at, n + more).copy_from(&words);
+            let handle = self.handle.borrow().clone();
+            self.call("play_act", &[handle, (what as u32).into(), at.into(), n.into(), (at + n).into(), more.into(), x.into(), y.into()])
+        });
+        told.is_ok_and(|taken| taken.is_truthy())
     }
 
     /// Some of the game's memory for as long as `f` takes, which gets its address and its length.
@@ -120,13 +133,9 @@ impl Page {
             "ab_painted" => host.painted(n(0)),
             "ab_cutout" => host.cutout(n(0)),
             "ab_texture" => host.slot(n(0), n(1), n(2), n(3), &self.read::<u8>(a, 4)),
-            "ab_poll" => {
-                let input = bytemuck::bytes_of(&*self.input.borrow()).to_vec();
-                self.bytes(n(0), input.len() as u32).copy_from(&input);
-            }
             "ab_grab" => {
                 let on = n(0) != 0;
-                self.keys.borrow_mut().want = on;
+                self.want.set(on);
                 if on {
                     self.canvas.request_pointer_lock();
                 } else {
@@ -255,62 +264,79 @@ pub fn on<E: FromWasmAbi + 'static>(target: &EventTarget, name: &str, f: impl Fn
     f.forget();
 }
 
+/// What the player does, as `act` in play/keys.blood numbers it.
+#[derive(Clone, Copy)]
+enum Act {
+    KeyDown,
+    KeyAgain,
+    KeyUp,
+    KeysLost,
+    Click,
+    RightClick,
+    LetGo,
+    Turn,
+    Point,
+    Wheel,
+    PointerLost,
+}
+
 fn listen(page: &Rc<Page>) {
     let locked = || document().pointer_lock_element().is_some();
     let p = page.clone();
     on(&window(), "keydown", move |e: KeyboardEvent| {
-        let bit = keys::bit(&e.code());
         if e.meta_key() || e.ctrl_key() || e.alt_key() {
             return;
         }
-        let wrote = p.keys.borrow_mut().write(&e.key());
-        if bit == 0 && !wrote {
-            return;
-        }
-        e.prevent_default();
-        if !e.repeat() {
-            p.keys.borrow_mut().press(bit);
+        if p.act(if e.repeat() { Act::KeyAgain } else { Act::KeyDown }, &e.code(), &e.key(), 0., 0.) {
+            e.prevent_default();
         }
     });
     let p = page.clone();
-    on(&window(), "keyup", move |e: KeyboardEvent| p.keys.borrow_mut().lift(keys::bit(&e.code())));
-    let p = page.clone();
-    on(&window(), "blur", move |_: Event| p.keys.borrow_mut().lift_all());
+    on(&window(), "keyup", move |e: KeyboardEvent| {
+        p.act(Act::KeyUp, &e.code(), "", 0., 0.);
+    });
+    let tell = |what| {
+        let p = page.clone();
+        move || p.act(what, "", "", 0., 0.)
+    };
+    let (lost, let_go) = (tell(Act::KeysLost), tell(Act::LetGo));
+    on(&window(), "blur", move |_: Event| {
+        lost();
+    });
+    on(&window(), "mouseup", move |_: MouseEvent| {
+        let_go();
+    });
     let p = page.clone();
     on(&page.canvas, "mousedown", move |e: MouseEvent| {
         e.prevent_default();
-        let mut keys = p.keys.borrow_mut();
         // A browser may refuse the pointer right after Escape. Then the next click only takes it back.
-        if keys.want && !locked() {
+        if p.want.get() && !locked() {
             p.canvas.request_pointer_lock();
         } else if e.button() == 2 || e.ctrl_key() {
-            keys.press(keys::RIGHT);
+            p.act(Act::RightClick, "", "", 0., 0.);
         } else if e.button() == 0 {
-            keys.press(keys::LEFT);
+            p.act(Act::Click, "", "", 0., 0.);
         }
     });
     let p = page.clone();
-    on(&window(), "mouseup", move |_: MouseEvent| p.keys.borrow_mut().lift(keys::LEFT | keys::RIGHT));
-    let p = page.clone();
     on(&window(), "mousemove", move |e: MouseEvent| {
-        let mut keys = p.keys.borrow_mut();
         if locked() {
-            keys.turn(e.movement_x() as f32, e.movement_y() as f32);
+            p.act(Act::Turn, "", "", e.movement_x() as f32, e.movement_y() as f32);
         } else {
-            keys.point(e.client_x() as f32, e.client_y() as f32);
+            p.act(Act::Point, "", "", e.client_x() as f32, e.client_y() as f32);
         }
     });
     let p = page.clone();
     on(&page.canvas, "wheel", move |e: WheelEvent| {
         e.prevent_default();
         let notches = if e.delta_mode() == 0 { e.delta_y() / 100. } else { e.delta_y() / 3. };
-        p.keys.borrow_mut().roll(-notches as f32);
+        p.act(Act::Wheel, "", "", 0., -notches as f32);
     });
     on(&page.canvas, "contextmenu", |e: Event| e.prevent_default());
     let p = page.clone();
     on(&document(), "pointerlockchange", move |_: Event| {
-        if !locked() {
-            p.keys.borrow_mut().lost_pointer();
+        if p.want.get() && !locked() {
+            p.act(Act::PointerLost, "", "", 0., 0.);
         }
     });
     on(&page.canvas, "webglcontextlost", |_: Event| say("The GPU stopped drawing. Reload the page to go on."));
@@ -408,10 +434,10 @@ pub async fn run() -> Result<(), JsValue> {
     wait(50).await?;
     let page = Rc::new(Page {
         host: Host::new(g).map_err(|e| JsValue::from(format!("The shaders don't compile here. {e}")))?.into(),
-        keys: Default::default(),
+        handle: JsValue::UNDEFINED.into(),
+        want: false.into(),
         canvas,
         game: None.into(),
-        input: Default::default(),
         trouble: None.into(),
     });
     // The module names what it needs of the host. Each becomes a function that passes all its arguments on.
@@ -448,6 +474,7 @@ pub async fn run() -> Result<(), JsValue> {
     if handle.loose_eq(&0.into()) {
         return Err("One of the game's files is missing or damaged.".into());
     }
+    *page.handle.borrow_mut() = handle.clone();
     listen(&page);
     let mut sound = Sound::new(&page);
     let line = online::Line::new(page.clone(), handle.clone());
@@ -477,8 +504,7 @@ pub async fn run() -> Result<(), JsValue> {
             }
         }
         let full = document().fullscreen_element().is_some();
-        *page.input.borrow_mut() = page.keys.borrow_mut().take(dt, w as f32, h as f32, full);
-        let drawn = page.call("play_frame", &[handle.clone(), random().into()]);
+        let drawn = page.call("play_frame", &[handle.clone(), random().into(), dt.into(), w.into(), h.into(), full.into()]);
         if let Err(e) = line.carry() {
             console::error_1(&e);
         }
