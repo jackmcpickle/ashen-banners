@@ -135,6 +135,8 @@ pub struct Shot {
     via: Via = Via.Attack
     light: bool = false
     soldier: bool = false
+    /// How high the archer stood, for shots that are aimed. See `vantage`.
+    high: f32 = 0.0
 }
 
 /// Ground that keeps hurting (or healing) whoever stands in it.
