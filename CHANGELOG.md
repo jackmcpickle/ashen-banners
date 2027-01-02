@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.26.0](https://github.com/jackmcpickle/ashen-banners/compare/bea09cf4664fd87b27732b9f23f3265db4bfe0bc..v0.26.0) - 2027-01-02
+#### Features
+- dashes are charges you save up, with up to five by level 20 (#53) - ([bea09cf](https://github.com/jackmcpickle/ashen-banners/commit/bea09cf4664fd87b27732b9f23f3265db4bfe0bc)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.25.0](https://github.com/jackmcpickle/ashen-banners/compare/93cf171ece94ab51a149730f4bdc823d8c80af81..v0.25.0) - 2027-01-02
 #### Features
 - bring all six updated champions into matches at three levels of detail (#54) - ([93cf171](https://github.com/jackmcpickle/ashen-banners/commit/93cf171ece94ab51a149730f4bdc823d8c80af81)) - Jack McNicol
