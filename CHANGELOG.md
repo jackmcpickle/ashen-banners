@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.25.0](https://github.com/jackmcpickle/ashen-banners/compare/93cf171ece94ab51a149730f4bdc823d8c80af81..v0.25.0) - 2027-01-02
+#### Features
+- bring all six updated champions into matches at three levels of detail (#54) - ([93cf171](https://github.com/jackmcpickle/ashen-banners/commit/93cf171ece94ab51a149730f4bdc823d8c80af81)) - Jack McNicol
+
+- - -
+
 ## [v0.24.0](https://github.com/jackmcpickle/ashen-banners/compare/8c4a229a302dfc794abbaf03f1a2d1173bdf58c2..v0.24.0) - 2027-01-02
 #### Features
 - menus and buttons look like the signs of the temple, and read better (#52) - ([8c4a229](https://github.com/jackmcpickle/ashen-banners/commit/8c4a229a302dfc794abbaf03f1a2d1173bdf58c2)) - Jack McNicol, Claude Opus 5.6
