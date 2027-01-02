@@ -2,6 +2,10 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.21.2](https://github.com/jackmcpickle/ashen-banners/compare/c331cfa28f6b08ad93be9fd43e6d1cf3caa6e4c0..v0.21.2) - 2027-01-02
+
+- - -
+
 ## [v0.21.1](https://github.com/jackmcpickle/ashen-banners/compare/138b190ba791df453ab9d652b173d7144449e433..v0.21.1) - 2027-01-02
 #### Bug Fixes
 - an address or a code can be pasted when signing in (#45) - ([138b190](https://github.com/jackmcpickle/ashen-banners/commit/138b190ba791df453ab9d652b173d7144449e433)) - Jack McNicol, Claude Opus 5.6
