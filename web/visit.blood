@@ -47,6 +47,7 @@ pub struct Visit {
     /// The view that the river last mirrored.
     mirrored: [f32; 16] = [0.0; 16]
     exposure: f32 = 1.0
+    pace: Pace = Pace {}
 }
 
 // What the page shows over the picture.
@@ -91,6 +92,8 @@ pub struct Shot {
     /// Whether poses changed, and whether the river needs a new mirror.
     moved: u32
     reflect: u32
+    /// How sharp to draw: see `Pace`.
+    scale: f32
 }
 
 /// The lights that never change: the sun on the whole ford and what undoes it, on each champion, and on each creature.
@@ -315,8 +318,10 @@ priv fn Visit.stale_tiles(v: Visit, eye: scene.V3) -> u32 {
 /// Moves on to the browser's time `ms`. Nothing is drawn behind the title.
 pub fn Visit.frame(mut v: Visit, ms: f64, aspect: f32) -> Option<Shot> {
     let dt = sim.clampf((ms - v.last).to_f32() * 0.001, 0.0, 0.05)
+    let passed = (ms - v.last).to_f32()
     v.last = ms
     if v.menu { return .None }
+    v.pace.keep(passed)
     if v.there != v.cam.beast {
         v.there = v.cam.beast
         v.stale = true
@@ -369,6 +374,7 @@ pub fn Visit.frame(mut v: Visit, ms: f64, aspect: f32) -> Option<Shot> {
         beast: (v.cam.beast ?? BEASTS).to_u32()
         moved: if stale { 1 } else { 0 }
         reflect: if reflect { 1 } else { 0 }
+        scale: v.pace.scale()
     }
     if v.cam.beast.is_some() {
         v.spells.corners.clear()

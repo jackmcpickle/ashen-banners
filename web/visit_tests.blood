@@ -36,7 +36,7 @@ priv fn Visit.shown(mut v: Visit, ms: f64) -> Shot fails { NotFound } {
 
 test "both sides agree on the size of a frame" {
     // web/src/ford.rs checks the same sizes.
-    assert std.mem.size_of<Shot>() == 500
+    assert std.mem.size_of<Shot>() == 504
     assert std.mem.size_of<Lights>() == 832
 }
 

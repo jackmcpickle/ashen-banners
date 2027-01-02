@@ -1,0 +1,68 @@
+namespace web
+
+/// A machine that needs `fixed` milliseconds for a frame and `pixels` more for one at full sharpness, in front of a
+/// screen with a new picture every `beat`. Returns the pace after some seconds, and the mean frame of the last one.
+priv fn run(mut p: Pace, fixed: f32, pixels: f32, beat: f32, seconds: f32) -> f32 {
+    let (at, end): (f32, f32) = (0.0, seconds * 1000.0)
+    let (time, frames): (f32, f32) = (0.0, 0.0)
+    while at < end {
+        let ms = std.f32.ceil((fixed + pixels * p.scale() * p.scale()) / beat - 0.001) * beat
+        p.keep(ms)
+        at += ms
+        if at > end - 1000.0 {
+            time += ms
+            frames += 1.0
+        }
+    }
+    time / frames
+}
+
+test "a quick machine always draws the whole picture" {
+    let p = Pace {}
+    assert run(mut p, 3.0, 9.0, 16.667, 120.0) < 17.0 && p.step == 0
+}
+
+test "a slow GPU soon moves smoothly, no blurrier than it must be" {
+    let p = Pace {}
+    assert run(mut p, 4.0, 25.0, 16.667, 12.0) < 17.0 && p.step == 3
+    let q = Pace {}
+    assert run(mut q, 4.0, 15.0, 16.667, 12.0) < 17.0 && q.step == 1
+}
+
+test "a GPU that is too slow for any of it is still quicker with fewer pixels" {
+    let p = Pace {}
+    assert run(mut p, 4.0, 40.0, 16.667, 2.0) > 45.0
+    assert run(mut p, 4.0, 40.0, 16.667, 60.0) < 34.0 && p.step == 3
+}
+
+test "a picture that's as slow when it's blurry stays sharp" {
+    // Held up by the processor, and by a screen that shows 30 pictures a second.
+    let p = Pace {}
+    run(mut p, 40.0, 0.5, 16.667, 30.0)
+    assert p.step == 0
+    let q = Pace {}
+    run(mut q, 2.0, 6.0, 33.333, 30.0)
+    assert q.step == 0
+}
+
+test "it gets sharp again once the machine is free, and doesn't waver while it isn't" {
+    let p = Pace {}
+    run(mut p, 4.0, 20.0, 16.667, 20.0)
+    let blurry = p.step
+    assert blurry > 0
+    let (changes, was): (u64, u64) = (0, blurry)
+    for _ in 0..180 {
+        run(mut p, 4.0, 20.0, 16.667, 1.0)
+        if p.step != was { changes += 1 }
+        was = p.step
+    }
+    assert changes <= 8
+    run(mut p, 3.0, 5.0, 16.667, 900.0)
+    assert p.step == 0
+}
+
+test "a hidden page isn't a slow GPU" {
+    let p = Pace {}
+    for _ in 0..200 { p.keep(1000.0) }
+    assert p.step == 0 && p.frames == 0.0
+}

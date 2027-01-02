@@ -60,7 +60,7 @@ The lit shader evaluates pores, creases, cloth weave and metal wear in bind spac
 
 ## Checking a close-camera change
 
-For a repeatable timing run, open [Shen's drill with frame timing](http://localhost:8127/?fps#shen-full). The tab title reports the drawing buffer size and the mean frame rate and interval over each six seconds of playback. Allow one interval for startup, keep the tab in front and compare runs at the same size. This measures browser animation frames, including scheduling and display refresh.
+For a repeatable timing run, open [Shen's drill with frame timing](http://localhost:8127/?fps#shen-full). The tab title reports the drawing buffer size and the mean frame rate and interval over each six seconds of playback. Allow one interval for startup, keep the tab in front and compare runs at the same size. This measures browser animation frames, including scheduling and display refresh. Where frames come late the page draws fewer pixels, down to just under half of them: see pace.blood. The size in the title says how many.
 
 After exporting the scene, run `blood run --release tools.ford_check.main`. It reads what tools.ford.main wrote, checks triangle indices, joint numbers and weights, then skins the six meshes and the roots of their hairs at all 360 frames of the drill. It checks that the view bounds leave room for the tips and the wind. It also casts each spell from the exported joints at every frame and checks its reach, opacity and coordinates. Inspect hems, grips and spell silhouettes separately in the browser at rest, in transition and at the height of the cast. It also checks terrain indices and normals. It cannot detect cloth intersections.
 

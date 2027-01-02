@@ -1,0 +1,68 @@
+/// How sharp the picture can be and still move smoothly. A page can't ask how long the GPU took, so this goes by frames
+/// that come late.
+namespace web
+
+/// How wide and high the picture is drawn, as parts of its full size. The browser stretches it to fit. Below this, faces lose
+/// more than the movement gains.
+const SHARPNESS: [f32; 4] = [1.0, 0.88, 0.77, 0.68]
+/// How many milliseconds are watched before anything changes.
+const WATCH: f32 = 1500.0
+/// A frame that took longer missed its turn on a screen that shows 60 in a second.
+const LATE: f32 = 20.0
+
+@derive(Copy)
+pub struct Pace {
+    step: u64 = 0
+    time: f32 = 0.0
+    frames: f32 = 0.0
+    late: f32 = 0.0
+    /// The mean frame when the whole picture proved too much, to see whether a blurrier one helped.
+    whole: f32 = 0.0
+    /// Quiet watches in a row, and how many it takes to try a sharper picture.
+    calm: u32 = 0
+    patience: u32 = 4
+    /// Watches for which a blurrier picture isn't tried, as it didn't help.
+    settled: u32 = 0
+}
+
+pub fn Pace.scale(p: Pace) -> f32 { SHARPNESS[p.step] }
+
+/// Takes the milliseconds since the last frame.
+pub fn Pace.keep(mut p: Pace, ms: f32) {
+    // That was a hidden page or a hitch, and not a slow GPU.
+    if ms <= 0.0 || ms > 250.0 { return }
+    p.time += ms
+    p.frames += 1.0
+    if ms > LATE { p.late += 1.0 }
+    if p.time < WATCH { return }
+    let (mean, late) = (p.time / p.frames, p.late / p.frames)
+    p.time = 0.0
+    p.frames = 0.0
+    p.late = 0.0
+    if p.settled > 0 { p.settled -= 1 }
+    if late > 0.33 {
+        p.calm = 0
+        if p.settled > 0 { return }
+        if p.step + 1 == SHARPNESS.len() {
+            // A screen shows a frame on its next beat, so one step may change nothing where two do. But if the blurriest
+            // picture is as slow as the whole one, something else holds the frames up. Then it may as well be sharp.
+            if mean > p.whole * 0.95 {
+                p.step = 0
+                p.settled = 400
+            }
+            return
+        }
+        if p.step == 0 { p.whole = mean }
+        p.step += 1
+        // It proved too much. Wait longer before trying it again.
+        p.patience = std.num.min(p.patience * 2, 64)
+    } else if late > 0.03 {
+        p.calm = 0
+    } else if p.step > 0 {
+        p.calm += 1
+        if p.calm >= p.patience {
+            p.step -= 1
+            p.calm = 0
+        }
+    }
+}
