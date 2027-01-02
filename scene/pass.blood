@@ -5,7 +5,7 @@
 /// Gates face +x, outward, with the lane running under them along x.
 namespace scene
 
-const GRANITE: V3 = V3 { x: 0.36, y: 0.37, z: 0.43 }
+const GRANITE: V3 = V3 { x: 0.245, y: 0.280, z: 0.355 }
 const GILT: V3 = V3 { x: 0.640, y: 0.400, z: 0.120 }
 const SLATE: V3 = V3 { x: 0.085, y: 0.088, z: 0.105 }
 

@@ -27,7 +27,9 @@ pub fn Stage.portrait(mut s: Stage, at: V3, fwd: V3, tall: f32, view: [f32; 7]) 
     s.focus = at
     s.cam = Camera.look(eye, aim, view[6])
     let head = at.add(v3(0.0, tall * 0.9, 0.0))
-    s.frame.light(head.add(fwd.mul(1.7)).add(left.mul(1.5)).add(v3(0.0, 0.7, 0.0)), 1.8, v3(1.55, 1.05, 0.64))
-    s.frame.light(head.sub(fwd.mul(1.5)).sub(left.mul(1.2)).add(v3(0.0, 0.5, 0.0)), 1.5, v3(0.95, 1.40, 2.35))
-    s.frame.light(at.add(fwd.mul(2.4)).sub(left.mul(1.8)).add(v3(0.0, tall * 0.55, 0.0)), 1.8, v3(0.30, 0.34, 0.46))
+    // In the sun of the Iron Pass they only help, or the paving would glare behind the words.
+    let k = sim.mix(0.45, 1.0, hour(at).1)
+    s.frame.light(head.add(fwd.mul(1.7)).add(left.mul(1.5)).add(v3(0.0, 0.7, 0.0)), 1.8, v3(1.55, 1.05, 0.64).mul(k))
+    s.frame.light(head.sub(fwd.mul(1.5)).sub(left.mul(1.2)).add(v3(0.0, 0.5, 0.0)), 1.5, v3(0.95, 1.40, 2.35).mul(k))
+    s.frame.light(at.add(fwd.mul(2.4)).sub(left.mul(1.8)).add(v3(0.0, tall * 0.55, 0.0)), 1.8, v3(0.30, 0.34, 0.46).mul(k))
 }

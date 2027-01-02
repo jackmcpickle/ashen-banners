@@ -139,7 +139,7 @@ test "the height texture tells the river bed from the bank" {
     assert px[0] == 64 && px[1] == 128 && px[2] == 170 && px[3] == 255
 }
 
-test "the sun sets on the way to the Iron Pass, and night falls in both courts, a little at a step" {
+test "the sun sets on the way to the Iron Pass, and night falls only at the temple, a little at a step" {
     for jade in [true, false] {
         let last = hour(lift(sim.MID, 0.0))
         assert last.0 == 0.0 && last.1 == 0.0
@@ -149,7 +149,7 @@ test "the sun sets on the way to the Iron Pass, and night falls in both courts, 
             assert now.0 >= last.0 && now.1 >= last.1 && now.0 - last.0 < 0.08 && now.1 - last.1 < 0.09
             last = now
         }
-        assert last.0 == (if jade { 0.0 } else { 1.0 }) && last.1 == 1.0
+        assert last.0 == (if jade { 0.0 } else { 1.0 }) && last.1 == 1.0 - last.0
     }
 }
 
@@ -262,8 +262,8 @@ test "the map turns white toward the Iron Pass, and its roads stay dark" {
     assert white / n[1] > green / n[0] * 3.0 && road / n[2] < white / n[1] * 0.75
 }
 
-test "wet paving is only looked for with the camera near a temple" {
-    assert paving_at(sim.MID.x) == 0.0 && paving_at(24.0) == 1.0 && paving_at(sim.SIZEF - 24.0) == 1.0
+test "wet paving is only looked for with the camera near the temple, as the Iron Pass is dry" {
+    assert paving_at(sim.MID.x) == 0.0 && paving_at(24.0) == 1.0 && paving_at(sim.SIZEF - 24.0) == 0.0
 }
 
 priv fn paving_at(x: f32) -> f32 {
@@ -626,6 +626,23 @@ test "nothing solid in either fortress stands where a body can, and its gates ar
     let wrong: str = ""
     for k in 0..KIT { if bad[k] > 0 { wrong.push("$k:${bad[k]} ") } }
     assert wrong == ""
+}
+
+test "every gate leaf stands ajar, out of everyone's way" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let leaves: u64 = 0
+    for p in g.props {
+        if p.mesh != KIT_MESH + K_DOOR { continue }
+        leaves += 1
+        assert !leaf_blocks(map, p.m)
+        // Away from the fortress by a good part of its length, at its tip.
+        let (hinge, tip) = (p.m.t, p.m.point(v3(2.6, 0.0, 0.0)))
+        let heart = heart_of(hinge.x - hinge.z < sim.SIZEF)
+        let swing = sim.v2(tip.x, -tip.z).dist(heart) - sim.v2(hinge.x, -hinge.z).dist(heart)
+        assert swing > 0.75
+    }
+    assert leaves == 12
 }
 
 test "every flag shows the emblem of the side whose colour it flies" {

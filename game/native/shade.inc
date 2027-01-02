@@ -224,13 +224,14 @@ FN float3 view_ray(float2 uv, WORLD) {
 FN float cold_at(float3 p, WORLD) { return clamp(((p.x - p.z - G.weather.w) * 0.7071f - 7.0f) / 88.0f, 0.0f, 1.0f); }
 
 // What the weather does to a place, whoever looks: x is frost and then snow, by how cold it is, with a ragged
-// edge, and y is wet, in the courts inside either fortress, whose centres scene/fortress.blood has.
+// edge, and y is wet, in the temple's court. The court of the Iron Pass is dry and swept, with snow left along its
+// edges. scene/fortress.blood has the middles of both.
 FN float2 ground_cover(float3 p, WORLD) {
     float a = length(V2(p.x - 22.0f, p.z + 22.0f));
     float b = length(V2(p.x - (G.weather.w - 22.0f), p.z + (G.weather.w - 22.0f)));
     float cold = cold_at(p, AIR);
     if (cold > 0.0f) { cold = clamp(cold + (vnoise(V2(p.x, p.z) * 0.12f, AIR) - 0.5f) * 0.24f * smoothstep(0.0f, 0.12f, cold), 0.0f, 1.0f); }
-    return V2(cold * smoothstep(13.0f, 19.0f, b), smoothstep(19.0f, 15.0f, min(a, b)));
+    return V2(cold * smoothstep(11.5f, 18.5f, b), smoothstep(19.0f, 15.0f, a));
 }
 
 // Haze, which the far ground fades into and the foot of the sky is made of.
@@ -417,7 +418,8 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
         float trodden = kind == 9 ? smoothstep(1.08f, 1.25f, albedo.x / max(albedo.y, 0.001f)) : 0.0f;
         // Before any snow lies, frost pales the leaves and the green canes of bamboo, and dusts the grass.
         if (kind == 8 || (kind == 7 && albedo.y > albedo.x)) {
-            float rime = smoothstep(0.0f, 0.36f, cover.x) * (0.50f + 0.45f * smoothstep(0.35f, 0.65f, drift + torn));
+            // Red maples keep their red under it.
+            float rime = (albedo.x > albedo.y * 2.5f ? 0.3f : 1.0f) * smoothstep(0.0f, 0.36f, cover.x) * (0.50f + 0.45f * smoothstep(0.35f, 0.65f, drift + torn));
             albedo = mix(albedo, V3(0.60f, 0.74f, 0.82f) * (0.06f + 1.35f * brightness(albedo)), rime);
             k.through = k.through * (1.0f - 0.6f * rime);
         }
@@ -425,6 +427,11 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
         float need = kind == 9 ? 0.36f + trodden * 0.36f : (kind == 6 ? 0.28f : 0.18f);
         need = need + (1.0f - smoothstep(0.10f, 0.92f, cover.x)) * 0.56f + (1.0f - smoothstep(0.50f, 0.80f, n.y)) * 0.8f;
         float lie = smoothstep(need, need + 0.06f, drift + torn) * finish.x;
+        // Peaks beyond the field are steep, and carry snow on their shoulders and down their gullies.
+        if (kind == 6 && p.y > 14.0f) {
+            float rough = vnoise3(p * 0.11f, AIR);
+            lie = max(lie, smoothstep(0.25f, 0.75f, cover.x) * smoothstep(14.0f, 46.0f, p.y + (rough - 0.5f) * 30.0f) * smoothstep(0.08f, 0.20f, n.y + (rough - 0.5f) * 0.45f));
+        }
         albedo = mix(albedo, V3(0.56f, 0.61f, 0.70f) * (0.86f + 0.20f * drift), lie);
         k.shine = mix(k.shine, 0.12f, lie);
         k.mirror = k.mirror * (1.0f - lie);

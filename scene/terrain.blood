@@ -502,6 +502,15 @@ priv fn Ground.tree(mut g: Ground, p: sim.V2, m: Mat, e: f32, pick: f32, hue: f3
     let fir = v3(0.026, 0.082, 0.046).mix(v3(0.028, 0.066, 0.050), e).mul(hue)
     let s = 0.88 + (size - 0.72) * 0.60
     let t = m.scale(s, s * (0.94 + hue * 0.10), s)
+    // By a gate a young fir stands in for any of them: broad enough to hide a person, and low enough to show the towers.
+    if !clump && sim.fmin(p.dist(heart_of(true)), p.dist(heart_of(false))) < 34.0 {
+        for lane in 0..sim.LANES {
+            if sim.polyline_dist(p, sim.lane_points(lane)) < 9.5 {
+                g.plant(M_PINE, m.scale(0.60, 0.46, 0.60), 0.60, fir)
+                return
+            }
+        }
+    }
     if clump {
         if pick >= std.f32.smoothstep(0.36, 0.72, e) {
             let wide = s * GROVE_WIDE
