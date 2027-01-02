@@ -14,9 +14,9 @@ const ROW: usize = 1020;
 const STILL_TRIANGLES: u32 = 200_000;
 
 /// Every sampler has a unit of its own, so most textures stay bound for good.
-const UNITS: [&str; 18] = [
+const UNITS: [&str; 19] = [
     "near_map", "far_map", "heights", "depths", "streaks", "grain", "paint", "bumps", "open_sky", "cells", "ways",
-    "beneath", "bones", "source", "other", "glow", "rows", "",
+    "beneath", "bones", "source", "other", "glow", "rows", "veil", "",
 ];
 const NEAR: u32 = 0;
 const FAR: u32 = 1;
@@ -35,8 +35,9 @@ const SOURCE: u32 = 13;
 const OTHER: u32 = 14;
 const GLOW: u32 = 15;
 const ROWS: u32 = 16;
+const VEIL: u32 = 17;
 /// Where textures are made and filled, so that nothing bound for drawing is disturbed.
-const WORK: u32 = 17;
+const WORK: u32 = 18;
 
 const S3TC_SRGB: u32 = 0x8C4D;
 const RGTC1: u32 = 0x8DBB;
@@ -148,7 +149,7 @@ pub struct Host {
     sets: Vec<[Option<Texture>; 3]>,
     smooth: Texture,
     open: Texture,
-    slots: [Option<Texture>; 4],
+    slots: [Option<Texture>; 5],
     globals: Buffer,
     still_globals: Buffer,
     rooms: Vec<Room>,
@@ -420,7 +421,7 @@ impl Host {
                 sets: vec![],
                 smooth: picture(&g, 1, 1, 4, &[128, 128, 255, 255], REPEAT),
                 open: picture(&g, 1, 1, 1, &[255], REPEAT),
-                slots: [None; 4],
+                slots: [None; 5],
                 globals: block(0),
                 still_globals: block(1),
                 rooms: (0..FLIGHT).map(|_| Room::new(&g)).collect(),
@@ -532,7 +533,8 @@ impl Host {
         at(&mut self.models, model).cut = true;
     }
 
-    /// Slots: 0 the font, 1 the battlefield map, 2 the height of the ground.
+    /// Slots: 0 the font, 1 the battlefield map, 2 the height of the ground, 3 the paintings of the title,
+    /// 4 what the player's side sees.
     pub fn slot(&mut self, slot: u32, w: u32, h: u32, channels: u32, data: &[u8]) {
         let t = picture(&self.g, w, h, channels, data, CLAMP_TO_EDGE);
         if let Some(old) = self.slots[slot as usize].replace(t) {
@@ -1018,6 +1020,7 @@ impl Host {
             self.fill_cells();
             self.bind(NEAR, self.near.tex);
             self.bind(FAR, self.far.tex);
+            self.bind(VEIL, self.slots[4].unwrap_or(self.open));
             unsafe { g.enable(DEPTH_TEST) }
             self.draw_scene(t, room, &camera);
             unsafe {

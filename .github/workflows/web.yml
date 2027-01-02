@@ -79,7 +79,7 @@ jobs:
       # A page only says it is ready once every shader has compiled and everything has loaded.
       - name: Both pages open in Chrome
         run: |
-          sh tools/opens.sh build/site "Ashen Banners is ready"
+          sh tools/opens.sh build/site "Temple of the Last Bell is ready"
           sh tools/opens.sh build/site/ford "Jade Ford is ready"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

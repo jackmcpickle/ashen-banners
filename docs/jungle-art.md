@@ -1,10 +1,10 @@
-# Ashen Banners jungle reference sheets
+# Temple of the Last Bell jungle reference sheets
 
 Generate one character at a time. Attach its current render to keep the silhouette and costume recognisable. If available, add *Jade Ford at Misty Dawn* for colour and light. Paste the common direction followed by one character paragraph. Save the full-resolution sheet. For extra detail use the portrait prompt at the end with the finished sheet attached.
 
 ## Common direction
 
-Create a production character design sheet for **Ashen Banners**, an original Chinese mythic fantasy action game. Use the attached game render as a rough blockout. Preserve its identity, equipment, scale and distinctive asymmetry. Redesign the anatomy, expression, surface detail and construction at the quality of a hand-painted cinematic game illustration. Make the silhouette readable across a clearing and reward a first-person look from one metre away.
+Create a production character design sheet for **Temple of the Last Bell**, an original Chinese mythic fantasy action game. Use the attached game render as a rough blockout. Preserve its identity, equipment, scale and distinctive asymmetry. Redesign the anatomy, expression, surface detail and construction at the quality of a hand-painted cinematic game illustration. Make the silhouette readable across a clearing and reward a first-person look from one metre away.
 
 Use one wide 3:2 canvas at maximum resolution, a warm pale rice-paper background, soft contact shadows, broad daylight from the upper left and cool reflected light. Keep the colours true in shadow. Give the largest space to a full-body three-quarter view in a relaxed, alert stance. Beside it show a clean side profile and back view, both full-length at matching scale on the same baseline. Reserve a separate inset for a large three-quarter head portrait. For a long animal use a landscape 2:1 canvas with a wider profile panel. Keep generous clear space between views and around every extremity.
 

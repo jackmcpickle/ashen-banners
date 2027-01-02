@@ -34,7 +34,8 @@ typedef struct {
     float sun[4];                       // direction to the sun; w: shadow strength
     float sun_color[4], sky[4], ground[4];
     float fog[4];                       // w: density
-    float right[4], up[4], fwd[4];      // camera axes; w: half the view's width and height at distance 1
+    float right[4], up[4], fwd[4];      // camera axes; w: half the view's width and height at distance 1, then how much
+                                        // fog of war there is, 0 for none
     float screen[4];                    // width, height in points; near and far planes
     float weather[4];                   // where the hero is: how much night, sunset, wet paving in view; then metres along the field
     float lamps[256];                   // 32 lights, brightest first: place and reach, then colour
@@ -82,7 +83,8 @@ void ab_painted(uint32_t model);
 // Says that a dressed model is cut out by its colour picture: texels under half opaque are holes, in the
 // shadow maps too. Both sides show, lit by the normals as they are, and it has no bumps. For cards of leaves.
 void ab_cutout(uint32_t model);
-// Slots: 0 the font, 1 the battlefield map, 2 the height of the ground (see bed_depth in shade.inc).
+// Slots: 0 the font, 1 the battlefield map, 2 the height of the ground (see bed_depth in shade.inc),
+// 3 the paintings of the title, 4 where the player's side has sight (see veiled in shade.inc).
 void ab_texture(uint32_t slot, uint32_t w, uint32_t h, uint32_t channels, const uint8_t *data, size_t n);
 void ab_poll(AbInput *in);
 void ab_grab(uint32_t on);

@@ -78,6 +78,10 @@ pub struct Hero {
     prey: u8 = 255
     /// Seconds a bot still keeps back after leaving a tower's reach.
     wary_t: f32 = 0.0
+    /// The seat a bot was after, where it last saw them, and for how many seconds it still looks for them there.
+    trail_of: u8 = 255
+    trail: V2 = V2 { x: 0.0, y: 0.0 }
+    trail_t: f32 = 0.0
     path: Vec<V2>
     path_goal: V2
     path_t: f32 = 0.0
@@ -310,7 +314,7 @@ pub fn World.new(seed: u64, picks: [u8; 6], player: u64) -> World {
 
 /// Becomes the same match as `o`, which began as this one did. Cheaper than a clone: what never changes stays.
 pub fn World.become(mut w: World, o: World) {
-    w.map = o.map.clone()
+    w.map.become(o.map)
     w.units = o.units.clone()
     w.heroes = o.heroes.clone()
     w.shots = o.shots.clone()
@@ -490,10 +494,10 @@ pub fn World.hostile(w: World, team: Team, i: u64) -> bool {
     u.alive && !(u.act is .Dead) && u.team != team && w.exposed(i)
 }
 
-/// Whether the map of a side shows unit `u`. There is no fog: everyone is on it, but for what lives or lies in a
-/// place that the side hasn't found. A seal always shows.
+/// Whether the map of a side shows unit `u`: everyone but the champions and soldiers that the fog hides from it, and
+/// what lives or lies in a place that it hasn't found. A seal always shows.
 pub fn World.on_map(w: World, team: Team, u: Unit) -> bool {
-    if !u.alive || u.act is .Dead { return false }
+    if !u.alive || u.act is .Dead || !w.spots(team, u) { return false }
     if !u.kind.boss() && !(u.kind is .Wall) { return true }
     w.found[team.ix()] & (1u32 << w.map.secret[cell_of(u.pos)].to_u32()) != 0
 }
@@ -507,6 +511,7 @@ pub fn World.digest(w: World) -> u64 {
         h = (h ^ (u.pos.x * 1024.0).to_i64().to_u64()) * 0x100000001b3
         h = (h ^ (u.pos.y * 1024.0).to_i64().to_u64()) * 0x100000001b3
         h = (h ^ (u.hp * 64.0).to_i64().to_u64()) * 0x100000001b3
+        h = (h ^ (u.seen[0].to_u64() << 32 | u.seen[1].to_u64())) * 0x100000001b3
     }
     h ^ w.rng.s
 }

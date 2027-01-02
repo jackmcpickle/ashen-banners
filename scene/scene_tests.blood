@@ -139,36 +139,182 @@ test "the height texture tells the river bed from the bank" {
     assert px[0] == 64 && px[1] == 128 && px[2] == 170 && px[3] == 255
 }
 
-test "day turns to sunset and then night on the way to either temple, a little at a step" {
-    let last = hour(lift(sim.MID, 0.0))
-    assert last.0 == 0.0 && last.1 == 0.0
-    for k in 0..125u64 {
-        let d = sim.MID.x - k.to_f32() * 0.75
-        let now = hour(v3(d, 0.0, 0.0 - d))
-        let other = hour(v3(sim.SIZEF - d, 0.0, d - sim.SIZEF))
-        assert close(now.0, other.0) && close(now.1, other.1)
-        assert now.0 >= last.0 && now.1 >= last.1 && now.0 - last.0 < 0.08 && now.1 - last.1 < 0.09
-        last = now
+test "the sun sets on the way to the Iron Pass, and night falls only at the temple, a little at a step" {
+    for jade in [true, false] {
+        let last = hour(lift(sim.MID, 0.0))
+        assert last.0 == 0.0 && last.1 == 0.0
+        for k in 0..125u64 {
+            let d = sim.MID.x - k.to_f32() * 0.75
+            let now = hour(if jade { v3(d, 0.0, 0.0 - d) } else { v3(sim.SIZEF - d, 0.0, d - sim.SIZEF) })
+            assert now.0 >= last.0 && now.1 >= last.1 && now.0 - last.0 < 0.08 && now.1 - last.1 < 0.09
+            last = now
+        }
+        assert last.0 == (if jade { 0.0 } else { 1.0 }) && last.1 == 1.0 - last.0
     }
-    assert last.0 == 1.0 && last.1 == 1.0
 }
 
-test "wet paving is only looked for with the camera near a temple" {
-    assert paving_at(sim.MID.x) == 0.0 && paving_at(24.0) == 1.0 && paving_at(sim.SIZEF - 24.0) == 1.0
+test "it only gets colder from the river to the Iron Pass, and Jade's side has no cold at all" {
+    let map = sim.Map.new()
+    for c in 0..sim.SIZE * sim.SIZE {
+        let p = sim.cell_center(c)
+        let e = chill(p.x, p.y)
+        assert e >= 0.0 && e <= 1.0
+        if p.x + p.y <= sim.SIZEF { assert cold_at(p.x, p.y) == 0.0 && e == 0.0 }
+        // On the road to it, and even on the way round by the sides.
+        assert cold_at(p.x + 1.0, p.y) >= cold_at(p.x, p.y) && cold_at(p.x, p.y + 1.0) >= cold_at(p.x, p.y)
+    }
+    for lane in 0..sim.LANES {
+        let (n, _, _) = gate_at(map, heart_of(false), lane)
+        let gate = heart_of(false).add(n.mul(WALL_R + 6.0))
+        assert cold_at(gate.x, gate.y) > 0.9
+    }
+}
+
+/// How high a prop reaches over its foot, in metres, by the coarsest of its shapes. Those baked into files are boulders
+/// here, a metre high.
+priv fn rises(p: Prop, mut known: Map<u64, f32>) -> f32 {
+    if known.lookup(p.mesh) is .Some(h) { return h * p.m.y.length() }
+    let h: f32 = 0.0
+    if p.mesh < KIT_MESH { for v in build_mesh(p.mesh).verts { h = sim.fmax(h, v.py) } } else {
+        let id = p.mesh - KIT_MESH
+        if !kit_file(id).is_empty() { h = 1.0 } else {
+            let made = kit_built(id)
+            for v in made[made.len() - 1].verts { h = sim.fmax(h, v.y) }
+        }
+    }
+    known.insert(p.mesh, h)
+    h * p.m.y.length()
+}
+
+test "a tree that hides people is a tree on the screen, and nothing else that grows there hides anyone" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let known: Map<u64, f32> = Map.new()
+    // Whether a prop stands at the middle of each cell that's tall enough to stand behind.
+    let held = Vec.filled<bool>(sim.SIZE * sim.SIZE, false)
+    let stray: str = ""
+    for p in g.props {
+        let at = sim.v2(p.m.t.x, 0.0 - p.m.t.z)
+        let t = map.tile_at(at)
+        if !(t is .Forest | .Thicket) { continue }
+        let high = rises(p, mut known)
+        if high < 1.9 {
+            // Brush, stones and young firs: below the waist, give or take the ground they're sunk in.
+            if p.mesh == KIT_MESH + K_BUSH && !rooted(map, at, 0.3) || p.mesh == KIT_MESH + K_PINE || p.mesh >= KIT_MESH + K_BOULDER && p.mesh < KIT_MESH + K_BOULDER + 3 { if high > 1.15 { stray.push("low ${p.mesh} ") } }
+            continue
+        }
+        let c = sim.cell_of(at)
+        if map.trees[c] > 0 && sim.cell_center(c).dist(at) < 0.21 {
+            held[c] = true
+            continue
+        }
+        // The lesser firs of a clump lean on the one in its middle.
+        let inside = false
+        for o in 0..25u64 {
+            let near = sim.cell_of(at.add(sim.v2((o % 5).to_f32() - 2.0, (o / 5).to_f32() - 2.0)))
+            if map.trees[near] == sim.CLUMP_R && sim.cell_center(near).dist(at) < 1.5 { inside = true }
+        }
+        // The big things, and what's too thin to hide anyone.
+        let made = map.standing[c] > 0 || p.mesh == M_BANNER || p.mesh == M_POST_LAMP || p.mesh - KIT_MESH == K_PENNANT || p.mesh - KIT_MESH == K_PENNANT_C || p.mesh - KIT_MESH == K_STREAMER || p.mesh - KIT_MESH == K_FIRE_BOWL
+        if !inside && !made { stray.push("${p.mesh} ") }
+    }
+    let missing: u64 = 0
+    let trees: u64 = 0
+    for c in 0..sim.SIZE * sim.SIZE {
+        if map.trees[c] == 0 || map.tiles[c].solid() { continue }
+        trees += 1
+        if !held[c] { missing += 1 }
+    }
+    assert trees > 500 && missing == 0
+    assert stray == ""
+}
+
+test "every big thing that hides people is drawn where it stands, as wide as it hides, and none is drawn that doesn't" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let drawn: u64 = 0
+    let kinds: Vec<u64> = []
+    for t in map.things {
+        let (mesh, size) = thing_look(t.kind)
+        if !kinds.contains(mesh) { kinds.push(mesh) }
+        // How far the mesh reaches from its middle each way at the height of a person's waist, and how high it is.
+        let (x, z, top) = (0.0f32, 0.0f32, 0.0f32)
+        let b = build_mesh(mesh)
+        for v in b.verts { top = sim.fmax(top, v.py * size) }
+        for k in 0..b.idx.len() {
+            let (v, w) = (b.verts[b.idx[k].to_u64()], b.verts[b.idx[if k % 3 == 2 { k - 2 } else { k + 1 }].to_u64()])
+            let waist = 0.9 / size
+            if (v.py < waist) == (w.py < waist) { continue }
+            let f = (waist - v.py) / (w.py - v.py)
+            x = sim.fmax(x, sim.fabs(sim.mix(v.px, w.px, f)) * size)
+            z = sim.fmax(z, sim.fabs(sim.mix(v.pz, w.pz, f)) * size)
+        }
+        // The stone among the relics is a model of its own, and the shafts of a cart lie low.
+        assert top > 1.6
+        if !(t.kind is .Relics) { for r in [x / t.deep, z / t.wide] { assert r > 0.69 && r < 1.3 } }
+        let here: u64 = 0
+        for p in g.props { if p.mesh == mesh && sim.v2(p.m.t.x, 0.0 - p.m.t.z).dist(t.at) < 0.01 { here += 1 } }
+        assert here == 1
+        drawn += 1
+    }
+    assert kinds.len() == 8 && drawn > 60
+    // And the other way round, but for the weapons on the floor of the tomb.
+    let n: u64 = 0
+    for p in g.props { if kinds.contains(p.mesh) && !(p.mesh == M_RELICS && sim.v2(p.m.t.x, 0.0 - p.m.t.z).dist(sim.TOMB) < 6.0) { n += 1 } }
+    assert n == drawn
+}
+
+test "the nearer the Iron Pass, the more of the trees are firs, bare or bowed" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let hardy: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let all: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    for p in g.props {
+        let at = sim.v2(p.m.t.x, 0.0 - p.m.t.z)
+        let c = sim.cell_of(at)
+        if map.trees[c] == 0 || !(map.tiles[c] is .Forest) || p.girth == 0.0 { continue }
+        let e = cold_at(at.x, at.y)
+        let band = if e <= 0.0 { 0u64 } else { 1 + sim.fmin(e * 3.0, 2.0).to_u64() }
+        all[band] += 1.0
+        let k = if p.mesh >= KIT_MESH { p.mesh - KIT_MESH } else { KIT }
+        if p.mesh == M_SNAG || k == K_PINE || k == K_BAMBOO_BOWED || k == K_BAMBOO_BOWED + 1 { hardy[band] += 1.0 }
+    }
+    for b in 1..4u64 { assert all[b] > 50.0 && hardy[b] / all[b] >= hardy[b - 1] / all[b - 1] - 0.12 }
+    assert hardy[3] / all[3] > 0.75 && hardy[0] / all[0] < 0.45
+}
+
+test "the map turns white toward the Iron Pass, and its roads stay dark" {
+    let map = sim.Map.new()
+    let px = map_picture(map, 0)
+    let (green, white, road, n) = (0.0f32, 0.0f32, 0.0f32, [0.0f32, 0.0, 0.0])
+    for c in 0..sim.SIZE * sim.SIZE {
+        let p = sim.cell_center(c)
+        let blue = px[((sim.SIZE - 1 - c / sim.SIZE) * sim.SIZE + c % sim.SIZE) * 4 + 2].to_f32()
+        if map.tiles[c] is .Road && cold_at(p.x, p.y) > 0.9 { road += blue; n[2] += 1.0 }
+        if !(map.tiles[c] is .Forest) { continue }
+        if cold_at(p.x, p.y) > 0.9 { white += blue; n[1] += 1.0 } else if cold_at(p.x, p.y) <= 0.0 { green += blue; n[0] += 1.0 }
+    }
+    assert white / n[1] > green / n[0] * 3.0 && road / n[2] < white / n[1] * 0.75
+}
+
+test "wet paving is only looked for with the camera near the temple, as the Iron Pass is dry" {
+    assert paving_at(sim.MID.x) == 0.0 && paving_at(24.0) == 1.0 && paving_at(sim.SIZEF - 24.0) == 0.0
 }
 
 priv fn paving_at(x: f32) -> f32 {
     globals(Camera.look(v3(x, 5.0, 0.0 - x), v3(x + 5.0, 1.0, 0.0 - x), 0.98), 0.0, SW, SH, v3(x, 1.0, 0.0 - x), 1.0).weather[2]
 }
 
-test "it snows on the pass, but not at the ford" {
+test "it snows on the pass, but not at the ford or the temple" {
     let f = Frame.new()
     f.snow(Camera.look(lift(sim.MID, 6.0), lift(sim.MID.add(sim.v2(10.0, 10.0)), 2.0), 1.0), 5.0)
     assert f.fx.is_empty()
     f.snow(Camera.look(v3(48.0, 6.0, 0.0 - 48.0), v3(40.0, 3.0, 0.0 - 40.0), 1.0), 5.0)
+    assert f.fx.is_empty()
+    f.snow(Camera.look(v3(176.0, 6.0, 0.0 - 176.0), v3(184.0, 3.0, 0.0 - 184.0), 1.0), 5.0)
     assert f.fx.len() > 100
     // Flakes are no lamps.
-    assert f.lamps(v3(48.0, 0.0, 0.0 - 48.0))[3] == 0.0
+    assert f.lamps(v3(176.0, 0.0, 0.0 - 176.0))[3] == 0.0
 }
 
 test "depth runs from 0 at the near plane to 1 at the far one" {
@@ -309,7 +455,7 @@ test "a match in full swing always makes a drawable frame" {
         view(mut s, w, (t / 300) % 6)
         for id in 0..MESHES { assert s.frame.solid[id].is_empty() || !spare_mesh(id) }
         draw_hud(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
-        draw_minimap(mut s.frame, w, 0, SW, SH, 1.0, 0.0)
+        draw_minimap(mut s.frame, w, 0, SW, SH, 1.0, 0.0, s.veil)
         draw_notes(mut s.frame, s.fonts, s.notes, SW, 1.0)
         draw_board(mut s.frame, s.fonts, w, 0, SW, SH, 1.0)
         s.frame.seal()
@@ -396,7 +542,7 @@ test "what looks solid stands in the woods or on solid ground, so nothing blocks
     let stray: u64 = 0
     for p in g.props {
         let k = if p.mesh >= KIT_MESH { p.mesh - KIT_MESH } else { KIT }
-        let kit = k == K_MAPLE || k == K_PINE || k == K_GROVE || k == K_PEAK || k == K_PEAK + 1 || k == K_PEAK + 2 || k == K_JUNK || k == K_JUNK_C || k == K_CLOUD_PINE || k == K_DOCK
+        let kit = k == K_MAPLE || k == K_PINE || k == K_GROVE || k == K_PEAK || k == K_PEAK + 1 || k == K_PEAK + 2 || k == K_JUNK || k == K_JUNK_C || k == K_CLOUD_PINE || k == K_DOCK || k == K_BAMBOO_BOWED || k == K_BAMBOO_BOWED + 1
         let wall = kit || k == K_WILLOW || p.mesh == M_SNAG || p.mesh == M_STAKES || p.mesh == M_GUARDIAN || p.mesh == M_SHRINE || p.mesh == M_CART || p.mesh == M_RICK
         if !wall { continue }
         walls += 1
@@ -517,6 +663,23 @@ test "nothing solid in either fortress stands where a body can, and its gates ar
     assert wrong == ""
 }
 
+test "every gate leaf stands ajar, out of everyone's way" {
+    let map = sim.Map.new()
+    let (g, _) = build_ground(map)
+    let leaves: u64 = 0
+    for p in g.props {
+        if p.mesh != KIT_MESH + K_DOOR { continue }
+        leaves += 1
+        assert !leaf_blocks(map, p.m)
+        // Away from the fortress by a good part of its length, at its tip.
+        let (hinge, tip) = (p.m.t, p.m.point(v3(2.6, 0.0, 0.0)))
+        let heart = heart_of(hinge.x - hinge.z < sim.SIZEF)
+        let swing = sim.v2(tip.x, -tip.z).dist(heart) - sim.v2(hinge.x, -hinge.z).dist(heart)
+        assert swing > 0.75
+    }
+    assert leaves == 12
+}
+
 test "every flag shows the emblem of the side whose colour it flies" {
     let (g, _) = build_ground(sim.Map.new())
     let (jade, cinder) = (team_color(.Jade), team_color(.Cinder))
@@ -525,7 +688,7 @@ test "every flag shows the emblem of the side whose colour it flies" {
         if p.mesh < KIT_MESH { continue }
         let k = p.mesh - KIT_MESH
         let green = k == K_PENNANT || k == K_JUNK || k == K_HANGING
-        if !green && k != K_PENNANT_C && k != K_JUNK_C && k != K_HANGING + 1 { continue }
+        if !green && k != K_PENNANT_C && k != K_JUNK_C && k != K_HANGING + 1 && k != K_STREAMER { continue }
         flags += 1
         assert p.col.x == (if green { jade.x } else { cinder.x })
     }
@@ -737,7 +900,7 @@ test "the water of a skill reaches as far as its blow, and no further" {
             q.carry(0, at, 0.0)
             q.step(sim.DT)
             s.frame.clear()
-            q.draw(mut s.frame, s.ground, c)
+            q.draw(mut s.frame, s.ground, c, Veil.new(.None))
             far = sim.fmax(far, water_reach(s.frame, at))
         }
         let reach = sim.skill_move(0, skill).range
@@ -757,14 +920,14 @@ test "a charge leaves water along its whole way, within its reach on both sides,
         q.step(sim.DT)
     }
     s.frame.clear()
-    q.draw(mut s.frame, s.ground, c)
+    q.draw(mut s.frame, s.ground, c, Veil.new(.None))
     assert s.frame.fx.len() > 40
     let reach = sim.skill_move(0, 2).range
     for i in s.frame.fx { assert sim.fabs(i.row0[2] + 60.0) + sim.fabs(i.row2[3]) < reach + 0.05 }
     q.stop(2)
     for _ in 0..60u64 { q.step(sim.DT) }
     s.frame.clear()
-    q.draw(mut s.frame, s.ground, c)
+    q.draw(mut s.frame, s.ground, c, Veil.new(.None))
     assert s.frame.fx.is_empty()
 }
 

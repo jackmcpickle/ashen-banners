@@ -1,0 +1,254 @@
+/// The fog of war as the screen shows it: what the player's side sees, eased, so that nothing pops in or out. The rules
+/// are in sim/sight.blood. The whole map shows at all times, and so do beasts, bosses and buildings with all they do.
+/// Only the champions and soldiers of the other side hide, and whatever would give them away asks here.
+namespace scene
+
+/// Seconds that a body takes to come out of the fog or go into it, and that the edge takes to follow.
+const VEIL_FADE: f32 = 0.25
+const VEIL_GLIDE: f32 = 0.40
+/// Steps of the match between two looks at the whole map, which take far longer than a look at one body.
+const VEIL_EVERY: u64 = 12
+/// A side goes on seeing someone for a moment after they have gone out of sight, and sees whoever strikes it from
+/// there. This far round them their blows and their dust show too.
+const AURA: f32 = 3.5
+/// Nobody walks this far in one picture. Whoever does has gone through a portal, and must not show at the other end.
+const LEAP: f32 = 4.0
+
+pub struct Veil {
+    /// Whose eyes the match is seen with. Nobody's shows everything.
+    side: Option<sim.Team>
+    /// What the side sees, and how much of that the screen shows yet: see `sim.World.fog_picture`.
+    want: Vec<u8> = []
+    now: Vec<u8> = []
+    /// Whether the host has still to be given the picture.
+    fresh: bool = false
+    /// The step of the match that `want` is from, if any.
+    looked: Option<u64> = Option.None
+    /// How much of each unit shows, in the scene and on the map, by slot; whose slot it was, and where.
+    units: Vec<f32> = []
+    known: Vec<f32> = []
+    gens: Vec<u32> = []
+    places: Vec<sim.V2> = []
+    /// Champions and soldiers of the other side that show: where, and how much of them shows.
+    others: Vec<(sim.V2, f32)> = []
+    /// The unit of each champion, and whether they are of the side.
+    seats: [u64; 6] = [0, 0, 0, 0, 0, 0]
+    ours: [bool; 6] = [false, false, false, false, false, false]
+}
+
+pub fn Veil.new(side: Option<sim.Team>) -> Veil {
+    if side is .None { return Veil { side } }
+    let n = sim.FOG_SIZE * sim.FOG_SIZE
+    Veil {
+        side, want: Vec.filled<u8>(n, 255), now: Vec.filled<u8>(n, 255), fresh: true,
+        units: Vec.filled<f32>(sim.MAX_UNITS, 1.0), known: Vec.filled<f32>(sim.MAX_UNITS, 1.0), gens: Vec.filled<u32>(sim.MAX_UNITS, 0), places: Vec.filled<sim.V2>(sim.MAX_UNITS, sim.v2(0.0, 0.0)),
+    }
+}
+
+/// Looks at the match as it is now. `dt` is the time since the last picture; 0 settles everything.
+pub fn Veil.look(mut v: Veil, w: sim.World, dt: f32) {
+    let .Some(team) = v.side else { return }
+    let due = match v.looked { .Some(t) => w.tick < t || w.tick >= t + VEIL_EVERY, .None => true }
+    if due || dt <= 0.0 {
+        v.want = w.fog_picture(team)
+        v.looked = .Some(w.tick)
+    }
+    v.glide(dt)
+    let seen: Vec<bool> = []
+    let known: Vec<bool> = []
+    for i in 0..sim.MAX_UNITS {
+        seen.push(!can_hide(w.units[i].kind) || w.sees(team, i))
+        known.push(w.on_map(team, w.units[i]))
+    }
+    v.follow(w, team, seen, known, dt)
+}
+
+/// Moves the picture on the screen toward what the side sees.
+fn Veil.glide(mut v: Veil, dt: f32) {
+    let step: u8 = if dt <= 0.0 { 255 } else { sim.clampf(dt / VEIL_GLIDE * 255.0, 1.0, 255.0).to_u8() }
+    for c in 0..v.now.len() {
+        let (a, b) = (v.now[c], v.want[c])
+        if a == b { continue }
+        v.now[c] = if a < b { a + std.num.min(step, b - a) } else { a - std.num.min(step, a - b) }
+        v.fresh = true
+    }
+}
+
+/// The same for the units: `seen` and `known` say by slot who is to show in the scene and on the map.
+fn Veil.follow(mut v: Veil, w: sim.World, team: sim.Team, seen: Vec<bool>, known: Vec<bool>, dt: f32) {
+    v.others.clear()
+    for i in 0..sim.MAX_UNITS {
+        let u = w.units[i]
+        let (a, b): (f32, f32) = (if seen[i] { 1.0 } else { 0.0 }, if known[i] { 1.0 } else { 0.0 })
+        // Whoever has just come into the slot has nothing to fade from.
+        let whole = dt <= 0.0 || v.gens[i] != u.gen || (!seen[i] && u.pos.dist(v.places[i]) > LEAP)
+        v.units[i] = if whole { a } else { toward(v.units[i], a, dt / VEIL_FADE) }
+        v.known[i] = if whole { b } else { toward(v.known[i], b, dt / VEIL_FADE) }
+        v.gens[i] = u.gen
+        v.places[i] = u.pos
+        if u.alive && u.team != team && can_hide(u.kind) && v.units[i] > 0.0 { v.others.push((u.pos, v.units[i])) }
+    }
+    for k in 0..sim.HEROES {
+        v.seats[k] = w.heroes[k].unit.ix.to_u64()
+        v.ours[k] = w.heroes[k].team == team
+    }
+}
+
+priv fn toward(a: f32, b: f32, step: f32) -> f32 { if a < b { sim.fmin(a + step, b) } else { sim.fmax(a - step, b) } }
+
+/// How much shows of unit `i`, 0 to 1, in the scene and on the map.
+pub fn Veil.unit(v: Veil, i: u64) -> f32 { if v.side is .None { 1.0 } else { v.units[i] } }
+pub fn Veil.mark(v: Veil, i: u64) -> f32 { if v.side is .None { 1.0 } else { v.known[i] } }
+
+/// How much shows of something at `at`.
+pub fn Veil.spot(v: Veil, at: V3) -> f32 {
+    if v.side is .None { return 1.0 }
+    let most = (sim.FOG_SIZE - 1).to_f32()
+    let (x, y) = (sim.clampf(at.x / sim.FOG_CELL - 0.5, 0.0, most), sim.clampf(-at.z / sim.FOG_CELL - 0.5, 0.0, most))
+    let (x0, y0) = (x.to_u64(), y.to_u64())
+    let (x1, y1) = (std.num.min(x0 + 1, sim.FOG_SIZE - 1), std.num.min(y0 + 1, sim.FOG_SIZE - 1))
+    let (fx, fy) = (x - x0.to_f32(), y - y0.to_f32())
+    let low = sim.mix(v.now[y0 * sim.FOG_SIZE + x0].to_f32(), v.now[y0 * sim.FOG_SIZE + x1].to_f32(), fx)
+    let high = sim.mix(v.now[y1 * sim.FOG_SIZE + x0].to_f32(), v.now[y1 * sim.FOG_SIZE + x1].to_f32(), fx)
+    // All of a square that is in sight counts as seen, whatever its neighbours are.
+    let shown = sim.fmin(sim.mix(low, high, fy) / 127.5, 1.0)
+    if shown >= 1.0 { return 1.0 }
+    let p = sim.v2(at.x, -at.z)
+    for o in v.others { if o.1 > shown && o.0.dist(p) < AURA { shown = o.1 } }
+    shown
+}
+
+/// Whether someone who can hide from this side is behind a shot or a spell: a champion or a soldier of the other.
+pub fn Veil.sly(v: Veil, team: sim.Team, hero: u8, soldier: bool) -> bool { !(v.side is .None) && v.side != .Some(team) && (hero != sim.NO_HERO || soldier) }
+
+/// How much shows of whoever `r` names, if they are still about.
+priv fn Veil.maker(v: Veil, r: sim.Ref) -> f32 {
+    let i = r.ix.to_u64()
+    if i < v.units.len() && v.gens[i] == r.gen { v.units[i] } else { 0.0 }
+}
+
+/// How much shows of a shot at `at`: `sim.World.shows_shot`, eased.
+pub fn Veil.shot(v: Veil, s: sim.Shot, at: V3) -> f32 { if v.sly(s.team, s.hero, s.soldier) { sim.fmax(v.maker(s.from), v.spot(at)) } else { 1.0 } }
+
+/// The same for a spell on the ground, as in `sim.World.shows_zone`. It shows as soon as some of it does, and to
+/// whoever stands in it or comes near: it hurts.
+pub fn Veil.zone(v: Veil, w: sim.World, z: sim.Zone, at: V3) -> f32 {
+    if !v.sly(z.team, z.hero, false) { return 1.0 }
+    let most = sim.fmax(v.maker(z.from), v.spot(at))
+    for k in 0..sim.HEROES {
+        let u = w.units[v.seats[k]]
+        if v.ours[k] && u.alive && !(u.act is .Dead) { most = sim.fmax(most, 1.0 - sim.fmax(u.pos.dist(z.pos) - z.radius - sim.CLOSE, 0.0)) }
+    }
+    for k in 0..8u64 {
+        if most >= 1.0 { break }
+        most = sim.fmax(most, v.spot(at.add(round(k.to_f32() * sim.PI * 0.25, z.radius * 0.75, 0.0))))
+    }
+    most
+}
+
+/// How much shows of what the champion in `seat` carries with them, and of what they left behind at `at`.
+pub fn Veil.carried(v: Veil, seat: u8) -> f32 { if v.side is .None || seat == sim.NO_HERO { 1.0 } else { v.unit(v.seats[seat.to_u64()]) } }
+pub fn Veil.left(v: Veil, seat: u8, at: V3) -> f32 { if seat != sim.NO_HERO && v.ours[seat.to_u64()] { 1.0 } else { v.spot(at) } }
+
+/// What an event shows of itself: nothing, as much as its place does, or everything.
+@derive(Copy, Eq)
+pub enum Notice { Missed, Veiled, Plain }
+
+/// How the side notices an event. `Director.notices` in sound/director.blood decides the same for the ears.
+pub fn Veil.notice(v: Veil, w: sim.World, e: sim.Event) -> Notice {
+    let .Some(team) = v.side else { return .Plain }
+    // The champion behind it, if they are of the other side.
+    let foe = e.hero != sim.NO_HERO && w.heroes[e.hero.to_u64()].team != team
+    let open = !foe || w.sees(team, w.heroes[e.hero.to_u64()].unit.ix.to_u64())
+    let shown = match e.what {
+        .Hit | .Crit | .Block | .Death => {
+            let .Some(i) = victim_of(w, e) else { return if w.sees_spot(team, e.pos) { .Veiled } else { .Missed } }
+            let u = w.units[i]
+            if u.team == team || (e.what is .Death && !can_hide(u.kind)) { return .Plain }
+            if !foe && !can_hide(u.kind) { return .Plain }
+            // Blows on a beast give away whoever strikes them.
+            if can_hide(u.kind) { w.sees(team, i) || w.sees_spot(team, e.pos) } else { open || w.sees_spot(team, e.pos) }
+        }
+        _ => {
+            if !foe { return .Plain }
+            // Someone who goes through a passage shows at the end that is in sight, and not at the other.
+            if e.what is .Warp | .HeroDown { w.sees_spot(team, e.pos) } else { open }
+        }
+    }
+    if shown { .Veiled } else { .Missed }
+}
+
+/// Champions and soldiers, who can hide in the fog.
+fn can_hide(k: sim.Kind) -> bool { k is .Hero || k.troop() }
+
+/// Whoever a blow struck. Blows land before anyone moves.
+priv fn victim_of(w: sim.World, e: sim.Event) -> Option<u64> {
+    for i in 0..w.units.len() { if w.units[i].alive && w.units[i].prev.dist(e.pos) < 0.01 { return .Some(i) } }
+    .None
+}
+
+/// Where to show what a kill paid: over the fallen, `at`, or over the champion if that is out of sight.
+fn Veil.paid_at(v: Veil, w: sim.World, g: Ground, e: sim.Event, at: V3) -> V3 {
+    let .Some(team) = v.side else { return at }
+    if victim_of(w, e) is .Some(i) { if w.sees(team, i) { return at } }
+    let p = w.units[w.heroes[e.hero.to_u64()].unit.ix.to_u64()].pos
+    lift(p, g.at(p) + e.z)
+}
+
+/// The picture for the host, with a soft edge. Nothing if it has the latest.
+pub fn Veil.picture(mut v: Veil) -> Option<Vec<u8>> {
+    if !v.fresh { return .None }
+    v.fresh = false
+    .Some(soften(soften(v.now)))
+}
+
+/// Each square blended with its eight neighbours.
+priv fn soften(a: Vec<u8>) -> Vec<u8> {
+    let n = sim.FOG_SIZE
+    let out: Vec<u8> = Vec.with_capacity<u8>(n * n)
+    for y in 0..n {
+        let (s, m, t) = ((if y > 0 { y - 1 } else { 0 }) * n, y * n, std.num.min(y + 1, n - 1) * n)
+        for x in 0..n {
+            let (l, r) = (if x > 0 { x - 1 } else { 0 }, std.num.min(x + 1, n - 1))
+            let edge = a[s + x].to_u32() + a[t + x].to_u32() + a[m + l].to_u32() + a[m + r].to_u32()
+            let corner = a[s + l].to_u32() + a[s + r].to_u32() + a[t + l].to_u32() + a[t + r].to_u32()
+            out.push(((a[m + x].to_u32() * 4 + edge * 2 + corner + 8) / 16).to_u8())
+        }
+    }
+    move out
+}
+
+/// Notes how much has been drawn so far, for `thin` and `dim`.
+fn Frame.marks_now(f: Frame, mut marks: Vec<u64>) {
+    marks.clear()
+    for k in 0..MESHES { marks.push(f.solid[k].len()) }
+    for k in 0..MODELS { marks.push(f.waiting[k].len()) }
+    marks.push(f.fx.len())
+    marks.push(f.marks.len())
+    marks.push(f.lights.len())
+}
+
+/// Makes every solid thing drawn since `marks` was taken show only `a` of itself.
+fn thin(mut f: Frame, marks: Vec<u64>, a: f32) {
+    for k in 0..MESHES { for i in marks[k]..f.solid[k].len() { f.solid[k][i].color[3] *= a } }
+    for k in 0..MODELS { for i in marks[MESHES + k]..f.waiting[k].len() { f.waiting[k][i].color[3] *= a } }
+}
+
+/// The same with its effects and its light.
+fn dim(mut f: Frame, marks: Vec<u64>, a: f32) {
+    thin(mut f, marks, a)
+    let at = MESHES + MODELS
+    for i in marks[at]..f.fx.len() {
+        f.fx[i].color[3] *= a
+        // A ribbon's second end has an opacity of its own. See effects.inc.
+        if f.fx[i].misc[0] >= BAND && f.fx[i].misc[0] < SPIRIT { f.fx[i].misc[3] *= a }
+    }
+    for i in marks[at + 1]..f.marks.len() { f.marks[i].color[3] *= a }
+    for i in marks[at + 2]..f.lights.len() { f.lights[i].col = f.lights[i].col.mul(a) }
+}
+
+/// Makes the plates and letters drawn since there were `first` of them show only `a` of themselves.
+fn Frame.dim_quads(mut f: Frame, first: u64, a: f32) {
+    if a >= 1.0 { return }
+    for i in first..f.quads.len() { f.quads[i].color[3] *= a }
+}

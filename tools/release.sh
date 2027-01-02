@@ -30,13 +30,13 @@ version=${tag#v}
 [ "$(git describe --exact-match --tags HEAD)" = "$tag" ] || { echo "HEAD is not tagged $tag" >&2; exit 1; }
 
 sh tools/dmg.sh "$version"
-dmg="Ashen-Banners-$version.dmg"
+dmg="Temple-of-the-Last-Bell-$version.dmg"
 (cd build && shasum -a 256 "$dmg" > "$dmg.sha256")
 cog changelog --at "$tag" > build/notes.md
 [ "$bump" = --auto ] || printf '\nNothing a player would notice.\n' >> build/notes.md
 
 # The tag is still local, and gh refuses that unless it is told the branch.
-gh release create "$tag" --draft --target main --title "Ashen Banners $version" --notes-file build/notes.md \
+gh release create "$tag" --draft --target main --title "Temple of the Last Bell $version" --notes-file build/notes.md \
   "build/$dmg" "build/$dmg.sha256"
 # The changelog commit and its tag land together or not at all.
 if ! git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"; then

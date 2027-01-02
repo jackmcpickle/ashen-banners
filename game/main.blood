@@ -1,4 +1,4 @@
-/// Ashen Banners. `blood run --release game.main` to play.
+/// Temple of the Last Bell. `blood run --release game.main` to play.
 ///
 /// Environment, for captures and tests:
 ///   ASHEN_SHOT=file   draw one frame to a file, then exit
@@ -53,7 +53,8 @@ priv fn programs(any: str, jade: str, cinder: str) -> [str; 2] {
     out
 }
 
-/// Where your name is kept. Beside nothing else, and nowhere for someone without a home.
+/// Where your name is kept, in a folder that still has the game's first name so that nobody loses theirs. Nowhere for
+/// someone without a home.
 priv fn name_file() -> str needs { std.sys.Env } {
     if std.sys.Env.var("ASHEN_SHOT") is .Some(_) { return "/dev/null/no-name" }
     match std.sys.Env.var("HOME") { .Some(home) => std.path.join(home, "Library/Application Support/Ashen Banners/name.txt"), .None => "/dev/null/no-name" }
@@ -217,6 +218,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
     let sh: f32 = 720.0
     let crowd = env_num("ASHEN_CROWD", if what == "crowd" { 60.0 } else { 0.0 }).to_u64()
     stage.time = 3.0
+    stage.veil = scene.Veil.new(.Some(side))
     if crowd > 0 {
         for level in 0..3u64 {
             let (verts, idx) = scene.dummy(scene.HERO_CUTS[level], false)
@@ -339,7 +341,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
             if what == "talents" { scene.draw_talents(mut stage.frame, stage.fonts, w, seat, scene.TalentView { at: env_num("ASHEN_TALENT", sim.TALENTS.to_f64()).to_u64() }, sw, sh, 1.0) } else {
                 stage.labels(w, seat, 1.0, sw, sh, 1.0)
                 scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0)
-                scene.draw_minimap(mut stage.frame, w, seat, sw, sh, 1.0, yaw)
+                scene.draw_minimap(mut stage.frame, w, seat, sw, sh, 1.0, yaw, stage.veil)
                 scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, 1.0)
                 if ask == 1 { scene.draw_gates(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
                 if what == "board" { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
@@ -364,7 +366,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Thre
             0
         } catch {
             std.sys.IoError { .. } => {
-                std.sys.Stdio.eprintln("Ashen Banners couldn't read its files. Run it from the project folder, or open the built app.")
+                std.sys.Stdio.eprintln("Temple of the Last Bell couldn't read its files. Run it from the project folder, or open the built app.")
                 1
             }
             std.Malformed { .. } => {

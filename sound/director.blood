@@ -24,6 +24,8 @@ pub struct Director {
     heat: f32
     peril: f32
     pub mood: Mood
+    /// Whether the ears hear only what the player's side sees.
+    pub fogged: bool = false
 }
 
 pub fn Director.new(seed: u64) -> Director {
@@ -57,6 +59,7 @@ pub fn Director.pause(mut d: Director, on: bool) {
 
 /// Back to the title.
 pub fn Director.leave(mut d: Director) {
+    d.fogged = false
     d.out.push(.Pause { on: false })
     d.out.push(.Clear)
     d.music(.Title)
@@ -104,6 +107,26 @@ priv fn Director.at(mut d: Director, cue: u64, class: Class, ears: Ears, pos: si
     d.put(cue, class, over, gain, side * 0.8, sim.clampf(past / 55.0, 0.0, 1.0))
 }
 
+/// Whether the player's side hears an event. Only what champions and soldiers of the other side do is kept from it.
+/// `Veil.notice` in scene/veil.blood decides the same for the eyes.
+priv fn Director.notices(d: Director, w: sim.World, team: sim.Team, e: sim.Event) -> bool {
+    if !d.fogged { return true }
+    let foe = e.hero.to_u64() < w.heroes.len() && w.heroes[e.hero.to_u64()].team != team
+    let open = !foe || w.sees(team, w.heroes[e.hero.to_u64()].unit.ix.to_u64())
+    match e.what {
+        .Hit | .Crit | .Block | .Death => {
+            let .Some(i) = unit_at(w, e.pos) else { return w.sees_spot(team, e.pos) }
+            let u = w.units[i]
+            let hides = u.kind is .Hero || u.kind.troop()
+            if u.team == team || (!hides && (!foe || e.what is .Death)) { return true }
+            (if hides { w.sees(team, i) } else { open }) || w.sees_spot(team, e.pos)
+        }
+        // At whichever end of a passage is in sight.
+        .Warp | .HeroDown => !foe || w.sees_spot(team, e.pos)
+        _ => open
+    }
+}
+
 /// The unit an event happened to. Blows land before anyone moves, so it was standing exactly there.
 priv fn unit_at(w: sim.World, p: sim.V2) -> Option<u64> {
     for i in 0..w.units.len() {
@@ -133,6 +156,8 @@ pub fn Director.listen(mut d: Director, w: sim.World, seat: u64, ears: Ears) {
         let back: f32 = if own { 0.0 } else { 0.0 - 5.0 }
         let id: u64 = if e.hero.to_u64() < w.heroes.len() { w.heroes[e.hero.to_u64()].id.to_u64() } else { 6 }
         let ours = e.team == me.team
+        let seen = d.notices(w, me.team, e)
+        if !seen && !(e.what is .HeroDown) { continue }
         match e.what {
             .Hit | .Crit | .Block => {
                 if e.pos.dist(ears.pos) > REACH { continue }
@@ -166,7 +191,8 @@ pub fn Director.listen(mut d: Director, w: sim.World, seat: u64, ears: Ears) {
             .Death => { if e.ix == 1 { d.at(COLLAPSE, .World, ears, e.pos, if e.size > 3.0 { 0.0 } else { 0.0 - 7.0 }) } else { d.at(FALL, .Crowd, ears, e.pos, if own { 4.0 } else { 0.0 }) } }
             .HeroDown => {
                 if own { d.ui(SLAIN) } else {
-                    d.at(FALL_HERO, .Near, ears, e.pos, 0.0)
+                    // Everyone is told of a champion's fall, but not where, if nobody saw it.
+                    if seen { d.at(FALL_HERO, .Near, ears, e.pos, 0.0) } else { d.put(FALL_HERO, .Near, 0.0, 0.35, 0.0, 0.5) }
                     if e.ix.to_u64() == seat { d.ui(KILL) }
                 }
             }
@@ -210,6 +236,7 @@ pub fn Director.listen(mut d: Director, w: sim.World, seat: u64, ears: Ears) {
         let u = w.units[w.heroes[h].unit.ix.to_u64()]
         let (act, was) = (u.act, d.acts[h])
         d.acts[h] = act
+        if d.fogged && !w.sees(me.team, w.heroes[h].unit.ix.to_u64()) { continue }
         let who: Class = if h == seat { .Own } else { .Near }
         if act is .Dash && !(was is .Dash) { d.at(DASH, who, ears, u.pos, if h == seat { 0.0 } else { 0.0 - 6.0 }) }
         if h == seat {
@@ -226,10 +253,11 @@ pub fn Director.listen(mut d: Director, w: sim.World, seat: u64, ears: Ears) {
         }
     }
     // Troops' arrows, in the step they leave the bow.
-    for s in w.shots { if s.hero == sim.NO_HERO && s.kind is .Arrow && s.life > 1.475 { d.at(VOLLEY, .Crowd, ears, s.pos, 0.0) } }
+    for s in w.shots { if s.hero == sim.NO_HERO && s.kind is .Arrow && s.life > 1.475 && (!d.fogged || w.shows_shot(me.team, s)) { d.at(VOLLEY, .Crowd, ears, s.pos, 0.0) } }
     // Ground that goes on hurting, each time it bites.
     for z in w.zones {
         if z.tick < z.every - sim.DT * 0.5 { continue }
+        if d.fogged && !w.shows_zone(me.team, z) { continue }
         let own = z.hero.to_u64() == seat
         let cue = match z.kind { 3 => LIGHTNING, 4 => RAIN, _ => SOULS }
         // A small storm crackles softly; the fury art brings the real one.

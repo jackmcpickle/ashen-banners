@@ -32,6 +32,8 @@ pub struct Stage {
     told_guard: bool = false
     /// Whether to show what each kill paid.
     show_gains: bool = true
+    /// What the player's side sees. Shows everything until a match sets a side.
+    veil: Veil
 }
 
 pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
@@ -40,13 +42,13 @@ pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
         ground: move ground, fonts: move fonts, frame: Frame.new(), fx: Effects.new(), notes: [],
         cam: Camera.look(v3(0.0, 10.0, 0.0), v3(1.0, 9.0, 0.0), 1.0), focus: v3(0.0, 0.0, 0.0), time: 0.0,
         shown: Vec.filled<f32>(n, 1.0), bodies: Vec.filled<f32>(sim.MAX_UNITS, 1.0),
-        cast: Cast.new(), troops: Vec.filled<TroopMark>(sim.MAX_UNITS, TroopMark {}), track: SerpentTrack {},
+        cast: Cast.new(), troops: Vec.filled<TroopMark>(sim.MAX_UNITS, TroopMark {}), track: SerpentTrack {}, veil: Veil.new(.None),
     }
 }
 
 /// Call once after every sim step, while its events are still there.
 pub fn Stage.after_step(mut s: Stage, w: sim.World, seat: u8) {
-    s.fx.listen(w, s.ground, seat)
+    s.fx.listen(w, s.ground, seat, s.veil)
     s.fx.step(s.ground, sim.DT)
     listen_news(mut s.notes, w, w.heroes[seat.to_u64()].team, seat)
     if !s.told_guard && struck_guard(w, seat) {
@@ -219,21 +221,15 @@ pub fn Stage.scenery(mut s: Stage) {
     }
 }
 
-/// Notes how much has been drawn so far, for `thin`.
-fn Frame.marks_now(f: Frame, mut marks: Vec<u64>) {
-    marks.clear()
-    for k in 0..MESHES { marks.push(f.solid[k].len()) }
-    for k in 0..MODELS { marks.push(f.waiting[k].len()) }
-}
-
-/// Makes everything drawn since `marks` was taken show only `a` of itself.
-fn thin(mut f: Frame, marks: Vec<u64>, a: f32) {
-    for k in 0..MESHES { for i in marks[k]..f.solid[k].len() { f.solid[k][i].color[3] = a } }
-    for k in 0..MODELS { for i in marks[MESHES + k]..f.waiting[k].len() { f.waiting[k][i].color[3] = a } }
-}
-
-/// Fills the frame with the world as seen by the current camera.
+/// Fills the frame with the world as seen by the current camera, and by the player's side.
 pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
+    s.veil.look(w, s.dt)
+    s.draw_world(w, seat, alpha)
+}
+
+/// The same with the veil as it is.
+fn Stage.draw_world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
+    s.frame.fogged = !(s.veil.side is .None)
     let c = s.cam
     let plain = v3(1.0, 1.0, 1.0)
     s.frame.put(M_TERRAIN, Mat.id(), plain, 0.0, 0.0)
@@ -243,10 +239,12 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
     let focus = v3(s.focus.x, 0.0, s.focus.z)
     let me = w.units[w.heroes[seat].unit.ix.to_u64()]
     let marks: Vec<u64> = []
+    let before: Vec<u64> = []
     let fallen = false
     for i in 0..sim.MAX_UNITS {
         let u = w.units[i]
-        if !u.alive { continue }
+        let seen = s.veil.unit(i)
+        if !u.alive || seen <= 0.0 { continue }
         let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
         let h = s.height(w, p)
         let at = lift(p, h + u.z)
@@ -269,6 +267,7 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
             u.dead_t = s.time - s.fell
             fallen = true
         }
+        if seen < 1.0 { s.frame.marks_now(mut before) }
         if show < 1.0 {
             s.frame.marks_now(mut marks)
         }
@@ -303,11 +302,12 @@ pub fn Stage.world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
             if u.team != me.team && me.pos.dist(u.pos) < u.reach + 7.0 { reach_line(mut s.frame, s.ground, w, u.pos, u.reach + 2.2, v3(1.0, 0.16, 0.06), 1.0, s.time) }
         }
         if u.burn_t > 0.0 { halo(mut s.frame, c, at.add(v3(0.0, 0.7, 0.0)), 0.7, v3(1.0, 0.35, 0.08), 0.35) }
+        if seen < 1.0 { dim(mut s.frame, before, seen) }
     }
     mist(mut s.frame, c, s.time)
     if !fallen { s.fell = -1.0 }
-    draw_shots(mut s.frame, w, s.ground, c, alpha, s.fx.magic)
-    s.fx.draw(mut s.frame, s.ground, c)
+    draw_shots(mut s.frame, w, s.ground, c, alpha, s.fx.magic, s.veil)
+    s.fx.draw(mut s.frame, s.ground, c, s.veil)
 }
 
 /// The first line below the score, the tower warning and the news, for whatever hangs over the scene.
@@ -342,8 +342,10 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
         let p = sim.v2(sim.mix(mine.prev.x, mine.pos.x, alpha), sim.mix(mine.prev.y, mine.pos.y, alpha))
         if s.cam.project(lift(p, s.ground.at(p) + mine.z + 2.55 * mine.size), sw, sh) is .Some(q) { plates.push(player_plate(s.fonts, w.cast, seat, q, 74.0 * mine.size * k, true, k)) }
     }
-    for u in w.units {
-        if !u.alive || u.act is .Dead { continue }
+    for i in 0..sim.MAX_UNITS {
+        let u = w.units[i]
+        let seen = s.veil.unit(i)
+        if !u.alive || u.act is .Dead || seen <= 0.0 { continue }
         let hurt = u.hp < u.max_hp - 1.0
         let hero = u.kind is .Hero
         let levelled = u.level > 0 && u.pos.dist(here) < 45.0 && !told.contains(u.lane) && sim.clear_line(w.map, here, u.pos)
@@ -360,6 +362,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
         let spot = if tower { s.bar_spot(at.sub(v3(0.0, top, 0.0)), top, sw, sh, k) } else { s.cam.project(at, sw, sh) }
         if spot is .Some(head) {
             let q = head
+            let first = s.frame.quads.len()
             if q.x < 0.0 - 100.0 * k || q.x > sw + 100.0 * k || q.y < 0.0 - 40.0 * k || q.y > sh + 40.0 * k { continue }
             let bw: f32 = if hero { 74.0 } else if u.kind.boss() { 150.0 } else if tower { 134.0 } else if u.kind.fixed() { 96.0 } else if u.kind is .Captain | .Clay { 46.0 } else { 26.0 } * u.size
             if hero && u.hero.to_u64() != seat {
@@ -382,6 +385,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
             if hero && u.hero.to_u64() != seat {
                 draw_player(mut s.frame, s.fonts, w, u.hero.to_u64(), q, k)
             }
+            s.frame.dim_quads(first, seen)
         }
     }
     let glow = hero_glow(me.id.to_u64())

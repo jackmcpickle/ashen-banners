@@ -88,7 +88,7 @@ pub struct Body {
     open: bool
 }
 
-/// A dot on the map.
+/// A dot on the map: everyone further off whom the fog doesn't hide.
 @derive(std.Json)
 pub struct Dot { kind: str, side: str, x: f32, y: f32 }
 
@@ -250,7 +250,7 @@ pub fn look(w: sim.World, seat: u64) -> Sight {
         let known = w.on_map(team, u)
         let far = if u.kind is .Hero || u.kind.fixed() { FAR_SIGHT } else { NEAR_SIGHT }
         // What isn't on the map shows itself to whoever stands before it.
-        if u.pos.dist(here) <= far && (known || sim.clear_line(w.map, here, u.pos)) {
+        if u.pos.dist(here) <= far && (known || (w.sees(team, i) && sim.clear_line(w.map, here, u.pos))) {
             near.push(Body {
                 kind: kind_name(u.kind), side: side_name(u.team), seat: if u.hero == sim.NO_HERO { -1 } else { u.hero.to_i64() },
                 x: tenth(u.pos.x), y: tenth(u.pos.y), facing: degrees(u.facing), life: std.f32.ceil(sim.clampf(u.hp / u.max_hp, 0.0, 1.0) * 100.0) / 100.0,
@@ -260,9 +260,9 @@ pub fn look(w: sim.World, seat: u64) -> Sight {
         } else if known { map.push(Dot { kind: kind_name(u.kind), side: side_name(u.team), x: tenth(u.pos.x), y: tenth(u.pos.y) }) }
     }
     let shots: Vec<Flying> = []
-    for s in w.shots { if s.pos.dist(here) <= NEAR_SIGHT { shots.push(Flying { side: side_name(s.team), x: tenth(s.pos.x), y: tenth(s.pos.y), facing: degrees(s.dir.angle()) }) } }
+    for s in w.shots { if s.pos.dist(here) <= NEAR_SIGHT && w.shows_shot(team, s) { shots.push(Flying { side: side_name(s.team), x: tenth(s.pos.x), y: tenth(s.pos.y), facing: degrees(s.dir.angle()) }) } }
     let ground: Vec<Patch> = []
-    for z in w.zones { if z.pos.dist(here) <= NEAR_SIGHT { ground.push(Patch { side: side_name(z.team), x: tenth(z.pos.x), y: tenth(z.pos.y), radius: tenth(z.radius) }) } }
+    for z in w.zones { if z.pos.dist(here) <= NEAR_SIGHT && w.shows_zone(team, z) { ground.push(Patch { side: side_name(z.team), x: tenth(z.pos.x), y: tenth(z.pos.y), radius: tenth(z.radius) }) } }
     Sight {
         tick: w.tick, time: tenth(w.time), winner: match w.winner { .Some(t) => side_name(t), .None => "" },
         me: look_at_me(w, seat), scores: move scores, near: move near, map: move map, shots: move shots, ground: move ground,

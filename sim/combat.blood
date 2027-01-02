@@ -57,6 +57,7 @@ pub const SOLDIER_SIEGE: f32 = 0.65
 /// Lands a blow on unit `i`. Returns the health it took.
 pub fn World.strike(mut w: World, i: u64, b: Blow) -> f32 {
     if !w.hostile(b.team, i) { return 0.0 }
+    w.betray(b.from, w.units[i].team)
     let t = w.units[i]
     // A dash slips between blows.
     if t.act is .Dash && t.act_t < 0.24 { return 0.0 }
@@ -410,6 +411,7 @@ pub fn World.land(mut w: World, i: u64, m: Move) {
                     pos: u.pos.add(dir.mul(0.8)), dir, speed, life: m.range / speed, team: u.team, from, hero: u.hero,
                     damage: base * m.mult, school: m.school, impact: m.impact, pierce: m.pierce, kind: m.shot, slow: m.slow, leech: m.leech,
                     radius: if m.shot is .Crest { 1.5 } else if m.shot is .Lance | .Ember | .Ghost { 1.0 } else { 0.6 }, light: w.lightly(u), via: if special { .Skill } else { .Attack },
+                    high: w.map.level(u.pos),
                 })
             }
             w.emit(Event { what: .Shot, pos: u.pos, dir: u.facing, hero: u.hero, team: u.team })
@@ -442,6 +444,18 @@ priv fn Shot.passed(s: Shot, body: Ref) -> bool {
     false
 }
 
+/// Shooting down is easier than shooting up. For every metre the archer stands above the body, an aimed shot passes this
+/// much wider of it and still hits, and hits this much harder; below it, the other way round. Never by more than the most.
+pub const AIM_A_METRE: f32 = 0.10
+pub const AIM_MOST: f32 = 0.20
+pub const FORCE_A_METRE: f32 = 0.04
+pub const FORCE_MOST: f32 = 0.08
+
+/// What a height advantage of `up` metres does to an aimed shot: to how wide it hits, and how hard.
+pub fn vantage(up: f32) -> (f32, f32) {
+    (1.0 + clampf(up * AIM_A_METRE, 0.0 - AIM_MOST, AIM_MOST), 1.0 + clampf(up * FORCE_A_METRE, 0.0 - FORCE_MOST, FORCE_MOST))
+}
+
 pub fn World.step_shots(mut w: World) {
     let k: u64 = 0
     let found: Vec<u64> = []
@@ -461,11 +475,13 @@ pub fn World.step_shots(mut w: World) {
                 .None => { gone = true }
             }
         } else {
-            w.near_first(s.pos, s.radius, mut found)
+            w.near_first(s.pos, s.radius * (1.0 + AIM_MOST), mut found)
             for t in found {
                 let body = w.ref_of(t)
                 if gone || s.passed(body) || !w.hostile(s.team, t) { continue }
-                let _ = w.strike(t, Blow { from: s.from, team: s.team, hero: s.hero, origin: s.pos.sub(s.dir), damage: s.damage, school: s.school, impact: s.impact, shove: 3.0, slow: s.slow, leech: s.leech, via: s.via, light: s.light })
+                let (aim, force) = if w.units[t].kind.fixed() { (1.0f32, 1.0f32) } else { vantage(s.high - w.map.level(w.units[t].pos)) }
+                if w.units[t].pos.dist(s.pos) > s.radius * aim + w.units[t].radius { continue }
+                let _ = w.strike(t, Blow { from: s.from, team: s.team, hero: s.hero, origin: s.pos.sub(s.dir), damage: s.damage * force, school: s.school, impact: s.impact, shove: 3.0, slow: s.slow, leech: s.leech, via: s.via, light: s.light })
                 if w.shots[k].pierce == 0 || w.units[t].kind.fixed() { gone = true } else {
                     let left = w.shots[k].pierce - 1
                     w.shots[k].pierce = left

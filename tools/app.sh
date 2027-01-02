@@ -1,10 +1,10 @@
 #!/bin/sh
-# app.sh [VERSION]: builds "build/Ashen Banners.app". Run on a Mac.
+# app.sh [VERSION]: builds "build/Temple of the Last Bell.app". Run on a Mac.
 set -e
 version=${1:-0.0.0}
 cd "$(dirname "$0")/.."
-app="build/Ashen Banners.app/Contents"
-rm -rf "build/Ashen Banners.app"
+app="build/Temple of the Last Bell.app/Contents"
+rm -rf "build/Temple of the Last Bell.app"
 mkdir -p "$app/MacOS" "$app/Resources/assets"
 blood pkg fetch
 blood build --release game.main -o "$app/MacOS/ashen"
@@ -17,7 +17,7 @@ cat > "$app/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Ashen Banners</string>
+  <key>CFBundleName</key><string>Temple of the Last Bell</string>
   <key>CFBundleIdentifier</key><string>game.ashenbanners.demo</string>
   <key>CFBundleExecutable</key><string>ashen</string>
   <key>CFBundleIconFile</key><string>icon</string>
@@ -29,5 +29,5 @@ cat > "$app/Info.plist" <<P
   <key>LSApplicationCategoryType</key><string>public.app-category.action-games</string>
 </dict></plist>
 P
-codesign --force --sign - "build/Ashen Banners.app"
-echo "built build/Ashen Banners.app"
+codesign --force --sign - "build/Temple of the Last Bell.app"
+echo "built build/Temple of the Last Bell.app"

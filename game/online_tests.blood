@@ -128,6 +128,9 @@ test "someone signs in, opens a room, plays beside their agent and comes back to
         assert click(mut g, mut s, .Start)
         for _ in 0..3u64 { pass(mut g, mut s, frame_in(0, 0)) }
         assert g.screen is .Play && g.online.playing() && g.seat == 4 && g.side is .Cinder && g.w.heroes[4].id == 1 && g.w.cast.name(4) == "Mad T" && g.w.cast.who[3] is .Agent
+        // The fog hides the other side's champions, who are still far off, and their side is the player's own.
+        assert g.stage.veil.side is .Some(.Cinder) && g.director.fogged && g.stage.frame.fogged
+        for seat in 0..sim.HEROES { assert g.stage.veil.unit(g.w.heroes[seat].unit.ix.to_u64()) == (if seat < 3 { 0.0f32 } else { 1.0f32 }) }
         // They walk in the match that counts, and so does their agent. A menu doesn't stop it.
         for _ in 0..60u64 { pass(mut g, mut s, frame_in(0, KEY_W)) }
         pass(mut g, mut s, frame_in(KEY_ESC, 0))

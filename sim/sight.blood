@@ -1,0 +1,136 @@
+/// The fog of war. It hides the champions and soldiers of the other side and nothing else: the ground, the buildings and
+/// the beasts are known to all. A side sees with the eyes of everyone who fights for it. High ground, trees and big things
+/// stand in the way, so the roads and trails lie open, and the woods hide whoever keeps a tree between. How far anyone sees has
+/// nothing to do with how far they strike: a blow or a shot into the fog hits whoever is there.
+namespace sim
+
+/// How far champions of any kind, soldiers, and towers and citadels see, in metres.
+pub const HERO_SIGHT: f32 = 34.0
+pub const TROOP_SIGHT: f32 = 14.0
+pub const TOWER_SIGHT: f32 = 22.0
+/// Nothing hides anyone from this near.
+pub const CLOSE: f32 = 4.0
+/// Steps between two looks for the same unit.
+pub const LOOK_EVERY: u64 = 10
+/// Steps that a unit stays seen once it's out of sight, so that nobody flickers among the trees, and after it has
+/// struck someone from out of sight.
+pub const SEEN_FOR: u32 = 60
+pub const STRUCK_FOR: u32 = 90
+/// How far into high ground the eye reaches: its face shows, and what lies behind it doesn't.
+const FACE: f32 = 3.0
+
+/// The picture of the fog has this many squares along a side of the map, each `FOG_CELL` metres wide.
+pub const FOG_SIZE: u64 = 112
+pub const FOG_CELL: f32 = 2.0
+
+/// Whether the fog can hide a unit of this kind.
+fn Kind.hides(k: Kind) -> bool { k is .Hero || k.troop() }
+
+/// Whether side `team` sees unit `i` now. Only champions and soldiers of the other side can be hidden. Once a side has won
+/// the fog lifts.
+pub fn World.sees(w: World, team: Team, i: u64) -> bool { w.units[i].alive && w.spots(team, w.units[i]) }
+
+fn World.spots(w: World, team: Team, u: Unit) -> bool {
+    team is .Wild || u.team == team || !u.kind.hides() || w.winner is .Some(_) || u.seen[team.ix()].to_u64() > w.tick
+}
+
+/// Whether someone who sees `reach` metres far sees from `from` to `to`.
+fn Map.spies(m: Map, from: V2, to: V2, reach: f32, above: bool, face: f32) -> bool {
+    let d = from.sub(to).len2()
+    d <= reach * reach && (d <= CLOSE * CLOSE || m.in_sight(from, to, above, face))
+}
+
+/// Whether anyone of side `team` has `p` in sight at this moment. Needs the index.
+priv fn World.watches(w: World, team: Team, p: V2, face: f32) -> bool {
+    for h in w.heroes {
+        if h.team != team { continue }
+        if w.live(h.unit) is .Some(i) { if w.map.spies(w.units[i].pos, p, HERO_SIGHT, false, face) { return true } }
+    }
+    for slot in 0..8u64 {
+        if w.towers[team.ix()] & (1u32 << slot.to_u32()) != 0 && w.map.spies(tower_pos(team, slot), p, TOWER_SIGHT, true, face) { return true }
+    }
+    if w.map.spies(citadel_pos(team), p, TOWER_SIGHT, true, face) { return true }
+    let (left, right, first, last) = bucket_bounds(p, TROOP_SIGHT)
+    for by in first..last + 1 {
+        for k in w.start[by * BUCKETS + left].to_u64()..w.start[by * BUCKETS + right + 1].to_u64() {
+            let i = w.order[k].to_u64()
+            if w.units[i].team != team || !w.units[i].kind.troop() || !w.units[i].alive || w.units[i].act is .Dead { continue }
+            if w.map.spies(w.units[i].pos, p, TROOP_SIGHT, false, face) { return true }
+        }
+    }
+    false
+}
+
+/// Has both sides look for unit `i`. Needs the index.
+pub fn World.look_for(mut w: World, i: u64) {
+    let u = w.units[i]
+    if !u.alive || !u.kind.hides() { return }
+    for team in [Team.Jade, Team.Cinder] {
+        if team != u.team && w.watches(team, u.pos, 0.0) { w.show(i, team, SEEN_FOR) }
+    }
+}
+
+/// Everyone is looked for a few times a second, each in their turn.
+fn World.look_round(mut w: World) {
+    let i = (LOOK_EVERY - w.tick % LOOK_EVERY) % LOOK_EVERY
+    while i < MAX_UNITS {
+        w.look_for(i)
+        i += LOOK_EVERY
+    }
+}
+
+/// Shows unit `i` to a side for some steps.
+priv fn World.show(mut w: World, i: u64, team: Team, steps: u32) {
+    w.units[i].seen[team.ix()] = std.num.max(w.units[i].seen[team.ix()], w.tick.to_u32() + steps)
+}
+
+/// Whoever strikes a side gives themselves away to it.
+fn World.betray(mut w: World, from: Ref, team: Team) {
+    if team is .Wild { return }
+    if w.live(from) is .Some(f) { w.show(f, team, STRUCK_FOR) }
+}
+
+/// Whether side `team` has the ground at `p` in sight now. For what flies or burns there ask `shows_shot` and `shows_zone`.
+pub fn World.sees_spot(w: World, team: Team, p: V2) -> bool { team is .Wild || w.winner is .Some(_) || w.watches(team, p, FACE) }
+
+/// Whether what a champion or a soldier has loosed shows at `p`: it does while its maker is seen, and wherever there is
+/// sight.
+priv fn World.shows(w: World, team: Team, maker: Ref, p: V2) -> bool {
+    (match w.live(maker) { .Some(i) => w.sees(team, i), .None => false }) || w.sees_spot(team, p)
+}
+
+/// Whether side `team` sees a shot. The fog hides none of a tower or a beast.
+pub fn World.shows_shot(w: World, team: Team, s: Shot) -> bool {
+    s.team == team || (s.hero == NO_HERO && !s.soldier) || w.shows(team, s.from, s.pos)
+}
+
+/// Whether side `team` sees what burns on the ground. Whoever stands in it or at its edge does, wherever its middle lies.
+pub fn World.shows_zone(w: World, team: Team, z: Zone) -> bool {
+    if z.team == team || z.hero == NO_HERO || w.shows(team, z.from, z.pos) { return true }
+    for h in w.heroes { if h.team == team { if w.live(h.unit) is .Some(i) { if w.units[i].pos.dist(z.pos) <= z.radius + CLOSE { return true } } } }
+    false
+}
+
+/// What side `team` sees of the map, `FOG_SIZE` rows from south to north: 255 in sight, 0 in the fog. Each square is
+/// what `sees_spot` says of its middle. It takes far longer than a step, so ask for it a few times a second at most.
+pub fn World.fog_picture(w: World, team: Team) -> Vec<u8> {
+    if team is .Wild || w.winner is .Some(_) { return Vec.filled<u8>(FOG_SIZE * FOG_SIZE, 255) }
+    let out = Vec.filled<u8>(FOG_SIZE * FOG_SIZE, 0)
+    for slot in 0..8u64 { if w.towers[team.ix()] & (1u32 << slot.to_u32()) != 0 { w.map.light(tower_pos(team, slot), TOWER_SIGHT, true, mut out) } }
+    w.map.light(citadel_pos(team), TOWER_SIGHT, true, mut out)
+    for u in w.units {
+        if !u.alive || u.team != team || u.act is .Dead { continue }
+        if u.kind is .Hero { w.map.light(u.pos, HERO_SIGHT, false, mut out) } else if u.kind.troop() { w.map.light(u.pos, TROOP_SIGHT, false, mut out) }
+    }
+    move out
+}
+
+/// Adds what one pair of eyes sees to a picture.
+priv fn Map.light(m: Map, from: V2, reach: f32, above: bool, mut out: Vec<u8>) {
+    for y in coord(from.y - reach) / 2..coord(from.y + reach) / 2 + 1 {
+        for x in coord(from.x - reach) / 2..coord(from.x + reach) / 2 + 1 {
+            let k = y * FOG_SIZE + x
+            if out[k] == 0 && m.spies(from, v2((x.to_f32() + 0.5) * FOG_CELL, (y.to_f32() + 0.5) * FOG_CELL), reach, above, FACE) { out[k] = 255 }
+        }
+    }
+}

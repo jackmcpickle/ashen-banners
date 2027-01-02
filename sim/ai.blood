@@ -1,14 +1,14 @@
 /// Minds: marching troops, jungle beasts, towers, and the bots that fill empty hero seats.
 namespace sim
 
-/// The best target within `r`: closest first, with troops preferring anything but towers.
+/// The best target in sight within `r`: closest first, with troops preferring anything but towers.
 priv fn World.pick(w: World, i: u64, r: f32, mut found: Vec<u64>) -> Ref {
     let u = w.units[i]
     w.near(u.pos, r, mut found)
     let best = NOBODY
     let score: f32 = 1.0e9
     for t in found {
-        if !w.hostile(u.team, t) { continue }
+        if !w.hostile(u.team, t) || !w.sees(u.team, t) { continue }
         let k = w.units[t].kind
         if k is .Wall | .Seal { continue }
         // Troops and towers leave the jungle alone unless it bites first.
@@ -31,7 +31,7 @@ fn World.gap(w: World, i: u64, t: u64) -> f32 {
 pub fn World.think_soldier(mut w: World, i: u64, mut found: Vec<u64>) {
     let u = w.units[i]
     if (w.tick + i) % 12 == 0 {
-        let keep = match w.live(u.target) { .Some(t) => w.gap(i, t) < 9.0 && w.hostile(u.team, t), .None => false }
+        let keep = match w.live(u.target) { .Some(t) => w.gap(i, t) < 9.0 && w.hostile(u.team, t) && w.sees(u.team, t), .None => false }
         // Look again now and then even with a target, so nobody chases one hero across the map.
         if !keep || (w.tick + i) % 72 == 0 { w.units[i].target = w.pick(i, 9.5, mut found) }
     }
@@ -100,7 +100,7 @@ pub fn World.think_tower(mut w: World, i: u64, mut found: Vec<u64>) {
     let u = w.units[i]
     w.units[i].act_t += DT
     if (w.tick + i) % 10 == 0 {
-        let keep = match w.live(u.target) { .Some(t) => w.gap(i, t) < u.reach, .None => false }
+        let keep = match w.live(u.target) { .Some(t) => w.gap(i, t) < u.reach && w.sees(u.team, t), .None => false }
         if !keep { w.units[i].target = w.pick(i, u.reach, mut found) }
         // A champion who strikes a champion under the tower becomes its target.
         w.near_first(u.pos, u.reach, mut found)
@@ -108,7 +108,7 @@ pub fn World.think_tower(mut w: World, i: u64, mut found: Vec<u64>) {
         for t in found {
             if taken { break }
             let v = w.units[t]
-            if v.kind is .Hero && v.team != u.team && v.act is .Light | .Heavy | .Skill {
+            if v.kind is .Hero && v.team != u.team && v.act is .Light | .Heavy | .Skill && w.sees(u.team, t) {
                 for a in found { if w.units[a].kind is .Hero && w.units[a].team == u.team && w.units[a].since_hit < 0.4 {
                     w.units[i].target = w.ref_of(t)
                     taken = true
@@ -253,6 +253,16 @@ pub fn World.dares(w: World, h: u64, k: u64, life: f32) -> bool {
     w.heroes[h].level + help >= c.level
 }
 
+/// How long a bot looks for a champion where it last saw them, in seconds.
+const TRAIL_T: f32 = 2.0
+
+/// Whether the champion of a seat still stands, but out of a side's sight.
+priv fn World.slipped(w: World, team: Team, seat: u8) -> bool {
+    if seat == NO_HERO { return false }
+    let o = w.heroes[seat.to_u64()]
+    o.respawn <= 0.0 && !w.sees(team, o.unit.ix.to_u64())
+}
+
 /// Bots choose a plan a few times a second and steer every step in between.
 pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let .Some(i) = w.live(w.heroes[h].unit) else {
@@ -305,7 +315,7 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
             tower = .Some(t)
             if v.target == w.heroes[h].unit { aimed = true }
         }
-        if !w.hostile(team, t) { continue }
+        if !w.hostile(team, t) || !w.sees(team, t) { continue }
         if coming && !(v.kind is .Hero) { continue }
         if v.team is .Wild && !(w.heroes[h].plan is .Hunt) && v.target.ix != i.to_u32() { continue }
         let d = w.gap(i, t)
@@ -332,10 +342,12 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
     let danger = tower is .Some(_) && troops < 3 && !(w.warpath[team.ix()] > 0.0 && friends > 1)
     // Once out of its reach the bot waits a moment for company, or it would walk in and out again.
     w.heroes[h].wary_t = if danger { 2.5 } else { fmax(w.heroes[h].wary_t - 0.16, 0.0) }
+    w.heroes[h].trail_t = if aimed { 0.0 } else { fmax(w.heroes[h].trail_t - 0.16, 0.0) }
 
     if life < 0.30 || (w.heroes[h].plan is .Retreat && life < 0.92) {
         w.heroes[h].plan = .Retreat
         w.heroes[h].prey = NO_PREY
+        w.heroes[h].trail_t = 0.0
     } else if w.heroes[h].plan is .Retreat { w.heroes[h].plan = .March }
 
     if w.heroes[h].plan is .Retreat {
@@ -369,6 +381,11 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
         let v = w.units[t]
         let to = v.pos.sub(u.pos)
         let d = w.gap(i, t)
+        if v.kind is .Hero {
+            w.heroes[h].trail_of = v.hero
+            w.heroes[h].trail = v.pos
+            w.heroes[h].trail_t = TRAIL_T
+        }
         o.aim = to.angle()
         let want: f32 = if ranged { 8.5 } else { 1.7 }
         if d > want {
@@ -455,6 +472,14 @@ pub fn World.think_bot(mut w: World, h: u64, mut found: Vec<u64>) {
         goal = base
         hunting = false
         w.heroes[h].prey = NO_PREY
+        w.heroes[h].plan = .March
+    }
+    // Whoever has just slipped away can't be far from where they were last seen. That they have fallen is known to all.
+    let trails = w.heroes[h].trail_t > 0.0 && !danger && caller is .None && w.slipped(team, w.heroes[h].trail_of)
+    if trails && w.heroes[h].trail.dist(u.pos) < 1.5 { w.heroes[h].trail_t = 0.0 }
+    else if trails {
+        goal = w.heroes[h].trail
+        hunting = false
         w.heroes[h].plan = .March
     }
     if !hunting && !danger && foes == 0 {

@@ -219,13 +219,19 @@ FN float3 view_ray(float2 uv, WORLD) {
     return G.fwd.xyz + G.right.xyz * ((uv.x * 2.0f - 1.0f) * G.right.w) + G.up.xyz * ((1.0f - uv.y * 2.0f) * G.up.w);
 }
 
-// What lies on the ground at a place, whoever looks: x is snow, on the pass round each fortress, and y
-// is wet, in the temple courts inside. scene/frame.blood knows the same two centres.
+// How cold a place is: 0 on Jade's side and on both banks, rising evenly to 1 before the gates of the Iron
+// Pass. A copy of `cold_at` in scene/terrain.blood, whose numbers these are.
+FN float cold_at(float3 p, WORLD) { return clamp(((p.x - p.z - G.weather.w) * 0.7071f - 7.0f) / 88.0f, 0.0f, 1.0f); }
+
+// What the weather does to a place, whoever looks: x is frost and then snow, by how cold it is, with a ragged
+// edge, and y is wet, in the temple's court. The court of the Iron Pass is dry and swept, with snow left along its
+// edges. scene/fortress.blood has the middles of both.
 FN float2 ground_cover(float3 p, WORLD) {
-    float2 a = V2(p.x - 22.0f, p.z + 22.0f);
-    float2 b = V2(p.x - (G.weather.w - 22.0f), p.z + (G.weather.w - 22.0f));
-    float r = min(length(a), length(b));
-    return V2(smoothstep(50.0f, 32.0f, r) * smoothstep(13.0f, 19.0f, r), smoothstep(19.0f, 15.0f, r));
+    float a = length(V2(p.x - 22.0f, p.z + 22.0f));
+    float b = length(V2(p.x - (G.weather.w - 22.0f), p.z + (G.weather.w - 22.0f)));
+    float cold = cold_at(p, AIR);
+    if (cold > 0.0f) { cold = clamp(cold + (vnoise(V2(p.x, p.z) * 0.12f, AIR) - 0.5f) * 0.24f * smoothstep(0.0f, 0.12f, cold), 0.0f, 1.0f); }
+    return V2(cold * smoothstep(11.5f, 18.5f, b), smoothstep(19.0f, 15.0f, a));
 }
 
 // Haze, which the far ground fades into and the foot of the sky is made of.
@@ -409,9 +415,23 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
         // The edge is torn at the size of a foot and of a finger, so that grass and dirt show through.
         float torn = (vnoise(V2(p.x, p.z) * 3.3f, AIR) - 0.5f) * 0.30f + (vnoise(V2(p.x, p.z) * 10.0f, AIR) - 0.5f) * 0.18f;
         // Trodden brown earth stays mostly bare.
-        float need = kind == 9 ? 0.36f + smoothstep(1.08f, 1.25f, albedo.x / max(albedo.y, 0.001f)) * 0.36f : 0.18f;
-        need = need + (1.0f - smoothstep(0.02f, 0.55f, cover.x)) * 0.5f + (1.0f - smoothstep(0.50f, 0.80f, n.y)) * 0.8f;
+        float trodden = kind == 9 ? smoothstep(1.08f, 1.25f, albedo.x / max(albedo.y, 0.001f)) : 0.0f;
+        // Before any snow lies, frost pales the leaves and the green canes of bamboo, and dusts the grass.
+        if (kind == 8 || (kind == 7 && albedo.y > albedo.x)) {
+            // Red maples keep their red under it.
+            float rime = (albedo.x > albedo.y * 2.5f ? 0.3f : 1.0f) * smoothstep(0.0f, 0.36f, cover.x) * (0.50f + 0.45f * smoothstep(0.35f, 0.65f, drift + torn));
+            albedo = mix(albedo, V3(0.60f, 0.74f, 0.82f) * (0.06f + 1.35f * brightness(albedo)), rime);
+            k.through = k.through * (1.0f - 0.6f * rime);
+        }
+        else if (kind == 9) { albedo = mix(albedo, V3(0.34f, 0.39f, 0.42f), smoothstep(0.02f, 0.30f, cover.x) * smoothstep(0.44f, 0.66f, drift + torn) * (0.42f - 0.34f * trodden)); }
+        float need = kind == 9 ? 0.36f + trodden * 0.36f : (kind == 6 ? 0.28f : 0.18f);
+        need = need + (1.0f - smoothstep(0.10f, 0.92f, cover.x)) * 0.56f + (1.0f - smoothstep(0.50f, 0.80f, n.y)) * 0.8f;
         float lie = smoothstep(need, need + 0.06f, drift + torn) * finish.x;
+        // Peaks beyond the field are steep, and carry snow on their shoulders and down their gullies.
+        if (kind == 6 && p.y > 14.0f) {
+            float rough = vnoise3(p * 0.11f, AIR);
+            lie = max(lie, smoothstep(0.25f, 0.75f, cover.x) * smoothstep(14.0f, 46.0f, p.y + (rough - 0.5f) * 30.0f) * smoothstep(0.08f, 0.20f, n.y + (rough - 0.5f) * 0.45f));
+        }
         albedo = mix(albedo, V3(0.56f, 0.61f, 0.70f) * (0.86f + 0.20f * drift), lie);
         k.shine = mix(k.shine, 0.12f, lie);
         k.mirror = k.mirror * (1.0f - lie);
@@ -450,7 +470,8 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     // Leaves and flags glow when the sun is behind them.
     float behind = pow(max(0.0f - dot(v, sun), 0.0f), 3.0f);
     c = c + albedo * V3(1.15f, 1.05f, 0.55f) * G.sun_color.xyz * (k.through * clamp(0.15f - ndl, 0.0f, 1.0f) * mix(0.35f, 1.0f, behind) * shadow);
-    float nv = max(dot(n, v), 0.0f);
+    // Rounding can take it past 1, and a power of less than nothing is a black hole that the glow spreads.
+    float nv = clamp(dot(n, v), 0.0f, 1.0f);
     float spec = pow(max(dot(n, normalize(sun + v)), 0.0f), k.gloss) * lit;
     c = c + mix(V3(1.0f, 1.0f, 1.0f), albedo * 1.8f, k.mirror) * G.sun_color.xyz * (spec * k.shine);
     if (person && kind == 14) {
@@ -481,7 +502,7 @@ FN float3 shade_surface(int kind, float3 albedo, float3 n, float3 q, float3 p, f
     }
     c = c + mix(G.sky.xyz, albedo * 2.0f * brightness(G.sky.xyz + light * 0.4f), kind == 3 ? 0.6f : 0.0f) * (pow(1.0f - nv, 3.0f) * k.sheen * 0.7f * finish.x);
     if (wet > 0.01f) {
-        float fres = 0.06f + 0.60f * pow(1.0f - max(dot(mirror_n, v), 0.0f), 4.0f);
+        float fres = 0.06f + 0.60f * pow(1.0f - clamp(dot(mirror_n, v), 0.0f, 1.0f), 4.0f);
         float3 seen = mix(haze_color(look, AIR), G.sky.xyz * V3(0.8f, 0.95f, 1.15f), smoothstep(0.0f, 0.5f, look.y));
         seen = seen + G.sun_color.xyz * (pow(max(dot(look, sun), 0.0f), 90.0f) * 5.0f * shadow) + glow.shine;
         c = mix(c, seen, wet * fres * finish.x) + glow.shine * (0.05f * wet);
@@ -527,7 +548,7 @@ FN float3 shade_water(float3 p, float3 under, float3 bed, float depth, float sha
     float hz = vnoise(a + V2(0.0f, e), AIR) + 0.45f * vnoise(b + V2(0.0f, e), AIR);
     float3 n = normalize(V3((h0 - hx) * 0.9f, 1.0f, (h0 - hz) * 0.9f));
     float3 v = normalize(G.eye.xyz - p);
-    float fres = 0.03f + 0.62f * pow(1.0f - max(dot(n, v), 0.0f), 4.0f);
+    float fres = 0.03f + 0.62f * pow(1.0f - clamp(dot(n, v), 0.0f, 1.0f), 4.0f);
     // Red goes first, then the rest: pale turquoise in the shallows, teal past knee height.
     float below = clamp(p.y - bed.y, 0.0f, 3.0f);
     float path = below * mix(1.0f, 1.0f / max(v.y, 0.25f), 0.5f);
@@ -613,6 +634,28 @@ FN float4 shade_fx(float2 uv, float4 color, float4 misc, float gap, WORLD) {
     a = clamp(a * color.w, 0.0f, 1.0f);
     return V4(color.xyz * (a * mix(1.35f, 0.9f, cover)), a * mix(0.12f, 1.0f, cover));
 }
+
+// The fog of war hides only people. The land shows at all times, and is just a little dimmer where the player's
+// side has nobody to see, with a soft edge that wavers: nothing that could be taken for the reach of a weapon. Slot 4 holds what it sees, 1 in sight, its first row in the south. This is how much of the fog lies at `p`.
+FN float veil_at(TEX veil, float3 p, WORLD) {
+    if (G.fwd.w <= 0.0f) { return 0.0f; }
+    float2 at = V2(p.x, 0.0f - p.z);
+    float t = G.eye.w;
+    float2 stray = V2(vnoise(at * 0.40f + V2(t * 0.13f, 0.0f), AIR), vnoise(at * 0.40f + V2(31.0f, t * 0.11f), AIR)) - 0.5f;
+    float seen = tex(veil, (at + stray * 2.6f) / G.weather.w).x;
+    // The land beyond the field belongs to nobody.
+    float past = max(max(0.0f - at.x, at.x - G.weather.w), max(0.0f - at.y, at.y - G.weather.w));
+    return G.fwd.w * (1.0f - smoothstep(0.12f, 0.88f, seen)) * (1.0f - smoothstep(0.0f, 26.0f, past)) * (1.0f - 0.45f * fog_at(p, AIR));
+}
+// Night is dark enough already, so there it takes less.
+FN float3 veil_tint(WORLD) { return mix(V3(0.76f, 0.79f, 0.84f), V3(0.82f, 0.84f, 0.88f), G.weather.x); }
+FN float3 veiled(float3 c, float veil, WORLD) {
+    if (veil <= 0.0f) { return c; }
+    float l = brightness(c);
+    return mix(c, mix(V3(l, l, l), c, 0.90f) * veil_tint(AIR), veil);
+}
+// What shows through water has its fog already, and the water brings it again.
+FN float3 unveiled(float3 c, float veil, WORLD) { return veil <= 0.0f ? c : c / mix(V3(1.0f, 1.0f, 1.0f), veil_tint(AIR), veil); }
 
 // ---- Screen passes, at half size unless they say otherwise. ----
 
@@ -824,7 +867,7 @@ FN float3 shade_final(TEX scene, TEX air, TEX glow, TEX streaks, DEPTH d, float2
     return clamp(k, 0.0f, 1.0f);
 }
 
-// `s` is the sampled texture: the font's distance field, the battlefield map, or a faction painting.
+// `s` is the sampled texture: the font's distance field, the battlefield map, a faction painting, or the fog of war.
 FN float4 shade_quad(float2 px, float2 size, float4 color, float4 misc, float4 s) {
     int kind = (int)(misc.x + 0.5f);
     float2 c = px - size * 0.5f;
@@ -842,6 +885,7 @@ FN float4 shade_quad(float2 px, float2 size, float4 color, float4 misc, float4 s
         return V4(s.xyz * s.xyz * light + color.xyz * (1.0f - light), color.w);
     }
     if (kind == 3) { return V4(s.xyz * color.xyz, color.w); }
+    if (kind == 5) { return V4(color.xyz, color.w * (1.0f - smoothstep(0.12f, 0.88f, s.x))); }
     if (kind == 2) {
         float r = length(c) / (size.x * 0.5f);
         float edge = 2.0f / size.x;

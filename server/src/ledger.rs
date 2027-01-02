@@ -265,14 +265,14 @@ impl Ledger {
             "INSERT OR REPLACE INTO codes (who, code, sent, wrong, hour, times) VALUES (?, ?, ?, 0, ?, ?)",
             vec![who.clone().into(), self.seal(&format!("{who} {code}"))?.into(), t.into(), hour.into(), (times + 1.0).into()],
         )?;
-        let from = EmailAddress::new("Ashen Banners", &self.env.var("MAIL_FROM")?.to_string());
+        let from = EmailAddress::new("Temple of the Last Bell", &self.env.var("MAIL_FROM")?.to_string());
         let text = format!(
-            "{code} is your code for Ashen Banners.\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.\n"
+            "{code} is your code for Temple of the Last Bell.\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.\n"
         );
         let html = format!(
-            "<p>Your code for Ashen Banners:</p><p style=\"font-size:28px;letter-spacing:4px\"><b>{code}</b></p><p>It works for 10 minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.</p>"
+            "<p>Your code for Temple of the Last Bell:</p><p style=\"font-size:28px;letter-spacing:4px\"><b>{code}</b></p><p>It works for 10 minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.</p>"
         );
-        let mail = SendEmailBuilder::builder_with_email_address_and_str(&from, &email, &format!("{code} is your code for Ashen Banners")).text(&text).html(&html).build();
+        let mail = SendEmailBuilder::builder_with_email_address_and_str(&from, &email, &format!("{code} is your code for Temple of the Last Bell")).text(&text).html(&html).build();
         if let Err(e) = self.env.send_email("EMAIL")?.send_with_builder(&mail).await {
             // Without the address, which is in nobody's logs.
             console_error!("a code couldn't be sent: {}", String::from(js_sys::Object::from(e).to_string()).replace(&email, "..."));

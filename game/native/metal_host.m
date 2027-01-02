@@ -11,7 +11,7 @@
 #include <unistd.h>
 #include "common.h"
 
-enum { TEXTURES = 4, FLIGHT = 3, SAMPLES = 4, GLOWS = 8, PIECES = 256 };
+enum { TEXTURES = 5, FLIGHT = 3, SAMPLES = 4, GLOWS = 8, PIECES = 256 };
 _Static_assert(SAMPLES == 4, "thinned in metal.inc fades by quarters of a pixel");
 
 #define SHADE_SRC(...) #__VA_ARGS__
@@ -152,7 +152,7 @@ enum { DEPTH_ONLY, WIDE_DEPTH_ONLY, SCENE, SCENE_BLEND, SCENE_OVER, SCREEN, SCRE
 static void complain(NSString *what, NSError *err) {
     NSMutableArray *family = [NSMutableArray new];
     for (int k = 1; k <= 9; k++) if ([device supportsFamily:(MTLGPUFamily)(MTLGPUFamilyApple1 + k - 1)]) [family addObject:[NSString stringWithFormat:@"Apple%d", k]];
-    NSLog(@"Ashen Banners: %@. GPU: %@, families %@, BC textures %@.%@%@", what, device ? device.name : @"none", family.count ? [family componentsJoinedByString:@" "] : @"none",
+    NSLog(@"Temple of the Last Bell: %@. GPU: %@, families %@, BC textures %@.%@%@", what, device ? device.name : @"none", family.count ? [family componentsJoinedByString:@" "] : @"none",
           device.supportsBCTextureCompression ? @"yes" : @"no", err ? @" " : @"", err ? err.localizedDescription : @"");
 }
 
@@ -172,7 +172,7 @@ static id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString *v, NSSt
         d.fragmentFunction = [lib newFunctionWithName:f constantValues:fixed error:nil];
     }
     if (!d.vertexFunction || (f && !d.fragmentFunction)) {
-        NSLog(@"Ashen Banners: the shaders have no %@ or no %@", v, f);
+        NSLog(@"Temple of the Last Bell: the shaders have no %@ or no %@", v, f);
         return nil;
     }
     MTLRenderPipelineColorAttachmentDescriptor *c = d.colorAttachments[0];
@@ -234,7 +234,7 @@ static void make_menu(void) {
     [bar addItem:app];
     [bar addItem:view];
     NSMenu *a = [NSMenu new];
-    [a addItemWithTitle:@"Quit Ashen Banners" action:@selector(terminate:) keyEquivalent:@"q"];
+    [a addItemWithTitle:@"Quit Temple of the Last Bell" action:@selector(terminate:) keyEquivalent:@"q"];
     app.submenu = a;
     NSMenu *v = [[NSMenu alloc] initWithTitle:@"View"];
     NSMenuItem *full = [v addItemWithTitle:@"Enter Full Screen" action:@selector(toggleFullScreen:) keyEquivalent:@"f"];
@@ -279,10 +279,10 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
         if (step) pace.step = MIN(MAX(atoi(step), 0), AB_STEPS - 1);
         const char *pixels = shot ? getenv("ASHEN_PIXELS") : NULL;
         if (pixels && (sscanf(pixels, "%ux%u", &shot_w, &shot_h) != 2 || !shot_w || !shot_h || shot_w > 8192 || shot_h > 8192)) {
-            NSLog(@"Ashen Banners: ASHEN_PIXELS should look like 2560x1600");
+            NSLog(@"Temple of the Last Bell: ASHEN_PIXELS should look like 2560x1600");
             return 4;
         }
-        // Inside Ashen Banners.app the assets sit in Resources.
+        // Inside Temple of the Last Bell.app the assets sit in Resources.
         NSString *res = NSBundle.mainBundle.resourcePath;
         if (res && [NSFileManager.defaultManager fileExistsAtPath:[res stringByAppendingPathComponent:@"assets/font.r8"]]) chdir(res.fileSystemRepresentation);
 
@@ -400,7 +400,7 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
                                                backing:NSBackingStoreBuffered
                                                  defer:NO];
         window.releasedWhenClosed = NO;
-        window.title = @"Ashen Banners";
+        window.title = @"Temple of the Last Bell";
         window.delegate = delegate;
         window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
         window.contentMinSize = NSMakeSize(800, 450);
@@ -606,7 +606,7 @@ static void add_run(View *v, Run r) {
 int32_t ab_paint(uint32_t set, uint32_t kind, uint32_t w, uint32_t h, uint32_t levels, const uint8_t *blocks, size_t n) {
     size_t want = ab_blocks(kind, w, h, levels);
     if (set >= SETS || !want || n != want) {
-        NSLog(@"Ashen Banners: picture %u of set %u is damaged", kind, set);
+        NSLog(@"Temple of the Last Bell: picture %u of set %u is damaged", kind, set);
         return -1;
     }
     static const MTLPixelFormat formats[] = {MTLPixelFormatBC1_RGBA_sRGB, MTLPixelFormatBC5_RGUnorm, MTLPixelFormatBC4_RUnorm};
@@ -914,6 +914,7 @@ static void draw_scene(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
     [e setFragmentTexture:t_grain atIndex:5];
     [e setFragmentTexture:t_cells atIndex:9];
     [e setFragmentTexture:t_ways atIndex:10];
+    [e setFragmentTexture:slots[4] ?: open_all atIndex:12];
     [e setFrontFacingWinding:MTLWindingCounterClockwise];
     [e setCullMode:MTLCullModeBack];
     [e setDepthStencilState:d_write];
@@ -967,6 +968,7 @@ static void draw_clear(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
     [e setFragmentTexture:t_grain atIndex:5];
     [e setFragmentTexture:t_cells atIndex:9];
     [e setFragmentTexture:t_ways atIndex:10];
+    [e setFragmentTexture:slots[4] ?: open_all atIndex:12];
     if (slots[2]) {
         [e setRenderPipelineState:p_water];
         if (plain) [e setFragmentTexture:t_beneath atIndex:11];
@@ -1011,6 +1013,7 @@ static void draw_quads(id<MTLRenderCommandEncoder> e, const AbGlobals *g, id<MTL
         [e setVertexBuffer:qb offset:0 atIndex:0];
         [e setFragmentTexture:slots[0] atIndex:0];
         [e setFragmentTexture:slots[slot] atIndex:1];
+        [e setFragmentTexture:slots[4] ?: open_all atIndex:2];
         [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:nq];
     }
     [e endEncoding];

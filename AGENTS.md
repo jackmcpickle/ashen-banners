@@ -1,4 +1,7 @@
-# Ashen Banners
+# Temple of the Last Bell
+
+It was called Ashen Banners until v0.20. The repository, the bundle identifier, the `ASHEN_` settings, the agents' `ashen-banners`
+protocol and the folder of the saved name keep that, so that links, permissions, programs and names still work.
 
 A game written in Blood, drawn with Metal. `blood guide` prints the language's core laws.
 

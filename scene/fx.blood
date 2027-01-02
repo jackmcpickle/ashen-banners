@@ -38,6 +38,8 @@ pub struct Spark {
     flat: bool = false
     p1: f32 = 0.0
     p2: f32 = 1.0
+    /// Hidden by the fog of war, as it would give away someone who hides there.
+    veiled: bool = false
 }
 
 /// A solid scrap: a feather, a stone, a dropped shield. It swells in, tumbles, lands and sinks away.
@@ -62,6 +64,8 @@ pub struct Chip {
     col: V3
     /// Height of the ground under it, where it comes to rest.
     rest: f32
+    /// As in `Spark`.
+    veiled: bool = false
 }
 
 /// A number that jumps off a hit.
@@ -97,9 +101,10 @@ pub fn collect(mut gains: Vec<Gain>, n: Gain) {
     gains.push(n)
 }
 
-pub struct Effects { sparks: Vec<Spark>, chips: Vec<Chip>, popups: Vec<Popup>, gains: Vec<Gain>, waters: Waters, magic: Magic, rng: sim.Rng, beat: u64, shake: f32 }
+/// `foes` are the seats whose champions can hide from the player.
+pub struct Effects { sparks: Vec<Spark>, chips: Vec<Chip>, popups: Vec<Popup>, gains: Vec<Gain>, waters: Waters, magic: Magic, rng: sim.Rng, beat: u64, shake: f32, foes: [bool; 6] }
 
-pub fn Effects.new() -> Effects { Effects { sparks: [], chips: [], popups: [], gains: [], waters: Waters.new(), magic: Magic.new(), rng: sim.Rng.new(99), beat: 0, shake: 0.0 } }
+pub fn Effects.new() -> Effects { Effects { sparks: [], chips: [], popups: [], gains: [], waters: Waters.new(), magic: Magic.new(), rng: sim.Rng.new(99), beat: 0, shake: 0.0, foes: [false, false, false, false, false, false] } }
 
 /// The colour of each champion's blade trails and spells.
 pub fn hero_glow(id: u64) -> V3 {
@@ -189,9 +194,13 @@ pub fn Effects.plumes(mut e: Effects, pos: V3, dir: f32, wide: f32, n: u64, spee
     }
 }
 
-/// Turns this step's events into sparks. `mine` is the hero whose numbers pop up.
-pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
+/// Turns this step's events into sparks. `mine` is the hero whose numbers pop up, and `v` what their side sees.
+pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8, v: Veil) {
+    for k in 0..sim.HEROES { e.foes[k] = v.sly(w.heroes[k].team, k.to_u8(), false) }
     for ev in w.events {
+        let notice = v.notice(w, ev)
+        if notice is .Missed { continue }
+        let before = e.so_far()
         let at = lift(ev.pos, g.at(ev.pos) + ev.z)
         let floor_at = lift(ev.pos, g.at(ev.pos) + 0.08)
         let id: u64 = if ev.hero != sim.NO_HERO { w.heroes[ev.hero.to_u64()].id.to_u64() } else { 9 }
@@ -236,7 +245,7 @@ pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
                     e.shake = sim.fmax(e.shake, 0.3)
                 }
             }
-            .Gain => if own { collect(mut e.gains, Gain { pos: at.add(v3(0.0, if ev.ix == 1 { 2.0 } else { 1.2 }, 0.0)), gold: ev.value, xp: ev.xp, big: ev.ix == 1 }) }
+            .Gain => if own { collect(mut e.gains, Gain { pos: v.paid_at(w, g, ev, at).add(v3(0.0, if ev.ix == 1 { 2.0 } else { 1.2 }, 0.0)), gold: ev.value, xp: ev.xp, big: ev.ix == 1 }) }
             .Swing => e.swing_trail(lift(ev.pos, g.at(ev.pos)), id, ev, glow)
             .Land => {
                 if id < 6 {
@@ -277,8 +286,11 @@ pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
             }
             _ => {}
         }
+        if notice is .Veiled { e.veil_since(before) }
     }
-    for h in w.heroes {
+    for k in 0..sim.HEROES {
+        let h = w.heroes[k]
+        let before = e.so_far()
         let u = w.units[h.unit.ix.to_u64()]
         if u.alive && !(u.act is .Dead) { e.follow_hero(w, g, u, h.id.to_u64()) }
         // Both ends of a portal show while it opens, so that whoever is near either can answer it.
@@ -287,6 +299,7 @@ pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
             e.gather(w, g, u.pos, part)
             e.gather(w, g, w.portal_spot(h.team, h.portal_to), part)
         }
+        if e.foes[k] { e.veil_since(before) }
     }
     let here = w.units[w.heroes[mine.to_u64() % 6].unit.ix.to_u64()].pos
     if w.tick % 5 == 0 {
@@ -296,8 +309,23 @@ pub fn Effects.listen(mut e: Effects, w: sim.World, g: Ground, mine: u8) {
             e.add(Spark { shape: STREAK, pos: lift(p, g.at(p) + 0.5).add(round(a, e.rng.span(0.1, 1.1), 0.0)), vel: v3(0.0, e.rng.span(1.2, 2.8), 0.0), life: 1.1, size: 0.16, col: WAY })
         }
     }
-    for z in w.zones { e.tend_zone(w, g, z) }
+    for z in w.zones {
+        let before = e.so_far()
+        e.tend_zone(w, g, z)
+        if v.sly(z.team, z.hero, false) { e.veil_since(before) }
+    }
     e.weather(w, g, w.units[w.heroes[mine.to_u64() % 6].unit.ix.to_u64()].pos)
+}
+
+/// How many sparks, chips, bolts and falling arrows there are, for `veil_since`.
+fn Effects.so_far(e: Effects) -> [u64; 4] { [e.sparks.len(), e.chips.len(), e.magic.strikes.len(), e.magic.rain.len()] }
+
+/// Has the fog of war hide whatever was added since `n` was taken.
+fn Effects.veil_since(mut e: Effects, n: [u64; 4]) {
+    for k in n[0]..e.sparks.len() { e.sparks[k].veiled = true }
+    for k in n[1]..e.chips.len() { e.chips[k].veiled = true }
+    for k in n[2]..e.magic.strikes.len() { e.magic.strikes[k].veiled = true }
+    for k in n[3]..e.magic.rain.len() { e.magic.rain[k].veiled = true }
 }
 
 /// Light that gathers at one end of a portal, `part` of the way to opening.
@@ -491,14 +519,17 @@ priv fn Effects.strike(mut e: Effects, at: V3, high: f32, col: V3, q: f32) {
     e.burst(at.add(v3(0.0, 0.15, 0.0)), 3, 6.0, col, 0.20, 0.22)
 }
 
-/// Petals on Jade's side, embers on Cinder's: a little life in the air round the player.
+/// Petals round the temple, leaves in the green woods, and embers near the fires of the Iron Pass, where no leaf falls: a
+/// little life in the air round the player.
 priv fn Effects.weather(mut e: Effects, w: sim.World, g: Ground, at: sim.V2) {
     if w.tick % 7 != 0 { return }
     let a = e.rng.span(0.0, sim.TAU)
     let p = at.add(sim.from_angle(a).mul(e.rng.span(3.0, 16.0)))
     let floor = g.at(p)
     let drift = v3(e.rng.span(0.5, 1.5), 0.0, e.rng.span(-0.6, 0.4))
-    if e.rng.unit() < chill(p.x, p.y) {
+    let cold = chill(p.x, p.y)
+    if e.rng.unit() < cold {
+        if cold < 0.55 { return }
         e.add(Spark { shape: STREAK, pos: lift(p, floor + e.rng.span(0.2, 2.0)), vel: v3(drift.x * 0.6, e.rng.span(0.5, 1.3), drift.z), life: 2.6, size: 0.075, col: v3(1.0, 0.42, 0.10) })
         return
     }
@@ -581,32 +612,34 @@ priv fn glow_board(c: Camera, p: V3, r: f32) -> Mat {
 /// A square lying on the ground with its x axis along `turn`, rolled by `tilt`.
 pub fn mark(p: V3, turn: f32, tilt: f32, r: f32) -> Mat { Mat.at(p).rot_y(turn).rot_x(tilt - sim.PI * 0.5).scale(r, r, 1.0) }
 
-pub fn Effects.draw(e: Effects, mut f: Frame, g: Ground, c: Camera) {
-    e.waters.draw(mut f, g, c)
-    e.magic.draw(mut f, g, c)
+pub fn Effects.draw(e: Effects, mut f: Frame, g: Ground, c: Camera, v: Veil) {
+    e.waters.draw(mut f, g, c, v)
+    e.magic.draw(mut f, g, c, v)
     for s in e.sparks {
-        if !c.sees(s.pos, s.size + 1.0, 90.0) { continue }
+        let seen = if s.veiled { v.spot(s.pos) } else { 1.0 }
+        if seen <= 0.0 || !c.sees(s.pos, s.size + 1.0, 90.0) { continue }
         let age = s.t / s.life
         if s.shape == ZONE || s.shape == WAVE || s.shape == SCORCH {
             let faded: f32 = if s.shape != ZONE { 1.0 } else { std.f32.smoothstep(1.0, 0.4, age) }
-            painted(mut f, s.shape, s.pos, s.size, s.col, s.a * faded, age, s.p1)
+            painted(mut f, s.shape, s.pos, s.size, s.col, s.a * faded * seen, age, s.p1)
             continue
         }
         let a: f32 = if s.shape == SOFT { s.a * (1.0 - age) } else { s.a }
         let m = if s.flat { mark(s.pos, s.turn, s.tilt, s.size) } else if s.shape == STREAK || s.shape == QUILL {
             // Stretch along the way it's going, as seen from here.
-            let v = s.vel.norm()
-            let side = v.cross(c.fwd).norm()
-            Mat { x: v.mul(s.size * 1.7), y: side.mul(s.size * (if s.shape == QUILL { 0.30 } else { 0.16 })), z: c.fwd, t: s.pos }
+            let way = s.vel.norm()
+            let side = way.cross(c.fwd).norm()
+            Mat { x: way.mul(s.size * 1.7), y: side.mul(s.size * (if s.shape == QUILL { 0.30 } else { 0.16 })), z: c.fwd, t: s.pos }
         } else if s.shape == BOLT { board(c, s.pos, s.size * 0.32, s.size) } else { glow_board(c, s.pos, s.size) }
-        f.fx.push(inst(m, s.col, a, [s.shape, age, s.p1, s.p2]))
+        f.fx.push(inst(m, s.col, a * seen, [s.shape, age, s.p1, s.p2]))
     }
     for k in e.chips {
-        if !c.sees(k.pos, 2.0, 60.0) { continue }
+        let seen = if k.veiled { v.spot(k.pos) } else { 1.0 }
+        if seen <= 0.0 || !c.sees(k.pos, 2.0, 60.0) { continue }
         // Up fast, away slowly.
         let grown = sim.fmin(k.t / 0.09, 1.0) * std.f32.smoothstep(0.0, 0.28, k.life - k.t)
         let at = Mat.at(k.pos).rot_y(k.turn).rot_z(k.tip).scale(k.size * (0.5 + grown * 0.5), k.size * k.tall * grown, k.size * (0.5 + grown * 0.5))
-        if k.model { f.put_model(k.mesh, [bone(at)], k.col, 1.0, 0.0, 0.0) } else { f.put(k.mesh, at, k.col, 0.0, 0.0) }
+        if k.model { f.put_model(k.mesh, [bone(at)], k.col, seen, 0.0, 0.0) } else { f.solid[k.mesh].push(inst(at, k.col, seen, [0.0, 0.0, surface_guess(k.mesh), f.rim])) }
     }
 }
 
@@ -619,13 +652,16 @@ priv fn wake_of(mut f: Frame, tip: V3, d: V3, side: V3, long: f32, wide: f32, co
 }
 
 /// Arrows, bolts and spell circles come straight from the match.
-pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32, magic: Magic) {
+pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32, magic: Magic, v: Veil) {
+    let before: Vec<u64> = []
     let plain = v3(1.0, 1.0, 1.0)
     for s in w.shots {
         let p = s.pos.add(s.dir.mul(s.speed * sim.DT * alpha))
         let high: f32 = if s.seek.ix != 0xffffffff && s.kind is .Ember { 1.2 + sim.fmin(s.life * 2.0, 7.0) } else { 1.15 }
         let at = lift(p, g.at(p) + high)
-        if !c.sees(at, 2.0, 90.0) { continue }
+        let seen = v.shot(s, at)
+        if seen <= 0.0 || !c.sees(at, 2.0, 90.0) { continue }
+        if seen < 1.0 { f.marks_now(mut before) }
         let d = lift(s.dir, 0.0)
         let m = Mat.at(at).rot_y(s.dir.angle())
         let side = d.cross(c.fwd).norm()
@@ -662,29 +698,35 @@ pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32, 
                 f.fx.push(inst(glow_board(c, body, 0.6), v3(1.0, 0.34, 0.08), 0.6 * show, [SOFT, 0.0, 0.0, 0.0]))
             }
         }
+        if seen < 1.0 { dim(mut f, before, seen) }
     }
     for z in w.zones {
         let at = lift(z.pos, g.at(z.pos) + 0.14)
-        if !c.sees(at, z.radius, 90.0) { continue }
-        if z.kind == 5 {
-            grave_lantern(mut f, z, at, magic.planted(at), c, w.time)
-            continue
+        let seen = v.zone(w, z, at)
+        if seen <= 0.0 || !c.sees(at, z.radius, 90.0) { continue }
+        if seen < 1.0 { f.marks_now(mut before) }
+        draw_zone(mut f, w, z, at, c, magic)
+        if seen < 1.0 { dim(mut f, before, seen) }
+    }
+}
+
+/// Ground that keeps hurting, and what stands on it.
+priv fn draw_zone(mut f: Frame, w: sim.World, z: sim.Zone, at: V3, c: Camera, magic: Magic) {
+    if z.kind == 5 { return grave_lantern(mut f, z, at, magic.planted(at), c, w.time) }
+    let show = sim.fmin(z.life * 2.0, 1.0)
+    if z.kind == 3 { painted(mut f, STORM, at, z.radius, VIOLET, show, 0.0, std.f32.fract(z.pos.x * 0.37 + z.pos.y * 0.61)) } else { painted(mut f, ZONE, at, z.radius, v3(0.50, 0.24, 1.15), show, 0.0, 0.0) }
+    if z.kind == 3 { f.light(at.add(v3(0.0, 1.5, 0.0)), 1.9, v3(0.50, 0.30, 1.2).mul(show)) }
+    if z.kind == 3 && z.radius > 8.0 {
+        // The bell hangs over the storm, above everyone's head but low enough to be in the picture.
+        let k = sim.fmin(z.life * 3.0, 1.0)
+        let swing = std.f32.sin((w.tick % 84).to_f32() / 84.0 * sim.TAU) * 0.42
+        // Storm clouds round it, lit from below.
+        for n in 0..9u64 {
+            let i = n.to_f32()
+            let p = at.add(round(i * 0.698 + w.time * 0.10, 2.0 + 1.6 * std.f32.fract(i * 0.618), 6.8 + 0.6 * std.f32.fract(i * 0.37)))
+            f.fx.push(inst(board(c, p, 2.0, 0.8), v3(0.15, 0.10, 0.28), 0.95 * k, [PUFF, 0.10, std.f32.fract(i * 0.37), 0.0]))
         }
-        let show = sim.fmin(z.life * 2.0, 1.0)
-        if z.kind == 3 { painted(mut f, STORM, at, z.radius, VIOLET, show, 0.0, std.f32.fract(z.pos.x * 0.37 + z.pos.y * 0.61)) } else { painted(mut f, ZONE, at, z.radius, v3(0.50, 0.24, 1.15), show, 0.0, 0.0) }
-        if z.kind == 3 { f.light(at.add(v3(0.0, 1.5, 0.0)), 1.9, v3(0.50, 0.30, 1.2).mul(show)) }
-        if z.kind == 3 && z.radius > 8.0 {
-            // The bell hangs over the storm, above everyone's head but low enough to be in the picture.
-            let k = sim.fmin(z.life * 3.0, 1.0)
-            let swing = std.f32.sin((w.tick % 84).to_f32() / 84.0 * sim.TAU) * 0.42
-            // Storm clouds round it, lit from below.
-            for n in 0..9u64 {
-                let i = n.to_f32()
-                let p = at.add(round(i * 0.698 + w.time * 0.10, 2.0 + 1.6 * std.f32.fract(i * 0.618), 6.8 + 0.6 * std.f32.fract(i * 0.37)))
-                f.fx.push(inst(board(c, p, 2.0, 0.8), v3(0.15, 0.10, 0.28), 0.95 * k, [PUFF, 0.10, std.f32.fract(i * 0.37), 0.0]))
-            }
-            f.put(M_BELL, Mat.at(at.add(v3(0.0, 6.4, 0.0))).rot_z(swing).scale(0.95 * k, 0.95 * k, 0.95 * k), plain, 0.15, 0.0)
-        }
+        f.put(M_BELL, Mat.at(at.add(v3(0.0, 6.4, 0.0))).rot_z(swing).scale(0.95 * k, 0.95 * k, 0.95 * k), v3(1.0, 1.0, 1.0), 0.15, 0.0)
     }
 }
 

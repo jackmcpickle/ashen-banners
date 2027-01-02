@@ -1,0 +1,422 @@
+/// The fog of war. `arena`, `put_hero` and `put_spear` live in combat_tests.blood, `building` in rules_tests.blood.
+namespace sim
+
+/// Brings the index up to date and has everyone looked for at once, as some steps would without moving anybody.
+priv fn behold(mut w: World) {
+    w.index()
+    for i in 0..MAX_UNITS { w.look_for(i) }
+}
+
+/// Puts the champion of `seat` somewhere, standing still.
+priv fn stand(mut w: World, seat: u64, p: V2) -> u64 {
+    let i = w.heroes[seat].unit.ix.to_u64()
+    w.units[i].pos = p
+    w.units[i].prev = p
+    i
+}
+
+/// A stretch of the river with nothing on it, far from every tower.
+const REACH_FROM: V2 = V2 { x: 36.0, y: 188.0 }
+priv fn downstream(d: f32) -> V2 { REACH_FROM.add(v2(0.7071, -0.7071).mul(d)) }
+
+/// Two spots in the woods `gap` metres apart with a single tree between them, and a third a few steps beside the second, from
+/// where the first is in plain sight. No tower and nobody at home sees any of them.
+priv fn hideout(w: World, gap: f32) -> (V2, V2, V2) {
+    for c in 0..SIZE * SIZE {
+        if w.map.trees[c] != TREE_R { continue }
+        let p = cell_center(c)
+        let lonely = p.dist(CITADEL) > 60.0 && p.dist(mirror(CITADEL)) > 60.0
+        if !lonely || Vec.from_fn(8, |k| k).any(|k| tower_pos(.Jade, k).dist(p) < 40.0 || tower_pos(.Cinder, k).dist(p) < 40.0) { continue }
+        for turn in 0..8u64 {
+            let dir = from_angle(turn.to_f32() * PI / 8.0)
+            let (a, b) = (p.sub(dir.mul(gap * 0.5)), p.add(dir.mul(gap * 0.5)))
+            if w.map.in_sight(a, b, false, 0.0) || !w.map.in_sight(a, b, true, 0.0) || !clear_line(w.map, a, b) { continue }
+            for side in [2.0f32, -2.0, 3.0, -3.0] {
+                let out = b.add(v2(0.0 - dir.y, dir.x).mul(side))
+                if clear_line(w.map, b, out) && clear_line(w.map, a, out) && w.map.in_sight(a, out, false, 0.0) { return (a, b, out) }
+            }
+        }
+    }
+    assert false
+    (MID, MID, MID)
+}
+
+test "on open ground champions see each other from afar, and not from any further" {
+    let w = arena(0)
+    let a = stand(mut w, 0, downstream(0.0))
+    let b = stand(mut w, 3, downstream(HERO_SIGHT - 1.0))
+    behold(mut w)
+    assert w.sees(.Jade, b) && w.sees(.Cinder, a) && w.on_map(.Jade, w.units[b])
+    let far = arena(0)
+    let _ = stand(mut far, 0, downstream(0.0))
+    let _ = stand(mut far, 3, downstream(HERO_SIGHT + 1.0))
+    behold(mut far)
+    assert !far.sees(.Jade, b) && !far.sees(.Cinder, a) && !far.on_map(.Jade, far.units[b])
+    // Their own always do.
+    assert far.sees(.Jade, a) && far.sees(.Cinder, b)
+}
+
+test "a tree between two champions hides each from the other, and a step aside shows both" {
+    let w = arena(0)
+    let (here, behind, beside) = hideout(w, 12.0)
+    let a = stand(mut w, 0, here)
+    let b = stand(mut w, 3, behind)
+    behold(mut w)
+    assert !w.sees(.Jade, b) && !w.sees(.Cinder, a)
+    let _ = stand(mut w, 3, beside)
+    behold(mut w)
+    assert w.sees(.Jade, b) && w.sees(.Cinder, a)
+    // Too near for a tree to hide anyone.
+    let (here, behind, _) = hideout(w, CLOSE - 0.2)
+    let near = arena(0)
+    let _ = stand(mut near, 0, here)
+    let _ = stand(mut near, 3, behind)
+    behold(mut near)
+    assert near.sees(.Jade, b) && near.sees(.Cinder, a)
+}
+
+test "whoever slips behind a tree stays seen for a second, and then is gone" {
+    let w = arena(0)
+    let (here, behind, beside) = hideout(w, 12.0)
+    let _ = stand(mut w, 0, here)
+    let b = stand(mut w, 3, beside)
+    for _ in 0..LOOK_EVERY { w.step() }
+    assert w.sees(.Jade, b)
+    let _ = stand(mut w, 3, behind)
+    let n: u64 = 0
+    while w.sees(.Jade, b) && n < 200 {
+        w.step()
+        n += 1
+    }
+    assert n + LOOK_EVERY >= SEEN_FOR.to_u64() && n <= SEEN_FOR.to_u64()
+    for _ in 0..30u64 {
+        w.step()
+        assert !w.sees(.Jade, b)
+    }
+}
+
+test "trails lie open from one clearing to the next, and the woods close in after some steps" {
+    let m = Map.new()
+    let cs = clearings()
+    for k in 1..CAMPS_BESIDE { assert m.in_sight(cs[k - 1], cs[k], false, 0.0) && m.in_sight(mirror(cs[k - 1]), mirror(cs[k]), false, 0.0) }
+    // How often nothing is in the way in the open woods, near and far.
+    let clear: [u64; 2] = [0, 0]
+    let all: [u64; 2] = [0, 0]
+    for c in 0..SIZE * SIZE {
+        if c % 37 != 0 || !(m.tiles[c] is .Forest) { continue }
+        for turn in 0..8u64 { for k in 0..2u64 {
+            let (a, d) = (cell_center(c), from_angle(turn.to_f32() * TAU / 8.0))
+            let b = a.add(d.mul(if k == 0 { 5.0 } else { 20.0 }))
+            if !(m.tile_at(b) is .Forest) || !(m.tile_at(a.add(b).mul(0.5)) is .Forest) { continue }
+            all[k] += 1
+            if m.in_sight(a, b, false, 0.0) { clear[k] += 1 }
+        } }
+    }
+    assert all[0] > 500 && all[1] > 500
+    assert clear[0] * 100 > all[0] * 55
+    assert clear[1] * 100 < all[1] * 30
+}
+
+test "high ground hides, and rails and water don't" {
+    let m = Map.new()
+    // The wall of Jade's base, away from its gates.
+    let out = v2(22.0, 22.0).add(from_angle(0.45).mul(27.0))
+    assert !m.in_sight(v2(22.0, 22.0), out, true, 0.0) && !m.in_sight(out, v2(22.0, 22.0), true, 0.0)
+    let over = from_angle(FORD_YAW + PI * 0.5)
+    assert m.in_sight(MID.add(over.mul(8.0)), MID.sub(over.mul(8.0)), false, 0.0)
+    // The cracked wall gives the moonwell away only once it's down.
+    let (a, b) = (v2(CRACK.x - 5.0, CRACK.y), v2(CRACK.x + 5.0, CRACK.y - 0.3))
+    assert !m.in_sight(a, b, false, 0.0)
+    let _ = m.open_near(CRACK, 5.0, .Cracked)
+    assert m.in_sight(a, b, false, 0.0)
+}
+
+test "a look is the same both ways, and no side has better woods" {
+    let m = Map.new()
+    let r = Rng.new(3)
+    let (n, odd) = (0u64, 0u64)
+    for _ in 0..20000u64 {
+        let a = v2(r.span(20.0, 204.0), r.span(20.0, 204.0))
+        let b = a.add(from_angle(r.span(0.0, TAU)).mul(r.span(2.0, 30.0)))
+        if !m.open_at(a) || !m.open_at(b) { continue }
+        n += 1
+        let sees = m.in_sight(a, b, false, 0.0)
+        assert m.in_sight(b, a, false, 0.0) == sees
+        if m.in_sight(mirror(a), mirror(b), false, 0.0) != sees { odd += 1 }
+    }
+    // Only round the hidden places is one half unlike the other.
+    assert n > 8000 && odd * 200 < n
+}
+
+test "a tower sees over single trees, soldiers see less far than champions, and both share it with their side" {
+    let w = arena(0)
+    let t = tower_pos(.Jade, 0)
+    let b = stand(mut w, 3, t.add(v2(0.0, TOWER_SIGHT - 1.0)))
+    behold(mut w)
+    assert w.sees(.Jade, b) && w.sees(.Cinder, building(w, .Tower, .Jade, 0))
+    // It no longer does once it has fallen.
+    let after = arena(0)
+    after.towers[0] = after.towers[0] & ~1u32
+    let _ = stand(mut after, 3, t.add(v2(0.0, TOWER_SIGHT - 1.0)))
+    behold(mut after)
+    assert !after.sees(.Jade, b)
+    let (here, behind, _) = hideout(w, 12.0)
+    assert w.map.spies(here, behind, TOWER_SIGHT, true, 0.0) && !w.map.spies(here, behind, TOWER_SIGHT, false, 0.0)
+    for (d, seen) in [(TROOP_SIGHT - 1.0, true), (TROOP_SIGHT + 1.0, false)] {
+        let v = arena(0)
+        let s = put_spear(mut v, downstream(0.0))
+        v.units[s].team = .Jade
+        let _ = stand(mut v, 3, downstream(d))
+        behold(mut v)
+        assert v.sees(.Jade, b) == seen && v.sees(.Cinder, s)
+    }
+}
+
+test "each side sees for itself, and the dead see nothing" {
+    let w = arena(0)
+    let a = stand(mut w, 0, downstream(0.0))
+    // A Cinder soldier is seen from further off than it sees.
+    let s = put_spear(mut w, downstream(TROOP_SIGHT + 4.0))
+    behold(mut w)
+    assert w.sees(.Jade, s) && !w.sees(.Cinder, a) && w.sees(.Cinder, s)
+    let dead = arena(0)
+    let d = stand(mut dead, 0, downstream(0.0))
+    let s = put_spear(mut dead, downstream(10.0))
+    dead.units[d].act = .Dead
+    behold(mut dead)
+    assert !dead.sees(.Jade, s)
+}
+
+test "whoever strikes from out of sight is seen for a moment by the side they struck" {
+    let w = arena(0)
+    let (here, behind, _) = hideout(w, 12.0)
+    let a = stand(mut w, 0, here)
+    let b = stand(mut w, 3, behind)
+    behold(mut w)
+    assert !w.sees(.Jade, b)
+    let blow = Blow { from: w.ref_of(b), hero: 3, team: .Cinder, origin: behind, damage: 1.0 }
+    // The fog stops no blow.
+    assert w.strike(a, blow) > 0.0
+    assert w.sees(.Jade, b) && !w.sees(.Cinder, a)
+    w.tick += STRUCK_FOR.to_u64() - 1
+    assert w.sees(.Jade, b)
+    w.tick += 1
+    assert !w.sees(.Jade, b)
+}
+
+test "the fog hides only champions and soldiers: beasts, bosses and buildings are known wherever they are" {
+    let w = arena(0)
+    let (here, behind, _) = hideout(w, 12.0)
+    let _ = stand(mut w, 0, here)
+    let at = Unit { pos: behind, ..beast(.Wolf, 0, behind, 0.0) }
+    let .Some(wolf) = w.spawn(at) else { return assert false }
+    let .Some(boss) = w.spawn(beast(.Serpent, SERPENT_CAMP.to_u8(), POOL, 0.0)) else { return assert false }
+    let s = put_spear(mut w, behind.add(v2(0.1, 0.0)))
+    behold(mut w)
+    for team in [Team.Jade, Team.Cinder] {
+        assert w.sees(team, wolf) && w.on_map(team, w.units[wolf]) && w.sees(team, boss) && !w.on_map(team, w.units[boss])
+        for i in 0..MAX_UNITS { if w.units[i].alive && w.units[i].kind.fixed() { assert w.sees(team, i) } }
+    }
+    assert !w.sees(.Jade, s)
+    for kind in [Kind.Spear, Kind.Archer, Kind.Captain] {
+        w.units[s].kind = kind
+        behold(mut w)
+        assert !w.sees(.Jade, s) && w.sees(.Cinder, s)
+    }
+}
+
+test "every champion sees as far as any other, however far their weapon reaches" {
+    for id in 0..HEROES { for (d, seen) in [(HERO_SIGHT - 1.0, true), (HERO_SIGHT + 1.0, false)] {
+        let w = arena(id.to_u8())
+        let _ = stand(mut w, 0, downstream(0.0))
+        let b = stand(mut w, 3, downstream(d))
+        behold(mut w)
+        assert w.sees(.Jade, b) == seen
+    } }
+    assert light_move(4, 0).range > light_move(0, 0).range * 2.0
+}
+
+test "a shot at full range into the fog hits whoever is there, and shows nobody" {
+    let w = arena(4)
+    let (here, behind, _) = hideout(w, light_move(4, 0).range - 0.5)
+    let a = stand(mut w, 0, here)
+    let b = stand(mut w, 3, behind)
+    let full = w.units[b].hp
+    w.units[b].max_hp = full
+    w.heroes[0].orders = Orders { aim: behind.sub(here).angle(), light: true }
+    for _ in 0..90u64 {
+        w.step()
+        w.heroes[0].orders = Orders { aim: w.heroes[0].orders.aim }
+        // In reach, and struck, and still not seen.
+        assert !w.sees(.Jade, b)
+    }
+    assert w.units[b].hp < full - 5.0
+    // But whoever shot has shown themselves.
+    assert w.sees(.Cinder, a)
+}
+
+test "the fog hides what an unseen champion or soldier looses, and nothing of a tower or a beast" {
+    let w = arena(0)
+    let (here, behind, beside) = hideout(w, 12.0)
+    let _ = stand(mut w, 0, here)
+    let b = stand(mut w, 3, behind)
+    behold(mut w)
+    let lost = Shot { pos: behind, dir: v2(1.0, 0.0), speed: 1.0, life: 1.0, team: .Cinder, from: w.ref_of(b), hero: 3, damage: 1.0, school: .Steel }
+    let fire = Zone { pos: behind, radius: 2.0, life: 1.0, tick: 1.0, every: 1.0, team: .Cinder, from: w.ref_of(b), hero: 3, damage: 1.0, heal: 0.0, slow: 0.0, stun: 0.0, school: .Steel, kind: 0 }
+    assert !w.sees_spot(.Jade, behind) && !w.shows_shot(.Jade, lost) && !w.shows_zone(.Jade, fire)
+    assert !w.shows_shot(.Jade, Shot { hero: NO_HERO, soldier: true, from: NOBODY, ..lost })
+    // Its own side sees it, a tower's or a beast's shows to all, and so does whatever comes into sight.
+    assert w.shows_shot(.Cinder, lost) && w.shows_zone(.Cinder, fire)
+    assert w.shows_shot(.Jade, Shot { hero: NO_HERO, from: NOBODY, ..lost }) && w.shows_zone(.Jade, Zone { hero: NO_HERO, from: NOBODY, ..fire })
+    assert w.shows_shot(.Jade, Shot { pos: beside, ..lost }) && w.shows_zone(.Jade, Zone { pos: beside, ..fire })
+    // Nobody burns in a fire they can't see.
+    assert w.shows_zone(.Jade, Zone { radius: 9.0, ..fire })
+    w.units[b].seen = [1000, 0]
+    assert w.shows_shot(.Jade, lost) && w.shows_zone(.Jade, fire)
+}
+
+test "a homing shot follows whoever it was loosed at into the fog" {
+    let w = arena(0)
+    let (here, behind, _) = hideout(w, 12.0)
+    let a = stand(mut w, 0, here)
+    let b = stand(mut w, 3, behind)
+    let full = w.units[b].hp
+    w.shots.push(Shot { pos: here, dir: v2(1.0, 0.0), speed: 22.0, life: 1.5, team: .Jade, from: w.ref_of(a), damage: 50.0, school: .Steel, seek: w.ref_of(b) })
+    for _ in 0..60u64 { w.step() }
+    assert w.units[b].hp < full - 5.0
+}
+
+test "nobody sees where a portal or a spring leads" {
+    let w = arena(0)
+    let a = stand(mut w, 0, downstream(0.0))
+    let _ = stand(mut w, 3, downstream(8.0))
+    behold(mut w)
+    assert w.sees(.Cinder, a)
+    w.carry(0, a, fountain(.Jade))
+    assert !w.sees(.Cinder, a)
+    w.carry(0, a, downstream(20.0))
+    assert w.sees(.Cinder, a)
+}
+
+priv fn Orders.aims(o: Orders) -> bool { o.light || o.heavy || o.skill > 0 }
+
+test "a bot leaves alone whom its side can't see, and follows one who has just slipped away" {
+    let w = arena(0)
+    let (here, behind, beside) = hideout(w, 9.0)
+    for h in mut w.heroes { h.gold = 0.0 }
+    let _ = stand(mut w, 0, here)
+    let b = stand(mut w, 3, behind)
+    let found: Vec<u64> = []
+    // An archer, who would shoot from here.
+    w.heroes[0].id = 4
+    w.refresh_hero(0)
+    behold(mut w)
+    w.think_bot(0, mut found)
+    assert !(w.heroes[0].plan is .Fight) && !w.heroes[0].orders.aims() && w.heroes[0].trail_t == 0.0
+    let _ = stand(mut w, 3, beside)
+    w.heroes[0].think = 0.0
+    behold(mut w)
+    w.think_bot(0, mut found)
+    assert w.heroes[0].plan is .Fight && w.heroes[0].orders.aims() && w.heroes[0].trail.dist(beside) < 0.01
+    // Out of sight, and the second is over. It goes to look, though not for long, and not to where they are now.
+    let _ = stand(mut w, 3, downstream(0.0))
+    w.units[b].seen = [0, 0]
+    behold(mut w)
+    let looked: u64 = 0
+    for _ in 0..30u64 {
+        w.heroes[0].think = 0.0
+        w.think_bot(0, mut found)
+        assert !w.heroes[0].orders.aims()
+        if w.heroes[0].trail_t > 0.0 {
+            looked += 1
+            assert w.heroes[0].path_goal.dist(beside) < 0.01
+        }
+    }
+    assert looked > 5 && looked < 15
+    // Nobody looks for the fallen.
+    w.heroes[0].trail_t = TRAIL_T
+    w.heroes[3].respawn = 9.0
+    w.heroes[0].think = 0.0
+    w.heroes[0].path_goal = here
+    w.think_bot(0, mut found)
+    assert w.heroes[0].path_goal.dist(beside) > 1.0
+}
+
+test "towers and soldiers turn only on whom their side sees" {
+    let w = arena(0)
+    let (here, behind, beside) = hideout(w, 7.0)
+    let s = put_spear(mut w, here)
+    let b = stand(mut w, 0, behind)
+    let found: Vec<u64> = []
+    for (at, seen) in [(behind, false), (beside, true)] {
+        let _ = stand(mut w, 0, at)
+        behold(mut w)
+        for _ in 0..12u64 {
+            w.tick += 1
+            w.think_soldier(s, mut found)
+        }
+        assert (w.units[s].target == w.ref_of(b)) == seen
+    }
+    // Once the champion is gone from sight, it lets go.
+    w.units[b].seen = [0, 0]
+    for _ in 0..12u64 {
+        w.tick += 1
+        w.think_soldier(s, mut found)
+    }
+    assert w.units[s].target == NOBODY
+    // A tower sees over a tree, but someone it hasn't spotted yet is safe from it.
+    let t = building(w, .Tower, .Cinder, 1)
+    let _ = stand(mut w, 0, w.units[t].pos.sub(v2(6.0, 6.0)))
+    for seen in [false, true] {
+        if seen { behold(mut w) } else {
+            w.index()
+            w.units[b].seen = [0, 0]
+        }
+        for _ in 0..10u64 {
+            w.tick += 1
+            w.think_tower(t, mut found)
+        }
+        assert (w.units[t].target == w.ref_of(b)) == seen
+    }
+}
+
+test "the picture of the fog says the same as a look at each place, and the fog lifts once a side has won" {
+    let w = World.new(5, [0, 1, 2, 3, 4, 5], HEROES)
+    for _ in 0..1500u64 { w.step() }
+    w.index()
+    for team in [Team.Jade, Team.Cinder] {
+        let f = w.fog_picture(team)
+        let lit: u64 = 0
+        assert f.len() == FOG_SIZE * FOG_SIZE
+        for k in 0..f.len() {
+            let p = v2(((k % FOG_SIZE).to_f32() + 0.5) * FOG_CELL, ((k / FOG_SIZE).to_f32() + 0.5) * FOG_CELL)
+            assert (f[k] == 255) == w.sees_spot(team, p) && (f[k] == 255 || f[k] == 0)
+            if f[k] == 255 { lit += 1 }
+        }
+        // A good part of the map, and far from all of it.
+        assert lit * 10 > f.len() && lit * 10 < f.len() * 7
+    }
+    w.winner = .Some(.Jade)
+    assert w.fog_picture(.Cinder).all(|v| v == 255) && w.sees_spot(.Cinder, MID) && w.sees(.Cinder, w.heroes[0].unit.ix.to_u64())
+}
+
+test "what is seen is part of the match: the same for the same seed, and in a copy taken on the way" {
+    let (a, b) = (World.new(11, [0, 1, 2, 3, 4, 5], HEROES), World.new(11, [0, 1, 2, 3, 4, 5], HEROES))
+    for _ in 0..2400u64 { a.step() }
+    // `b` only ever becomes what `a` is.
+    b.become(a)
+    assert a.digest() == b.digest()
+    let lost: u64 = 0
+    for _ in 0..1800u64 {
+        a.step()
+        b.step()
+        for h in a.heroes { if !a.sees(h.team.foe(), h.unit.ix.to_u64()) { lost += 1 } }
+    }
+    assert a.digest() == b.digest()
+    for i in 0..MAX_UNITS { assert a.units[i].seen == b.units[i].seen }
+    assert lost > 0
+    // A difference in nothing but sight is a difference.
+    let i = b.heroes[0].unit.ix.to_u64()
+    b.units[i].seen[1] += 1
+    assert a.digest() != b.digest()
+}

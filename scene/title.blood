@@ -45,8 +45,8 @@ pub fn draw_title(mut fr: Frame, f: Fonts, side: sim.Team, cinder: f32, over: Ti
     let gold = ink(1.0, 0.73, 0.35)
     let white = ink(1.0, 0.91, 0.73)
     let accent = if side is .Jade { ink(0.22, 0.95, 0.77) } else { ink(1.0, 0.32, 0.12) }
-    fr.text_mid(f, TITLE, "ASHEN", x, y - 237.0 * k, 100.0 * k, white)
-    fr.text_mid(f, TITLE, "BANNERS", x, y - 147.0 * k, 88.0 * k, gold)
+    fr.text_mid(f, TITLE, "TEMPLE OF THE", x, y - 218.0 * k, 54.0 * k, white)
+    fr.text_mid(f, TITLE, "LAST BELL", x, y - 164.0 * k, 104.0 * k, gold)
     for d in [-1.0f32, 1.0] {
         fr.panel(x + (d * 152.0 - 42.0) * k, y + 14.0 * k, 84.0 * k, 1.5 * k, gold.col, 0.7, 0.0, 0.0, 0.0)
     }
@@ -63,5 +63,6 @@ pub fn draw_title(mut fr: Frame, f: Fonts, side: sim.Team, cinder: f32, over: Ti
         fr.text_mid(f, TITLE, label, r.x + r.w * 0.5, r.y + r.h * 0.23, r.h * 0.41, tint)
     }
     fr.text_mid(f, BODY, if online { "T   Switch sides         Enter   Continue         O   Play online" } else { "T   Switch sides         Enter   Continue" }, x, y + (if online { 250.0 } else { 207.0 }) * k, 18.0 * k, white)
-    fr.text_right(f, TITLE, if side is .Jade { "Temple of the Last Bell" } else { "Iron Pass" }, sw - 38.0 * k, sh - 54.0 * k, 22.0 * k, gold)
+    // The temple needs no label: the game bears its name.
+    if side is .Cinder { fr.text_right(f, TITLE, "Iron Pass", sw - 38.0 * k, sh - 54.0 * k, 22.0 * k, gold) }
 }

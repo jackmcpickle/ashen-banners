@@ -1,6 +1,6 @@
 <img src="docs/icon.png" width="128" alt="">
 
-# Ashen Banners
+# Temple of the Last Bell
 
 A third-person battlefield brawler on a three-lane map. You are one champion among hosts of marching
 troops: cut through crowds with light and heavy chains, take the towers, and break the enemy's
@@ -37,7 +37,7 @@ checksums in `mise.lock`.
 ```sh
 xcode-select --install     # once
 mise trust && mise install # in the project folder
-mise x -- sh tools/app.sh && open "build/Ashen Banners.app"
+mise x -- sh tools/app.sh && open "build/Temple of the Last Bell.app"
 ```
 
 Or `mise x -- blood pkg fetch` once, then `mise x -- blood run --release game.main`. In a shell with `mise activate`, `mise x --` is not
@@ -90,6 +90,11 @@ A portal takes three seconds to open, shows at both ends, and breaks if you move
 cast once a minute. Beside each side lane lies a bright spring on either side of the river: step in, and you come out of
 the one across the map. Buying your way back costs more with your level and with every minute, and can be done
 once in three minutes. The woods can be walked through, a little slower than the roads and trails.
+
+The whole map lies open to you, but for the champions and soldiers of the other side: they show only while one of your
+champions, soldiers or towers sees them. All champions see equally far, and a shot into the fog still hits. Roads and trails lie
+open, but cliffs, trees and big things such as statues and carts block the view, so a step behind one hides you, and hides them from you. Whoever slips away
+stays in sight for a second, and whoever strikes your side shows themselves.
 
 Every third level brings a talent. Each champion has three branches of five, taken from left to right, and the last of
 a branch masters a skill. Level 30 brings enough for two whole branches. On the talent screen every talent has its own

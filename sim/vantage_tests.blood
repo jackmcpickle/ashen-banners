@@ -1,0 +1,54 @@
+namespace sim
+
+/// A place on the middle of the bridge, and one in the water beside it.
+priv fn above_and_below() -> (V2, V2) { (MID, MID.add(from_angle(FORD_YAW + PI * 0.5).mul(8.0))) }
+
+priv fn two_archers() -> World { World.new(5, [4, 1, 2, 4, 1, 2], 9) }
+
+/// What one light arrow of Han Lian's takes from another Han Lian, who stands `off` metres beside its path.
+priv fn arrow_takes(mut w: World, from: V2, to: V2, off: f32) -> f32 {
+    let a = w.heroes[0].unit.ix.to_u64()
+    let b = w.heroes[3].unit.ix.to_u64()
+    let way = to.sub(from).norm()
+    w.units[a].pos = from
+    w.units[a].facing = way.angle()
+    w.units[b].pos = to.add(v2(0.0 - way.y, way.x).mul(off))
+    w.units[b].hp = w.units[b].max_hp
+    w.shots.clear()
+    w.index()
+    // A critical blow would blur the picture, so the dice start the same each time.
+    w.rng = Rng.new(11)
+    w.land(a, light_move(4, 0))
+    for _ in 0..40u64 { w.step_shots() }
+    w.units[b].max_hp - w.units[b].hp
+}
+
+test "of two alike, the one on the bridge hits harder than the one in the river" {
+    let (top, low) = above_and_below()
+    let w = two_archers()
+    let down = arrow_takes(mut w, top, low, 0.0)
+    let up = arrow_takes(mut w, low, top, 0.0)
+    assert up > 0.0 && down > up * 1.08 && down < up * 1.25
+}
+
+test "a shot that just misses from below still hits from above" {
+    let (top, low) = above_and_below()
+    let w = two_archers()
+    let down: f32 = 0.0
+    let up: f32 = 0.0
+    for k in 0..40u64 {
+        let off = k.to_f32() * 0.05
+        if arrow_takes(mut w, top, low, off) > 0.0 { down = off }
+        if arrow_takes(mut w, low, top, off) > 0.0 { up = off }
+    }
+    assert down > up && down - up < 0.5
+}
+
+test "on level ground height changes nothing, and it never changes much" {
+    let (wide, hard) = vantage(0.0)
+    assert wide == 1.0 && hard == 1.0
+    let (a, b) = vantage(50.0)
+    assert a == 1.0 + AIM_MOST && b == 1.0 + FORCE_MOST
+    let (c, d) = vantage(-50.0)
+    assert c == 1.0 - AIM_MOST && d == 1.0 - FORCE_MOST
+}
