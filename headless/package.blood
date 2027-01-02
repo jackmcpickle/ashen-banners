@@ -2,6 +2,11 @@
 Package {
     name: "headless"
     entry: "headless.main"
-    caps: [.Fs, .Stdio, .Env, .Process, .Clock, .Scheduler]
-    deps: [Dep { name: "sim" }, Dep { name: "net" }, Dep { name: "agent", caps: [.Process, .Clock, .Scheduler] }]
+    caps: [.Fs, .Stdio, .Env, .Process, .Clock, .Scheduler, .Net, .Random]
+    deps: [
+        Dep { name: "sim" }
+        Dep { name: "net" }
+        Dep { name: "agent", caps: [.Process, .Clock, .Scheduler] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
 }

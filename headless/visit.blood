@@ -1,0 +1,160 @@
+/// Plays on a server over a real connection, to find out whether it holds up: two people and an agent of one of them.
+/// Each has their own copy of the match, and it has to stay the same as the server's.
+namespace headless
+
+/// What it says to a room first. See `server/src/say.rs`.
+@derive(std.Json)
+struct Hello { name: str, key: str, password: str, rules: str }
+
+@derive(std.Json)
+struct Deal { deal: net.DealShown }
+
+/// Someone at the other end.
+linear struct Visitor {
+    wire: http.WsConn
+    guest: Option<net.Guest>
+    /// The seat of a program of theirs, or none.
+    program: u64
+    seen: u64 = 0
+    rng: sim.Rng
+    held: sim.Pad = sim.Pad {}
+    /// What was said in text since it was last looked at.
+    said: str = ""
+    bytes: u64 = 0
+    ahead: u64 = 0
+    counted: u64 = 0
+}
+
+const TICK_NS: u64 = 1000000000 / 60
+/// How long it looks whether something has arrived.
+const PEEK_NS: u64 = 200000
+
+priv fn come(url: str, name: str, password: str, program: u64, seed: u64) -> Visitor needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } fails { http.WsConnError } {
+    let config = http.WsDialConfig { allow_insecure: true, allow_private_ips: true }
+    let wire = http.WsConn.connect(url, [], .None, config)?
+    let hello = Hello { name: name.clone(), key: "visitor $name", password: password.clone(), rules: net.rules() }
+    wire.send_text(std.json.encode<Hello>(hello), std.sys.Clock.now() + 5000000000) ?? ()
+    Visitor { wire: move wire, guest: .None, program, rng: sim.Rng.new(seed) }
+}
+
+/// Takes what has arrived.
+priv fn Visitor.listen(mut v: Visitor) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { http.WsConnError, Wrong } {
+    loop {
+        // That nothing comes in time is no failure.
+        let got = match try v.wire.next_event(std.sys.Clock.now() + PEEK_NS) {
+            .Ok(e) => e
+            .Err(.Transport(.Timeout { .. })) => return
+            .Err(e) => fail e
+        }
+        let .Some(e) = got else { return }
+        match e {
+            .Message(.Text(t)) => {
+                v.said.push("$t\n")
+                if t.starts_with("{\"deal\"") {
+                    let d = std.json.decode<Deal>(t) ?? fail Wrong { why: "the deal can't be read: $t" }
+                    let deal = d.deal.deal() ?? fail Wrong { why: "the deal makes no sense: $t" }
+                    v.guest = .Some(net.Guest.new(deal, if d.deal.seat < 0 { sim.HEROES } else { d.deal.seat.to_u64() }))
+                }
+            }
+            .Message(.Binary(b)) => {
+                v.bytes += b.len()
+                if std.mem.replace(mut v.guest, .None) is .Some(g) {
+                    g.hear(b) ?? fail Wrong { why: "the match can't be read" }
+                    v.guest = .Some(g)
+                }
+            }
+            .Closed(_) => fail Wrong { why: "the room hung up: ${v.said}" }
+            _ => {}
+        }
+    }
+}
+
+/// A step of their own clock: they walk about and press this and that, and so does their program.
+priv fn Visitor.play(mut v: Visitor) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { http.WsConnError } {
+    let .Some(g) = std.mem.replace(mut v.guest, .None) else { return }
+    if v.rng.next() % 30 == 0 { v.held = sim.Pad { yaw: (v.rng.next() % 628).to_f32() * 0.01, ahead: 1.0 } }
+    let pad = sim.Pad { light: v.rng.next() % 40 == 0, dash: v.rng.next() % 200 == 0, ..v.held }
+    let soon = std.sys.Clock.now() + 1000000000
+    if g.steer(pad) is .Some(out) { v.wire.send_binary(out, soon)? }
+    if v.program < sim.HEROES && g.w.tick >= v.seen + sim.LOOK_GAP {
+        v.seen = g.w.tick
+        v.wire.send_binary(net.pack_said(net.Said { seat: v.program.to_u8(), at: g.w.tick.to_u32(), pad: sim.Pad { ahead: 1.0 } }), soon)?
+    }
+    v.ahead += g.shown.tick - g.w.tick
+    v.counted += 1
+    v.guest = .Some(g)
+}
+
+priv fn Visitor.ask(mut v: Visitor, line: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { http.WsConnError } { v.wire.send_text(line, std.sys.Clock.now() + 1000000000)? }
+
+/// What they have to tell, or what went wrong.
+priv fn Visitor.account(v: Visitor, name: str, seconds: u64) -> str fails { Wrong } {
+    let g = v.guest ?? fail Wrong { why: "$name never got a match: ${v.said}" }
+    if g.lost { fail Wrong { why: "$name has another match than the server" } }
+    if g.w.tick < net.CHECK { fail Wrong { why: "$name only got to step ${g.w.tick}" } }
+    "$name: step ${g.w.tick}, the same match, shown ${v.ahead * 1000 / 60 / std.num.max(v.counted, 1)} ms ahead, ${v.bytes / seconds} bytes a second\n"
+}
+
+/// `visit URL [SECONDS] [PASSWORD]`
+fn visit(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio } fails { Wrong } {
+    if args.len() < 2 { fail Wrong { why: USAGE.clone() } }
+    let seconds = if args.len() > 2 { number_after(args, 1, 3600)? } else { 20 }
+    let password = if args.len() > 3 { args[3].clone() } else { "" }
+    try { stay(args[1], std.num.max(seconds, 12), password)? } catch {
+        Wrong { why } => { fail Wrong { why } }
+        e => { fail Wrong { why: "the connection to ${args[1]} failed: ${std.text.show<http.WsConnError>(e)}" } }
+    }
+    0
+}
+
+/// Goes on for so many steps of 60 a second.
+priv fn pass(mut a: Visitor, mut b: Visitor, steps: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { Wrong, http.WsConnError } {
+    let due = std.sys.Clock.now()
+    for _ in 0..steps {
+        a.listen()?
+        b.listen()?
+        a.play()?
+        b.play()?
+        due += TICK_NS
+        let now = std.sys.Clock.now()
+        if due > now { std.sys.Clock.sleep(std.time.nanos(due - now)) }
+    }
+}
+
+priv fn stay(url: str, seconds: u64, password: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio } fails { Wrong, http.WsConnError } {
+    let a = come(url, "Mad T", password, 0, 1)?
+    let first = try come(url, "Old Reed", password, sim.HEROES, 2)
+    let b = match move first {
+        .Ok(v) => v
+        .Err(e) => {
+            a.go()
+            fail e
+        }
+    }
+    let went: Result<(), str> = try {
+        for line in ["sit 1", "agent 0 Crane", "champion 1 Wei Shan", "ready"] { a.ask(line)? }
+        for line in ["sit 4", "champion 4 Shen Yu", "ready"] { b.ask(line)? }
+        pass(mut a, mut b, 30)?
+        a.ask("start")?
+        pass(mut a, mut b, seconds * 30)?
+        // One of them loses the connection, and is back after three seconds.
+        let back = come(url, "Old Reed", password, sim.HEROES, 3)?
+        let old = std.mem.replace(mut b, move back)
+        old.go()
+        pass(mut a, mut b, seconds * 30)?
+        std.sys.Stdio.write_out("${a.account("Mad T", seconds)?}${b.account("Old Reed, back after a break", seconds)?}")?
+        Result<(), str>.Ok(())
+    } catch {
+        Wrong { why } => .Err(why)
+        std.sys.IoError { .. } => .Err("nobody reads this")
+        e => .Err(std.text.show<http.WsConnError>(e))
+    }
+    a.go()
+    b.go()
+    if went is .Err(why) { fail Wrong { why } }
+}
+
+priv fn Visitor.go(move v: Visitor) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let Visitor { wire, guest: _, program: _, seen: _, rng: _, held: _, said: _, bytes: _, ahead: _, counted: _ } = move v
+    http.WsConn.abort(move wire)
+}

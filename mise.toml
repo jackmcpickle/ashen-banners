@@ -15,6 +15,8 @@ shellcheck = "0.12.0"
 trunk-rs = "0.22.3"
 typos = "1.53.0"
 "github:wasm-bindgen/wasm-bindgen" = "0.2.130" # keep equal to web/Cargo.toml
+"cargo:worker-build" = "0.10.0" # keep equal to `worker` in server/Cargo.toml
+"npm:wrangler" = "4.177.0"
 zizmor = "1.33.1"
 
 [env]
@@ -47,6 +49,10 @@ description = "Build the game as a static page in play/dist"
 # Side by side on a cold cache, one Blood command can evict the other.
 wait_for = ["web"]
 run = "sh play/run.sh build"
+
+[tasks.server]
+description = "Build the game server for Cloudflare in build/server/worker"
+run = "sh server/run.sh build"
 
 [tasks.site]
 description = "Build the whole website in build/site: the game, with the Jade Ford scene in ford"

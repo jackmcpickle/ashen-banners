@@ -1,0 +1,49 @@
+# The game server
+
+Keeps rooms in which people far apart play one match. It runs on Cloudflare: a Worker in Rust, with a Durable Object for every room
+and one for the list of them. What happens in a room is decided in Blood, by [`net/`](../net/README.md), as a WebAssembly module
+beside the Worker's own.
+
+| File | What |
+|---|---|
+| `room.blood` | what the Worker calls of `net.Room` |
+| `src/lib.rs` | the addresses |
+| `src/room.rs` | a room's connections, clock and password |
+| `src/hall.rs` | the list of rooms |
+| `src/keep.rs` | the calls into Blood |
+| `src/say.rs` | what is said in JSON, and who may say it |
+
+```sh
+sh server/run.sh          # on localhost:8130, where guests need no account
+sh server/check.sh        # two people and an agent play on it, and their matches must stay the same as its own
+build/headless visit ws://127.0.0.1:8130/api/rooms/ID/play 60 PASSWORD
+```
+
+It isn't on the internet yet. Without `GUESTS`, which only `run.sh` sets, it lets nobody in until there are accounts.
+
+## Protocol
+
+| Call | Does |
+|---|---|
+| `GET /api/rooms` | the rooms: `id`, `name`, whether it is `locked`, its `rules`, and `now`: host, people, agents, free tiles, whether they play |
+| `POST /api/rooms` | opens one: `{"name": "...", "password": "..."}`. The password may be left out. Answers with its `id` |
+| `GET /api/rooms/ID/play` | a WebSocket to it |
+
+A room closes once nobody is in it, or a minute after it was opened if nobody came.
+
+Over the WebSocket, text is JSON or a command, and bytes are the match.
+
+1. First say hello: `{"name": "Mad T", "key": "...", "password": "...", "rules": "..."}`. `key` tells someone who is back from someone
+   new, so keep it to yourself. `rules` is what `net.rules()` says: who plays by others is sent off.
+2. The room sends `{"table": ...}` whenever something changes. Say `sit 1`, `agent 0 NAME`, `champion 1 Shen Yu`, `clear 1`, `bot 2`, `ready`,
+   `wait` or, as the host, `start`. What can't be done is answered with `{"refused": "why"}`.
+3. `{"deal": ...}` begins the match. From then on the bytes are `Match.letter`, for `Guest.hear`, and what `Guest.steer` returns goes
+   back. Programs answer with `pack_said`. One player can have several connections, such as one for each program.
+4. `{"won": "jade"}` ends it, and a few seconds later everyone is back at the table.
+
+Whoever comes back during a match gets the deal and all steps so far.
+
+## Limits
+
+32 connections to a room, 200 messages a second from each, 1000 letters or 64 bytes a message. After 20 wrong passwords in a minute
+a room lets nobody new in until it's over. Passwords are only kept in memory, as a hash. So are the rooms: a new version of the server ends them.

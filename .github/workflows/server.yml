@@ -1,0 +1,31 @@
+# Builds the game server and plays a match on it, in Cloudflare's own runtime on the runner.
+name: server
+on:
+  pull_request:
+  workflow_call: # release.yml runs it on main
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "server-${{ github.ref }}", cancel-in-progress: true }
+env:
+  MISE_AUTO_INSTALL: "false"
+jobs:
+  play:
+    name: server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          version: 2026.12.12
+          sha256: cc98a038f7c1cc65842e94f2f6640c030f992482163f50cdb86f38232b6a7a7b
+          install_args: --locked github:anomalyco/blood jq cargo:worker-build npm:wrangler
+          cache: false
+      - run: rustup target add wasm32-unknown-unknown
+      - run: blood pkg fetch
+      - name: Test and lint the Worker
+        run: cd server && cargo test --locked && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+      - name: Two people and an agent play on it
+        run: sh server/check.sh
