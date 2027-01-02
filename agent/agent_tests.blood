@@ -26,7 +26,7 @@ test "a line that can't be followed is refused" {
     assert read(long) is .None
 }
 
-test "a program sees everyone on the map once, and of the far ones only where they are" {
+test "a program sees everyone its side knows of once, and of the far ones only where they are" {
     let w = bots()
     for _ in 0..1200u64 { w.step() }
     for seat in [1u64, 4] {
@@ -38,6 +38,43 @@ test "a program sees everyone on the map once, and of the far ones only where th
         for b in s.near { assert sim.v2(b.x, b.y).dist(sim.v2(s.me.x, s.me.y)) <= FAR_SIGHT + 0.2 }
         for d in s.map { assert d.kind != "wall" && d.kind != "sleeper" && d.kind != "serpent" }
         assert s.scores.len() == 6 && s.tick == 1200
+        // The other side's champions are on the scores whether anyone sees them or not, and nowhere else.
+        for k in 0..sim.HEROES {
+            if w.heroes[k].team == w.heroes[seat].team || w.sees(w.heroes[seat].team, w.heroes[k].unit.ix.to_u64()) { continue }
+            assert !s.near.any(|b| b.seat == k.to_i64())
+        }
+    }
+}
+
+/// Places along the river, out of reach of every tower.
+priv fn downstream(d: f32) -> sim.V2 { sim.v2(36.0 + d * 0.7071, 188.0 - d * 0.7071) }
+
+test "the fog hides champions, shots and fires from a program as from a person" {
+    let w = bots()
+    // Seat 1 watches, seat 4 stands near or far.
+    for (d, seen) in [(20.0f32, true), (sim.HERO_SIGHT + 2.0, false)] {
+        for (seat, at) in [(1u64, downstream(0.0)), (4, downstream(d))] { w.units[w.heroes[seat].unit.ix.to_u64()].pos = at }
+        for u in mut w.units { u.seen = [0, 0] }
+        w.index()
+        for k in 0..w.units.len() { w.look_for(k) }
+        let s = look(w, 1)
+        // Further than sight goes, the screen would still have shown them.
+        assert d < FAR_SIGHT && s.near.any(|b| b.seat == 4) == seen && !s.map.any(|m| m.kind == "champion" && m.side == "cinder")
+    }
+    // An arrow and a fire in the open, and the same as near behind high ground or trees.
+    let here = downstream(0.0)
+    let open = downstream(20.0)
+    let shut = here
+    for c in 0..sim.SIZE * sim.SIZE {
+        let p = sim.cell_center(c)
+        if p.dist(here) > 15.0 && p.dist(here) < 25.0 && !w.sees_spot(.Jade, p) { shut = p }
+    }
+    assert shut.dist(here) > 15.0
+    for (at, seen) in [(open, true), (shut, false)] {
+        w.shots = [sim.Shot { pos: at, dir: sim.v2(1.0, 0.0), speed: 1.0, life: 1.0, team: .Cinder, from: sim.NOBODY, hero: 4, damage: 1.0, school: .Steel }]
+        w.zones = [sim.Zone { pos: at, radius: 2.0, life: 1.0, tick: 1.0, every: 1.0, team: .Cinder, from: sim.NOBODY, hero: 4, damage: 1.0, heal: 0.0, slow: 0.0, stun: 0.0, school: .Steel, kind: 0 }]
+        let s = look(w, 1)
+        assert s.shots.len() == (if seen { 1 } else { 0 }) && s.ground.len() == s.shots.len()
     }
 }
 

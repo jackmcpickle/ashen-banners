@@ -53,7 +53,9 @@ fn plant_trees(m: Map) -> Vec<u8> {
     let depth = wood_depths(m)
     let out: Vec<u8> = Vec.with_capacity<u8>(SIZE * SIZE)
     for c in 0..SIZE * SIZE {
-        if !(m.tiles[c] is .Forest | .Dense) {
+        let p = cell_center(c)
+        // The coves are water, though nobody can enter them.
+        if !(m.tiles[c] is .Forest | .Dense) || in_cove(p.x, p.y) {
             out.push(0)
             continue
         }
@@ -70,4 +72,91 @@ fn plant_trees(m: Map) -> Vec<u8> {
         out.push(if d >= DEEP_WOODS { if roll < 30 { CLUMP_R } else { 0 } } else if roll < (if d == 1 { 30 } else { 45 + stand * 45 / 1000 }) { TREE_R } else { 0 })
     }
     move out
+}
+
+/// Whether a tile stands too high to look over. Rails and water don't.
+pub fn Tile.high(t: Tile) -> bool { t is .Cliff | .Dense | .Cracked | .Sealed }
+
+const HIGH: u8 = 0
+const LEAFY: u8 = 1
+const CLEAR: u8 = 2
+/// How many cells off the widest tree can still touch a cell.
+const TREE_SPAN: i64 = 2
+
+/// What a line of sight meets in each cell: `HIGH` ground, `LEAFY` where a tree reaches into it, or `CLEAR` and the
+/// number of cells in every direction that are clear as well. Ground only ever opens, so this can fall behind but
+/// never promise too much.
+fn view_of(m: Map) -> Vec<u8> {
+    let n = SIZE * SIZE
+    let out: Vec<u8> = Vec.filled<u8>(n, CLEAR)
+    for c in 0..n {
+        let p = cell_center(c)
+        if m.tiles[c].high() && !in_cove(p.x, p.y) { out[c] = HIGH }
+    }
+    for c in 0..n {
+        if m.trees[c] == 0 { continue }
+        let r = m.trees[c].to_f32() * 0.1
+        for dy in 0 - TREE_SPAN..TREE_SPAN + 1 { for dx in 0 - TREE_SPAN..TREE_SPAN + 1 {
+            let .Some(k) = beside_cell(c, dx, dy) else { continue }
+            let off = v2(fmax(fabs(dx.to_f32()) - 0.5, 0.0), fmax(fabs(dy.to_f32()) - 0.5, 0.0))
+            if out[k] == CLEAR && off.len2() < r * r { out[k] = LEAFY }
+        } }
+    }
+    let open: Vec<bool> = Vec.with_capacity<bool>(n)
+    for v in out { open.push(v == CLEAR) }
+    let room = room_of(open)
+    for c in 0..n { if open[c] { out[c] = CLEAR + room[c] } }
+    move out
+}
+
+priv fn beside_cell(c: u64, dx: i64, dy: i64) -> Option<u64> {
+    let x = (c % SIZE).to_i64() + dx
+    let y = (c / SIZE).to_i64() + dy
+    if x < 0 || y < 0 || x >= SIZE.to_i64() || y >= SIZE.to_i64() { .None } else { .Some(cell(x.to_u64(), y.to_u64())) }
+}
+
+/// Whether a tree that reaches into cell `c` stands in the way of a look from `a` along `dir` for `long` metres. One
+/// beside or behind either end is not in the way. From `above`, single trees aren't either.
+priv fn Map.leaves(m: Map, c: u64, a: V2, dir: V2, long: f32, above: bool) -> bool {
+    for dy in 0 - TREE_SPAN..TREE_SPAN + 1 { for dx in 0 - TREE_SPAN..TREE_SPAN + 1 {
+        let .Some(k) = beside_cell(c, dx, dy) else { continue }
+        let r = m.trees[k]
+        if r == 0 || (above && r <= TREE_R) { continue }
+        let to = cell_center(k).sub(a)
+        let along = to.dot(dir)
+        if along > 0.0 && along < long && fabs(to.x * dir.y - to.y * dir.x) * 10.0 < r.to_f32() { return true }
+    } }
+    false
+}
+
+/// Whether nothing stands between `from` and `to`, however far apart they are. It's the same both ways. High ground
+/// within `face` metres of `to` is no hindrance, so that the front of a cliff can be seen and not only its foot.
+pub fn Map.in_sight(m: Map, from: V2, to: V2, above: bool, face: f32) -> bool {
+    // Always worked out from the same end, or rounding could let one see the other but not be seen.
+    let turned = to.x < from.x || (to.x == from.x && to.y < from.y)
+    let (a, b) = if turned { (to, from) } else { (from, to) }
+    let long = a.dist(b)
+    if long < 0.01 { return true }
+    let dir = b.sub(a).mul(1.0 / long)
+    let (first, last) = (cell_of(a), cell_of(b))
+    let (near, far) = if turned { (face, long) } else { (0.0f32, long - face) }
+    let t: f32 = 0.0
+    while t < long {
+        let p = a.add(dir.mul(t))
+        let c = cell_of(p)
+        let v = m.view[c]
+        if v > CLEAR {
+            t += (v - CLEAR).to_f32()
+            continue
+        }
+        if v == HIGH && m.tiles[c].high() && c != first && c != last && t >= near && t <= far { return false }
+        if v < CLEAR && m.leaves(c, a, dir, long, above) { return false }
+        // On to the next cell.
+        let x = (c % SIZE).to_f32()
+        let y = (c / SIZE).to_f32()
+        let out_x: f32 = if dir.x > 0.0 { (x + 1.0 - a.x) / dir.x } else if dir.x < 0.0 { (x - a.x) / dir.x } else { long }
+        let out_y: f32 = if dir.y > 0.0 { (y + 1.0 - a.y) / dir.y } else if dir.y < 0.0 { (y - a.y) / dir.y } else { long }
+        t = fmax(fmin(out_x, out_y), t) + 0.001
+    }
+    true
 }
