@@ -75,7 +75,7 @@ jobs:
           for part in play web; do
             (cd "$part" && cargo test --locked && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings)
           done
-          (cd web && cargo test --release --locked -- --ignored)
+          blood run --release tools.ford_check.main
       # A page only says it is ready once every shader has compiled and everything has loaded.
       - name: Both pages open in Chrome
         run: |

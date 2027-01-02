@@ -1,0 +1,69 @@
+/// Whole projections, as WebGL wants them: column-major, with clip z from -1 to 1.
+namespace web
+
+/// `b` first, then `a`.
+pub fn through(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
+    let out: [f32; 16] = [0.0; 16]
+    for c in 0..4 {
+        for r in 0..4 {
+            out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]
+        }
+    }
+    out
+}
+
+/// The world as seen from `eye` along `look`, a unit vector, with -z ahead.
+pub fn facing(eye: scene.V3, look: scene.V3) -> [f32; 16] {
+    let side = look.cross(UP).norm()
+    let up = side.cross(look)
+    [
+        side.x, up.x, 0.0 - look.x, 0.0,
+        side.y, up.y, 0.0 - look.y, 0.0,
+        side.z, up.z, 0.0 - look.z, 0.0,
+        0.0 - side.dot(eye), 0.0 - up.dot(eye), look.dot(eye), 1.0,
+    ]
+}
+
+/// A view `fov` radians high.
+pub fn wide(fov: f32, aspect: f32, near: f32, far: f32) -> [f32; 16] {
+    let f = 1.0 / std.f32.tan(fov * 0.5)
+    let d = 1.0 / (near - far)
+    [f / aspect, 0.0, 0.0, 0.0, 0.0, f, 0.0, 0.0, 0.0, 0.0, (near + far) * d, -1.0, 0.0, 0.0, 2.0 * near * far * d, 0.0]
+}
+
+/// Parallel light on everything within `half` metres of `at`, along `sun`, which is the way to the light. It starts
+/// `back` metres out, and reaches from `near` to `far` metres from there.
+pub fn beam(at: scene.V3, sun: scene.V3, half: f32, back: f32, near: f32, far: f32) -> [f32; 16] {
+    let d = 1.0 / (near - far)
+    let box: [f32; 16] = [1.0 / half, 0.0, 0.0, 0.0, 0.0, 1.0 / half, 0.0, 0.0, 0.0, 0.0, 2.0 * d, 0.0, 0.0, 0.0, (near + far) * d, 1.0]
+    through(box, facing(at.add(sun.mul(back)), sun.mul(-1.0)))
+}
+
+/// What undoes `m`.
+pub fn undone(m: [f32; 16]) -> [f32; 16] {
+    // The determinants of the first two columns and of the last two, by pairs of rows.
+    let a: [f32; 6] = [m[0] * m[5] - m[1] * m[4], m[0] * m[6] - m[2] * m[4], m[0] * m[7] - m[3] * m[4], m[1] * m[6] - m[2] * m[5], m[1] * m[7] - m[3] * m[5], m[2] * m[7] - m[3] * m[6]]
+    let b: [f32; 6] = [m[8] * m[13] - m[9] * m[12], m[8] * m[14] - m[10] * m[12], m[8] * m[15] - m[11] * m[12], m[9] * m[14] - m[10] * m[13], m[9] * m[15] - m[11] * m[13], m[10] * m[15] - m[11] * m[14]]
+    let d = 1.0 / (a[0] * b[5] - a[1] * b[4] + a[2] * b[3] + a[3] * b[2] - a[4] * b[1] + a[5] * b[0])
+    [
+        (m[5] * b[5] - m[6] * b[4] + m[7] * b[3]) * d, (m[2] * b[4] - m[1] * b[5] - m[3] * b[3]) * d,
+        (m[13] * a[5] - m[14] * a[4] + m[15] * a[3]) * d, (m[10] * a[4] - m[9] * a[5] - m[11] * a[3]) * d,
+        (m[6] * b[2] - m[4] * b[5] - m[7] * b[1]) * d, (m[0] * b[5] - m[2] * b[2] + m[3] * b[1]) * d,
+        (m[14] * a[2] - m[12] * a[5] - m[15] * a[1]) * d, (m[8] * a[5] - m[10] * a[2] + m[11] * a[1]) * d,
+        (m[4] * b[4] - m[5] * b[2] + m[7] * b[0]) * d, (m[1] * b[2] - m[0] * b[4] - m[3] * b[0]) * d,
+        (m[12] * a[4] - m[13] * a[2] + m[15] * a[0]) * d, (m[9] * a[2] - m[8] * a[4] - m[11] * a[0]) * d,
+        (m[5] * b[1] - m[4] * b[3] - m[6] * b[0]) * d, (m[0] * b[3] - m[1] * b[1] + m[2] * b[0]) * d,
+        (m[13] * a[1] - m[12] * a[3] - m[14] * a[0]) * d, (m[8] * a[3] - m[9] * a[1] + m[10] * a[0]) * d,
+    ]
+}
+
+/// Whether a ball reaches into a view: its four sides and its near plane. That keeps whatever touches it, even with its
+/// middle behind the eye.
+pub fn in_view(m: [f32; 16], at: scene.V3, r: f32) -> bool {
+    for k in 0..5 {
+        let sign: f32 = if k % 2 == 1 { -1.0 } else { 1.0 }
+        let n = scene.v3(m[3] + sign * m[k / 2], m[7] + sign * m[4 + k / 2], m[11] + sign * m[8 + k / 2])
+        if n.dot(at) + m[15] + sign * m[12 + k / 2] < 0.0 - r * n.length() { return false }
+    }
+    true
+}

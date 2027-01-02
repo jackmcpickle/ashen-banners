@@ -1,0 +1,198 @@
+/// The visitor: where they stand on the bridge, what they look at, and what stops them.
+namespace web
+
+pub const HEROES: u64 = 6
+pub const BEASTS: u64 = 5
+
+// What a visitor holds down. Other keys only count as they are pressed: see `Visit.key`.
+pub const AHEAD: u32 = 1
+pub const BACK: u32 = 2
+pub const LEFT: u32 = 4
+pub const RIGHT: u32 = 8
+pub const CROUCH: u32 = 16
+pub const TURN_LEFT: u32 = 32
+pub const TURN_RIGHT: u32 = 64
+pub const LOOK_UP: u32 = 128
+pub const LOOK_DOWN: u32 = 256
+/// Hurrying alone goes nowhere.
+pub const HURRY: u32 = 512
+
+/// The eyes of somebody who stands.
+const TALL: f32 = 1.57
+/// The widest lens, for walking about.
+const WIDE: f32 = 1.03
+/// How steep a look can be.
+const STEEP: f32 = 1.52
+/// Where the bridge's pillars are along each rail, as in scene/ford.blood.
+const PILLARS: [f32; 6] = [-10.45, -6.62, -2.45, 2.45, 6.62, 10.45]
+
+@derive(Copy)
+pub struct Camera {
+    x: f32 = -4.62
+    z: f32 = -0.12
+    fov: f32 = 1.03
+    yaw: f32 = -0.25
+    pitch: f32 = -0.13
+    height: f32 = 1.57
+    /// How far through a stride.
+    phase: f32 = 0.0
+    /// The champion last looked at, whom the close and the full view are of.
+    hero: u64 = 0
+    /// The creature that has the bridge to itself.
+    beast: Option<u64> = .None
+    held: u32 = 0
+}
+
+/// Which side of the bridge a champion stands on: -1 or 1 along z.
+priv fn side_of(hero: u64) -> f32 { if hero % 2 == 0 { -1.0 } else { 1.0 } }
+priv fn along(hero: u64) -> f32 { (hero / 2).to_f32() * 5.0 - 5.0 }
+
+/// The middle of a champion's figure.
+pub fn middle(hero: u64) -> scene.V3 {
+    let x = along(hero)
+    scene.v3(x, scene.bridge_rise(x) + 0.045 + 1.12, side_of(hero) * 1.54)
+}
+
+priv fn Camera.eye_height(c: Camera) -> f32 { c.height + 0.045 + scene.bridge_rise(c.x) }
+
+priv fn Camera.look_at(mut c: Camera, target: scene.V3) {
+    let to = target.sub(scene.v3(c.x, c.eye_height(), c.z))
+    c.yaw = std.f32.atan2(to.x, 0.0 - to.z)
+    c.pitch = std.f32.atan2(to.y, std.f32.hypot(to.x, to.z))
+}
+
+/// Steps in front of a champion, `gap` metres from `target` and a little to one side, and looks at it.
+pub fn Camera.frame(mut c: Camera, hero: u64, target: scene.V3, gap: f32, fov: f32) {
+    c.hero = hero
+    let side = 0.0 - side_of(hero)
+    // The full figure is seen from further round, clear of whoever stands across the bridge. Luo Qing is seen from her
+    // other side, or Wei Shan's glaive would swing through the picture, and Han Lian from the side away from her bow.
+    let full: [f32; 6] = [0.72, -0.50, 0.72, -0.70, -0.76, 0.65]
+    let face: [f32; 6] = [0.14, 0.035, 0.12, 0.075, -0.075, 0.035]
+    c.x = target.x + side * gap * (if gap > 2.0 { full[hero] } else { face[hero] })
+    c.z = sim.clampf(target.z + side * gap, -2.87, 2.87)
+    c.fov = fov
+    // A face is met at its own height, as in a portrait.
+    c.height = TALL
+    if gap < 1.5 { c.height += target.y + 0.015 - c.eye_height() }
+    c.look_at(target)
+}
+
+/// Looks at a creature, all of it or its `face`. They face down the bridge.
+pub fn Camera.study(mut c: Camera, beast: u64, face: Option<scene.V3>, seconds: f32) {
+    let highs: [f32; 5] = [0.65, 1.02, 1.38, 2.72, 1.94]
+    let gaps: [f32; 5] = [1.7, 2.85, 3.9, 7.4, 5.8]
+    let portraits: [f32; 5] = [1.24, 1.08, 2.0, 3.24, 3.85]
+    let (high, gap) = (highs[beast], gaps[beast])
+    // Leave space in front of the wolf for the last step of the bite.
+    let aim: f32 = if beast == 0 { -0.36 } else { 0.0 }
+    if beast == 4 {
+        // Leave space for the crest at full height and the head at the end of the dive.
+        let slam = smooth(0.72, 1.58, seconds) * (1.0 - smooth(2.48, 3.44, seconds))
+        let land = smooth(1.80, 2.23, seconds)
+        gap += slam * (2.5 - 1.4 * land)
+        high += slam * (1.20 - 1.95 * land)
+        aim = -1.95 * slam * land
+    }
+    let close = face.is_some()
+    let target = face ?? scene.v3(aim, 1.065 + high, 0.0)
+    let far = if close { portraits[beast] } else { gap }
+    c.x = target.x - far
+    // Show the profile of a long muzzle and leave the wolf's tail in view.
+    let side: f32 = if close { if beast == 0 || beast == 4 { 0.82 } else { 0.30 } } else { if beast == 0 { 1.12 } else { 0.42 } }
+    c.z = sim.clampf(target.z + far * side, -2.65, 2.65)
+    c.fov = if close { 0.54 } else { 1.04 }
+    c.height = TALL
+    if close { c.height += target.y - c.eye_height() } else { if beast == 0 { c.height = 1.02 } }
+    c.look_at(target)
+}
+
+/// Stands before a champion, or for 6 at the end of the bridge, or for 7 at its rail.
+pub fn Camera.focus(mut c: Camera, spot: u64) {
+    c.beast = .None
+    c.height = TALL
+    c.fov = WIDE
+    if spot == 7 {
+        c.x = 0.0
+        c.z = -2.84
+        c.pitch = -0.135
+        c.yaw = -0.08
+        return
+    }
+    if spot == 6 {
+        c.x = -8.4
+        c.z = 0.2
+        c.pitch = -0.035
+        c.yaw = 1.57
+        return
+    }
+    c.hero = spot
+    c.x = along(spot)
+    c.z = 0.0
+    c.yaw = if spot % 2 == 0 { 0.0 } else { sim.PI }
+    c.pitch = -0.12
+}
+
+/// Walks onto the bridge from the end of one court or the other.
+pub fn Camera.enter(cinder: bool) -> Camera {
+    let c = Camera {}
+    c.focus(6)
+    if cinder {
+        c.x = 0.0 - c.x
+        c.z = 0.0 - c.z
+        c.yaw = 0.0 - c.yaw
+        c.hero = 5
+    }
+    c
+}
+
+/// Whether a key is walking or turning the visitor.
+pub fn Camera.moving(c: Camera) -> bool { c.held & (HURRY - 1) != 0 }
+
+/// 1, -1 or 0, by which of two keys is down.
+priv fn Camera.pull(c: Camera, more: u32, less: u32) -> f32 {
+    (if c.held & more != 0 { 1.0 } else { 0.0 }) - (if c.held & less != 0 { 1.0 } else { 0.0 })
+}
+
+/// Out of a round thing that is `r` metres from its middle to its edge.
+priv fn kept_out(p: scene.V3, x: f32, z: f32, r: f32) -> scene.V3 {
+    let d = p.sub(scene.v3(x, 0.0, z))
+    let far = d.length()
+    if far >= r || far == 0.0 { p } else { p.add(d.mul((r - far) / far)) }
+}
+
+/// Where the eye is, and a unit vector the way it looks.
+@derive(Copy)
+pub struct Gaze { eye: scene.V3, look: scene.V3 }
+
+/// Moves on by `dt` seconds.
+pub fn Camera.step(mut c: Camera, dt: f32) -> Gaze {
+    c.yaw += c.pull(TURN_RIGHT, TURN_LEFT) * dt * 1.65
+    c.pitch = sim.clampf(c.pitch + c.pull(LOOK_UP, LOOK_DOWN) * dt, 0.0 - STEEP, STEEP)
+    let (s, k) = std.f32.sin_cos(c.yaw)
+    let ahead = scene.v3(s, 0.0, 0.0 - k)
+    let way = ahead.mul(c.pull(AHEAD, BACK)).add(scene.v3(k, 0.0, s).mul(c.pull(RIGHT, LEFT)))
+    let pace: f32 = if c.held & HURRY != 0 { 3.9 } else { 2.1 }
+    let walked = unit(way, scene.v3(0.0, 0.0, 0.0)).mul(dt * pace)
+    let p = scene.v3(c.x, 0.0, c.z).add(walked)
+    if c.beast is .Some(beast) {
+        let wide: [f32; 5] = [0.86, 0.67, 0.95, 1.45, 1.85]
+        p = kept_out(p, 0.0, 0.0, wide[beast])
+    } else {
+        for hero in 0..HEROES { p = kept_out(p, along(hero), side_of(hero) * 1.54, 0.64) }
+    }
+    // The pillars stand proud of the rail.
+    for x in PILLARS {
+        p = kept_out(p, x, -3.33, 0.92)
+        p = kept_out(p, x, 3.33, 0.92)
+    }
+    c.x = sim.clampf(p.x, -9.8, 9.8)
+    c.z = sim.clampf(p.z, -2.87, 2.87)
+    c.phase += walked.length() * 5.0
+    let stand: f32 = if c.held & CROUCH != 0 { 0.99 } else { TALL }
+    c.height += (stand - c.height) * (1.0 - std.f32.exp(dt * -9.0))
+    Gaze {
+        eye: scene.v3(c.x, c.eye_height() + std.f32.sin(c.phase) * 0.013, c.z)
+        look: ahead.mul(std.f32.cos(c.pitch)).add(scene.v3(0.0, std.f32.sin(c.pitch), 0.0))
+    }
+}

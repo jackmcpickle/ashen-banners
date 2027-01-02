@@ -1,28 +1,11 @@
-use crate::spells::{Caster, Light, STRIDE, Spells};
-use glam::{Mat4, Vec3};
+use crate::ford::{BEASTS, Ford, HEROES, Lens, POSE, STRIDE, Shot};
 use glow::*;
 /// Materials 0 to 5 are the champions and this many more is their loose hair.
 const FIBRES: i32 = 10;
 const JUNGLE: i32 = 16;
-pub const HEROES: usize = 6;
-const HEAD: usize = 4;
-/// The scenery is exported in world space. Enclose each draw once when it
-/// arrives, before uploading it to the GPU.
-fn bounds(vertices: &[u8], stride: usize) -> (Vec3, f32) {
-    let mut low = Vec3::splat(f32::INFINITY);
-    let mut high = -low;
-    for v in vertices.chunks_exact(stride) {
-        let p = Vec3::from_array(std::array::from_fn(|i| {
-            f32::from_le_bytes(v[i * 4..i * 4 + 4].try_into().unwrap())
-        }));
-        low = low.min(p);
-        high = high.max(p);
-    }
-    ((low + high) * 0.5, low.distance(high) * 0.5)
-}
-
 pub struct Draw {
-    scenery: Option<(Vec3, f32)>,
+    /// Its place in the list of scenery, if it is no figure's.
+    scenery: Option<usize>,
     vao: VertexArray,
     count: i32,
     index_type: u32,
@@ -37,25 +20,24 @@ impl Draw {
         (self.material < 6 || self.strands > 0).then_some((self.material % FIBRES) as usize)
     }
 }
-pub enum Pass {
+pub enum Pass<'a> {
     Static,
-    Reflection(Mat4),
+    /// The scenery that a view has in it.
+    Reflection(&'a [u8]),
     Moving(usize),
-    Lit(Mat4),
-    /// Every champion's hair, as seen from a place.
-    Hair(Vec3, Mat4),
+    Lit(&'a Shot, &'a [u8]),
+    /// Every champion's hair.
+    Hair(&'a Shot),
 }
 pub struct Stage {
-    pub jungle: Option<usize>,
-    pub motion: Vec<crate::motion::Motion>,
-    /// The bones of each champion at the moment shown.
-    pub poses: Vec<[f32; 960]>,
-    /// The lantern's middle before anything moves.
-    lamp: Vec3,
-    /// What each champion's spell hangs on: a bone, and a place of the first pose.
-    anchors: Vec<[(usize, Vec3); 4]>,
+    /// The creature on the bridge, in place of the champions.
+    pub beast: Option<usize>,
+    /// The joints of each champion, then of each creature, at the moment shown.
+    poses: Vec<[f32; POSE]>,
     draws: Vec<Draw>,
     maps: Vec<Texture>,
+    /// How many parts the scenery has.
+    parts: usize,
 }
 fn take<'a>(data: &mut &'a [u8], n: usize) -> &'a [u8] {
     let (head, tail) = data.split_at(n);
@@ -110,18 +92,6 @@ fn map(g: &Context, data: &mut &[u8], normal: bool) -> Texture {
         tex
     }
 }
-/// The mean place of the vertices that give light: their gloss is past 1.
-fn glowing_middle(vertices: &[u8], stride: usize) -> Vec3 {
-    let float = |v: &[u8], at: usize| f32::from_le_bytes(v[at..at + 4].try_into().unwrap());
-    let (mut sum, mut n) = (Vec3::ZERO, 0.);
-    for v in vertices.chunks_exact(stride) {
-        if float(v, 52) > 1. {
-            sum += Vec3::new(float(v, 0), float(v, 4), float(v, 8));
-            n += 1.;
-        }
-    }
-    sum / f32::max(n, 1.)
-}
 /// One record for each length of hair. The vertex shader makes each a ribbon of two to five rows.
 fn hair(g: &Context, data: &mut &[u8], material: i32, strands: i32, lengths: i32) -> Draw {
     const STRIDE: i32 = 64;
@@ -131,11 +101,7 @@ fn hair(g: &Context, data: &mut &[u8], material: i32, strands: i32, lengths: i32
         let buffer = g.create_buffer().unwrap();
         g.bind_buffer(ARRAY_BUFFER, Some(buffer));
         let bytes = take(data, (strands * STRIDE) as usize);
-        g.buffer_data_u8_slice(
-            ARRAY_BUFFER,
-            &crate::hair::scattered(bytes, (STRIDE * lengths) as usize),
-            STATIC_DRAW,
-        );
+        g.buffer_data_u8_slice(ARRAY_BUFFER, bytes, STATIC_DRAW);
         for (slot, n, kind, unit, offset) in [
             (0, 3, FLOAT, false, 0),
             (1, 3, FLOAT, false, 12),
@@ -161,22 +127,10 @@ fn hair(g: &Context, data: &mut &[u8], material: i32, strands: i32, lengths: i32
     }
 }
 impl Stage {
-    pub fn load(g: &Context) -> Self {
+    pub fn load(g: &Context, ford: &Ford) -> Self {
         unsafe {
             let mut data = &include_bytes!("../../build/ford.bin")[..];
-            let motion: Vec<_> = (0..HEROES + crate::camera::BEASTS.len())
-                .map(|_| crate::motion::Motion::read(&mut data))
-                .collect();
-            let anchors = (0..HEROES)
-                .map(|_| {
-                    std::array::from_fn(|_| {
-                        let bone = word(&mut data) as usize;
-                        let at = std::array::from_fn(|_| f32::from_bits(word(&mut data) as u32));
-                        (bone, Vec3::from_array(at))
-                    })
-                })
-                .collect();
-            let mut lamp = Vec3::ZERO;
+            let mut balls = vec![];
             let mut maps = vec![];
             let mut draws = vec![];
             while !data.is_empty() {
@@ -188,12 +142,12 @@ impl Stage {
                     _ => 56,
                 };
                 let count = word(&mut data);
-                let scenery = (6..FIBRES)
-                    .contains(&material)
-                    .then(|| bounds(&data[..(vertices * stride) as usize], stride as usize));
-                if material == 5 {
-                    lamp = glowing_middle(&data[..(vertices * stride) as usize], stride as usize);
-                }
+                let scenery = (6..FIBRES).contains(&material).then(|| {
+                    balls.push(std::array::from_fn(|_| {
+                        f32::from_bits(word(&mut data) as u32)
+                    }));
+                    balls.len() - 1
+                });
                 if (FIBRES..JUNGLE).contains(&material) {
                     draws.push(hair(g, &mut data, material, vertices, count));
                     continue;
@@ -254,87 +208,25 @@ impl Stage {
             // Group the river kit by material. Keep the original order
             // among the blended strands after all opaque surfaces.
             draws.sort_by_key(|draw| draw.material.min(FIBRES));
-            let poses = motion.iter().map(|m| m.sample(0.)).collect();
+            ford.scenery(&balls);
             Self {
-                jungle: None,
-                maps,
+                beast: None,
+                poses: vec![[0.; POSE]; HEROES + BEASTS],
                 draws,
-                motion,
-                poses,
-                lamp,
-                anchors,
+                maps,
+                parts: balls.len(),
             }
         }
     }
-    /// Everything cast at `t` seconds into the loop, as `eye` sees it.
-    pub fn spells(
-        &self,
-        spells: &mut Spells,
-        t: f32,
-        eye: Vec3,
-        focus: Option<usize>,
-    ) -> [Light; HEROES] {
-        if self.jungle.is_some() {
-            spells.corners.clear();
-            return [(Vec3::ZERO, Vec3::ZERO); HEROES];
+    /// Which parts of the scenery a view has in it.
+    pub fn seen(&self, ford: &Ford, view: &Lens) -> Vec<u8> {
+        ford.seen(view, self.parts)
+    }
+    /// Everyone on the bridge moves to where they are in the last frame.
+    pub fn pose(&mut self, ford: &Ford) {
+        for id in self.beast.map_or(0..HEROES, |i| HEROES + i..HEROES + i + 1) {
+            ford.pose(id, &mut self.poses[id]);
         }
-        let places = std::array::from_fn::<_, HEROES, _>(|id| {
-            move |t: f32| {
-                self.anchors[id]
-                    .map(|(bone, at)| self.motion[id].bone(t, bone).transform_point3(at))
-            }
-        });
-        let caster = |id: usize| Caster {
-            id,
-            ground: crate::camera::middle(id) - Vec3::Y * 1.105,
-            anchors: &places[id],
-        };
-        if let Some(id) = focus {
-            // Keep the opposite champion's projectiles out of a close study.
-            let mut lights = [(Vec3::ZERO, Vec3::ZERO); HEROES];
-            lights[id] = spells.cast(&[caster(id)], t, eye)[0];
-            lights
-        } else {
-            spells.cast(&std::array::from_fn(caster), t, eye)
-        }
-    }
-    /// Where a champion's face is now.
-    pub fn face(&self, id: usize) -> Vec3 {
-        /// The same table as in lit.frag, moved forward to the bridge of the nose.
-        const AT: [[f32; 3]; HEROES] = [
-            [0.10, 1.765, 0.],
-            [0.10, 1.760, 0.],
-            [0.17, 1.800, 0.],
-            [0.10, 1.795, 0.],
-            [0.10, 1.765, 0.],
-            [0.10, 1.782, 0.],
-        ];
-        self.carried(id, HEAD, Vec3::from(AT[id]))
-    }
-    /// Where a bone has taken a place of the first pose.
-    fn carried(&self, id: usize, bone: usize, at: Vec3) -> Vec3 {
-        Mat4::from_cols_slice(&self.poses[id][bone * 16..][..16]).transform_point3(at)
-    }
-    pub fn crown(&self, id: usize) -> Vec3 {
-        self.carried(id, HEAD, Vec3::new(0., 1.8, 0.))
-    }
-    /// The middle of Gu Moran's lantern.
-    pub fn lamp(&self) -> Vec3 {
-        const LANTERN: usize = 53;
-        if self.jungle.is_some() {
-            return Vec3::splat(-100.);
-        }
-        self.carried(5, LANTERN, self.lamp)
-    }
-    pub fn beast_face(&self, id: usize) -> Vec3 {
-        let (bone, x, y) = [
-            (4, 0.98, 0.82),
-            (4, 0.11, 1.76),
-            (4, 0.15, 1.85),
-            (4, 0.14, 1.81),
-            (26, 19.26, 0.19),
-        ][id];
-        self.carried(HEROES + id, bone, Vec3::new(x, y, 0.))
     }
     pub fn render(&self, g: &Context, p: Program, pass: Pass) {
         unsafe {
@@ -344,44 +236,28 @@ impl Stage {
             let mut previous = None;
             for d in &self.draws {
                 let beast = (d.material >= JUNGLE).then(|| (d.material - JUNGLE) as usize);
-                if beast.is_some() && beast != self.jungle
-                    || self.jungle.is_some() && d.hero().is_some()
+                if beast.is_some() && beast != self.beast
+                    || self.beast.is_some() && d.hero().is_some()
                 {
                     continue;
                 }
                 if match pass {
                     Pass::Static => d.scenery.is_none(),
-                    Pass::Reflection(vp) => d
-                        .scenery
-                        .is_none_or(|(at, r)| !crate::camera::in_view(vp, at, r)),
+                    Pass::Reflection(seen) => d.scenery.is_none_or(|i| seen[i] == 0),
                     Pass::Moving(id) => {
-                        if self.jungle.is_some() {
+                        if self.beast.is_some() {
                             beast.is_none() || id != 0
                         } else {
                             d.material != id as i32
                         }
                     }
-                    Pass::Lit(vp) => {
+                    Pass::Lit(shot, seen) => {
                         d.strands > 0
-                            || d.scenery
-                                .is_some_and(|(at, r)| !crate::camera::in_view(vp, at, r))
-                            || d.hero().is_some_and(|id| {
-                                !crate::camera::in_view(
-                                    vp,
-                                    crate::camera::middle(id),
-                                    crate::camera::BODY_RADIUS[id],
-                                )
-                            })
+                            || d.scenery.is_some_and(|i| seen[i] == 0)
+                            || d.hero().is_some_and(|id| shot.bodies >> id & 1 == 0)
                     }
-                    Pass::Hair(_, vp) => {
-                        d.strands == 0
-                            || d.hero().is_some_and(|id| {
-                                !crate::camera::in_view(
-                                    vp,
-                                    self.crown(id),
-                                    crate::camera::HAIR_RADIUS[id],
-                                )
-                            })
+                    Pass::Hair(shot) => {
+                        d.strands == 0 || d.hero().is_some_and(|id| shot.hairs >> id & 1 == 0)
                     }
                 } {
                     continue;
@@ -406,22 +282,20 @@ impl Stage {
                     g.depth_mask(false);
                 }
                 g.bind_vertex_array(Some(d.vao));
-                if let (Pass::Hair(eye, _), Some(id)) = (&pass, d.hero()) {
-                    let distance = eye.distance(self.crown(id));
-                    let share = crate::hair::share(distance);
-                    let segments = crate::hair::segments(distance, d.lengths);
+                if let (Pass::Hair(shot), Some(id)) = (&pass, d.hero()) {
+                    let bends = if d.lengths > 1 { shot.long } else { shot.short }[id] as i32;
                     g.uniform_1_f32(
                         g.get_uniform_location(p, "segmentStep").as_ref(),
-                        1. / segments as f32,
+                        1. / bends as f32,
                     );
-                    g.uniform_1_f32(thick.as_ref(), share.powf(-0.6));
+                    g.uniform_1_f32(thick.as_ref(), shot.thick[id]);
                     // Whole hairs only.
-                    let n = ((d.strands / d.lengths) as f32 * share) as i32 * d.lengths;
-                    g.draw_arrays_instanced(TRIANGLE_STRIP, 0, 2 * (segments + 1), n);
+                    let n = ((d.strands / d.lengths) as f32 * shot.share[id]) as i32 * d.lengths;
+                    g.draw_arrays_instanced(TRIANGLE_STRIP, 0, 2 * (bends + 1), n);
                 } else {
                     // As in the game, the backs of a champion's surfaces are left out: what is hidden was cut away, so that
                     // some cloth has only its outside left.
-                    let worn = matches!(pass, Pass::Lit(_)) && d.scenery.is_none();
+                    let worn = matches!(pass, Pass::Lit(..)) && d.scenery.is_none();
                     if worn {
                         g.enable(CULL_FACE);
                     }
@@ -466,13 +340,8 @@ impl Air {
         }
         unsafe {
             g.bind_buffer(ARRAY_BUFFER, Some(self.buffer));
-            // WebAssembly is little endian. The f32 slice has no padding and the upload
-            // copies it before the next frame can reuse the allocation.
-            let bytes = std::slice::from_raw_parts(
-                corners.as_ptr().cast::<u8>(),
-                std::mem::size_of_val(corners),
-            );
-            g.buffer_data_u8_slice(ARRAY_BUFFER, bytes, STREAM_DRAW);
+            // The upload copies it before the next frame can reuse the allocation.
+            g.buffer_data_u8_slice(ARRAY_BUFFER, bytemuck::cast_slice(corners), STREAM_DRAW);
             g.bind_vertex_array(Some(self.vao));
             g.enable(BLEND);
             g.blend_func(ONE, ONE_MINUS_SRC_ALPHA);
@@ -527,13 +396,9 @@ pub fn program(g: &Context, v: &str, f: &str) -> Program {
         p
     }
 }
-pub fn matrix(g: &Context, p: Program, key: &str, m: Mat4) {
+pub fn matrix(g: &Context, p: Program, key: &str, m: &Lens) {
     unsafe {
-        g.uniform_matrix_4_f32_slice(
-            g.get_uniform_location(p, key).as_ref(),
-            false,
-            &m.to_cols_array(),
-        );
+        g.uniform_matrix_4_f32_slice(g.get_uniform_location(p, key).as_ref(), false, m);
     }
 }
 pub enum Surface {

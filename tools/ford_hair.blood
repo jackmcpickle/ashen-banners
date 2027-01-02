@@ -121,6 +121,25 @@ priv fn buried(head: tools.sculpt.Bust, id: u64, p: scene.V3) -> bool {
     head.mould.at(local_head(id, p)) < -0.002
 }
 
+/// Adds records of `size` bytes in an order that makes the first few of them an even sample of all. The browser draws
+/// fewer hairs with distance, and takes them from the front.
+fn scattered(mut out: Vec<u8>, data: Vec<u8>, size: u64) {
+    let n = data.len() / size
+    // The golden section of the count, moved up until it shares no factor with it.
+    let step = std.num.max((n.to_f64() * 0.618).to_u64(), 1)
+    while n > 1 && common(step, n) != 1 { step += 1 }
+    for i in 0..n {
+        let from = i * step % n * size
+        for k in 0..size { out.push(data[from + k]) }
+    }
+}
+
+/// The greatest number that divides both.
+priv fn common(a: u64, b: u64) -> u64 { loop (x: u64 = a, y: u64 = b) {
+    if y == 0 { break x }
+    continue(y, x % y)
+} }
+
 priv fn fibres(mut out: Vec<u8>, l: scene.Level, id: u64, locks: [tools.sculpt.Tress], head: tools.sculpt.Bust) {
     let rng = sim.Rng.new(91377 + id)
     let falls = falls(id)
@@ -168,7 +187,7 @@ priv fn fibres(mut out: Vec<u8>, l: scene.Level, id: u64, locks: [tools.sculpt.T
         }
     }
     for x in [10 + id.to_u32(), count, 1] { out.push_u32_le(x) }
-    for b in data { out.push(b) }
+    scattered(mut out, data, 64)
 }
 
 /// What each joint pulls, in parts of 255 that add up to just that. Anything less would draw a hair toward the middle
@@ -252,7 +271,7 @@ priv fn long_hairs(mut out: Vec<u8>, id: u64, locks: [tools.sculpt.Tress], head:
         }
     }
     for x in [10 + id.to_u32(), count, LENGTHS.to_u32()] { out.push_u32_le(x) }
-    for b in data { out.push(b) }
+    scattered(mut out, data, 64 * LENGTHS)
 }
 
 /// Which way the hair of the solid undercoat runs at each of its places, for the shine across it.

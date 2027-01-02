@@ -1,0 +1,142 @@
+/// The loops that tools/ford.blood solved: where every joint of a champion or a creature is, 60 times a second.
+namespace web
+
+/// Joints that every figure has, used or not.
+pub const BONES: u64 = 60
+
+/// A rotation, as a quaternion of length 1.
+@derive(Copy)
+pub struct Turn { x: f32, y: f32, z: f32, w: f32 }
+
+/// A bow limb stretches its string and an arrow off the string has no size, so a joint carries scale.
+@derive(Copy)
+pub struct Joint { turn: Turn, at: scene.V3, scale: scene.V3 }
+
+pub struct Motion { joints: Vec<Joint>, frames: u64, dt: f32 }
+
+/// 0 up to `a`, 1 from `b`, and a soft slope between.
+pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = sim.clampf((x - a) / (b - a), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// `v` made one metre long, or `other` if it has no length.
+pub fn unit(v: scene.V3, other: scene.V3) -> scene.V3 {
+    let n = v.length()
+    if n > 0.000000000001 { v.mul(1.0 / n) } else { other }
+}
+
+priv fn least(v: scene.V3) -> f32 { sim.fmin(v.x, sim.fmin(v.y, v.z)) }
+
+priv fn Turn.long(q: Turn, k: f32) -> Turn { Turn { x: q.x * k, y: q.y * k, z: q.z * k, w: q.w * k } }
+priv fn Turn.add(a: Turn, b: Turn) -> Turn { Turn { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z, w: a.w + b.w } }
+priv fn Turn.dot(a: Turn, b: Turn) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w }
+
+/// From three axes at right angles, each one metre long. Divides by whichever part is largest.
+priv fn Turn.of(x: scene.V3, y: scene.V3, z: scene.V3) -> Turn {
+    let q = if z.z <= 0.0 {
+        if y.y <= x.x {
+            let n = 1.0 - z.z - y.y + x.x
+            Turn { x: n, y: x.y + y.x, z: x.z + z.x, w: y.z - z.y }.long(0.5 / std.f32.sqrt(n))
+        } else {
+            let n = 1.0 - z.z + y.y - x.x
+            Turn { x: x.y + y.x, y: n, z: y.z + z.y, w: z.x - x.z }.long(0.5 / std.f32.sqrt(n))
+        }
+    } else {
+        if y.y + x.x <= 0.0 {
+            let n = 1.0 + z.z - y.y - x.x
+            Turn { x: x.z + z.x, y: y.z + z.y, z: n, w: x.y - y.x }.long(0.5 / std.f32.sqrt(n))
+        } else {
+            let n = 1.0 + z.z + y.y + x.x
+            Turn { x: y.z - z.y, y: z.x - x.z, z: x.y - y.x, w: n }.long(0.5 / std.f32.sqrt(n))
+        }
+    }
+    q.long(1.0 / std.f32.sqrt(q.dot(q)))
+}
+
+/// Part of the way from `a` to `b` at an even speed, the short way round.
+priv fn Turn.toward(a: Turn, b: Turn, t: f32) -> Turn {
+    let near = a.dot(b)
+    let end = if near < 0.0 { b.long(-1.0) } else { b }
+    let cos = sim.fabs(near)
+    if cos > 0.9999 {
+        let q = a.long(1.0 - t).add(end.long(t))
+        return q.long(1.0 / std.f32.sqrt(q.dot(q)))
+    }
+    let angle = std.f32.acos(cos)
+    a.long(std.f32.sin(angle * (1.0 - t))).add(end.long(std.f32.sin(angle * t))).long(1.0 / std.f32.sin(angle))
+}
+
+priv fn Joint.toward(a: Joint, b: Joint, t: f32) -> Joint {
+    Joint { turn: a.turn.toward(b.turn, t), at: a.at.mix(b.at, t), scale: a.scale.mix(b.scale, t) }
+}
+
+/// The joint as a transform from the first pose to the world.
+pub fn Joint.mat(j: Joint) -> scene.Mat {
+    let (q, s) = (j.turn, j.scale)
+    let (x2, y2, z2) = (q.x + q.x, q.y + q.y, q.z + q.z)
+    scene.Mat {
+        x: scene.v3(1.0 - q.y * y2 - q.z * z2, q.x * y2 + q.w * z2, q.x * z2 - q.w * y2).mul(s.x)
+        y: scene.v3(q.x * y2 - q.w * z2, 1.0 - q.x * x2 - q.z * z2, q.y * z2 + q.w * x2).mul(s.y)
+        z: scene.v3(q.x * z2 + q.w * y2, q.y * z2 - q.w * x2, 1.0 - q.x * x2 - q.y * y2).mul(s.z)
+        t: j.at
+    }
+}
+
+pub fn Joint.of(m: scene.Mat) -> Joint {
+    let scale = scene.v3(m.x.length(), m.y.length(), m.z.length())
+    // What is hidden has no size, and then no direction either.
+    let turn = if least(scale) > 0.0001 {
+        Turn.of(m.x.mul(1.0 / scale.x), m.y.mul(1.0 / scale.y), m.z.mul(1.0 / scale.z))
+    } else {
+        Turn { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+    }
+    Joint { turn, at: m.t, scale }
+}
+
+priv fn real(b: [u8], mut at: u64) -> f32 {
+    at += 4
+    std.f32.from_bits(std.bytes.load_u32_le(b, at - 4))
+}
+priv fn place(b: [u8], mut at: u64) -> scene.V3 {
+    let x = real(b, mut at)
+    let y = real(b, mut at)
+    let z = real(b, mut at)
+    scene.v3(x, y, z)
+}
+
+/// Reads one figure's loop and leaves `at` behind it: how many frames, how long each lasts, then for each frame the
+/// three axes and the place of every joint.
+pub fn Motion.read(b: [u8], mut at: u64) -> Motion {
+    let frames = std.bytes.load_u32_le(b, at).to_u64()
+    at += 4
+    let dt = real(b, mut at)
+    let joints = Vec.with_capacity<Joint>(frames * BONES)
+    for _ in 0..frames * BONES {
+        let x = place(b, mut at)
+        let y = place(b, mut at)
+        let z = place(b, mut at)
+        let t = place(b, mut at)
+        joints.push(Joint.of(scene.Mat { x, y, z, t }))
+    }
+    Motion { joints: move joints, frames, dt }
+}
+
+pub fn Motion.duration(m: Motion) -> f32 { m.frames.to_f32() * m.dt }
+
+/// Where a joint is at a second of the loop. After the last frame comes the first.
+pub fn Motion.joint(m: Motion, seconds: f32, bone: u64) -> Joint {
+    let phase = seconds / m.dt
+    let i = phase.to_u64() % m.frames
+    let a = m.joints[i * BONES + bone]
+    let b = m.joints[(i + 1) % m.frames * BONES + bone]
+    // Nothing slides between shown and hidden. It changes on the frame.
+    if least(a.scale) < 0.0001 || least(b.scale) < 0.0001 { a } else { a.toward(b, std.f32.fract(phase)) }
+}
+
+/// The same for a creature, which settles back into its first pose before the loop repeats.
+pub fn Motion.settled(m: Motion, seconds: f32, bone: u64) -> Joint {
+    let t = smooth(m.duration() - 0.65, m.duration() - m.dt, seconds)
+    let j = m.joint(seconds, bone)
+    if t == 0.0 { j } else { j.toward(m.joints[bone], t) }
+}

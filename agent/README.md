@@ -158,8 +158,9 @@ A program that ends in the middle of a match in the window leaves its seat to a 
 ```text
 match SEED CHAMPION SEAT...
 TICK SEAT ANSWER
+TICK SEAT refused LINE
 end TICK WINNER DIGEST
 ```
 
-`replay` gives the same answers at the same ticks, and fails if the match doesn't end the same way. It needs the version of
+`replay` gives the same answers at the same ticks, refused ones too, and fails if the match doesn't end the same way. It needs the version of
 the game that made the record.

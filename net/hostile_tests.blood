@@ -1,0 +1,50 @@
+/// Bytes from people who mean no good, or from a line that mangles them.
+namespace net
+
+/// A controller with anything on it that one can have.
+priv fn any_pad(mut r: sim.Rng) -> sim.Pad {
+    let on = r.next()
+    sim.Pad {
+        yaw: r.span(-100.0, 100.0), ahead: (r.next() % 3).to_f32() - 1.0, right: (r.next() % 3).to_f32() - 1.0
+        guard: on & 1 != 0, light: on & 2 != 0, heavy: on & 4 != 0, dash: on & 8 != 0, use_item: on & 16 != 0, call: on & 32 != 0, buyback: on & 64 != 0
+        skill: (r.next() % (sim.SKILLS + 1)).to_u8(), buy: (r.next() % (sim.ITEMS + 1)).to_u8(), sell: (r.next() % (sim.SLOTS + 1)).to_u8()
+        learn: (r.next() % (sim.learn_branch(sim.BRANCHES - 1).to_u64() + 1)).to_u8(), portal: (r.next() % (sim.PORTAL_HOME.to_u64() + 1)).to_u8()
+    }
+}
+
+test "every key and number of a controller arrives" (seed: u64) {
+    let r = sim.Rng.new(seed)
+    for _ in 0..200 {
+        let (p, at) = (any_pad(mut r), (r.next() >> 32).to_u32())
+        let got = read_said(pack_said(Said { seat: 3, at, pad: p }))?
+        let g = got.pad
+        assert got.seat == 3 && got.at == at && g.yaw == p.yaw && g.ahead == p.ahead && g.right == p.right
+        assert g.guard == p.guard && g.light == p.light && g.heavy == p.heavy && g.dash == p.dash
+        assert g.use_item == p.use_item && g.call == p.call && g.buyback == p.buyback
+        assert g.skill == p.skill && g.buy == p.buy && g.sell == p.sell && g.learn == p.learn && g.portal == p.portal
+    }
+}
+
+test "a match goes on whatever bytes come, and only its steps change it" (seed: u64) {
+    let r = sim.Rng.new(seed)
+    let m = Match.new(deal([.Person, .Program, .Bot, .Person, .Program, .Bot]))
+    let (taken, refused): (u64, u64) = (0, 0)
+    for _ in 0..300 {
+        for _ in 0..4 {
+            let b = pack_said(Said { seat: (r.next() % 6).to_u8(), at: (m.w.tick + r.next() % 12).to_u32(), pad: any_pad(mut r) })
+            // Some come through whole, and others with bytes changed, missing or added.
+            if r.next() % 2 == 0 { for _ in 0..1 + r.next() % 3 { b[r.next() % b.len()] = (r.next() >> 56).to_u8() } }
+            if r.next() % 8 == 0 { b.truncate(r.next() % b.len()) }
+            if r.next() % 8 == 0 { b.push((r.next() >> 56).to_u8()) }
+            let before = m.w.digest()
+            if m.take((r.next() >> 56).to_u8(), b) { taken += 1 } else { refused += 1 }
+            assert m.w.digest() == before
+        }
+        m.step()
+    }
+    assert taken > 0 && refused > 0 && m.w.tick == 300
+    for h in m.w.heroes {
+        let u = m.w.units[h.unit.ix.to_u64()]
+        assert std.f32.is_finite(u.pos.x + u.pos.y + u.facing + u.hp + h.gold)
+    }
+}

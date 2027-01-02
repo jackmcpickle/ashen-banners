@@ -89,16 +89,11 @@ priv fn agent.Score.name_id(s: agent.Score) -> u64 {
 
 /// Plays until the match hangs up.
 fn play_along() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let text = std.bytes.Bytes.new()
+    let lines = Lines.new()
     // Empty until it has been greeted.
     let hall: Vec<Player> = []
-    let start: u64 = 0
-    while std.sys.Stdio.read_in(mut text)? > 0 {
-        let begin: u64 = 0
-        for k in start..text.len() {
-            if text.view_of()[k] != 10 { continue }
-            let line = std.text.from_utf8_slice(text.view_of()[begin..k]) ?? ""
-            begin = k + 1
+    while std.sys.Stdio.read_in(mut lines.text)? > 0 {
+        while lines.next() is .Some(line) {
             if hall.len() > 0 {
                 let said: Option<str> = try {
                     let s = std.json.decode<agent.Sight>(line)?
@@ -118,9 +113,5 @@ fn play_along() needs { std.sys.Stdio } fails { std.sys.IoError } {
                 }
             }
         }
-        let rest = text.view_of()[begin..text.len()].to_vec()
-        text.clear()
-        text.push_bytes(rest)
-        start = text.len()
     }
 }

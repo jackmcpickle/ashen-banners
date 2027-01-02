@@ -1,0 +1,20 @@
+namespace tools.ford
+
+test "scattering keeps every hair and makes the front an even sample" {
+    for n in [1u64, 2, 60, 997, 4096] {
+        let data: Vec<u8> = []
+        for i in 0..n { data.push_u32_le(i.to_u32()) }
+        let out: Vec<u8> = []
+        scattered(mut out, data, 4)
+        assert out.len() == data.len()
+        let seen = Vec.filled<bool>(n, false)
+        let early: u64 = 0
+        for i in 0..n {
+            let hair = std.bytes.load_u32_le(out, i * 4).to_u64()
+            assert !seen[hair]
+            seen[hair] = true
+            if i < n / 10 && hair < n / 2 { early += 1 }
+        }
+        if n > 900 { assert sim.fabs(early.to_f32() / (n / 10).to_f32() - 0.5) < 0.06 }
+    }
+}

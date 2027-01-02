@@ -131,6 +131,25 @@ fn Duel.step(mut d: Duel) {
     d.w.step()
 }
 
+/// What came of a line from a program.
+struct Heard {
+    /// Its place in the record, with the end of the line.
+    entry: str
+    /// What to say to whom.
+    news: Vec<(u64, str)> = []
+    /// Why it was refused.
+    refused: Option<str> = .None
+}
+
+/// Takes a line from the program in chair `n`. A refused one is recorded too, as it has answered a sight all the same.
+fn Duel.hear(mut d: Duel, n: u64, line: str) -> Heard {
+    let at = "${d.w.tick} ${d.chairs[n].seat}"
+    try {
+        let news = agent.hear(mut d.chairs, n, line, mut d.w)?
+        Heard { entry: "$at $line\n", news: move news }
+    } catch { agent.Unclear { why } => Heard { entry: "$at refused $line\n", refused: .Some(why) } }
+}
+
 /// The last line of a record.
 fn Duel.ending(d: Duel) -> str { "end ${d.w.tick} ${match d.w.winner { .Some(t) => agent.side_name(t), .None => "nobody" }} ${d.w.digest()}" }
 
@@ -184,11 +203,10 @@ fn duel(s: Setup) -> u8 needs { std.sys.Stdio, std.sys.Threads, std.sys.Process,
                 }
                 match word {
                     .Line(line) => {
-                        let said: Option<str> = try {
-                            for (to, news) in agent.hear(mut d.chairs, n, line, mut d.w)? { crew.tell(to, news.clone()) }
-                            .None
-                        } catch { agent.Unclear { why } => .Some(why) }
-                        if said is .Some(why) { std.sys.Stdio.eprintln("seat $seat at tick ${d.w.tick}: $why") } else { std.sys.Stdio.write_out("${d.w.tick} $seat $line\n")? }
+                        let heard = d.hear(n, line)
+                        for (to, news) in heard.news { crew.tell(to, news.clone()) }
+                        if heard.refused is .Some(why) { std.sys.Stdio.eprintln("seat $seat at tick ${d.w.tick}: $why") }
+                        std.sys.Stdio.write_out(heard.entry)?
                     }
                     .Quiet => {
                         if s.live { break }
@@ -246,11 +264,8 @@ fn replay(record: str) -> Result<str, str> {
             let said = lines[k][words[0].len() + words[1].len() + 2..lines[k].len()].clone()
             for n in 0..d.chairs.len() {
                 if d.chairs[n].seat != seat { continue }
-                let bad: Option<str> = try {
-                    let _ = agent.hear(mut d.chairs, n, said, mut d.w)?
-                    .None
-                } catch { agent.Unclear { why } => .Some(why) }
-                if bad is .Some(why) { return .Err("line ${k + 1}: $why") }
+                let heard = d.hear(n, if said.starts_with("refused ") { said[8..said.len()] } else { said })
+                if heard.entry != "${lines[k]}\n" { return .Err("line ${k + 1}: ${heard.refused ?? "it was refused, and now it isn't"}") }
             }
             k += 1
         }
