@@ -92,7 +92,7 @@ test "a dozen large gains at one spot stay clear of the news, the skills and eac
     for _ in 0..5u64 { s.notes.push(Note { text: "A tower has fallen", col: GOLD, t: 1.0 }) }
     for size in SIZES {
         let (sw, sh) = (size[0], size[1])
-        let k = scale(sw, sh)
+        let k = screen_scale(sw, sh)
         let laid = s.lay_gains(sw, sh, k)
         assert laid.len() > 1
         let (gold, xp): (f32, f32) = (0.0, 0.0)

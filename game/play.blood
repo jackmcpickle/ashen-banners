@@ -163,11 +163,30 @@ fn Game.raise(mut g: Game) needs { Host } {
     g.screen = .Play
     g.director.begin()
     g.director.ui(sound.UI_OK)
-    g.take_pointer()
+    g.point()
 }
 
-/// Whoever plays looks round with the pointer. Whoever looks on keeps it, and a browser wouldn't give it unasked.
-priv fn Game.take_pointer(g: Game) needs { Host } { Host.grab(if g.watching() { 0 } else { 1 }) }
+/// Whether the game holds the pointer, to look round with. Whoever looks on keeps theirs, and a browser wouldn't give it
+/// unasked. So does whoever has something to click.
+priv fn holds_pointer(screen: Screen, shopping: bool, watching: bool) -> bool { screen is .Play && !shopping && !watching }
+
+/// Takes the pointer or gives it back, as the screen now wants it.
+priv fn Game.point(g: Game) needs { Host } { Host.grab(if holds_pointer(g.screen, g.shop.open, g.watching()) { 1 } else { 0 }) }
+
+/// Goes to another screen of a match, with all that this brings: the pointer, the sound, the diary and what was open.
+priv fn Game.go(mut g: Game, to: Screen) needs { Host, std.sys.Fs } {
+    let alone = !g.online.playing()
+    if to is .Talents {
+        g.shop.open = false
+        g.asking = false
+        g.talents = scene.TalentView {}
+    }
+    if to is .Pause && alone { g.diary.save() }
+    // The others in a match go on, and can be heard.
+    if to is .Talents | .Pause { g.director.pause(alone) } else { if g.screen is .Talents | .Pause { g.director.pause(false) } }
+    g.screen = to
+    g.point()
+}
 
 /// Gives a seat to a program, and greets it.
 priv fn Game.sit(mut g: Game, seat: u64) {
@@ -228,7 +247,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
     let dt = sim.fmin(input.dt.to_f32(), 0.1)
     let sw = sim.fmax(input.width, 320.0)
     let sh = sim.fmax(input.height, 200.0)
-    let k = sim.fmin(sh / 720.0, sw / 1180.0)
+    let k = scene.screen_scale(sw, sh)
     g.stage.time += dt
     g.stage.frame.clear()
     let alpha: f32 = 1.0
@@ -241,7 +260,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
     if g.screen is .Play | .Talents | .Pause | .End && g.chairs.is_empty() && g.online.room.len() == 0 && g.online.ended() {
         g.screen = .Online
         g.director.leave()
-        Host.grab(0)
+        g.point()
     }
     if g.screen is .Talents | .Pause && g.online.playing() { g.play_on(sim.Pad { yaw: g.yaw }, dt) }
     match g.screen {
@@ -304,7 +323,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             if !watching && g.screen is .Play && (input.hit(KEY_B) || (g.shop.open && (input.hit(KEY_ESC) || g.w.winner is .Some(_)))) {
                 g.shop.open = !g.shop.open && g.w.winner is .None
                 g.director.ui(sound.UI_MOVE)
-                Host.grab(if g.shop.open { 0 } else { 1 })
+                g.point()
                 // The key that closed the shop has done its work.
                 input.pressed &= ~KEY_ESC
             } else if g.shop.open {
@@ -348,30 +367,17 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             g.stage.world(g.w, g.seat, alpha)
             g.stage.labels(g.w, g.seat, alpha, sw, sh, k)
             if g.screen is .Play {
-                scene.draw_hud(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k)
-                scene.draw_minimap(mut g.stage.frame, g.w, g.seat, sw, sh, k, g.yaw, g.stage.veil)
-                scene.draw_notes(mut g.stage.frame, g.stage.fonts, g.stage.notes, sw, k)
-                if g.asking { scene.draw_gates(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k) }
-                if g.shop.open { scene.draw_shop(mut g.stage.frame, g.stage.fonts, g.w, g.seat, g.shop, sw, sh, k) }
-                if input.down & KEY_TAB != 0 { scene.draw_board(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k) }
+                let panels = scene.Panels { gates: g.asking, board: input.down & KEY_TAB != 0, shop: if g.shop.open { .Some(g.shop) } else { .None } }
+                g.stage.draw_panels(g.w, g.seat, g.yaw, panels, sw, sh, k)
                 if !watching && input.hit(KEY_N) && g.w.winner is .None {
-                    g.screen = .Talents
-                    g.shop.open = false
-                    g.asking = false
-                    g.talents = scene.TalentView {}
-                    g.director.pause(!g.online.playing())
-                    Host.grab(0)
+                    g.go(.Talents)
                 } else if input.hit(KEY_ESC) {
-                    g.screen = .Pause
-                    if !g.online.playing() { g.diary.save() }
-                    g.director.pause(!g.online.playing())
-                    Host.grab(0)
+                    g.go(.Pause)
                 }
                 if g.w.winner is .Some(_) {
                     g.end_t += dt
                     if g.end_t > 3.0 {
-                        g.screen = .End
-                        Host.grab(0)
+                        g.go(.End)
                     }
                 }
             } else {
@@ -395,9 +401,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             g.stage.world(g.w, g.seat, 1.0)
             scene.draw_talents(mut g.stage.frame, g.stage.fonts, g.w, g.seat, g.talents, sw, sh, k)
             if input.hit(KEY_ESC | KEY_N) {
-                g.screen = .Play
-                g.director.pause(false)
-                Host.grab(1)
+                g.go(.Play)
             }
         }
         .Pause => {
@@ -415,9 +419,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                 g.director.ui(sound.UI_MOVE)
             }
             if input.hit(KEY_ESC) || spot is .Return {
-                g.screen = .Play
-                g.director.pause(false)
-                g.take_pointer()
+                g.go(.Play)
             }
             if input.hit(KEY_BACK) || spot is .Leave {
                 if !g.online.playing() { g.diary.save() }

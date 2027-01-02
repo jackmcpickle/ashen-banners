@@ -4,8 +4,6 @@ namespace scene
 
 const SIZES: [[f32; 2]; 7] = [[1280.0, 720.0], [1920.0, 1080.0], [1440.0, 900.0], [1024.0, 768.0], [2560.0, 1080.0], [640.0, 400.0], [800.0, 1200.0]]
 
-priv fn scale(sw: f32, sh: f32) -> f32 { sim.fmin(sh / 720.0, sw / 1180.0) }
-
 priv fn inside(a: Rect, b: Rect) -> bool { a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w + 0.01 && a.y + a.h <= b.y + b.h + 0.01 }
 priv fn apart(a: Rect, b: Rect) -> bool { a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y }
 
@@ -25,7 +23,7 @@ priv fn press(mut s: Shop, i: ShopInput, w: sim.World) -> sim.Orders { s.steer(i
 
 test "the shop fits the screen at every size, and nothing in it overlaps" {
     for size in SIZES {
-        let k = scale(size[0], size[1])
+        let k = screen_scale(size[0], size[1])
         let p = shop_frame(size[0], size[1], k)
         assert inside(p, Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] })
         // Clear of the score above and the map below.
@@ -47,7 +45,7 @@ test "everything the shop draws stays on its panel, whatever is chosen" {
     // Real letters are about this wide for their height.
     for g in mut f.glyphs { g = Glyph { w: 6.0, h: 14.0, adv: 7.6 } }
     for size in SIZES {
-        let k = scale(size[0], size[1])
+        let k = screen_scale(size[0], size[1])
         let p = shop_frame(size[0], size[1], k)
         for at in 0..SPOTS {
             let fr = Frame.new()
@@ -156,7 +154,7 @@ test "choosing something carried shows what to add, and a click on a recipe lead
 
 test "recipe rows stay on the panel, clear of the button and the goods" {
     for size in SIZES {
-        let k = scale(size[0], size[1])
+        let k = screen_scale(size[0], size[1])
         for id in 0..sim.ITEMS {
             let of = makes(id).len()
             for n in 0..of {

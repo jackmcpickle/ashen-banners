@@ -443,3 +443,20 @@ pub fn draw_end(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
     fr.text_mid(f, BODY, "The Last Bell of the ${team_name(t.foe())} broke at ${clock(w.time)}.   Return to choose again", sw * 0.5, sh - 40.0 * k, 21.0 * k, paint(BONE, 1.0))
 }
 
+
+/// How much larger than on a screen of 1180 by 720 points everything on it is drawn. All of it fits at any size.
+pub fn screen_scale(sw: f32, sh: f32) -> f32 { sim.fmin(sh / 720.0, sw / 1180.0) }
+
+/// What is open over a match, besides what always shows.
+@derive(Copy)
+pub struct Panels { gates: bool = false, board: bool = false, shop: Option<Shop> = .None }
+
+/// Draws all that lies over a match while it's played.
+pub fn Stage.draw_panels(mut s: Stage, w: sim.World, seat: u64, yaw: f32, p: Panels, sw: f32, sh: f32, k: f32) {
+    draw_hud(mut s.frame, s.fonts, w, seat, sw, sh, k)
+    draw_minimap(mut s.frame, w, seat, sw, sh, k, yaw, s.veil)
+    draw_notes(mut s.frame, s.fonts, s.notes, sw, k)
+    if p.gates { draw_gates(mut s.frame, s.fonts, w, seat, sw, sh, k) }
+    if p.shop is .Some(shop) { draw_shop(mut s.frame, s.fonts, w, seat, shop, sw, sh, k) }
+    if p.board { draw_board(mut s.frame, s.fonts, w, seat, sw, sh, k) }
+}

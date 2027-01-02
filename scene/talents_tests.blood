@@ -12,7 +12,7 @@ test "the talent screen stays on its panel at every size, and no line runs into 
         h.talents = [5, 2, 0]
     }
     for size in SIZES {
-        let k = scale(size[0], size[1])
+        let k = screen_scale(size[0], size[1])
         let p = talent_frame(size[0], size[1], k)
         assert inside(p, Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] })
         for a in 0..sim.TALENTS {

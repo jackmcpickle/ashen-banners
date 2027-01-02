@@ -344,12 +344,8 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
             }
             if what == "talents" { scene.draw_talents(mut stage.frame, stage.fonts, w, seat, scene.TalentView { at: env_num("ASHEN_TALENT", sim.TALENTS.to_f64()).to_u64() }, sw, sh, 1.0) } else {
                 stage.labels(w, seat, 1.0, sw, sh, 1.0)
-                scene.draw_hud(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0)
-                scene.draw_minimap(mut stage.frame, w, seat, sw, sh, 1.0, yaw, stage.veil)
-                scene.draw_notes(mut stage.frame, stage.fonts, stage.notes, sw, 1.0)
-                if ask == 1 { scene.draw_gates(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
-                if what == "board" { scene.draw_board(mut stage.frame, stage.fonts, w, seat, sw, sh, 1.0) }
-                if what == "shop" { scene.draw_shop(mut stage.frame, stage.fonts, w, seat, scene.Shop { open: true, at: env_num("ASHEN_ITEM", 0.0).to_u64() % scene.SPOTS }, sw, sh, 1.0) }
+                let shop: Option<scene.Shop> = if what == "shop" { .Some(scene.Shop { open: true, at: env_num("ASHEN_ITEM", 0.0).to_u64() % scene.SPOTS }) } else { .None }
+                stage.draw_panels(w, seat, yaw, scene.Panels { gates: ask == 1, board: what == "board", shop }, sw, sh, 1.0)
             }
         }
     }
