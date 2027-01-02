@@ -702,7 +702,7 @@ pub fn draw_shots(mut f: Frame, w: sim.World, g: Ground, c: Camera, alpha: f32, 
     }
     for z in w.zones {
         let at = lift(z.pos, g.at(z.pos) + 0.14)
-        let seen = v.zone(z, at)
+        let seen = v.zone(w, z, at)
         if seen <= 0.0 || !c.sees(at, z.radius, 90.0) { continue }
         if seen < 1.0 { f.marks_now(mut before) }
         draw_zone(mut f, w, z, at, c, magic)

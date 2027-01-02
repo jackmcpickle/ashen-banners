@@ -112,10 +112,19 @@ test "a spell on the ground shows as soon as some of it is in sight" {
     let v = night(w)
     let z = sim.Zone { pos: sim.v2(60.0, 60.0), radius: 8.0, life: 3.0, tick: 0.0, every: 0.5, team: .Cinder, from: sim.NOBODY, hero: 3, damage: 1.0, heal: 0.0, slow: 0.0, stun: 0.0, school: .Spirit, kind: 3 }
     let at = lift(z.pos, 0.0)
-    assert v.zone(z, at) == 0.0 && v.zone(sim.Zone { hero: 0, team: .Jade, ..z }, at) == 1.0
+    assert v.zone(w, z, at) == 0.0 && v.zone(w, sim.Zone { hero: 0, team: .Jade, ..z }, at) == 1.0
+    // Or to one of the side who stands at its edge, and while whoever lit it is seen.
+    let me = w.heroes[0].unit.ix.to_u64()
+    let home = w.units[me].pos
+    w.units[me].pos = z.pos.add(sim.v2(0.0, 11.0))
+    assert v.zone(w, z, at) == 1.0
+    w.units[me].pos = home
+    let foe = w.heroes[3].unit
+    v.units[foe.ix.to_u64()] = 0.6
+    assert v.zone(w, sim.Zone { from: foe, ..z }, at) == 0.6 && v.shot(sim.Shot { from: foe, ..shot(.Cinder, 3, false) }, at) == 0.6
     // The squares round a place on its eastern side.
     for y in 29..32u64 { for x in 32..35u64 { v.now[y * sim.FOG_SIZE + x] = 255 } }
-    assert v.zone(z, at) == 1.0 && v.spot(at) == 0.0
+    assert v.zone(w, z, at) == 1.0 && v.spot(at) == 0.0
 }
 
 test "bodies take a quarter of a second to come and go, and never show where a portal took them" {

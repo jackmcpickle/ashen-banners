@@ -253,12 +253,11 @@ pub fn Director.listen(mut d: Director, w: sim.World, seat: u64, ears: Ears) {
         }
     }
     // Troops' arrows, in the step they leave the bow.
-    for s in w.shots { if s.hero == sim.NO_HERO && s.kind is .Arrow && s.life > 1.475 && (!d.fogged || !s.soldier || s.team == me.team || w.sees_spot(me.team, s.pos)) { d.at(VOLLEY, .Crowd, ears, s.pos, 0.0) } }
+    for s in w.shots { if s.hero == sim.NO_HERO && s.kind is .Arrow && s.life > 1.475 && (!d.fogged || w.shows_shot(me.team, s)) { d.at(VOLLEY, .Crowd, ears, s.pos, 0.0) } }
     // Ground that goes on hurting, each time it bites.
     for z in w.zones {
         if z.tick < z.every - sim.DT * 0.5 { continue }
-        // Whoever stands in it hears it, wherever its middle is.
-        if d.fogged && z.hero != sim.NO_HERO && z.team != me.team && !w.sees_spot(me.team, z.pos) && z.pos.dist(mine.pos) > z.radius { continue }
+        if d.fogged && !w.shows_zone(me.team, z) { continue }
         let own = z.hero.to_u64() == seat
         let cue = match z.kind { 3 => LIGHTNING, 4 => RAIN, _ => SOULS }
         // A small storm crackles softly; the fury art brings the real one.

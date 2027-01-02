@@ -416,3 +416,42 @@ test "the music follows a match to its end" {
     d.listen(v, 0, Ears { pos: sim.v2(0.0, 0.0), right: sim.v2(1.0, 0.0) })
     assert d.mood is .Peril
 }
+
+/// How many cues the director gives for one step in which an enemy beside a fighting beast far off dashes and strikes.
+priv fn cues_of(fogged: bool, shown: bool) -> u64 {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    w.step()
+    let foe = w.heroes[4].unit.ix.to_u64()
+    // Deep in the woods by the other side's base, out of everyone's sight.
+    w.units[foe].act = .Dash
+    w.units[foe].seen = if shown { [1000, 1000] } else { [0, 0] }
+    w.events.clear()
+    w.emit(sim.Event { what: .Swing, pos: w.units[foe].pos, hero: 4, team: .Cinder })
+    w.emit(sim.Event { what: .Cast, pos: w.units[foe].pos, hero: 4, team: .Cinder, ix: 1 })
+    let d = Director.new(1)
+    d.fogged = fogged
+    d.listen(w, 0, Ears { pos: w.units[foe].pos, right: sim.v2(1.0, 0.0) })
+    let n: u64 = 0
+    for s in d.out { if s is .Cue { .. } { n += 1 } }
+    n
+}
+
+test "what a hidden champion does makes no sound" {
+    let all = cues_of(false, false)
+    assert all >= 3 && cues_of(true, true) == all && cues_of(true, false) == 0
+}
+
+test "everyone hears that a champion has fallen, but not where if nobody saw it" {
+    let w = sim.World.new(5, [0, 1, 2, 3, 4, 5], 6)
+    w.step()
+    w.events.clear()
+    let p = w.units[w.heroes[4].unit.ix.to_u64()].pos
+    w.emit(sim.Event { what: .HeroDown, pos: p, hero: 4, ix: 1, team: .Cinder })
+    let d = Director.new(1)
+    d.fogged = true
+    d.listen(w, 0, Ears { pos: p.add(sim.v2(20.0, 0.0)), right: sim.v2(1.0, 0.0) })
+    let falls: u64 = 0
+    for s in d.out { if s is .Cue { play } { if play.cue.to_u64() == FALL_HERO { falls += 1
+        assert play.pan == 0.0 } } }
+    assert falls == 1
+}
