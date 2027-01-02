@@ -1,0 +1,220 @@
+/// A room on a server: the table where people meet, then the match they play, then the table again. Whoever keeps it
+/// tells it the time, who is connected and what they say, and sends the letters it writes.
+namespace net
+
+/// Milliseconds that a seat at the table is kept for someone whose connection broke.
+const KEPT: u64 = 20000
+/// Milliseconds that the end of a match is shown before everyone is back at the table.
+const ENDING: u64 = 8000
+/// Steps that are made at once at most. Further behind, the match has stood still and goes on from there.
+const AT_ONCE: u64 = 60
+
+pub enum Word { Text(str), Bytes(Vec<u8>) }
+
+/// Something to send over a connection.
+pub struct Letter { to: u32, word: Word }
+
+@derive(Copy)
+struct Wire { n: u32, id: u64 }
+
+struct Game {
+    m: Match
+    /// The time at which step 0 was due.
+    began: u64
+    over: Option<u64> = Option.None
+}
+
+pub struct Room {
+    table: Table
+    /// One player can have several, such as for their programs.
+    wires: Vec<Wire> = []
+    /// Who has none left, and since when.
+    gone: Vec<(u64, u64)> = []
+    game: Option<Game> = Option.None
+    out: Vec<Letter> = []
+}
+
+/// What everyone is told when a match begins: all it takes to play it after the one that counts.
+@derive(std.Json)
+pub struct DealShown {
+    /// In words, as a browser's numbers can't hold all of it.
+    seed: str
+    picks: Vec<u8>
+    /// "person", "agent" or "bot", and what they are called.
+    players: Vec<str>
+    names: Vec<str>
+    /// The seats of whoever reads this, a bit for each, and the one they have themselves or -1.
+    seats: u8
+    seat: i64
+}
+
+pub fn DealShown.deal(d: DealShown) -> Option<Deal> {
+    let out = Deal { seed: std.num.parse_u64(d.seed) ?? return .None, picks: [0, 0, 0, 0, 0, 0], grips: [.Bot, .Bot, .Bot, .Bot, .Bot, .Bot] }
+    if d.picks.len() != sim.HEROES || d.players.len() != sim.HEROES { return .None }
+    for s in 0..sim.HEROES {
+        if d.picks[s].to_u64() >= sim.HEROES { return .None }
+        out.picks[s] = d.picks[s]
+        out.grips[s] = match d.players[s] { "person" => .Person, "agent" => .Program, _ => .Bot }
+    }
+    .Some(out)
+}
+
+pub fn Room.new() -> Room { Room { table: Table.new() } }
+
+priv fn Room.say(mut r: Room, to: u32, what: str, json: str) { r.out.push(Letter { to, word: .Text("{\"$what\":$json}") }) }
+
+priv fn Room.show_table(mut r: Room) {
+    let wires = r.wires.clone()
+    for w in wires { r.say(w.n, "table", std.json.encode<TableShown>(r.table.shown(w.id))) }
+}
+
+priv fn Room.seat_of(r: Room, id: u64) -> u64 {
+    for s in 0..sim.HEROES { if r.table.tiles[s].owner == id && r.table.tiles[s].who is .Person { return s } }
+    sim.HEROES
+}
+
+priv fn Room.show_deal(mut r: Room, w: Wire, d: Deal) {
+    let seat = r.seat_of(w.id)
+    let shown = DealShown {
+        seed: "${d.seed}", picks: d.picks.to_vec(), players: d.grips.to_vec().map(|g| match g { .Person => "person", .Program => "agent", .Bot => "bot" }),
+        names: r.table.tiles.map(|t| t.name.clone()), seats: r.table.seats(w.id), seat: if seat < sim.HEROES { seat.to_i64() } else { -1 },
+    }
+    r.say(w.n, "deal", std.json.encode<DealShown>(shown))
+}
+
+/// Someone connects: a newcomer, or a player who is back.
+pub fn Room.connect(mut r: Room, n: u32, id: u64, name: str) {
+    r.gone.retain(|g| g.0 != id)
+    r.table.enter(id, name)
+    r.wires.push(Wire { n, id })
+    r.show_table()
+    let on = std.mem.replace(mut r.game, .None)
+    if on is .Some(g) {
+        r.show_deal(Wire { n, id }, g.m.deal)
+        r.out.push(Letter { to: n, word: .Bytes(g.m.letter(sim.HEROES, g.m.story())) })
+        r.game = .Some(g)
+    }
+}
+
+/// A connection is over.
+pub fn Room.hang_up(mut r: Room, n: u32, now: u64) {
+    let id: u64 = 0
+    for w in r.wires { if w.n == n { id = w.id } }
+    r.wires.retain(|w| w.n != n)
+    if id != 0 && !r.wires.any(|w| w.id == id) { r.gone.push((id, now)) }
+}
+
+priv fn Room.id_at(r: Room, n: u32) -> u64 {
+    for w in r.wires { if w.n == n { return w.id } }
+    0
+}
+
+/// Takes a line from a connection: what `Table.ask` knows, or "start". `seed` is for the match that it may begin.
+pub fn Room.hear(mut r: Room, n: u32, line: str, seed: u64, now: u64) {
+    let id = r.id_at(n)
+    if id == 0 { return }
+    let why: Option<str> = try {
+        if r.game is .Some(_) { fail no("the match is on") }
+        if line.trim() == "start" { r.begin(r.table.start(id, seed)?, now) } else {
+            r.table.ask(id, line)?
+            r.show_table()
+        }
+        .None
+    } catch { Refused { why } => .Some(why) }
+    if why is .Some(w) { r.say(n, "refused", std.json.encode<str>(w)) }
+}
+
+priv fn Room.begin(mut r: Room, d: Deal, now: u64) {
+    r.game = .Some(Game { m: Match.new(d), began: now })
+    let wires = r.wires.clone()
+    for w in wires { r.show_deal(w, d) }
+}
+
+/// Takes a controller from a connection.
+pub fn Room.take(mut r: Room, n: u32, bytes: [u8]) {
+    let seats = r.table.seats(r.id_at(n))
+    if std.mem.replace(mut r.game, .None) is .Some(g) {
+        let _ = g.m.take(seats, bytes)
+        r.game = .Some(g)
+    }
+}
+
+/// Goes on to the time `now`, in milliseconds.
+pub fn Room.clock(mut r: Room, now: u64) {
+    if std.mem.replace(mut r.game, .None) is .Some(g) {
+        r.game = r.play_on(move g, now)
+        return
+    }
+    let late: Vec<u64> = []
+    for (id, at) in r.gone { if now >= at + KEPT { late.push(id) } }
+    if late.is_empty() { return }
+    for id in late { r.table.leave(id) }
+    r.gone.retain(|g| !late.contains(g.0))
+    r.show_table()
+}
+
+priv fn Room.play_on(mut r: Room, move g: Game, now: u64) -> Option<Game> {
+    let due = (now - std.num.min(g.began, now)) * 60 / 1000
+    if due > g.m.w.tick + AT_ONCE { g.began = now - std.num.min(now, (g.m.w.tick + AT_ONCE) * 1000 / 60) }
+    for _ in g.m.w.tick..std.num.min(std.num.max(due, g.m.w.tick), g.m.w.tick + AT_ONCE) {
+        g.m.step()
+        if g.m.w.tick % POST != 0 { continue }
+        let steps = g.m.news()
+        for w in r.wires { r.out.push(Letter { to: w.n, word: .Bytes(g.m.letter(r.seat_of(w.id), steps)) }) }
+    }
+    if g.m.w.winner is .Some(t) {
+        if g.over is .None {
+            g.over = .Some(now)
+            let wires = r.wires.clone()
+            for w in wires { r.say(w.n, "won", if t is .Jade { "\"jade\"" } else { "\"cinder\"" }) }
+        }
+    } else if g.over is .None && r.wires.is_empty() && r.gone.len() > 0 && !r.gone.any(|x| now < x.1 + 60000) {
+        // Nobody has been here for a minute.
+        g.over = .Some(now)
+    }
+    if g.over is .Some(at) { if now >= at + ENDING {
+        for v in mut r.table.visitors { v.ready = false }
+        r.show_table()
+        return .None
+    } }
+    .Some(g)
+}
+
+/// How things stand, for the list of rooms.
+@derive(std.Json)
+pub struct RoomShown { host: str, people: u64, agents: u64, free: u64, playing: bool, minutes: u64 }
+
+pub fn Room.shown(r: Room) -> RoomShown {
+    let count: [u64; 3] = [0, 0, 0]
+    for t in r.table.tiles { match t.who { .Person => { count[0] = count[0] + 1 }, .Program => { count[1] = count[1] + 1 }, .Nobody => { count[2] = count[2] + 1 }, .Bot => {} } }
+    let (playing, minutes) = match r.game { .Some(g) => (true, g.m.w.tick / 3600), .None => (false, 0u64) }
+    RoomShown { host: if r.table.visitors.is_empty() { "" } else { r.table.visitors[0].name.clone() }, people: count[0], agents: count[1], free: count[2], playing, minutes }
+}
+
+/// Whether nobody is here or expected back.
+pub fn Room.empty(r: Room) -> bool { r.wires.is_empty() && r.gone.is_empty() }
+
+/// Changes with the messages, for whoever speaks an older kind.
+const SPEECH: u64 = 1
+/// Steps of the match that names the rules.
+const SAMPLE: u64 = 900
+
+/// A name for the rules as they are here. Two places can play one match if it's the same: it changes with the numbers of
+/// the champions and the shop, and with how a match of bots goes. What that misses, `Guest.lost` finds.
+pub fn rules() -> str {
+    let w = sim.World.new(11, [0, 1, 2, 3, 4, 5], sim.HEROES)
+    for _ in 0..SAMPLE { w.step() }
+    let h = w.digest() ^ SPEECH
+    let add: Vec<f32> = []
+    for id in 0..sim.HEROES {
+        let d = sim.hero_def(id)
+        for v in [d.hp, d.regen, d.armor, d.ward, d.power, d.spirit, d.speed, d.poise] { add.push(v) }
+        for n in 1..sim.SKILLS.to_u8() + 1 {
+            let m = sim.skill_move(id, n)
+            for v in [m.dur, m.at, m.range, m.arc, m.mult, m.impact, m.stun, m.slow, m.cooldown, m.lunge] { add.push(v) }
+        }
+    }
+    for k in 0..sim.ITEMS { add.push(sim.item_def(k).price) }
+    for v in add { h = (h ^ std.f32.to_bits(v).to_u64()).wrapping_mul(0x100000001b3) }
+    "r$h"
+}

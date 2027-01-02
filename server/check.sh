@@ -1,0 +1,76 @@
+#!/bin/sh
+# check.sh [SECONDS]: starts the game server on this computer, signs someone in, has them and their agent play a guest over
+# real connections, and fails unless their matches stay the same as the server's. No email leaves the computer: Wrangler
+# writes down what would be sent.
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p build/server
+mise x -- blood build --release headless.main -o build/server/headless
+sh server/run.sh build
+at=127.0.0.1:8130
+if curl -s "http://$at/" >/dev/null; then
+  echo "something else answers on $at. Stop it first" >&2
+  exit 1
+fi
+log=build/server/check.txt
+# Nobody has an account yet.
+rm -rf build/server/check-state
+ASHEN_STATE=../build/server/check-state sh server/run.sh start >"$log" 2>&1 &
+server=$!
+# The server is a family of processes, and all of them have to go.
+stop() {
+  for child in $(pgrep -P "$1"); do stop "$child"; done
+  kill "$1" 2>/dev/null || true
+}
+trap 'stop "$server"' EXIT
+tries=0
+until curl -fs "http://$at/api/rooms" >/dev/null; do
+  tries=$((tries + 1))
+  if [ "$tries" -gt 60 ]; then cat "$log" >&2; exit 1; fi
+  sleep 1
+done
+# say WHAT JSON [SESSION]: the answer to a request, and its status.
+say() { curl -s -w ' %{http_code}' -X POST -H "authorization: Bearer ${3:-}" -d "$2" "http://$at/api/$1"; }
+# expect STATUS WHAT JSON [SESSION]
+expect() {
+  want=$1
+  shift
+  got=$(say "$@")
+  case $got in *" $want") ;; *) echo "$1 $2: $got instead of $want" >&2; exit 1 ;; esac
+}
+expect 400 code '{"email":"nobody"}'
+expect 200 code '{"email":" Mad.T@Example.com "}'
+expect 429 code '{"email":"mad.t@example.com"}'
+sleep 1
+code=$(sed -n 's/^Subject: \([0-9]\{6\}\) is your code.*/\1/p' "$log" | tail -1)
+[ -n "$code" ] || { echo "no code was sent" >&2; exit 1; }
+other=$(printf '%06d' $(((1$code + 1) % 1000000)))
+expect 401 sign-in "{\"email\":\"mad.t@example.com\",\"code\":\"$other\"}"
+expect 401 sign-in "{\"email\":\"old.reed@example.com\",\"code\":\"$code\"}"
+session=$(say sign-in "{\"email\":\"mad.t@example.com\",\"code\":\"$code\"}" | sed -n 's/.*"session":"\([0-9a-f]*\)".*/\1/p')
+[ "${#session}" = 64 ] || { echo "nobody was signed in" >&2; exit 1; }
+# A code is good once, and a room needs someone who opens it.
+expect 401 sign-in "{\"email\":\"mad.t@example.com\",\"code\":\"$code\"}"
+expect 401 rooms '{"name":"Nobody'"'"'s"}'
+room=$(curl -fs -X POST -H "authorization: Bearer $session" -d '{"name":"Check","password":"pea"}' "http://$at/api/rooms" | mise x -- jq -er .id)
+if build/server/headless visit "ws://$at/api/rooms/$room/play" 12 wrong "$session" 2>build/server/wrong.txt; then
+  echo "a wrong password was let in" >&2
+  exit 1
+fi
+grep -q "the password is wrong" build/server/wrong.txt
+if ! build/server/headless visit "ws://$at/api/rooms/$room/play" "${1:-24}" pea "$session"; then
+  cat "$log" >&2
+  exit 1
+fi
+curl -fs "http://$at/api/rooms" >build/server/rooms.json
+if ! mise x -- jq -e '.rooms | any(.name == "Check" and .locked and .now.playing and .now.agents == 1 and (has("owner") | not))' build/server/rooms.json >/dev/null; then
+  echo "the list doesn't show the match: $(cat build/server/rooms.json)" >&2
+  cat "$log" >&2
+  exit 1
+fi
+expect 200 rooms '{"name":"Second"}' "$session"
+sleep 1
+expect 429 rooms '{"name":"Third"}' "$session"
+expect 200 sign-out '' "$session"
+expect 401 rooms '{"name":"Third"}' "$session"
+echo "the server holds up"

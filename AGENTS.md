@@ -33,6 +33,7 @@ Lint is strict: `blood lint` exits 0 while printing advice, so use `mise run lin
 | `play/` | the game as a web page: its Blood entry point, and a WebGL host in Rust |
 | `web/` | the Jade Ford scene, a page of its own |
 | `net/` | a match between people far apart: the lobby's table, the match that decides, and every player's copy of it. `net/README.md` is how it works |
+| `server/` | the game server: a room in Blood, kept in a Durable Object by a Worker in Rust. `server/README.md` has its protocol |
 | `agent/` | programs that play: sights, answers and pipes, and the scripts they can play by. `agent/README.md` is their protocol, `agent/SCRIPTS.md` the script language |
 | `headless/` | matches without graphics: bots, and programs against each other; practice for scripts, and the commands to coach one |
 | `tools/` | picture gate, contact sheets, font baker, sound check; `tools/sculpt` makes every model, and `tools/blender` the heads that the browser demo wears |

@@ -1,0 +1,34 @@
+# The game server. `sh server/run.sh` runs it on this computer.
+name = "ashen-server"
+main = "../build/server/worker/index.js"
+compatibility_date = "2026-12-01"
+# The account that holds mcpickle.com.au, so that a login with many can't deploy it to another.
+account_id = "16a04bbc76ee5eccbcc1d6c39bc9a797"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "ashen.mcpickle.com.au", custom_domain = true }]
+
+[observability]
+enabled = true
+
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
+
+[durable_objects]
+bindings = [
+  { name = "ROOM", class_name = "Room" },
+  { name = "HALL", class_name = "Hall" },
+  { name = "LEDGER", class_name = "Ledger" },
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room", "Hall", "Ledger"]
+
+[vars]
+MAIL_FROM = "ashen@emailsend.mcpickle.com.au"
+
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["ashen@emailsend.mcpickle.com.au"]

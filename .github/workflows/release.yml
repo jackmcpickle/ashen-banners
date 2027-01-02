@@ -23,9 +23,14 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/web.yml # zizmor: ignore[self-repository]
+  server:
+    name: server
+    permissions:
+      contents: read
+    uses: ./.github/workflows/server.yml # zizmor: ignore[self-repository]
   release:
     name: release
-    needs: [lint, mac, web]
+    needs: [lint, mac, web, server]
     runs-on: macos-15
     timeout-minutes: 20
     permissions:
