@@ -27,7 +27,8 @@ test "the shop fits the screen at every size, and nothing in it overlaps" {
         let p = shop_frame(size[0], size[1], k)
         assert inside(p, Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] })
         // Clear of the score above and the map below.
-        assert p.y >= 54.0 * k && p.y + p.h <= size[1] - 218.0 * k
+        let score = score_frame(size[0], k)
+        assert p.y >= score.y + score.h && p.y + p.h <= map_frame(size[0], size[1], k).y
         for a in 0..SPOTS {
             let r = shop_spot(a, size[0], size[1], k)
             assert inside(r, p) && apart(r, shop_button(size[0], size[1], k))
