@@ -7,6 +7,8 @@ mod cull;
 mod draw;
 mod keys;
 #[cfg(target_arch = "wasm32")]
+mod online;
+#[cfg(target_arch = "wasm32")]
 mod page;
 mod shaders;
 

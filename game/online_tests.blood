@@ -1,0 +1,177 @@
+/// From the title to a match with somebody else and back, with a server that is right here.
+namespace game
+
+priv fn frame_in(pressed: u64, down: u64) -> Input { Input { dt: 0.05, pressed, down, width: 1280.0, height: 720.0, mouse_x: 1.0, mouse_y: 1.0 } }
+
+/// A server with one room, and the messages that are on their way to the game.
+struct Server { room: net.Room, now: u64 = 1000, calls: Vec<str> = [], wire: u32 = 0, hello: str = "", name: str = "" }
+
+/// A twentieth of a second: a frame of the game, and everything that is said on both sides.
+priv fn pass(mut g: Game, mut s: Server, input: Input) needs { Host, std.sys.Fs, std.sys.Clock } {
+    let i = input
+    let _ = g.frame(mut i, 5)
+    let posts = std.mem.replace(mut g.online.posts, [])
+    for p in posts {
+        match p {
+            .Call { n, what, session, body } => {
+                s.calls.push("$what $session $body")
+                if what == "POST /api/name" { s.name = "Mad T" }
+                let taken = body.contains("Old Reed")
+                let answer = match what {
+                    "GET /api/me" => "{\"id\":1,\"name\":\"${s.name}\"}", "POST /api/name" => "{\"name\":\"Mad T\"}"
+                    "POST /api/look" => "${body[0..body.len() - 1]},\"free\":${!taken},\"why\":\"${if taken { "somebody has that name" } else { "" }}\"}"
+                    "GET /api/leaders" => "{\"leaders\":[{\"rank\":1.0,\"name\":\"Old Reed\",\"played\":3.0,\"won\":2.0,\"kills\":7.0,\"deaths\":9.0,\"assists\":2.0}],\"you\":[{\"rank\":12.0,\"name\":\"Mad T\",\"played\":2.0,\"won\":1.0,\"kills\":6.0,\"deaths\":2.0,\"assists\":4.0}]}"
+                    "POST /api/code" => "{\"sent\":true}", "POST /api/sign-in" => "{\"session\":\"s1\"}", "POST /api/rooms" => "{\"id\":\"abc\"}"
+                    _ => "{\"rooms\":[{\"id\":\"xyz\",\"name\":\"Evening\",\"locked\":true,\"rules\":\"${net.rules()}\",\"now\":{\"host\":\"Old Reed\",\"people\":1,\"agents\":0,\"free\":5,\"playing\":false,\"minutes\":0}},{\"id\":\"old\",\"name\":\"Old\",\"locked\":false,\"rules\":\"r1\",\"now\":{\"host\":\"\",\"people\":0,\"agents\":0,\"free\":6,\"playing\":false,\"minutes\":0}}]}"
+                }
+                g.heard(.Answer { n, status: 200, body: answer })
+            }
+            .Join { room } => {
+                s.calls.push("join $room")
+                s.wire += 1
+                s.hello = ""
+                g.heard(.Joined)
+            }
+            .Say(line) => if s.hello.len() == 0 {
+                s.hello = line.clone()
+                s.room.connect(s.wire, 70, "Mad T")
+            } else { s.room.hear(s.wire, line, 5, s.now) }
+            .Hold(b) => s.room.take(s.wire, b)
+            .Hang => s.room.hang_up(s.wire, s.now)
+        }
+    }
+    s.now += 50
+    s.room.clock(s.now)
+    for l in s.room.out { if l.to == s.wire { match l.word { .Text(t) => g.heard(.Told(t.clone())), .Bytes(b) => g.heard(.Steps(b.clone())) } } }
+    s.room.out.clear()
+}
+
+/// Writes something into the field that has the keys.
+priv fn write(mut g: Game, mut s: Server, word: str) needs { Host, std.sys.Fs, std.sys.Clock } {
+    for k in 0..word.len() {
+        let i = frame_in(0, 0)
+        i.typed = word.byte(k).to_u64()
+        pass(mut g, mut s, i)
+    }
+}
+
+/// Clicks on what leads to `deed`.
+priv fn click(mut g: Game, mut s: Server, deed: scene.LobbyDeed) -> bool needs { Host, std.sys.Fs, std.sys.Clock } {
+    for b in scene.lobby_buttons(g.online.view, 1280.0, 720.0, 1.0) {
+        if b.deed != deed || !b.on { continue }
+        let i = frame_in(KEY_LEFT_CLICK, 0)
+        i.mouse_x = b.r.x + 3.0
+        i.mouse_y = b.r.y + 3.0
+        pass(mut g, mut s, i)
+        return true
+    }
+    false
+}
+
+test "someone signs in, opens a room, plays beside their agent and comes back to the table" {
+    provide { Host, std.sys.Host } {
+        assert Host.open(1280, 720, 1) == 0
+        let g = Game.load(0, .Jade, 5, "/dev/null/no-diary", "/dev/null/no-name")?
+        g.begin(true)
+        g.name = "Old Reed"
+        g.screen = .Title
+        let s = Server { room: net.Room.new() }
+        let o = frame_in(0, 0)
+        o.typed = 111
+        // Without anything to carry the words it isn't offered.
+        pass(mut g, mut s, o)
+        assert g.screen is .Title
+        g.online.on = true
+        pass(mut g, mut s, o)
+        assert g.screen is .Online && g.online.view.place is .Email
+        write(mut g, mut s, "mad@example.com")
+        pass(mut g, mut s, frame_in(KEY_RETURN, 0))
+        assert g.online.view.place is .Code && s.calls[0] == "POST /api/code  {\"email\":\"mad@example.com\"}"
+        write(mut g, mut s, "161015")
+        pass(mut g, mut s, frame_in(KEY_RETURN, 0))
+        assert g.online.session == "s1" && s.calls[1].contains("\"code\":\"161015\"")
+        // What they are called at home is tried first. Somebody has it here, so it can't be taken.
+        for _ in 0..12u64 { pass(mut g, mut s, frame_in(0, 0)) }
+        assert g.online.view.place is .Name && g.online.view.fields[0] == "Old Reed" && g.online.view.word == "Somebody has that name" && !click(mut g, mut s, .TakeName)
+        for _ in 0..8u64 { write(mut g, mut s, "\u{8}") }
+        write(mut g, mut s, "Mad T")
+        // Until the answer is there a changed name counts as taken.
+        assert !g.online.view.free
+        for _ in 0..12u64 { pass(mut g, mut s, frame_in(0, 0)) }
+        assert g.online.view.free && g.online.view.word == "Mad T is free" && s.calls.filter(|c| c.starts_with("POST /api/look")).len() < 5
+        pass(mut g, mut s, frame_in(KEY_RETURN, 0))
+        assert g.online.view.place is .Rooms && g.online.view.username == "Mad T"
+        assert click(mut g, mut s, .Leaders)
+        pass(mut g, mut s, frame_in(0, 0))
+        // Whoever isn't among the best is shown below them.
+        assert g.online.view.leaders.len() == 2 && g.online.view.leaders[0].won == 2 && !g.online.view.leaders[0].you && g.online.view.leaders[1].rank == 12 && g.online.view.leaders[1].you
+        assert click(mut g, mut s, .Back) && g.online.view.place is .Rooms
+        for _ in 0..2u64 { pass(mut g, mut s, frame_in(0, 0)) }
+        // One by other rules can't be entered, and a locked one asks for its password.
+        assert g.online.view.rooms.len() == 2 && g.online.view.rooms[0].fits && !g.online.view.rooms[1].fits && !click(mut g, mut s, .Room { n: 1 })
+        assert click(mut g, mut s, .Room { n: 0 }) && g.online.view.place is .Locked && click(mut g, mut s, .Back)
+        assert click(mut g, mut s, .NewRoom)
+        write(mut g, mut s, "Ours")
+        pass(mut g, mut s, frame_in(KEY_TAB, 0))
+        write(mut g, mut s, "pea")
+        pass(mut g, mut s, frame_in(KEY_RETURN, 0))
+        for _ in 0..3u64 { pass(mut g, mut s, frame_in(0, 0)) }
+        assert s.calls.any(|c| c == "POST /api/rooms s1 {\"name\":\"Ours\",\"password\":\"pea\"}") && s.calls.any(|c| c == "join abc")
+        assert s.hello.contains("\"key\":\"s1\"") && s.hello.contains("\"name\":\"Mad T\"") && s.hello.contains("\"password\":\"pea\"") && g.online.view.place is .Table && g.online.view.host
+        for d in [scene.LobbyDeed.Sit { at: 4 }, .Agent { at: 3 }, .Turn { at: 4, on: true }, .Turn { at: 4, on: true }, .Turn { at: 3, on: true }, .Ready] { assert click(mut g, mut s, d) }
+        pass(mut g, mut s, frame_in(0, 0))
+        // Each champion is somebody else's only once.
+        assert g.online.view.tiles[4].champion == .Some(1) && g.online.view.tiles[3].champion == .Some(0) && g.online.view.ready && g.online.view.can_start
+        assert click(mut g, mut s, .Start)
+        for _ in 0..3u64 { pass(mut g, mut s, frame_in(0, 0)) }
+        assert g.screen is .Play && g.online.playing() && g.seat == 4 && g.side is .Cinder && g.w.heroes[4].id == 1 && g.w.cast.name(4) == "Mad T" && g.w.cast.who[3] is .Agent
+        // They walk in the match that counts, and so does their agent. A menu doesn't stop it.
+        for _ in 0..60u64 { pass(mut g, mut s, frame_in(0, KEY_W)) }
+        pass(mut g, mut s, frame_in(KEY_ESC, 0))
+        assert g.screen is .Pause
+        let at = g.w.tick
+        for _ in 0..20u64 { pass(mut g, mut s, frame_in(0, 0)) }
+        assert g.w.tick > at + 40
+        pass(mut g, mut s, frame_in(KEY_ESC, 0))
+        let there = (s.room.game ?? { assert false; return }).m.w
+        for seat in [3u64, 4] { assert there.units[there.heroes[seat].unit.ix.to_u64()].pos.dist(sim.hero_spawn(.Cinder, seat % 3)) > 5.0 && !there.heroes[seat].bot }
+        assert !(g.online.guest ?? { assert false; return }).lost && g.w.units[g.w.heroes[4].unit.ix.to_u64()].pos.dist(there.units[there.heroes[4].unit.ix.to_u64()].pos) < 6.0
+        // The line breaks and is taken up again, in the same match.
+        g.heard(.Hung(""))
+        for _ in 0..60u64 { pass(mut g, mut s, frame_in(0, KEY_W)) }
+        assert s.wire == 2 && g.online.playing() && g.screen is .Play && !(g.online.guest ?? { assert false; return }).lost
+        // Out through the menu, to the rooms.
+        pass(mut g, mut s, frame_in(KEY_ESC, 0))
+        pass(mut g, mut s, frame_in(KEY_BACK, 0))
+        assert g.screen is .Online && !g.online.playing() && g.online.view.place is .Rooms
+        pass(mut g, mut s, frame_in(KEY_ESC, 0))
+        assert g.screen is .Title
+    }
+}
+
+test "a session that is over leads back to signing in, and a room that is gone to the list" {
+    let o = Online { on: true, session: "old" }
+    o.open()
+    o.heard(.Answer { n: o.n, status: 200, body: "{\"name\":\"Mad T\"}" }, "")
+    o.pass(5.0)
+    o.posts.clear()
+    o.heard(.Answer { n: o.n, status: 0, body: "" }, "")
+    assert o.view.place is .Rooms && o.view.bad && o.view.word.contains("can't be reached")
+    assert o.act(.NewRoom)
+    o.view.fields[0] = "Ours"
+    assert o.act(.OpenRoom)
+    o.heard(.Answer { n: o.n, status: 401, body: "{\"refused\":\"sign in first\"}" }, "")
+    assert o.session == "" && o.view.place is .Email && o.view.word == "sign in first"
+    o.session = "new"
+    o.open()
+    o.heard(.Answer { n: o.n, status: 200, body: "{\"name\":\"Mad T\"}" }, "")
+    o.join("abc", "no")
+    o.heard(.Hung("the password is wrong"), "")
+    assert o.room == "" && o.view.place is .Rooms && o.view.word == "the password is wrong" && !o.ended()
+    // The answer to something before is for nobody.
+    o.pass(5.0)
+    let rooms = o.n
+    assert o.act(.Leaders)
+    o.heard(.Answer { n: rooms, status: 401, body: "" }, "")
+    assert o.view.place is .Leaders && o.session == "new" && o.view.busy
+}

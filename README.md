@@ -73,6 +73,12 @@ March or press Return to begin. 1 to 6 choose who plays each of the six champion
 N, or a click on your name, changes what you are called: it stays yours whichever champion you play. In the match every
 player's name stands over their champion's, and a plate tells humans and agents from bots.
 
+In a browser, Play online on the title, or O, leads to matches with other people. Sign in with a code that is sent to your email
+address and choose a username that nobody has. Then go into a room or open one, with a password if you like. Six tiles stand for the six champions: sit down on one, seat your
+own agents on others, choose champions, and say that you're ready. Whoever opened the room begins the match, and bots play what is
+still empty. Such a match never pauses. If your connection breaks, a bot plays for you until you are back. Matches
+against other people count for the leaderboard.
+
 In the shop, point at things to read about them; click to choose and click again to trade. Arrows, 1 to 6
 and Return do the same, and W A S D still walks. There are 22 items and six slots. Basics stack,
 everything else is one to a champion, only one item with a key can be carried, and selling returns half.
@@ -129,7 +135,7 @@ harder with every shot in a row, so go in with your troops, and leave its reach 
 |---|---|
 | `sim/` | the game itself: map, pathing, damage, AI. Pure and deterministic; same seed, same match |
 | `net/` | a match between people far apart, and the table where they meet |
-| `server/` | the game server for Cloudflare, which keeps rooms for such matches. The game doesn't use it yet |
+| `server/` | the game server for Cloudflare, which keeps rooms for such matches |
 | `agent/` | lets a program play a champion: what it is shown, what it can answer, and the pipes to it |
 | `headless/` | matches without graphics: bots for balance, and programs against each other |
 | `scene/` | turns a match into meshes, animation, effects and HUD |

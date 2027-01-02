@@ -25,9 +25,14 @@ build/headless visit ws://127.0.0.1:8130/api/rooms/ID/play 60 PASSWORD
 ## Accounts
 
 Someone gives an email address, gets a code of six digits and signs in with it. There is no password and nothing to register: the
-first code makes the account. What a player is called comes from their game, as on their own computer.
+first code makes the account. Before the first match they choose a username, which everyone else knows them by.
 
-- The address isn't kept, only an HMAC of it with a key that never leaves the database. So are codes and sessions.
+One row of the table `people` has all there is of a player: the email address, the username, and what their matches came to.
+
+- The address is only used to sign in. No call and no screen ever shows it to anybody else.
+- No two usernames are the same, and what differs only in capitals, spaces or signs counts as the same: "Mad T" and "mad-t". The table
+  itself refuses a second one. Names that could pass for a bot, an agent or the game are kept back.
+- Codes and sessions are kept as an HMAC, with a key that never leaves the database.
 - A code is good once, for 10 minutes and 5 wrong tries. One address gets one a minute and 5 an hour, one place 20 an hour, and
   everyone together 300 a day, as the sender's quota is shared.
 - A session lasts until 90 days after it was last used.
@@ -35,12 +40,24 @@ first code makes the account. What a player is called comes from their game, as 
 `GUESTS` is a word with which test players get in without an account, with a key such as `guest WORD Mad T`. `run.sh` sets it to
 `local`. On the internet it's a secret, or missing, and then nobody gets in that way.
 
+`game/online.blood` is the player's side of this, and `play/src/online.rs` carries it in a browser. The Mac app doesn't offer it yet.
+
+## The leaderboard
+
+It goes by matches won, and among equals by fewer played. A match counts once it's won, for everyone who sat at the table themselves, also
+if they left early, and only if there were people on both sides: nobody climbs by beating bots or their own programs. What a match
+came to is known from the server's own copy of it.
+
 ## Protocol
 
 | Call | Does |
 |---|---|
 | `POST /api/code` | `{"email": "..."}`: sends a code |
 | `POST /api/sign-in` | `{"email": "...", "code": "..."}`: answers with a `session` |
+| `GET /api/me` | the `name` of whoever the session belongs to, empty until they have one |
+| `POST /api/look` | `{"name": "..."}`: whether a username is `free`, and if not, `why` |
+| `POST /api/name` | takes it, or answers 409 if somebody was quicker |
+| `GET /api/leaders` | the ten best, and `you` |
 | `POST /api/sign-out` | ends the session that it comes with |
 | `GET /api/rooms` | the rooms: `id`, `name`, whether it is `locked`, its `rules`, and `now`: host, people, agents, free tiles, whether they play |
 | `POST /api/rooms` | opens one: `{"name": "...", "password": "..."}`. The password may be left out. Answers with its `id`. Needs a session, and one player has at most two |
@@ -52,7 +69,7 @@ A room closes once nobody is in it, or a minute after it was opened if nobody ca
 
 Over the WebSocket, text is JSON or a command, and bytes are the match.
 
-1. First say hello: `{"name": "Mad T", "key": "...", "password": "...", "rules": "..."}`. `key` is the
+1. First say hello: `{"key": "...", "password": "...", "rules": "..."}`. `key` is the
    session. `rules` is what `net.rules()` says: who plays by others is sent off.
 2. The room sends `{"table": ...}` whenever something changes. Say `sit 1`, `agent 0 NAME`, `champion 1 Shen Yu`, `clear 1`, `bot 2`, `ready`,
    `wait` or, as the host, `start`. What can't be done is answered with `{"refused": "why"}`.

@@ -52,6 +52,23 @@ session=$(say sign-in "{\"email\":\"mad.t@example.com\",\"code\":\"$code\"}" | s
 # A code is good once, and a room needs someone who opens it.
 expect 401 sign-in "{\"email\":\"mad.t@example.com\",\"code\":\"$code\"}"
 expect 401 rooms '{"name":"Nobody'"'"'s"}'
+# ask PATH SESSION: the answer to a question.
+ask() { curl -fs -H "authorization: Bearer $2" "http://$at/api/$1"; }
+# A name comes before the first match, and nobody gets one that somebody has.
+ask me "$session" | grep -q '"name":""' || { echo "a new player has a name already" >&2; exit 1; }
+say look '{"name":"Mad T"}' "$session" | grep -q '"free":true' || { echo "a free name isn't free" >&2; exit 1; }
+expect 401 look '{"name":"Mad T"}'
+expect 400 name '{"name":"Bot 4"}' "$session"
+expect 200 name '{"name":" Mad  T "}' "$session"
+expect 200 code '{"email":"old.reed@example.com"}'
+sleep 1
+code=$(sed -n 's/^Subject: \([0-9]\{6\}\) is your code.*/\1/p' "$log" | tail -1)
+other=$(say sign-in "{\"email\":\"old.reed@example.com\",\"code\":\"$code\"}" | sed -n 's/.*"session":"\([0-9a-f]*\)".*/\1/p')
+say look '{"name":"mad-t"}' "$other" | grep -q '"free":false' || { echo "a name that is taken looks free" >&2; exit 1; }
+expect 409 name '{"name":"MAD T"}' "$other"
+expect 200 name '{"name":"Old Reed"}' "$other"
+ask me "$session" | grep -q '"name":"Mad T"' || { echo "a name wasn't kept" >&2; exit 1; }
+if ask leaders "$session" | grep -q "@"; then echo "the leaderboard shows an address" >&2; exit 1; fi
 room=$(curl -fs -X POST -H "authorization: Bearer $session" -d '{"name":"Check","password":"pea"}' "http://$at/api/rooms" | mise x -- jq -er .id)
 if build/server/headless visit "ws://$at/api/rooms/$room/play" 12 wrong "$session" 2>build/server/wrong.txt; then
   echo "a wrong password was let in" >&2
