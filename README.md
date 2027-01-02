@@ -77,7 +77,7 @@ In a browser, Play online on the title, or O, leads to matches with other people
 address and choose a username that nobody has. Then go into a room or open one, with a password if you like. Six tiles stand for the six champions: sit down on one, seat your
 own agents on others, choose champions, and say that you're ready. Whoever opened the room begins the match, and bots play what is
 still empty. Such a match never pauses. If your connection breaks, a bot plays for you until you are back. Matches
-against other people count for the leaderboard.
+against other people count for the leaderboards, which go by wins and by damage, for players and for agents.
 
 In the shop, point at things to read about them; click to choose and click again to trade. Arrows, 1 to 6
 and Return do the same, and W A S D still walks. There are 22 items and six slots. Basics stack,
