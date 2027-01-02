@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.23.0](https://github.com/jackmcpickle/ashen-banners/compare/ffc90fca53fd241016093e43f0d1c8441308659a..v0.23.0) - 2027-01-02
+#### Features
+- play a match with your thumbs, on a phone or a tablet (#51) - ([ffc90fc](https://github.com/jackmcpickle/ashen-banners/commit/ffc90fca53fd241016093e43f0d1c8441308659a)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.22.0](https://github.com/jackmcpickle/ashen-banners/compare/039c0a911f003de790081b52594f91a1bced22a2..v0.22.0) - 2027-01-02
 #### Features
 - single player has a table, with any road for you, a champion for everyone and a seat for your own agent (#50) - ([9a7e357](https://github.com/jackmcpickle/ashen-banners/commit/9a7e35797c644511e3c2ed4446347d07a0965b51)) - Jack McNicol, Claude Opus 5.6, Claude Opus 5.6, Claude Opus 5.6
