@@ -1,5 +1,5 @@
 //! The page: fetches the game and its files, answers what the game asks of its host, and runs its frames.
-use crate::{abi::*, draw::Host, online};
+use crate::{abi::*, draw::Host, online, phone};
 use bytemuck::{Pod, Zeroable};
 use glow::HasContext;
 use js_sys::{Array, Function, Object, Reflect, Uint8Array, WebAssembly};
@@ -19,7 +19,7 @@ const AHEAD: f64 = 0.10;
 pub fn window() -> Window {
     web_sys::window().unwrap()
 }
-fn document() -> Document {
+pub fn document() -> Document {
     window().document().unwrap()
 }
 pub fn text(e: &JsValue) -> String {
@@ -47,6 +47,13 @@ pub struct Page {
 }
 
 impl Page {
+    pub fn handle(&self) -> JsValue {
+        self.handle.borrow().clone()
+    }
+    /// How large the picture is, in the measure of the mouse.
+    pub fn size(&self) -> (i32, i32) {
+        (self.canvas.client_width().max(1), self.canvas.client_height().max(1))
+    }
     fn memory(&self) -> JsValue {
         let game = self.game.borrow();
         let memory: WebAssembly::Memory = Reflect::get(game.as_ref().unwrap(), &"memory".into()).unwrap().unchecked_into();
@@ -304,18 +311,29 @@ fn listen(page: &Rc<Page>) {
         if e.meta_key() || e.ctrl_key() || e.alt_key() {
             return;
         }
-        if p.act(if e.repeat() { Act::KeyAgain } else { Act::KeyDown }, &e.code(), &e.key(), 0., 0.) {
+        // A field of the page's own writes by itself. See `phone`.
+        let own = e.target().is_some_and(|t| t.is_instance_of::<HtmlInputElement>());
+        if own && !matches!(e.key().as_str(), "Enter" | "Escape" | "Tab") {
+            return;
+        }
+        // Phones name the key and not where it lies.
+        let (code, writes) = if own { (e.key(), String::new()) } else { (e.code(), e.key()) };
+        if p.act(if e.repeat() { Act::KeyAgain } else { Act::KeyDown }, &code, &writes, 0., 0.) {
             e.prevent_default();
         }
     });
     let p = page.clone();
     on(&window(), "keyup", move |e: KeyboardEvent| {
         p.act(Act::KeyUp, &e.code(), "", 0., 0.);
+        p.act(Act::KeyUp, &e.key(), "", 0., 0.);
     });
     // Safari only pastes outside of a text field for a page that says it takes it.
     on(&document(), "beforepaste", |e: Event| e.prevent_default());
     let p = page.clone();
     on(&document(), "paste", move |e: ClipboardEvent| {
+        if e.target().is_some_and(|t| t.is_instance_of::<HtmlInputElement>()) {
+            return;
+        }
         let Some(text) = e.clipboard_data().and_then(|d| d.get_data("text/plain").ok()) else { return };
         let mut taken = false;
         let _ = p.lend(text.as_bytes(), |at, n| {
@@ -508,6 +526,7 @@ pub async fn run() -> Result<(), JsValue> {
     }
     *page.handle.borrow_mut() = handle.clone();
     listen(&page);
+    let keyboard = phone::Keyboard::new(&page)?;
     let mut sound = Sound::new(&page);
     let line = online::Line::new(page.clone(), handle.clone());
     let mut last = 0.;
@@ -521,7 +540,7 @@ pub async fn run() -> Result<(), JsValue> {
     *next.borrow_mut() = Some(Closure::new(move |ms: f64| {
         let dt = if last > 0. { (ms - last) / 1000. } else { 1. / 60. };
         last = ms;
-        let (w, h) = (page.canvas.client_width().max(1), page.canvas.client_height().max(1));
+        let (w, h) = page.size();
         let scale = window().device_pixel_ratio();
         let px = ((w as f64 * scale) as i32, (h as f64 * scale) as i32);
         {
@@ -538,6 +557,7 @@ pub async fn run() -> Result<(), JsValue> {
         }
         let full = document().fullscreen_element().is_some();
         let drawn = page.call("play_frame", &[handle.clone(), random().into(), dt.into(), w.into(), h.into(), full.into()]);
+        keyboard.follow();
         if let Err(e) = line.carry() {
             console::error_1(&e);
         }
