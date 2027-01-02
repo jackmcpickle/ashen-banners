@@ -36,7 +36,7 @@ priv fn Visit.shown(mut v: Visit, ms: f64) -> Shot fails { NotFound } {
 
 test "both sides agree on the size of a frame" {
     // web/src/ford.rs checks the same sizes.
-    assert std.mem.size_of<Shot>() == 500
+    assert std.mem.size_of<Shot>() == 504
     assert std.mem.size_of<Lights>() == 832
 }
 
@@ -254,6 +254,17 @@ test "walking out of a paused close view keeps the pause" {
         let after = v.shown(62.0)?
         assert v.follow.is_none() && v.paused
         assert apart(V(before.eye[0], before.eye[1], before.eye[2]), V(after.eye[0], after.eye[1], after.eye[2])) > 0.02
+    }
+}
+
+test "a close view stays where it is, however long a frame takes" {
+    for address in ["#wei-face@2", "#gu-face@2", "#bao-full@3", "#sleeper-face@1"] {
+        let v = visit()
+        v.arrive(address)
+        let a = v.shown(16.0)?
+        let b = v.shown(20.0)?
+        let c = v.shown(70.0)?
+        assert a.eye == b.eye && b.eye == c.eye
     }
 }
 

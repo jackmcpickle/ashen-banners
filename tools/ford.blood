@@ -1,22 +1,17 @@
-/// Writes the close-up ford for the browser, in three files under build.
+/// Writes the close-up ford for the browser, in four files under build.
 /// loops.bin is for `web.Visit.read`: 60-bone loops for six champions and five jungle inhabitants, four
 /// places for each champion that spells hang on, and the middle of Gu Moran's lantern.
+/// faces.glsl has the champions' faces for `web/src/lit.frag`.
 /// bank.r8 says how far each place of the river is from a rock.
 /// ford.bin is a series of draws, for `web/src/gpu.rs`.
-/// Each draw has a material, two counts, 14 floats per vertex, optional weights and indices.
+/// Each draw has a material, two counts, its vertices as `Pack` lays them out, and indices.
 /// Materials 6 to 9 have the ball that encloses them after the counts: its middle and radius.
 /// Indices use two bytes through 65535 vertices and four bytes above that.
 /// The last float is the gloss, and past 1 how brightly it glows as well.
-/// Materials 16 to 20 use the compact 32-byte scene.Point layout instead.
+/// Materials 16 to 20 are the jungle inhabitants, with what a scene.Point has.
 /// Materials 0 to 5 are the champions, 6 to 9 the kit, and 10 to 15 the champions' loose hair, which has a
-/// count of strands, how many of them make one hair, and then 64 bytes for each: see `strand`.
+/// count of strands, how many of them make one hair, and then a row for each: see `strand`.
 namespace tools.ford
-// Champions and jungle inhabitants carry live weights. Keep the four bone numbers and influences
-// packed as bytes. The rest of the kit stays in world space.
-priv fn weights(mut out: Vec<u8>, v: scene.Point) {
-    for b in v.bones { out.push(b) }
-    for w in v.weights { out.push(w) }
-}
 
 priv fn poses(mut out: Vec<u8>, base: scene.Mat, bones: [scene.Mat; 60]) {
     for b in bones {
@@ -117,8 +112,13 @@ priv fn ball(l: scene.Level, m: scene.Mat) -> [f32; 4] {
     [c.x, c.y, c.z, high.sub(low).length() * 0.5]
 }
 
-/// Whether a place of a champion gives light. Hair keeps something else in the same byte.
-priv fn glows(v: scene.Point) -> bool { v.surface[3] > 5 && v.surface[0] != 4 }
+// What a place is made of, as its first byte says it.
+const SKIN: u8 = scene.SKIN.to_u8()
+const HAIR: u8 = scene.HAIR.to_u8()
+const LEAF: u8 = scene.LEAF.to_u8()
+
+/// Whether a place of a champion gives light. Skin keeps something else in the same byte.
+priv fn glows(v: scene.Point) -> bool { v.surface[3] > 5 && v.surface[0] != SKIN }
 
 /// The mean place of all that glows.
 fn glowing_middle(l: scene.Level) -> scene.V3 {
@@ -131,17 +131,42 @@ fn glowing_middle(l: scene.Level) -> scene.V3 {
     sum.mul(1.0 / sim.fmax(n, 1.0))
 }
 
+/// Writes a champion in their first pose. Nothing dyes hair, so it has the way it runs in place of a colour.
+priv fn figure(mut out: Vec<u8>, l: scene.Level, id: u64, locks: [tools.sculpt.Tress]) {
+    let falls = falls(id)
+    for x in [id.to_u32(), l.verts.len().to_u32(), l.idx.len().to_u32()] { out.push_u32_le(x) }
+    let pack = Pack {}
+    for v in l.verts {
+        let p = spot(v)
+        let dye = v.surface[1].to_f32() / 255.0
+        let col = if v.surface[0] == HAIR { grain(id, p, v.bones[0].to_u64(), falls, locks) } else { PLAIN.mul(1.0 - dye).add(own_dye(id).mul(dye)) }
+        let gloss = v.surface[2].to_f32() / 255.0 + (if glows(v) { 1.0 + v.surface[3].to_f32() / 255.0 } else { 0.0 })
+        pack.row()
+        pack.floats(0, [p.x, p.y, p.z], 32768.0)
+        pack.coarse_way(1, outward(v))
+        pack.byte4(2, v.color)
+        pack.halves(3, [col.x, col.y, col.z, 0.0])
+        pack.halves(4, [v.normal[3].to_f32() / 127.0, v.surface[0].to_f32(), gloss, 0.0])
+        pack.byte4(5, v.bones)
+        pack.byte4(6, v.weights)
+    }
+    pack.write(mut out)
+    indices(mut out, l)
+}
+
+/// Writes a part of the scenery where it stands.
 priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, painted: bool, flag: scene.V3) {
     // The river rocks and distant cliffs are stretched independently along
     // each axis. Transform normals by the inverse transpose of that scale.
     let normals = m.scale(1.0 / m.x.dot(m.x), 1.0 / m.y.dot(m.y), 1.0 / m.z.dot(m.z))
     for x in [material, l.verts.len().to_u32(), l.idx.len().to_u32()] { out.push_u32_le(x) }
-    if material >= 6 { for x in ball(l, m) { out.push_u32_le(x.to_bits()) } }
+    for x in ball(l, m) { out.push_u32_le(x.to_bits()) }
+    let pack = Pack {}
     for vertex in 0..l.verts.len() {
         let v = l.verts[vertex]
         let pos = scene.v3(v.x, v.y, v.z)
         let normal = scene.v3(v.normal[0].to_f32(), v.normal[1].to_f32(), v.normal[2].to_f32())
-        if material >= 6 && normal.dot(normal) == 0.0 { normal = surface_normal(l, vertex) }
+        if normal.dot(normal) == 0.0 { normal = surface_normal(l, vertex) }
         let p = m.point(pos)
         let n = normals.dir(normal)
         let a = v.color
@@ -150,18 +175,7 @@ priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, pain
         let ao = a[3].to_f32() / 255.0
         let u = p.x / 5.0
         let t = p.z / 5.0
-        if material < 6 {
-            p = pos
-            n = normal
-        }
-        if material < 6 {
-            let dye = v.surface[1].to_f32() / 255.0
-            let tint = own_dye(material.to_u64())
-            col = scene.v3(1.0, 1.0, 1.0).mul(1.0 - dye).add(tint.mul(dye))
-            ao = v.normal[3].to_f32() / 127.0
-            u = channel(a[0], a[1])
-            t = channel(a[2], a[3])
-        } else if painted {
+        if painted {
             u = channel(a[0], a[1])
             t = channel(a[2], a[3])
             col = scene.v3(v.bones[1].to_f32(), v.bones[2].to_f32(), v.bones[3].to_f32()).mul(1.0 / 255.0)
@@ -170,12 +184,17 @@ priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, pain
         }
         // Sails, roofs and foliage that a match would dye.
         if material == 8 && v.surface[1] > 0 { col = scene.v3(col.x * flag.x, col.y * flag.y, col.z * flag.z) }
-        else if material == 8 && v.surface[0] == 8 && (flag.x == PLAIN.x || flag.x == JADE.x) { col = scene.v3(col.x * 0.16, col.y * 0.31, col.z * 0.06) }
-        if material == 7 && v.surface[0] == 8 { col = scene.v3(col.x * flag.x, col.y * flag.y, col.z * flag.z) }
+        else if material == 8 && v.surface[0] == LEAF && (flag.x == PLAIN.x || flag.x == JADE.x) { col = scene.v3(col.x * 0.16, col.y * 0.31, col.z * 0.06) }
+        if material == 7 && v.surface[0] == LEAF { col = scene.v3(col.x * flag.x, col.y * flag.y, col.z * flag.z) }
         n = n.norm()
-        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0 + (if material < 6 && glows(v) { 1.0 + v.surface[3].to_f32() / 255.0 } else { 0.0 })] { out.push_u32_le(x.to_bits()) }
-        if material < 6 { weights(mut out, v) }
+        pack.row()
+        pack.floats(0, [p.x, p.y, p.z], 8192.0)
+        pack.way(1, n)
+        pack.floats(2, [u, t], 65536.0)
+        pack.halves(3, [col.x, col.y, col.z, 0.0])
+        pack.halves(4, [ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0, 0.0])
     }
+    pack.write(mut out)
     indices(mut out, l)
 }
 
@@ -249,22 +268,6 @@ priv fn river(mut out: Vec<u8>) {
     }
 }
 
-/// Turns the colour of a champion's hair, which nothing dyes, into the way it runs.
-priv fn combed(mut out: Vec<u8>, from: u64, l: scene.Level, id: u64, locks: [tools.sculpt.Tress]) {
-    let falls = falls(id)
-    for i in 0..l.verts.len() {
-        let v = l.verts[i]
-        if v.surface[0] != 14 { continue }
-        let way = grain(id, scene.v3(v.x, v.y, v.z), v.bones[0].to_u64(), falls, locks)
-        let at = from + 12 + i * 64 + 32
-        for x in [way.x, way.y, way.z] {
-            let b = x.to_bits()
-            for k in 0..4u32 { out[at + k.to_u64()] = ((b >> (k * 8)) & 255).to_u8() }
-            at += 4
-        }
-    }
-}
-
 priv fn loops() -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out: Vec<u8> = []
     for id in 0..6u64 { animation(mut out, id) }
@@ -283,14 +286,13 @@ priv fn loops() -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, std.Mal
 
 pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     std.sys.Fs.write("build/loops.bin", loops()?)?
+    std.sys.write_text("build/faces.glsl", faces())?
     let out: Vec<u8> = []
     for id in 0..6u64 {
         let a = scene.Asset.parse(std.sys.Fs.read("build/hero-$id.abm")?)?
         let head = tools.sculpt.bust(id)?
         let locks = head.locks(id)
-        let from = out.len()
-        emit(mut out, a.levels[0], scene.Mat.id(), id.to_u32(), false, PLAIN)
-        combed(mut out, from, a.levels[0], id, locks)
+        figure(mut out, a.levels[0], id, locks)
         for pic in a.maps { blocks(mut out, pic.w, pic.blocks, pic.kind == 1) }
         // The renderer reads the kit's three tiles straight after the last champion's own maps.
         if id == 5 { tiles(mut out)? }

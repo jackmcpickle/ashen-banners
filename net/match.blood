@@ -70,6 +70,8 @@ pub struct Match {
     /// Every step so far, for whoever comes later or comes back.
     log: std.bytes.Bytes
     told: u64 = 0
+    /// What each seat's blows have taken from champions of the other side.
+    damage: [f32; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 }
 
 pub fn Match.new(deal: Deal) -> Match {
@@ -144,7 +146,24 @@ pub fn Match.step(mut m: Match) {
     pack_beat(mut m.log, m.was, b)
     m.was = b
     play(mut m.w, b)
+    m.tally()
     if m.w.tick % CHECK == 0 { m.log.push_u64_le(m.w.digest()) }
+}
+
+priv fn there(a: sim.V2, b: sim.V2) -> bool { a.x == b.x && a.y == b.y }
+
+/// Adds up the blows of the last step that struck champions. The rules tell of a blow where it landed and not on whom, and
+/// whoever it was stood there before they moved. What burns or is thrown back by thorns isn't told of as a champion's.
+priv fn Match.tally(mut m: Match) {
+    for e in m.w.events {
+        if !(e.what is .Hit | .Crit | .Block) || e.hero.to_u64() >= sim.HEROES { continue }
+        for h in m.w.heroes {
+            let u = m.w.units[h.unit.ix.to_u64()]
+            if h.team == e.team || !(there(e.pos, u.prev) || there(e.pos, u.pos)) { continue }
+            m.damage[e.hero.to_u64()] = m.damage[e.hero.to_u64()] + sim.fmin(e.value, u.max_hp)
+            break
+        }
+    }
 }
 
 /// The steps since this was last asked, for everyone who is up to date.

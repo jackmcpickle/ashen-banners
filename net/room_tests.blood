@@ -93,26 +93,38 @@ test "the rules have a name of their own, the same each time" {
     assert rules().len() > 8 && rules() == rules()
 }
 
-test "a match counts for the people in it, if there are some on both sides" {
+/// Ends the match of a room, and what it came to.
+priv fn ended(mut r: Room, winner: sim.Team) -> Vec<Result> {
+    let .Some(g) = std.mem.replace(mut r.game, .None) else { return [] }
+    g.m.w.winner = .Some(winner)
+    r.game = .Some(move g)
+    r.clock(1100)
+    r.result.clone()
+}
+
+test "a match counts for people against people, and for programs against what is another's" {
     let f = full()
     let .Some(g) = std.mem.replace(mut f.game, .None) else { assert false; return }
     g.m.w.heroes[1].kills = 3
     g.m.w.heroes[4].deaths = 2
-    g.m.w.winner = .Some(.Cinder)
+    g.m.damage[1] = 812.4
     f.game = .Some(move g)
-    f.clock(1100)
-    // The agent in seat 0 is nobody's deed.
-    assert f.result == [Result { player: 70, won: false, kills: 3, deaths: 0, assists: 0 }, Result { player: 90, won: true, kills: 0, deaths: 2, assists: 0 }]
+    // Mad T and their agent in seat 0 lose to Old Reed.
+    let lost = Result { player: 70, agent: true, won: false, kills: 0, deaths: 0, assists: 0, damage: 0.0 }
+    assert ended(mut f, .Cinder) == [lost, Result { agent: false, kills: 3, damage: 812.0, ..lost }, Result { player: 90, agent: false, won: true, deaths: 2, ..lost }]
     f.result.clear()
     f.clock(1200)
     assert f.result.is_empty()
-    // Alone against bots and a program of one's own it doesn't count.
+    // Against bots and a program of one's own it doesn't count.
     let r = Room.new()
     r.connect(1, 70, "Mad T")
     for line in ["sit 1", "agent 4", "ready", "start"] { r.hear(1, line, 5, 1000) }
-    let .Some(h) = std.mem.replace(mut r.game, .None) else { assert false; return }
-    h.m.w.winner = .Some(.Jade)
-    r.game = .Some(move h)
-    r.clock(1100)
-    assert r.result.is_empty()
+    assert ended(mut r, .Jade).is_empty()
+    // A person against another's program: only the program had somebody to beat.
+    let p = Room.new()
+    p.connect(1, 70, "Mad T")
+    p.connect(2, 90, "Old Reed")
+    for (n, line) in [(1u32, "sit 1"), (2, "agent 4"), (1, "ready"), (2, "ready"), (1, "start")] { p.hear(n, line, 5, 1000) }
+    let only = ended(mut p, .Cinder)
+    assert only.len() == 1 && only[0].player == 90 && only[0].agent && only[0].won
 }

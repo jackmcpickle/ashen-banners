@@ -1,5 +1,57 @@
 use crate::ford::{BEASTS, Ford, HEROES, Lens, POSE, STRIDE, Shot};
 use glow::*;
+/// How each kind of vertex is packed: for each column its slot, numbers, type, whether they stand for 0 to 1, and bytes.
+/// `tools/ford_pack.blood` writes them.
+type Columns = &'static [(u32, i32, u32, bool, i32)];
+const CHAMPION: Columns = &[
+    (0, 3, FLOAT, false, 12),
+    (1, 3, BYTE, true, 4),
+    (2, 2, UNSIGNED_SHORT, true, 4),
+    (3, 3, HALF_FLOAT, false, 8),
+    (4, 3, HALF_FLOAT, false, 8),
+    (5, 4, UNSIGNED_BYTE, false, 4),
+    (6, 4, UNSIGNED_BYTE, true, 4),
+];
+const SCENERY: Columns = &[
+    (0, 3, FLOAT, false, 12),
+    (1, 3, SHORT, true, 8),
+    (2, 2, FLOAT, false, 8),
+    (3, 3, HALF_FLOAT, false, 8),
+    (4, 3, HALF_FLOAT, false, 8),
+];
+/// Occlusion is in the normal's fourth byte. Finish, dye, gloss and glow share slot 3.
+const CREATURE: Columns = &[
+    (0, 3, FLOAT, false, 12),
+    (1, 4, BYTE, true, 4),
+    (2, 2, UNSIGNED_SHORT, true, 4),
+    (3, 4, UNSIGNED_BYTE, false, 4),
+    (5, 4, UNSIGNED_BYTE, false, 4),
+    (6, 4, UNSIGNED_BYTE, true, 4),
+];
+const STRAND: Columns = &[
+    (0, 3, FLOAT, false, 12),
+    (1, 3, BYTE, true, 4),
+    (3, 3, SHORT, true, 8),
+    (7, 4, HALF_FLOAT, false, 8),
+    (8, 4, UNSIGNED_BYTE, true, 4),
+    (5, 4, UNSIGNED_BYTE, false, 4),
+    (6, 4, UNSIGNED_BYTE, true, 4),
+];
+/// Uploads `n` vertices, a column after another.
+fn vertices(g: &Context, data: &mut &[u8], n: i32, columns: Columns) {
+    unsafe {
+        let buffer = g.create_buffer().unwrap();
+        g.bind_buffer(ARRAY_BUFFER, Some(buffer));
+        let bytes: i32 = columns.iter().map(|c| c.4).sum();
+        g.buffer_data_u8_slice(ARRAY_BUFFER, take(data, (n * bytes) as usize), STATIC_DRAW);
+        let mut from = 0;
+        for &(slot, count, kind, unit, bytes) in columns {
+            g.enable_vertex_attrib_array(slot);
+            g.vertex_attrib_pointer_f32(slot, count, kind, unit, bytes, from);
+            from += n * bytes;
+        }
+    }
+}
 /// Materials 0 to 5 are the champions and this many more is their loose hair.
 const FIBRES: i32 = 10;
 const JUNGLE: i32 = 16;
@@ -94,26 +146,12 @@ fn map(g: &Context, data: &mut &[u8], normal: bool) -> Texture {
 }
 /// One record for each length of hair. The vertex shader makes each a ribbon of two to five rows.
 fn hair(g: &Context, data: &mut &[u8], material: i32, strands: i32, lengths: i32) -> Draw {
-    const STRIDE: i32 = 64;
     unsafe {
         let vao = g.create_vertex_array().unwrap();
         g.bind_vertex_array(Some(vao));
-        let buffer = g.create_buffer().unwrap();
-        g.bind_buffer(ARRAY_BUFFER, Some(buffer));
-        let bytes = take(data, (strands * STRIDE) as usize);
-        g.buffer_data_u8_slice(ARRAY_BUFFER, bytes, STATIC_DRAW);
-        for (slot, n, kind, unit, offset) in [
-            (0, 3, FLOAT, false, 0),
-            (1, 3, FLOAT, false, 12),
-            (3, 3, FLOAT, false, 24),
-            (7, 4, FLOAT, false, 36),
-            (8, 4, UNSIGNED_BYTE, true, 52),
-            (5, 4, UNSIGNED_BYTE, false, 56),
-            (6, 4, UNSIGNED_BYTE, true, 60),
-        ] {
-            g.enable_vertex_attrib_array(slot);
-            g.vertex_attrib_pointer_f32(slot, n, kind, unit, STRIDE, offset);
-            g.vertex_attrib_divisor(slot, 1);
+        vertices(g, data, strands, STRAND);
+        for c in STRAND {
+            g.vertex_attrib_divisor(c.0, 1);
         }
         Draw {
             scenery: None,
@@ -135,12 +173,7 @@ impl Stage {
             let mut draws = vec![];
             while !data.is_empty() {
                 let material = word(&mut data);
-                let vertices = word(&mut data);
-                let stride = match material {
-                    JUNGLE.. => 32,
-                    0..6 => 64,
-                    _ => 56,
-                };
+                let points = word(&mut data);
                 let count = word(&mut data);
                 let scenery = (6..FIBRES).contains(&material).then(|| {
                     balls.push(std::array::from_fn(|_| {
@@ -149,45 +182,26 @@ impl Stage {
                     balls.len() - 1
                 });
                 if (FIBRES..JUNGLE).contains(&material) {
-                    draws.push(hair(g, &mut data, material, vertices, count));
+                    draws.push(hair(g, &mut data, material, points, count));
                     continue;
                 }
                 let vao = g.create_vertex_array().unwrap();
                 g.bind_vertex_array(Some(vao));
-                let (index_type, width) = if vertices <= u16::MAX as i32 {
+                let (index_type, width) = if points <= u16::MAX as i32 {
                     (UNSIGNED_SHORT, 2)
                 } else {
                     (UNSIGNED_INT, 4)
                 };
-                for (target, n) in [
-                    (ARRAY_BUFFER, vertices * stride),
-                    (ELEMENT_ARRAY_BUFFER, count * width),
-                ] {
-                    let buffer = g.create_buffer().unwrap();
-                    g.bind_buffer(target, Some(buffer));
-                    g.buffer_data_u8_slice(target, take(&mut data, n as usize), STATIC_DRAW);
-                }
-                let attribute = |slot, n, ty, normalized, offset| {
-                    g.enable_vertex_attrib_array(slot);
-                    g.vertex_attrib_pointer_f32(slot, n, ty, normalized, stride, offset);
+                let columns = match material {
+                    JUNGLE.. => CREATURE,
+                    0..6 => CHAMPION,
+                    _ => SCENERY,
                 };
-                attribute(0, 3, FLOAT, false, 0);
-                if material >= JUNGLE {
-                    // scene.Point stores occlusion in the fourth normal byte and UVs
-                    // in the colour field. Finish, dye, gloss and glow share slot 3.
-                    attribute(1, 4, BYTE, true, 12);
-                    attribute(2, 2, UNSIGNED_SHORT, true, 16);
-                    attribute(3, 4, UNSIGNED_BYTE, false, 20);
-                } else {
-                    attribute(1, 3, FLOAT, false, 12);
-                    attribute(2, 2, FLOAT, false, 24);
-                    attribute(3, 3, FLOAT, false, 32);
-                    attribute(4, 3, FLOAT, false, 44);
-                }
-                if scenery.is_none() {
-                    attribute(5, 4, UNSIGNED_BYTE, false, stride - 8);
-                    attribute(6, 4, UNSIGNED_BYTE, true, stride - 4);
-                }
+                vertices(g, &mut data, points, columns);
+                let buffer = g.create_buffer().unwrap();
+                g.bind_buffer(ELEMENT_ARRAY_BUFFER, Some(buffer));
+                let indices = take(&mut data, (count * width) as usize);
+                g.buffer_data_u8_slice(ELEMENT_ARRAY_BUFFER, indices, STATIC_DRAW);
                 draws.push(Draw {
                     scenery,
                     vao,

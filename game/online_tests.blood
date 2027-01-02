@@ -20,7 +20,7 @@ priv fn pass(mut g: Game, mut s: Server, input: Input) needs { Host, std.sys.Fs,
                 let answer = match what {
                     "GET /api/me" => "{\"id\":1,\"name\":\"${s.name}\"}", "POST /api/name" => "{\"name\":\"Mad T\"}"
                     "POST /api/look" => "${body[0..body.len() - 1]},\"free\":${!taken},\"why\":\"${if taken { "somebody has that name" } else { "" }}\"}"
-                    "GET /api/leaders" => "{\"leaders\":[{\"rank\":1.0,\"name\":\"Old Reed\",\"played\":3.0,\"won\":2.0,\"kills\":7.0,\"deaths\":9.0,\"assists\":2.0}],\"you\":[{\"rank\":12.0,\"name\":\"Mad T\",\"played\":2.0,\"won\":1.0,\"kills\":6.0,\"deaths\":2.0,\"assists\":4.0}]}"
+                    "GET /api/leaders?who=people&by=wins" | "GET /api/leaders?who=agents&by=damage" => "{\"leaders\":[{\"rank\":1.0,\"name\":\"Old Reed\",\"played\":3.0,\"won\":2.0,\"kills\":7.0,\"deaths\":9.0,\"assists\":2.0,\"damage\":4210.0}],\"you\":[{\"rank\":12.0,\"name\":\"Mad T\",\"played\":2.0,\"won\":1.0,\"kills\":6.0,\"deaths\":2.0,\"assists\":4.0,\"damage\":3980.0}]}"
                     "POST /api/code" => "{\"sent\":true}", "POST /api/sign-in" => "{\"session\":\"s1\"}", "POST /api/rooms" => "{\"id\":\"abc\"}"
                     _ => "{\"rooms\":[{\"id\":\"xyz\",\"name\":\"Evening\",\"locked\":true,\"rules\":\"${net.rules()}\",\"now\":{\"host\":\"Old Reed\",\"people\":1,\"agents\":0,\"free\":5,\"playing\":false,\"minutes\":0}},{\"id\":\"old\",\"name\":\"Old\",\"locked\":false,\"rules\":\"r1\",\"now\":{\"host\":\"\",\"people\":0,\"agents\":0,\"free\":6,\"playing\":false,\"minutes\":0}}]}"
                 }
@@ -105,6 +105,9 @@ test "someone signs in, opens a room, plays beside their agent and comes back to
         pass(mut g, mut s, frame_in(0, 0))
         // Whoever isn't among the best is shown below them.
         assert g.online.view.leaders.len() == 2 && g.online.view.leaders[0].won == 2 && !g.online.view.leaders[0].you && g.online.view.leaders[1].rank == 12 && g.online.view.leaders[1].you
+        // Each tab asks for its own.
+        assert click(mut g, mut s, .Tab { n: 3 }) && g.online.view.tab == 3 && g.online.view.leaders[0].damage == 4210
+        assert s.calls[s.calls.len() - 1].starts_with("GET /api/leaders?who=agents&by=damage")
         assert click(mut g, mut s, .Back) && g.online.view.place is .Rooms
         for _ in 0..2u64 { pass(mut g, mut s, frame_in(0, 0)) }
         // One by other rules can't be entered, and a locked one asks for its password.

@@ -45,14 +45,19 @@ fn jungle_meshes(mut out: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError,
         let a = scene.Asset.parse(std.sys.Fs.read("build/jungle-$id.abm")?)?
         let mesh = a.levels[0]
         for x in [JUNGLE + id.to_u32(), mesh.verts.len().to_u32(), mesh.idx.len().to_u32()] { out.push_u32_le(x) }
-        // Keep the native packed attributes. WebGL can normalise them at vertex fetch.
+        let pack = Pack {}
         for v in mesh.verts {
-            for x in [v.x, v.y, v.z] { out.push_u32_le(x.to_bits()) }
-            for n in v.normal { out.push((n.to_i32() & 255).to_u8()) }
-            for b in v.color { out.push(b) }
-            for b in v.surface { out.push(b) }
-            weights(mut out, v)
+            pack.row()
+            pack.floats(0, [v.x, v.y, v.z], 32768.0)
+            let turn: [u8; 4] = [0; 4]
+            for i in 0..4 { turn[i] = (v.normal[i].to_i32() & 255).to_u8() }
+            pack.byte4(1, turn)
+            pack.byte4(2, v.color)
+            pack.byte4(3, v.surface)
+            pack.byte4(4, v.bones)
+            pack.byte4(5, v.weights)
         }
+        pack.write(mut out)
         indices(mut out, mesh)
         for pic in a.maps { blocks(mut out, pic.w, pic.blocks, pic.kind == 1) }
     }

@@ -38,9 +38,9 @@ pub struct Room {
     result: Vec<Result> = []
 }
 
-/// How a match went for one person. Their programs' deeds aren't theirs.
+/// How a match went for one person, or for a program of theirs, whose deeds are kept apart.
 @derive(std.Json, Copy, Eq)
-pub struct Result { player: u64, won: bool, kills: u32, deaths: u32, assists: u32 }
+pub struct Result { player: u64, agent: bool, won: bool, kills: u32, deaths: u32, assists: u32, damage: f32 }
 
 /// What everyone is told when a match begins: all it takes to play it after the one that counts.
 @derive(std.Json)
@@ -191,18 +191,23 @@ priv fn Room.play_on(mut r: Room, move g: Game, now: u64) -> Option<Game> {
     .Some(g)
 }
 
-/// What a match came to for everyone who played it themselves, or nothing if it doesn't count: there have to be people on
-/// both sides, so that nobody climbs by beating bots or their own programs.
+/// What a match came to for the people and the programs in it. For a person it counts if there was another one on the
+/// other side, and for a program if anything of another player's was: nobody climbs by beating bots or what is their own.
 priv fn results(g: Game, winner: sim.Team) -> Vec<Result> {
     let out: Vec<Result> = []
-    let sides = [false, false]
     for s in 0..sim.HEROES {
-        if !(g.m.deal.grips[s] is .Person) { continue }
+        let grip = g.m.deal.grips[s]
+        if grip is .Bot { continue }
+        let against = false
+        for o in 0..sim.HEROES {
+            let other = g.m.deal.grips[o]
+            if o / sim.LANES != s / sim.LANES && g.owners[o] != g.owners[s] && (other is .Person || (other is .Program && grip is .Program)) { against = true }
+        }
+        if !against { continue }
         let h = g.m.w.heroes[s]
-        sides[s / sim.LANES] = true
-        out.push(Result { player: g.owners[s], won: h.team == winner, kills: h.kills, deaths: h.deaths, assists: h.assists })
+        out.push(Result { player: g.owners[s], agent: grip is .Program, won: h.team == winner, kills: h.kills, deaths: h.deaths, assists: h.assists, damage: std.f32.floor(g.m.damage[s] + 0.5) })
     }
-    if sides[0] && sides[1] { out } else { [] }
+    out
 }
 
 /// How things stand, for the list of rooms.

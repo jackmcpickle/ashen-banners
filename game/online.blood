@@ -53,7 +53,7 @@ struct Named { name: str }
 @derive(std.Json)
 struct Looked { name: str, free: bool, why: str }
 @derive(std.Json)
-struct Leader { rank: f64, name: str, played: f64, won: f64, kills: f64, deaths: f64, assists: f64 }
+struct Leader { rank: f64, name: str, played: f64, won: f64, kills: f64, deaths: f64, assists: f64, damage: f64 }
 @derive(std.Json)
 struct Leaders { leaders: Vec<Leader>, you: Vec<Leader> }
 @derive(std.Json)
@@ -197,8 +197,9 @@ fn Online.act(mut o: Online, d: scene.LobbyDeed) -> bool {
         }
         .Leaders => {
             o.go(.Leaders)
-            o.call(.Leaders, "GET /api/leaders", "")
+            o.turn_to(0)
         }
+        .Tab { n } => o.turn_to(n)
         .SignOut => {
             o.view.username = ""
             o.ask(.Nothing, "POST /api/sign-out", "")
@@ -401,6 +402,14 @@ priv fn Online.told(mut o: Online, text: str) {
     }
 }
 
+/// Opens one of the leaderboards, as `scene.BOARDS` has them.
+priv fn Online.turn_to(mut o: Online, n: u64) {
+    o.view.tab = n
+    o.view.leaders.clear()
+    o.word("", false)
+    o.call(.Leaders, "GET /api/leaders?who=${if n > 1 { "agents" } else { "people" }}&by=${if n % 2 == 1 { "damage" } else { "wins" }}", "")
+}
+
 priv fn capital(s: str) -> str { if s.len() == 0 { "" } else { "${s[0..1].upper()}${s[1..s.len()]}" } }
 
 priv fn Online.rank(mut o: Online, l: Leaders) {
@@ -415,7 +424,7 @@ priv fn Online.rank(mut o: Online, l: Leaders) {
 }
 
 priv fn line_of(e: Leader, you: bool) -> scene.LeaderLine {
-    scene.LeaderLine { rank: e.rank.to_u64(), name: e.name.clone(), won: e.won.to_u64(), played: e.played.to_u64(), kills: e.kills.to_u64(), deaths: e.deaths.to_u64(), assists: e.assists.to_u64(), you }
+    scene.LeaderLine { rank: e.rank.to_u64(), name: e.name.clone(), won: e.won.to_u64(), played: e.played.to_u64(), kills: e.kills.to_u64(), deaths: e.deaths.to_u64(), assists: e.assists.to_u64(), damage: e.damage.to_u64(), you }
 }
 
 /// Whether a match is on that this player is in.

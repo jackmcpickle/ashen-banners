@@ -11,6 +11,8 @@ pub enum LobbyDeed {
     None, Back, Send, Enter, TakeName, Rename, Leaders, SignOut, NewRoom, OpenRoom, Unlock, Ready, Start
     Field { n: u64 }
     Room { n: u64 }
+    /// One of the leaderboards.
+    Tab { n: u64 }
     /// For a tile of the table, by seat.
     Sit { at: u64 }
     Agent { at: u64 }
@@ -25,7 +27,10 @@ pub enum LobbyDeed {
 pub struct RoomLine { name: str, who: str, state: str, locked: bool, fits: bool }
 
 /// A line of the leaderboard.
-pub struct LeaderLine { rank: u64, name: str, won: u64, played: u64, kills: u64, deaths: u64, assists: u64, you: bool = false }
+pub struct LeaderLine { rank: u64, name: str, won: u64, played: u64, damage: u64, kills: u64, deaths: u64, assists: u64, you: bool = false }
+
+/// The leaderboards, in the order of their tabs.
+pub const BOARDS: [str; 4] = ["Players by wins", "Players by damage", "Agents by wins", "Agents by damage"]
 
 /// A tile of the table.
 pub struct TileLine { who: str = "nobody", name: str = "", owner: str = "", yours: bool = false, champion: Option<u64> = Option.None, ready: bool = false }
@@ -44,6 +49,7 @@ pub struct LobbyView {
     rooms: Vec<RoomLine> = []
     /// The best players, and perhaps the one who looks below them.
     leaders: Vec<LeaderLine> = []
+    tab: u64 = 0
     /// What they are called, and whether the name in the field is free.
     username: str = ""
     free: bool = false
@@ -92,7 +98,10 @@ pub fn lobby_buttons(v: LobbyView, sw: f32, sh: f32, k: f32) -> Vec<LobbyButton>
         .Email => out.push(LobbyButton { r: under, label: "Send me a code", deed: .Send, main: true, on: !v.busy })
         .Code => out.push(LobbyButton { r: under, label: "Sign in", deed: .Enter, main: true, on: !v.busy })
         .Name => out.push(LobbyButton { r: under, label: "Take this name", deed: .TakeName, main: true, on: v.free && !v.busy })
-        .Leaders => out.push(LobbyButton { r: within(p, PANEL_W - 274.0, low, 250.0, 46.0, k), label: "Change my name", deed: .Rename })
+        .Leaders => {
+            for n in 0..BOARDS.len() { out.push(LobbyButton { r: within(p, 24.0 + n.to_f32() * 224.0, 68.0, 220.0, 34.0, k), label: BOARDS[n].clone(), deed: .Tab { n }, main: n == v.tab }) }
+            out.push(LobbyButton { r: within(p, PANEL_W - 274.0, low, 250.0, 46.0, k), label: "Change my name", deed: .Rename })
+        }
         .Open => out.push(LobbyButton { r: under, label: "Open the room", deed: .OpenRoom, main: true, on: !v.busy })
         .Locked => out.push(LobbyButton { r: under, label: "Go in", deed: .Unlock, main: true, on: !v.busy })
         .Rooms => {
@@ -194,23 +203,25 @@ pub fn draw_lobby(mut fr: Frame, f: Fonts, v: LobbyView, over: LobbyDeed, sw: f3
 
 priv fn draw_leaders(mut fr: Frame, f: Fonts, v: LobbyView, p: Rect, k: f32) {
     if v.leaders.is_empty() {
-        fr.text_mid(f, BODY, "Nobody has finished a match against other people yet. Be the first.", p.x + p.w * 0.5, p.y + 220.0 * k, 22.0 * k, paint(BONE, 0.9))
+        fr.text_mid(f, BODY, if v.busy { "" } else if v.tab % 2 == 1 { "Nobody has finished three matches against others yet." } else { "Nobody has finished a match against others yet. Be the first." }, p.x + p.w * 0.5, p.y + 220.0 * k, 22.0 * k, paint(BONE, 0.9))
         return
     }
     // Where each number ends. The name begins after the rank.
-    let ends: [f32; 5] = [520.0, 620.0, 710.0, 800.0, 890.0]
-    let names = ["Won", "Played", "Kills", "Deaths", "Assists"]
-    for c in 0..5u64 { fr.text_right(f, BODY, names[c], p.x + ends[c] * k, p.y + 76.0 * k, 17.0 * k, paint(GOLD.mul(1.3), 1.0)) }
+    let ends: [f32; 6] = [460.0, 545.0, 675.0, 750.0, 830.0, 900.0]
+    let names = ["Won", "Played", "Damage a match", "Kills", "Deaths", "Assists"]
+    // The one that this board goes by.
+    let by: u64 = if v.tab % 2 == 1 { 2 } else { 0 }
+    for c in 0..6u64 { fr.text_right(f, BODY, names[c], p.x + ends[c] * k, p.y + 108.0 * k, 16.0 * k, paint(if c == by { BONE } else { GOLD.mul(1.3) }, 1.0)) }
     for n in 0..v.leaders.len() {
         let l = v.leaders[n]
         // Whoever stands further down has a line of their own, with a gap above.
         let low = if n > 0 && l.rank > v.leaders[n - 1].rank + 1 && l.you { 8.0 } else { 0.0 }
-        let r = within(p, 24.0, 100.0 + n.to_f32() * 34.0 + low, PANEL_W - 48.0, 31.0, k)
+        let r = within(p, 24.0, 129.0 + n.to_f32() * 32.0 + low, PANEL_W - 48.0, 29.0, k)
         fr.panel(r.x, r.y, r.w, r.h, if l.you { GOLD.mul(0.28) } else { v3(0.046, 0.041, 0.040) }, 0.9, 5.0 * k, 0.0, 0.0)
-        fr.text_right(f, BODY, "${l.rank}", r.x + 40.0 * k, r.y + 5.0 * k, 20.0 * k, paint(if l.rank <= 3 { GOLD.mul(1.5) } else { DIM.mul(2.2) }, 1.0))
-        fr.text_fit(f, TITLE, l.name, r.x + 58.0 * k, r.y + 3.0 * k, 22.0 * k, 330.0 * k, paint(BONE, 1.0))
-        let marks = [l.won, l.played, l.kills, l.deaths, l.assists]
-        for c in 0..5u64 { fr.text_right(f, BODY, "${marks[c]}", p.x + ends[c] * k, r.y + 5.0 * k, 20.0 * k, paint(if c == 0 { GOLD.mul(1.5) } else { BONE }, 1.0)) }
+        fr.text_right(f, BODY, "${l.rank}", r.x + 40.0 * k, r.y + 4.0 * k, 20.0 * k, paint(if l.rank <= 3 { GOLD.mul(1.5) } else { DIM.mul(2.2) }, 1.0))
+        fr.text_fit(f, TITLE, l.name, r.x + 58.0 * k, r.y + 3.0 * k, 20.0 * k, 320.0 * k, paint(BONE, 1.0))
+        let marks = [l.won, l.played, l.damage, l.kills, l.deaths, l.assists]
+        for c in 0..6u64 { fr.text_right(f, BODY, "${marks[c]}", p.x + ends[c] * k, r.y + 4.0 * k, 19.0 * k, paint(if c == by { GOLD.mul(1.5) } else { BONE }, 1.0)) }
     }
 }
 

@@ -45,26 +45,34 @@ priv fn Tape.maps(mut t: Tape, pairs: u64) fails { Wrong } {
     }
 }
 
-/// The joints and weights at `at`.
-priv fn Tape.hangs(t: Tape, at: u64) fails { Wrong } {
+/// Vertices that hang on joints, as `tools.ford.Pack` wrote them: where their columns of places, joints and weights begin.
+@derive(Copy)
+priv struct Hung { places: u64, joints: u64, weights: u64 }
+
+/// The joints and weights of vertex `i`.
+priv fn Tape.hangs(t: Tape, h: Hung, i: u64) fails { Wrong } {
     let sum: u64 = 0
     for k in 0..4 {
-        if t.b[at + k].to_u64() >= web.BONES { fail Wrong { what: "a vertex hangs on a joint that isn't there" } }
-        sum += t.b[at + 4 + k].to_u64()
+        if t.b[h.joints + i * 4 + k].to_u64() >= web.BONES { fail Wrong { what: "a vertex hangs on a joint that isn't there" } }
+        sum += t.b[h.weights + i * 4 + k].to_u64()
     }
     if sum != 255 { fail Wrong { what: "weights add up to $sum" } }
 }
 
-/// Where the joints at `hangs` take the place at `at`.
-priv fn Tape.skinned(t: Tape, at: u64, hangs: u64, pose: [scene.Mat]) -> scene.V3 {
-    let p = t.spot(at)
+/// Where the joints take vertex `i`.
+priv fn Tape.skinned(t: Tape, h: Hung, i: u64, pose: [scene.Mat]) -> scene.V3 {
+    let p = t.spot(h.places + i * 12)
     let sum = scene.v3(0.0, 0.0, 0.0)
     for k in 0..4 {
-        let w = t.b[hangs + 4 + k]
-        if w != 0 { sum = sum.add(pose[t.b[hangs + k].to_u64()].point(p).mul(w.to_f32() / 255.0)) }
+        let w = t.b[h.weights + i * 4 + k]
+        if w != 0 { sum = sum.add(pose[t.b[h.joints + i * 4 + k].to_u64()].point(p).mul(w.to_f32() / 255.0)) }
     }
     sum
 }
+
+/// A number from -1 to 1 in two bytes.
+priv fn Tape.short(t: Tape, at: u64) -> f32 { (t.b[at].to_u32() + t.b[at + 1].to_u32() * 256).to_u16().to_i16().to_f32() / 32767.0 }
+priv fn Tape.half(t: Tape, at: u64) -> f32 { std.f16.from_bits((t.b[at].to_u32() + t.b[at + 1].to_u32() * 256).to_u16()).to_f32() }
 
 /// All joints of a figure in each frame, one pose after another.
 priv fn poses(v: web.Visit, figure: u64) -> Vec<scene.Mat> {
@@ -108,7 +116,8 @@ priv fn champion(mut t: Tape, v: web.Visit, hero: u64) -> (f32, f32) fails { Wro
         let count = t.word()
         let other = t.word()
         let from = t.at
-        t.at += count * 64
+        t.at += count * 44
+        let hung = Hung { places: from, joints: from + count * 36, weights: from + count * 40 }
         if hair {
             expect(count % other == 0, "a hair lacks a length")?
         } else {
@@ -116,20 +125,19 @@ priv fn champion(mut t: Tape, v: web.Visit, hero: u64) -> (f32, f32) fails { Wro
             t.maps(if hero == 5 { 4 } else { 1 })?
         }
         for i in 0..count {
-            let numbers: u64 = if hair { 13 } else { 14 }
+            // The halves are a strand's shape, or the surface.
             let sum: f32 = 0.0
-            for k in 0..numbers { sum += t.real(from + i * 64 + k * 4) }
-            if !std.f32.is_finite(sum) { fail Wrong { what: "vertex $i of champion $hero is nowhere" } }
-            t.hangs(from + i * 64 + 56)?
+            for k in 0..4 { sum += t.half(from + count * (if hair { 24 } else { 28 }) + i * 8 + k * 2) }
+            if !finite(t.spot(from + i * 12)) || !std.f32.is_finite(sum) { fail Wrong { what: "vertex $i of champion $hero is nowhere" } }
+            t.hangs(hung, i)?
         }
         for f in 0..FRAMES {
             let now = pose.view_of()[f * web.BONES..(f + 1) * web.BONES]
             let centre = if hair { now[4].point(scene.v3(0.0, 1.8, 0.0)) } else { web.middle(hero) }
             for i in 0..count {
-                let at = from + i * 64
                 // Allow for arch correction near the feet and flutter at the ends.
-                let margin = if hair { sim.fabs(t.real(at + 36)) * 1.5 + 0.065 } else { if t.real(at + 4) < 0.5 { 0.24 } else { 0.06 } }
-                let far = t.skinned(at, at + 56, now).sub(centre).length() + margin
+                let margin = if hair { sim.fabs(t.half(from + count * 24 + i * 8)) * 1.5 + 0.065 } else { if t.real(from + i * 12 + 4) < 0.5 { 0.24 } else { 0.06 } }
+                let far = t.skinned(hung, i, now).sub(centre).length() + margin
                 if far > reach[part] { reach[part] = far }
             }
         }
@@ -144,6 +152,7 @@ priv fn creature(mut t: Tape, v: web.Visit, id: u64) -> (f32, f32) fails { Wrong
     let indices = t.word()
     let from = t.at
     t.at += count * 32
+    let hung = Hung { places: from, joints: from + count * 24, weights: from + count * 28 }
     let figure = web.HEROES + id
     let (start, end) = (poses(v, figure), v.duration() - 0.001)
     let same = true
@@ -155,11 +164,11 @@ priv fn creature(mut t: Tape, v: web.Visit, id: u64) -> (f32, f32) fails { Wrong
     for m in start { if !finite(m.point(scene.v3(1.0, 1.0, 1.0))) { fail Wrong { what: "creature $id has a joint nowhere" } } }
     let (low, high) = (std.f32.INFINITY, -std.f32.INFINITY)
     for i in 0..count {
-        let at = from + i * 32
-        t.hangs(at + 24)?
-        let n = scene.v3(t.b[at + 12].to_i8().to_f32(), t.b[at + 13].to_i8().to_f32(), t.b[at + 14].to_i8().to_f32()).mul(1.0 / 127.0)
+        t.hangs(hung, i)?
+        let at = from + count * 12 + i * 4
+        let n = scene.v3(t.b[at].to_i8().to_f32(), t.b[at + 1].to_i8().to_f32(), t.b[at + 2].to_i8().to_f32()).mul(1.0 / 127.0)
         if sim.fabs(n.length() - 1.0) > 0.02 { fail Wrong { what: "creature $id has a normal ${n.length()} long" } }
-        let y = t.skinned(at, at + 24, start.view_of()[0..web.BONES]).y
+        let y = t.skinned(hung, i, start.view_of()[0..web.BONES]).y
         low = sim.fmin(low, y)
         high = sim.fmax(high, y)
     }
@@ -182,12 +191,13 @@ priv fn scenery(mut t: Tape) -> u64 fails { Wrong } {
         let (centre, r) = (t.spot(t.at), t.real(t.at + 12))
         t.at += 16
         for i in 0..count {
-            let at = t.at + i * 56
-            let normal = t.spot(at + 12)
+            let at = t.at + i * 12
+            let turn = t.at + count * 12 + i * 8
+            let normal = scene.v3(t.short(turn), t.short(turn + 2), t.short(turn + 4))
             if !finite(t.spot(at)) || sim.fabs(normal.length() - 1.0) > 0.001 { fail Wrong { what: "a part of the scenery has a bad vertex" } }
             if t.spot(at).sub(centre).length() > r + 0.001 { fail Wrong { what: "a part of the scenery reaches out of its ball" } }
         }
-        t.at += count * 56
+        t.at += count * 44
         t.indices(count, indices)?
         triangles += indices / 3
     }

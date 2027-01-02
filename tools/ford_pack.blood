@@ -1,0 +1,59 @@
+/// Vertices for the browser, as small as they can be without a difference that anyone would see. Each attribute is a column of its
+/// own, one after another: numbers of a kind lie together, which compresses a good deal better than whole vertices do.
+/// Every entry takes a multiple of four bytes, as a GPU wants it. `web/src/gpu.rs` lists the same columns.
+namespace tools.ford
+
+pub struct Pack { columns: Vec<Vec<u8>> = [], rows: u64 = 0 }
+
+/// Starts the next vertex. Its entries follow, from the first column to the last.
+fn Pack.row(mut p: Pack) { p.rows += 1 }
+
+priv fn Pack.column(mut p: Pack, k: u64) -> u64 {
+    if k == p.columns.len() { p.columns.push([]) }
+    k
+}
+
+fn Pack.byte4(mut p: Pack, k: u64, b: [u8; 4]) {
+    let c = p.column(k)
+    for x in b { p.columns[c].push(x) }
+}
+priv fn Pack.short(mut p: Pack, c: u64, x: u32) {
+    p.columns[c].push((x & 255).to_u8())
+    p.columns[c].push((x >> 8 & 255).to_u8())
+}
+
+/// Whole floats, cut off at 1 in `steps`. The sculpture is no finer, and zeros take no room in a compressed file.
+fn Pack.floats(mut p: Pack, k: u64, v: [f32], steps: f32) {
+    let c = p.column(k)
+    for x in v {
+        let bits = (std.f32.round(x * steps) / steps).to_bits()
+        p.short(c, bits & 65535)
+        p.short(c, bits >> 16)
+    }
+}
+
+/// Four floats of 16 bits, which have three good digits.
+fn Pack.halves(mut p: Pack, k: u64, v: [f32; 4]) {
+    let c = p.column(k)
+    for x in v { p.short(c, x.to_f16().to_bits().to_u32()) }
+}
+
+/// A direction in steps of 1/32767, or of 1/127 for what was sculpted in those.
+fn Pack.way(mut p: Pack, k: u64, v: scene.V3) {
+    let c = p.column(k)
+    for x in [v.x, v.y, v.z, 0.0] { p.short(c, (std.f32.round(sim.clampf(x, -1.0, 1.0) * 32767.0).to_i32() & 65535).to_u32()) }
+}
+fn Pack.coarse_way(mut p: Pack, k: u64, v: scene.V3) {
+    let b: [u8; 4] = [0; 4]
+    let all: [f32; 3] = [v.x, v.y, v.z]
+    for i in 0..3 { b[i] = (std.f32.round(sim.clampf(all[i], -1.0, 1.0) * 127.0).to_i32() & 255).to_u8() }
+    p.byte4(k, b)
+}
+
+fn Pack.write(p: Pack, mut out: Vec<u8>) { for c in p.columns { for b in c { out.push(b) } } }
+
+/// Writes things made of `each` rows in an order that makes the first few of them an even sample of all. The browser
+/// draws fewer hairs with distance, and takes them from the front.
+fn Pack.write_scattered(p: Pack, mut out: Vec<u8>, each: u64) {
+    for c in p.columns { scattered(mut out, c, c.len() / std.num.max(p.rows, 1) * each) }
+}

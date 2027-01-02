@@ -58,14 +58,28 @@ pub struct Naming {
     pub session: String,
 }
 
-/// How a match went for one person, as `net.Result`.
+/// How a match went for one person or a program of theirs, as `net.Result`.
 #[derive(Serialize, Deserialize)]
 pub struct Deeds {
     pub player: f64,
+    pub agent: bool,
     pub won: bool,
     pub kills: f64,
     pub deaths: f64,
     pub assists: f64,
+    /// What their blows took from champions.
+    pub damage: f64,
+}
+
+impl Deeds {
+    /// Adds them to the row they belong to: a player's own, or the one of their agents.
+    fn sum(&self) -> &'static str {
+        if self.agent {
+            "UPDATE agents SET played = played + 1, won = won + ?, kills = kills + ?, deaths = deaths + ?, assists = assists + ?, damage = damage + ? WHERE owner = ?"
+        } else {
+            "UPDATE people SET played = played + 1, won = won + ?, kills = kills + ?, deaths = deaths + ?, assists = assists + ?, damage = damage + ? WHERE id = ?"
+        }
+    }
 }
 
 /// What a room tells when a match is over. `id` tells it from all others, so that none counts twice.
@@ -85,10 +99,43 @@ pub struct Leader {
     pub kills: f64,
     pub deaths: f64,
     pub assists: f64,
+    /// For each match.
+    pub damage: f64,
+}
+
+/// A question for the leaderboard: whose, and by what.
+#[derive(Serialize, Deserialize, Default)]
+pub struct Board {
+    #[serde(default)]
+    pub session: String,
+    /// Agents, and not people.
+    #[serde(default)]
+    pub agents: bool,
+    /// By damage for each match, and not by matches won.
+    #[serde(default)]
+    pub damage: bool,
+}
+
+impl Board {
+    /// The line of everybody who is ranked, best first. Nothing in it comes from whoever asks.
+    fn ranked(&self) -> String {
+        let (from, name) = if self.agents {
+            ("agents AS m JOIN people ON people.id = m.owner", "people.name || char(39) || 's agent'")
+        } else {
+            ("people AS m JOIN people ON people.id = m.id", "people.name")
+        };
+        let (order, least) = if self.damage { ("m.damage / m.played DESC, m.played DESC", ENOUGH) } else { ("m.won DESC, m.played ASC", 1) };
+        format!(
+            "SELECT RANK() OVER (ORDER BY {order}) AS rank, people.id AS id, {name} AS name, m.played AS played, m.won AS won, m.kills AS kills, m.deaths AS deaths, \
+             m.assists AS assists, ROUND(m.damage / m.played) AS damage FROM {from} WHERE people.name IS NOT NULL AND m.played >= {least}"
+        )
+    }
 }
 
 /// Lines of the leaderboard that are shown.
 const LEADERS: u32 = 10;
+/// Matches before anyone is ranked by what they do in one, so that a single good one isn't enough.
+const ENOUGH: u32 = 3;
 /// Names looked up by one player in an hour. Typing one asks a few times.
 const LOOKS: f64 = 600.0;
 
@@ -323,19 +370,22 @@ impl Ledger {
         }
         self.run("INSERT INTO matches (id, at) VALUES (?, ?)", vec![o.id.clone().into(), now().into()])?;
         for d in &o.people {
+            if d.agent {
+                self.run("INSERT OR IGNORE INTO agents (owner) SELECT id FROM people WHERE id = ?", vec![d.player.into()])?;
+            }
             self.run(
-                "UPDATE people SET played = played + 1, won = won + ?, kills = kills + ?, deaths = deaths + ?, assists = assists + ? WHERE id = ?",
-                vec![f64::from(u8::from(d.won)).into(), d.kills.into(), d.deaths.into(), d.assists.into(), d.player.into()],
+                d.sum(),
+                vec![f64::from(u8::from(d.won)).into(), d.kills.into(), d.deaths.into(), d.assists.into(), d.damage.into(), d.player.into()],
             )?;
         }
         Response::empty()
     }
 
-    /// The best players by matches won, and the one who asks, wherever they stand.
-    fn leaders(&self, session: &str) -> Result<Response> {
-        let ranked = "SELECT RANK() OVER (ORDER BY won DESC, played ASC) AS rank, id, name, played, won, kills, deaths, assists FROM people WHERE name IS NOT NULL AND played > 0";
+    /// The best of a board, and the one who asks, wherever they stand.
+    fn leaders(&self, board: &Board) -> Result<Response> {
+        let ranked = board.ranked();
         let best: Vec<Leader> = self.run(&format!("SELECT * FROM ({ranked}) ORDER BY rank, name LIMIT {LEADERS}"), vec![])?.to_array()?;
-        let mine: Vec<Leader> = match self.player(session)? {
+        let mine: Vec<Leader> = match self.player(&board.session)? {
             Some(me) => self.run(&format!("SELECT * FROM ({ranked}) WHERE id = ?"), vec![me.id.into()])?.to_array()?,
             None => vec![],
         };
@@ -343,25 +393,35 @@ impl Ledger {
     }
 }
 
+/// Made when the ledger is opened, if they aren't there.
+const TABLES: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS keep (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL UNIQUE, email TEXT UNIQUE, name TEXT, name_key TEXT UNIQUE, since REAL NOT NULL, \
+     played REAL NOT NULL DEFAULT 0, won REAL NOT NULL DEFAULT 0, kills REAL NOT NULL DEFAULT 0, deaths REAL NOT NULL DEFAULT 0, assists REAL NOT NULL DEFAULT 0)",
+    "CREATE INDEX IF NOT EXISTS best ON people (won DESC, played ASC)",
+    "CREATE TABLE IF NOT EXISTS matches (id TEXT PRIMARY KEY, at REAL NOT NULL)",
+    // The first accounts had a table without all this.
+    "CREATE TABLE IF NOT EXISTS players (id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL UNIQUE, since REAL NOT NULL)",
+    "INSERT OR IGNORE INTO people (id, who, since) SELECT id, who, since FROM players",
+    "DROP TABLE players",
+    "CREATE TABLE IF NOT EXISTS agents (owner INTEGER PRIMARY KEY, played REAL NOT NULL DEFAULT 0, won REAL NOT NULL DEFAULT 0, kills REAL NOT NULL DEFAULT 0, \
+     deaths REAL NOT NULL DEFAULT 0, assists REAL NOT NULL DEFAULT 0, damage REAL NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS codes (who TEXT PRIMARY KEY, code TEXT NOT NULL, sent REAL NOT NULL, wrong REAL NOT NULL, hour REAL NOT NULL, times REAL NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS counts (what TEXT PRIMARY KEY, until REAL NOT NULL, n REAL NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS sessions (name TEXT PRIMARY KEY, player INTEGER NOT NULL, used REAL NOT NULL)",
+];
+
 impl DurableObject for Ledger {
     fn new(state: State, env: Env) -> Self {
         let sql = state.storage().sql();
         let made = (|| {
-            for q in [
-                "CREATE TABLE IF NOT EXISTS keep (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
-                "CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL UNIQUE, email TEXT UNIQUE, name TEXT, name_key TEXT UNIQUE, since REAL NOT NULL, \
-                 played REAL NOT NULL DEFAULT 0, won REAL NOT NULL DEFAULT 0, kills REAL NOT NULL DEFAULT 0, deaths REAL NOT NULL DEFAULT 0, assists REAL NOT NULL DEFAULT 0)",
-                "CREATE INDEX IF NOT EXISTS best ON people (won DESC, played ASC)",
-                "CREATE TABLE IF NOT EXISTS matches (id TEXT PRIMARY KEY, at REAL NOT NULL)",
-                // The first accounts had a table without all this.
-                "CREATE TABLE IF NOT EXISTS players (id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL UNIQUE, since REAL NOT NULL)",
-                "INSERT OR IGNORE INTO people (id, who, since) SELECT id, who, since FROM players",
-                "DROP TABLE players",
-                "CREATE TABLE IF NOT EXISTS codes (who TEXT PRIMARY KEY, code TEXT NOT NULL, sent REAL NOT NULL, wrong REAL NOT NULL, hour REAL NOT NULL, times REAL NOT NULL)",
-                "CREATE TABLE IF NOT EXISTS counts (what TEXT PRIMARY KEY, until REAL NOT NULL, n REAL NOT NULL)",
-                "CREATE TABLE IF NOT EXISTS sessions (name TEXT PRIMARY KEY, player INTEGER NOT NULL, used REAL NOT NULL)",
-            ] {
+            for q in TABLES {
                 sql.exec(q, None)?;
+            }
+            // And then one that didn't know of damage.
+            let knows: Number = sql.exec("SELECT COUNT(*) AS v FROM pragma_table_info('people') WHERE name = 'damage'", None)?.one()?;
+            if knows.v == 0.0 {
+                sql.exec("ALTER TABLE people ADD COLUMN damage REAL NOT NULL DEFAULT 0", None)?;
             }
             sql.exec("INSERT OR IGNORE INTO keep (k, v) VALUES ('key', ?)", Some(vec![random_hex()?.into()]))?;
             Ok::<(), Error>(())
@@ -389,7 +449,7 @@ impl DurableObject for Ledger {
             "/look" => self.look_up(&req.json().await?),
             "/name" => self.take_name(&req.json().await?),
             "/outcome" => self.add(&req.json().await?),
-            "/leaders" => self.leaders(&req.text().await?),
+            "/leaders" => self.leaders(&req.json().await?),
             "/sign-out" => {
                 let name = self.seal(&req.text().await?)?;
                 self.run("DELETE FROM sessions WHERE name = ?", vec![name.into()])?;
@@ -423,6 +483,61 @@ mod tests {
         for bad in ["", "ab", "- - -", "a-b", "seventeen letters", "M\u{430}d T", "mad\u{200b}t", "<b>mad</b>", "Bot 4", "agent", "ADMIN", "Player 12"] {
             assert!(username(bad).is_err(), "{bad}");
         }
+    }
+
+    /// The tables of a new ledger, in SQLite as Cloudflare has it, with three players.
+    fn ledger() -> rusqlite::Connection {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        for q in TABLES {
+            db.execute(q, []).unwrap();
+        }
+        db.execute("ALTER TABLE people ADD COLUMN damage REAL NOT NULL DEFAULT 0", []).unwrap();
+        for (id, name) in [(1, Some("Mad T")), (2, Some("Old Reed")), (3, None)] {
+            db.execute("INSERT INTO people (id, who, email, name, name_key, since) VALUES (?1, ?1, ?1 || '@example.com', ?2, ?2, 0)", (id, name)).unwrap();
+            db.execute("INSERT INTO agents (owner) VALUES (?1)", [id]).unwrap();
+        }
+        db
+    }
+
+    fn play(db: &rusqlite::Connection, player: f64, agent: bool, won: bool, damage: f64) {
+        let d = Deeds { player, agent, won, kills: 2.0, deaths: 1.0, assists: 0.0, damage };
+        let n = db.execute(d.sum(), (f64::from(u8::from(d.won)), d.kills, d.deaths, d.assists, d.damage, d.player)).unwrap();
+        assert_eq!(n, 1);
+    }
+
+    fn board(db: &rusqlite::Connection, agents: bool, damage: bool) -> Vec<(f64, String, f64, f64)> {
+        let q = format!("SELECT rank, name, won, damage FROM ({}) ORDER BY rank, name", Board { agents, damage, ..Board::default() }.ranked());
+        let mut q = db.prepare(&q).unwrap();
+        q.query_map([], |r| Ok((r.get::<_, f64>(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().map(std::result::Result::unwrap).collect()
+    }
+
+    #[test]
+    fn each_board_goes_by_its_own() {
+        let db = ledger();
+        for (won, damage) in [(true, 100.0), (true, 200.0), (false, 301.0)] {
+            play(&db, 1.0, false, won, damage);
+        }
+        for (won, damage) in [(true, 900.0), (false, 800.0)] {
+            play(&db, 2.0, false, won, damage);
+        }
+        play(&db, 3.0, false, true, 5000.0);
+        // By wins, and nobody without a name. An agent's deeds are nobody else's.
+        assert_eq!(board(&db, false, false), vec![(1.0, "Mad T".into(), 2.0, 200.0), (2.0, "Old Reed".into(), 1.0, 850.0)]);
+        assert_eq!(board(&db, true, false), vec![]);
+        // By damage only after three matches.
+        assert_eq!(board(&db, false, true), vec![(1.0, "Mad T".into(), 2.0, 200.0)]);
+        play(&db, 2.0, false, false, 700.0);
+        assert_eq!(board(&db, false, true).iter().map(|l| (l.0, l.1.as_str(), l.3)).collect::<Vec<_>>(), vec![(1.0, "Old Reed", 800.0), (2.0, "Mad T", 200.0)]);
+        play(&db, 2.0, true, true, 50.0);
+        assert_eq!(board(&db, true, false), vec![(1.0, "Old Reed's agent".into(), 1.0, 50.0)]);
+    }
+
+    #[test]
+    fn the_table_refuses_a_second_name() {
+        let db = ledger();
+        assert!(db.execute("UPDATE people SET name_key = 'Mad T' WHERE id = 2", []).is_err());
+        // Any number can have none yet.
+        db.execute("INSERT INTO people (id, who, since) VALUES (4, 'x', 0)", []).unwrap();
     }
 
     #[test]

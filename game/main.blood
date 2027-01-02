@@ -152,8 +152,8 @@ priv fn lobby_sample(mut stage: scene.Stage, sw: f32, sh: f32) needs { std.sys.E
         scene.TileLine { who: "person", name: "Old Reed", owner: "Old Reed", champion: .Some(4) }
         scene.TileLine { who: "agent", name: "Crane", owner: "Old Reed" }
     ]
-    for n in 0..10u64 { v.leaders.push(scene.LeaderLine { rank: n + 1, name: ["Old Reed", "Crane", "Lantern 9", "Iron-Ox", "Tide", "Willow", "Ash Crow", "Sparrow", "Flint", "Reed Cutter"][n].clone(), won: 41 - n * 4, played: 60 - n * 3, kills: 300 - n * 17, deaths: 120 + n * 9, assists: 210 - n * 11 }) }
-    v.leaders.push(scene.LeaderLine { rank: 27, name: "Mad T", won: 2, played: 5, kills: 21, deaths: 14, assists: 18, you: true })
+    for n in 0..10u64 { v.leaders.push(scene.LeaderLine { rank: n + 1, name: ["Old Reed", "Crane", "Lantern 9", "Iron-Ox", "Tide", "Willow", "Ash Crow", "Sparrow", "Flint", "Reed Cutter"][n].clone(), won: 41 - n * 4, played: 60 - n * 3, damage: 9120 - n * 437, kills: 300 - n * 17, deaths: 120 + n * 9, assists: 210 - n * 11 }) }
+    v.leaders.push(scene.LeaderLine { rank: 27, name: "Mad T", won: 2, played: 5, damage: 5233, kills: 21, deaths: 14, assists: 18, you: true })
     if place is .Name {
         v.fields[0] = "Mad T"
         v.word = "Mad T is free"
