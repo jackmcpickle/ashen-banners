@@ -272,7 +272,7 @@ priv struct Mood { sun: V3, sky: V3, ground: V3, fog: V3, haze: f32 }
 /// A clear, misty afternoon on the river.
 const FORD: Mood = Mood { sun: V3 { x: 3.05, y: 2.30, z: 1.45 }, sky: V3 { x: 0.200, y: 0.335, z: 0.520 }, ground: V3 { x: 0.130, y: 0.120, z: 0.090 }, fog: V3 { x: 0.310, y: 0.410, z: 0.480 }, haze: 0.0066 }
 /// Sunset on the snow of the pass.
-const PASS: Mood = Mood { sun: V3 { x: 3.75, y: 1.52, z: 0.46 }, sky: V3 { x: 0.200, y: 0.262, z: 0.430 }, ground: V3 { x: 0.135, y: 0.105, z: 0.105 }, fog: V3 { x: 0.300, y: 0.285, z: 0.365 }, haze: 0.0058 }
+const PASS: Mood = Mood { sun: V3 { x: 2.60, y: 1.38, z: 0.70 }, sky: V3 { x: 0.215, y: 0.250, z: 0.430 }, ground: V3 { x: 0.135, y: 0.105, z: 0.105 }, fog: V3 { x: 0.300, y: 0.285, z: 0.365 }, haze: 0.0058 }
 /// Moonlight in the temple court.
 const TEMPLE: Mood = Mood { sun: V3 { x: 0.98, y: 1.22, z: 1.72 }, sky: V3 { x: 0.150, y: 0.200, z: 0.355 }, ground: V3 { x: 0.105, y: 0.095, z: 0.105 }, fog: V3 { x: 0.085, y: 0.125, z: 0.235 }, haze: 0.0070 }
 
@@ -280,14 +280,13 @@ priv fn Mood.mix(a: Mood, b: Mood, t: f32) -> Mood {
     Mood { sun: a.sun.mix(b.sun, t), sky: a.sky.mix(b.sky, t), ground: a.ground.mix(b.ground, t), fog: a.fog.mix(b.fog, t), haze: sim.mix(a.haze, b.haze, t) }
 }
 
-/// How far a place is from the middle of the nearer temple court.
-priv fn court_way(at: V3) -> f32 { sim.fmin(lift(heart_of(true), 0.0).sub(v3(at.x, 0.0, at.z)).length(), lift(heart_of(false), 0.0).sub(v3(at.x, 0.0, at.z)).length()) }
+/// How far a place is from the middle of a side's court.
+priv fn court_way(at: V3, jade: bool) -> f32 { sim.v2(at.x, 0.0 - at.z).dist(heart_of(jade)) }
 
-/// How far it is from sunset, and from night, where the hero stands: 0 to 1 each. `ground_cover` in
-/// game/native/shade.inc lays snow and rain round the same two centres.
+/// How far it is toward sunset, and toward night, where the hero stands: 0 to 1 each. The sun sinks on the way to the
+/// Iron Pass, over the snow, and stays low over its court. Night falls only at the temple, on green woods.
 pub fn hour(at: V3) -> (f32, f32) {
-    let r = court_way(at)
-    (std.f32.smoothstep(62.0, 34.0, r), std.f32.smoothstep(28.0, 8.0, r))
+    (std.f32.smoothstep(92.0, 36.0, court_way(at, false)), std.f32.smoothstep(38.0, 8.0, court_way(at, true)))
 }
 
 pub fn globals(c: Camera, time: f32, w: f32, h: f32, focus: V3, day: f32) -> Globals {
@@ -312,7 +311,7 @@ pub fn globals(c: Camera, time: f32, w: f32, h: f32, focus: V3, day: f32) -> Glo
         up: [c.up.x, c.up.y, c.up.z, tall],
         fwd: [c.fwd.x, c.fwd.y, c.fwd.z, 0.0],
         screen: [w, h, NEAR, FAR],
-        weather: [night, dusk * (1.0 - night), std.f32.smoothstep(46.0, 36.0, court_way(c.eye)), sim.SIZEF],
+        weather: [night, dusk * (1.0 - night), std.f32.smoothstep(46.0, 36.0, court_way(c.eye, true)), sim.SIZEF],
         lamps: [0.0; 256],
     }
 }

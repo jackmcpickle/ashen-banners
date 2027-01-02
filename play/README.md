@@ -1,4 +1,4 @@
-# Ashen Banners in a browser
+# Temple of the Last Bell in a browser
 
 The whole game on a web page, with WebGL 2. The match, the scene and the sound are the same Blood as on a Mac, compiled to a WebAssembly module. This folder holds what surrounds it:
 
@@ -22,7 +22,7 @@ Then open [localhost:8128](http://localhost:8128/). Add `?watch=5` to the addres
 
 A change to `metal_host.m`, `metal.inc`, `common.h` or `host.h` usually needs its twin here. Changes to `shade.inc` and `effects.inc` carry over by themselves, as long as they keep to what C, Metal and GLSL share.
 
-`cargo test` in this folder checks culling, input and the shader text. `sh tools/opens.sh play/dist "Ashen Banners is ready"` opens a built page in Chrome and fails if a shader doesn't compile.
+`cargo test` in this folder checks culling, input and the shader text. `sh tools/opens.sh play/dist "Temple of the Last Bell is ready"` opens a built page in Chrome and fails if a shader doesn't compile.
 
 ## What differs from the Mac
 

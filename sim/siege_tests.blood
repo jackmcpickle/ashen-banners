@@ -1,5 +1,5 @@
 /// Waves and towers: how many march, and what becomes of a champion who dives alone.
-/// `put_spear` lives in combat_tests.blood, `building` in rules_tests.blood.
+/// `put_spear` lives in combat_tests.blood, `building` in rules_tests.blood, `behold` in sight_tests.blood.
 namespace sim
 
 /// A quiet world where seats 0 and 3 hold the same champion, `gap` metres from the foot of the other side's
@@ -98,7 +98,7 @@ test "a bot walks away from a tower that has taken aim, even with troops beside 
             w.units[s].team = w.heroes[seat].team
         }
         w.units[t].target = w.heroes[seat].unit
-        w.index()
+        behold(mut w)
         let found: Vec<u64> = []
         w.think_bot(seat, mut found)
         let away = w.units[i].pos.sub(w.units[t].pos)
@@ -144,7 +144,7 @@ test "a bot with a wave goes for the tower, from either side" {
         // One enemy soldier behind, a little further off than the tower.
         let foe = put_spear(mut w, at.add(out.mul(5.0)))
         w.units[foe].team = w.heroes[seat].team.foe()
-        w.index()
+        behold(mut w)
         let found: Vec<u64> = []
         w.think_bot(seat, mut found)
         struck[side] = fabs(wrap_angle(w.heroes[seat].orders.aim - out.mul(0.0 - 1.0).angle())) < 0.1

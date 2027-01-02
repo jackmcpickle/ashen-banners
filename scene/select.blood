@@ -185,7 +185,7 @@ pub fn draw_select(mut fr: Frame, f: Fonts, id: u64, team: sim.Team, who: Seats,
     let glow = hero_glow(id)
     let p = select_left(k)
     let x = p.x + 18.0 * k
-    let _ = fr.text(f, TITLE, "Ashen Banners", x, 34.0 * k, 58.0 * k, Ink { col: BONE, a: 1.0, edge: 0.9 })
+    let _ = fr.text(f, TITLE, "Temple of the Last Bell", x, 44.0 * k, 47.0 * k, Ink { col: BONE, a: 1.0, edge: 0.9 })
     let _ = fr.text(f, BODY, "Three roads, two hosts, and what sleeps between them", x + 3.0 * k, 98.0 * k, 21.0 * k, paint(GOLD.mul(1.3), 1.0))
 
     fr.panel(p.x, p.y, p.w, p.h, NIGHT, 0.70, 9.0 * k, 0.0, 0.0)

@@ -41,6 +41,8 @@ pub struct Map {
     room: Vec<u8>
     /// How wide the tree in each cell blocks the view, in tenths of a metre from the middle of the cell; 0 for none.
     trees: Vec<u8>
+    /// What a line of sight meets in each cell: see `view_of`.
+    view: Vec<u8>
 }
 
 /// Whether cell `c` gives away a place that isn't among those `found`. Maps show it as woods.
@@ -226,6 +228,7 @@ pub fn Map.new() -> Map {
         secret: Vec.filled<u8>(n, 0),
         room: [],
         trees: [],
+        view: [],
     }
     for y in 0..SIZE {
         for x in 0..SIZE {
@@ -327,6 +330,7 @@ pub fn Map.new() -> Map {
     for t in m.tiles { open.push(!t.solid()) }
     m.room = room_of(open)
     m.trees = plant_trees(m)
+    m.view = view_of(m)
     move m
 }
 

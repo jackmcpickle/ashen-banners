@@ -5,7 +5,7 @@
 /// Gates face +x, outward, with the lane running under them along x.
 namespace scene
 
-const GRANITE: V3 = V3 { x: 0.60, y: 0.60, z: 0.64 }
+const GRANITE: V3 = V3 { x: 0.245, y: 0.280, z: 0.355 }
 const GILT: V3 = V3 { x: 0.640, y: 0.400, z: 0.120 }
 const SLATE: V3 = V3 { x: 0.085, y: 0.088, z: 0.105 }
 
@@ -246,6 +246,37 @@ priv fn barrier(mut m: Mesh, close: bool) {
         m.drum(at, 0.066, 0.0, l, l + 0.36, sides, true)
         if close { lashing(mut m, at, 0.080, -0.04, 2) }
     }
+}
+
+/// How far the cloth of that flag swings out of its plane, `u` along it and `v` down it, 0 to 1 each.
+priv fn ripple(u: f32, v: f32) -> f32 { std.f32.sin(u * 6.5 + v * 1.6) * 0.17 * (0.25 + u) }
+
+/// Cinder's war flag: a long cloth that flies along +x from a tall spear, torn into tails at its end.
+priv fn streamer(mut m: Mesh, close: bool) {
+    let o = Mat.id()
+    m.own(v3(0.20, 0.125, 0.065), WOODEN)
+    m.drum(o, 0.060, 0.045, -0.5, 4.55, if close { 8 } else { 4 }, true)
+    m.own(GILT, METAL)
+    m.loft(o, [ring(4.50, 0.05, 0.05), ring(4.58, 0.085, 0.085), ring(4.74, 0.075, 0.075), ring(5.05, 0.0, 0.0)], if close { 8 } else { 4 })
+    let (cols, rows) = (if close { 15u64 } else { 6 }, if close { 13u64 } else { 7 })
+    let (out, back): (Vec<V3>, Vec<V3>) = ([], [])
+    for j in 0..rows { for i in 0..cols {
+        let v = j.to_f32() / (rows - 1).to_f32()
+        let u = i.to_f32() / (cols - 1).to_f32()
+        // Three tails, the top one longest.
+        let long = 2.55 - v * 0.55 - 0.85 * sim.fabs(std.f32.sin(v * 3.0 * sim.PI))
+        let p = v3(0.05 + u * long, 4.30 - u * 0.30 - v * (1.45 - u * 0.55), ripple(u, v))
+        out.push(p)
+        back.push(p.sub(v3(0.0, 0.0, 0.014)))
+    } }
+    m.tint(1.0, FLAG)
+    m.skin_pair(out, back, cols, v3(1.0, 3.5, -9.0))
+    if !close { return }
+    m.own(GILT.mul(1.15), FLAG)
+    // The emblem follows the cloth and shows on both sides of it.
+    let from = m.verts.len()
+    emblem(mut m, o.move_by(0.72, 3.50, 0.0), 0.38, true)
+    for i in from..m.verts.len() { m.verts[i].pz += ripple((m.verts[i].px - 0.05) / 2.1, (4.25 - m.verts[i].py) / 1.4) }
 }
 
 /// What a side sews on its cloth: for Jade a wave that curls over, for Cinder a flame with three

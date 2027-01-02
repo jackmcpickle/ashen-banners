@@ -20,6 +20,7 @@
 #title:has(#cinder:checked)::after {opacity:1}
 .menu {width:min(39vw,32rem);text-align:center;margin:auto 5vw;padding:40px 0 72px}
 .menu svg {width:56%;stroke:currentColor;fill:none;stroke-width:1.1}
+h1 small {display:block;font-size:.5em}
 h1 {
     font:normal min(7vw,5.8rem)/.95 Georgia,serif;letter-spacing:.04em;
     text-transform:uppercase;margin:.15em 0 .68em;

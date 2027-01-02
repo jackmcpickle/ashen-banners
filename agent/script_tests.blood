@@ -24,11 +24,13 @@ priv fn field() -> sim.World { sim.World.new(5, [0, 4, 2, 3, 5, 1], sim.HEROES) 
 priv fn pilot_of(w: sim.World, text: str) -> Pilot { pilot_in(w, 1, text) }
 priv fn pilot_in(w: sim.World, seat: u64, text: str) -> Pilot { Pilot.new(welcome(w, seat), script(text)) }
 
-/// Puts the champion of `seat` somewhere.
+/// Puts the champion of `seat` somewhere, and has both sides look who is there.
 priv fn place(mut w: sim.World, seat: u64, p: sim.V2) {
     let i = w.heroes[seat].unit.ix.to_u64()
     w.units[i].pos = p
     w.units[i].prev = p
+    w.index()
+    for k in 0..w.units.len() { w.look_for(k) }
 }
 
 /// Plays `seconds` by a script, with nobody else about.

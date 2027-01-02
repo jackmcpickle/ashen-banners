@@ -1,4 +1,4 @@
-/// The six champions of the Ashen Banners. Every move is a row of data; `combat.blood` runs them.
+/// The six champions of the game. Every move is a row of data; `combat.blood` runs them.
 namespace sim
 
 pub const HEROES: u64 = 6

@@ -37,13 +37,13 @@ jobs:
         run: sh tools/dmg.sh
       # "drawing without what only Apple's GPUs have" in the log is information, not a failure.
       - name: The river looks the same with and without Apple's own GPU features
-        run: sh tools/fallback.sh "$PWD/build/Ashen Banners.app/Contents/MacOS/ashen" "$PWD/shots/river"
+        run: sh tools/fallback.sh "$PWD/build/Temple of the Last Bell.app/Contents/MacOS/ashen" "$PWD/shots/river"
       - name: Metal pictures match the references
         run: |
-          sh tools/golden.sh "$PWD/build/Ashen Banners.app/Contents/MacOS/ashen" "$PWD/shots"
+          sh tools/golden.sh "$PWD/build/Temple of the Last Bell.app/Contents/MacOS/ashen" "$PWD/shots"
           blood run tools.golden.main -- shots
       - name: Live window for 20 seconds
-        run: ASHEN_SMOKE=20 "build/Ashen Banners.app/Contents/MacOS/ashen"
+        run: ASHEN_SMOKE=20 "build/Temple of the Last Bell.app/Contents/MacOS/ashen"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

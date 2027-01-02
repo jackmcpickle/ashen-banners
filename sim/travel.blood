@@ -29,6 +29,9 @@ fn World.carry(mut w: World, h: u64, i: u64, to: V2) {
     w.units[i].prev = to
     w.units[i].push = v2(0.0, 0.0)
     w.heroes[h].path_t = 0.0
+    // Whoever saw them go doesn't see where to.
+    w.units[i].seen = [0, 0]
+    w.look_for(i)
     w.emit(Event { what: .Warp, pos: to, hero: h.to_u8(), team })
 }
 
