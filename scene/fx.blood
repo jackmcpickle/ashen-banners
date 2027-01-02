@@ -491,14 +491,17 @@ priv fn Effects.strike(mut e: Effects, at: V3, high: f32, col: V3, q: f32) {
     e.burst(at.add(v3(0.0, 0.15, 0.0)), 3, 6.0, col, 0.20, 0.22)
 }
 
-/// Petals on Jade's side, embers on Cinder's: a little life in the air round the player.
+/// Petals round the temple, leaves in the green woods, and embers near the fires of the Iron Pass, where no leaf falls: a
+/// little life in the air round the player.
 priv fn Effects.weather(mut e: Effects, w: sim.World, g: Ground, at: sim.V2) {
     if w.tick % 7 != 0 { return }
     let a = e.rng.span(0.0, sim.TAU)
     let p = at.add(sim.from_angle(a).mul(e.rng.span(3.0, 16.0)))
     let floor = g.at(p)
     let drift = v3(e.rng.span(0.5, 1.5), 0.0, e.rng.span(-0.6, 0.4))
-    if e.rng.unit() < chill(p.x, p.y) {
+    let cold = chill(p.x, p.y)
+    if e.rng.unit() < cold {
+        if cold < 0.55 { return }
         e.add(Spark { shape: STREAK, pos: lift(p, floor + e.rng.span(0.2, 2.0)), vel: v3(drift.x * 0.6, e.rng.span(0.5, 1.3), drift.z), life: 2.6, size: 0.075, col: v3(1.0, 0.42, 0.10) })
         return
     }
