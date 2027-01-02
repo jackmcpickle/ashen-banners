@@ -897,10 +897,13 @@ FN float4 shade_quad(float2 px, float2 size, float4 color, float4 misc, float4 s
         float on = turn <= misc.y ? 1.0f : 0.0f;
         return V4(color.xyz, color.w * ring * on);
     }
-    float rad = min(misc.y, min(size.x, size.y) * 0.5f);
+    float most = min(size.x, size.y) * 0.5f;
+    float rad = clamp(misc.y, 0.0f, most);
     float2 d = V2(fabs(c.x), fabs(c.y)) - size * 0.5f + rad;
     float2 o = V2(max(d.x, 0.0f), max(d.y, 0.0f));
     float dist = length(o) + min(max(d.x, d.y), 0.0f) - rad;
+    // Below zero a circle is taken out of each corner instead, as on the signs of the temple.
+    if (misc.y < 0.0f) { dist = max(dist, min(0.0f - misc.y, most) - length(d)); }
     float a = clamp(0.5f - dist, 0.0f, 1.0f);
     if (misc.z > 0.0f) { a = a * clamp(dist + misc.z + 0.5f, 0.0f, 1.0f); }
     float3 k = color.xyz * (1.0f + misc.w * (0.5f - px.y / max(size.y, 1.0f)));

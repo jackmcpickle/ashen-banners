@@ -32,7 +32,7 @@ pub struct TalentView {
 }
 
 pub fn talent_frame(sw: f32, sh: f32, k: f32) -> Rect {
-    Rect { x: (sw - TALENT_W * k) * 0.5, y: (sh - TALENT_H * k) * 0.5, w: TALENT_W * k, h: TALENT_H * k }
+    Rect { x: (sw - TALENT_W * k) * 0.5, y: menu_top(TALENT_H * k, sh), w: TALENT_W * k, h: TALENT_H * k }
 }
 
 /// Talent `t`: a row for each branch, from its first on the left to its last.
@@ -78,7 +78,7 @@ priv fn next_talent(h: sim.Hero) -> u32 { (h.level / sim.TALENT_EVERY + 1) * sim
 
 priv fn many_talents(n: u32) -> str { if n == 1 { "1 talent to choose" } else { "$n talents to choose" } }
 
-pub fn draw_talents(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: TalentView, sw: f32, sh: f32, k: f32) {
+pub fn draw_talents(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: TalentView, sw: f32, sh: f32, k: f32, keys: bool = true) {
     let p = talent_frame(sw, sh, k)
     let h = w.heroes[seat]
     let id = h.id.to_u64()
@@ -86,25 +86,24 @@ pub fn draw_talents(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: TalentV
     let glow = hero_glow(id)
     let free = w.talent_points(seat)
     let shown = if v.over < sim.TALENTS { v.over } else { v.at }
-    fr.panel(0.0, 0.0, sw, sh, NIGHT, 0.55, 0.0, 0.0, 0.0)
-    fr.panel(p.x, p.y, p.w, p.h, NIGHT, 0.98, 9.0 * k, 0.0, 0.0)
-    fr.panel(p.x, p.y, p.w, p.h, GOLD, 0.55, 9.0 * k, 1.4 * k, 0.0)
+    fr.shade(sw, sh)
+    fr.modal(p, k)
     let tx = fr.text(f, TITLE, sim.hero_name(id), p.x + 20.0 * k, p.y + 8.0 * k, 34.0 * k, paint(glow.mix(BONE, 0.45), 1.0))
-    let _ = fr.text(f, BODY, "${sim.hero_title(id)}     Level ${h.level}", tx + 14.0 * k, p.y + 22.0 * k, 18.0 * k, paint(DIM.mul(2.0), 1.0))
+    let _ = fr.text(f, BODY, "${sim.hero_title(id)}     Level ${h.level}", tx + 14.0 * k, p.y + 22.0 * k, 18.0 * k, paint(MUTED, 1.0))
     let news = if free > 0 { many_talents(free) } else if h.level < sim.MAX_LEVEL { "Next talent at level ${next_talent(h)}" } else { "Every talent chosen" }
-    fr.text_right(f, BODY, news, p.x + p.w - 20.0 * k, p.y + 16.0 * k, 22.0 * k, paint(if free > 0 { GOLD.mul(1.6) } else { DIM.mul(2.0) }, 1.0))
+    fr.text_right(f, BODY, news, p.x + p.w - 20.0 * k, p.y + 16.0 * k, 22.0 * k, paint(if free > 0 { GOLD.mul(1.6) } else { MUTED }, 1.0))
 
     let stats: [(str, f32); 6] = [("Health", u.max_hp), ("Attack", u.power), ("Spirit", w.spirit_of(seat)), ("Armour", u.armor), ("Ward", u.ward), ("Speed", u.speed * 100.0 / 7.0)]
     for n in 0..6u64 {
         let x = p.x + (22.0 + n.to_f32() * 124.0) * k
-        let at = fr.text(f, BODY, stats[n].0, x, p.y + 56.0 * k, 17.0 * k, paint(DIM.mul(1.9), 1.0))
+        let at = fr.text(f, BODY, stats[n].0, x, p.y + 56.0 * k, 17.0 * k, paint(MUTED, 1.0))
         let _ = fr.text(f, BODY, "${(stats[n].1 + 0.5).to_u64()}", at + 6.0 * k, p.y + 55.0 * k, 18.0 * k, paint(BONE, 1.0))
     }
 
     for b in 0..sim.BRANCHES {
         let r = talent_spot(b * sim.DEPTH, sw, sh, k)
         let e = fr.text(f, TITLE, sim.branch_name(id, b), r.x + 2.0 * k, r.y - 25.0 * k, 20.0 * k, paint(glow.mix(BONE, 0.55), 1.0))
-        let _ = fr.text(f, BODY, "${h.talents[b]} of ${sim.DEPTH}", e + 12.0 * k, r.y - 22.0 * k, 16.0 * k, paint(DIM.mul(1.9), 1.0))
+        let _ = fr.text(f, BODY, "${h.talents[b]} of ${sim.DEPTH}", e + 12.0 * k, r.y - 22.0 * k, 16.0 * k, paint(MUTED, 1.0))
     }
     for t in 0..sim.TALENTS {
         let r = talent_spot(t, sw, sh, k)
@@ -112,40 +111,40 @@ pub fn draw_talents(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: TalentV
         let last = t % sim.DEPTH + 1 == sim.DEPTH
         // The way to the next one, lit as far as it has been walked.
         if !last { fr.panel(r.x + r.w, r.y + r.h * 0.5 - 2.0 * k, 12.0 * k, 4.0 * k, if how is .Taken { GOLD.mul(1.2) } else { DIM.mul(0.45) }, 1.0, 0.0, 0.0, 0.0) }
-        let back = match how { .Taken => glow.mul(0.24), .Open => GOLD.mul(0.26), _ => v3(0.040, 0.036, 0.036) }
-        fr.panel(r.x, r.y, r.w, r.h, back, 1.0, 7.0 * k, 0.0, 0.0)
+        let back = match how { .Taken => TRAY.mix(glow, 0.14), .Open => v3(0.150, 0.100, 0.044), _ => TRAY }
+        fr.plaque(r, back, 1.0, 8.0 * k)
         let edge = if t == v.at { BONE } else if how is .Open { GOLD.mul(1.4) } else if how is .Taken { glow.mul(0.9) } else if last { DIM } else { DIM.mul(0.6) }
-        fr.panel(r.x, r.y, r.w, r.h, edge, if t == shown || how is .Open | .Taken { 1.0 } else { 0.6 }, 7.0 * k, (if t == v.at { 2.4 } else if last { 2.0 } else { 1.2 }) * k, 0.0)
-        let _ = fr.caps(f, TALENT_KEYS[t], r.x + 8.0 * k, r.y + 7.0 * k, k)
+        fr.plaque(r, edge, if t == shown || how is .Open | .Taken { 1.0 } else { 0.6 }, 8.0 * k, (if t == v.at { 2.4 } else if last { 2.0 } else { 1.2 }) * k)
+        if keys { let _ = fr.caps(f, TALENT_KEYS[t], r.x + 12.0 * k, r.y + 8.0 * k, k) }
         if last { fr.skill_icon(id, sim.mastered(id, t / sim.DEPTH).to_u64(), r.x + r.w - 20.0 * k, r.y + r.h - 20.0 * k, 14.0 * k, if how is .Taken | .Open { 1.0 } else { 0.55 }) }
         let tag: str = match how { .Taken => "yours", .Open => "open", _ => "" }
-        fr.text_right(f, BODY, tag, r.x + r.w - 9.0 * k, r.y + 9.0 * k, 16.0 * k, paint(if how is .Open { GOLD.mul(1.5) } else { glow.mix(BONE, 0.4) }, 1.0))
-        let _ = fr.text_wrap(f, sim.talent_name(id, t), r.x + 9.0 * k, r.y + 37.0 * k, 17.0 * k, r.w - (if last { 46.0 } else { 16.0 }) * k, paint(if how is .Taken | .Open { BONE } else { DIM.mul(1.7) }, 1.0))
+        fr.text_right(f, BODY, tag, r.x + r.w - 12.0 * k, r.y + 9.0 * k, 16.0 * k, paint(if how is .Open { GOLD.mul(1.5) } else { glow.mix(BONE, 0.4) }, 1.0))
+        let _ = fr.text_wrap(f, sim.talent_name(id, t), r.x + 12.0 * k, r.y + 37.0 * k, 17.0 * k, r.w - (if last { 50.0 } else { 20.0 }) * k, paint(if how is .Taken | .Open { BONE } else { MUTED }, 1.0))
     }
 
     // The chosen one, at length.
     let b = talent_button(sw, sh, k)
-    fr.panel(b.x - 14.0 * k, p.y + 80.0 * k, 296.0 * k, 364.0 * k, v3(0.026, 0.023, 0.025), 1.0, 7.0 * k, 0.0, 0.0)
+    fr.plaque(Rect { x: b.x - 14.0 * k, y: p.y + 80.0 * k, w: 296.0 * k, h: 364.0 * k }, v3(0.026, 0.020, 0.020), 1.0, 10.0 * k)
     let y = p.y + 92.0 * k
     if shown == sim.TALENTS {
-        let _ = fr.text_wrap(f, "Press a talent's key to read about it, and again to take it. Each branch is taken from left to right, and its last talent masters a skill.", b.x, y, 18.0 * k, b.w, paint(BONE, 0.92))
+        let how = "Each branch is taken from left to right, and its last talent masters a skill."
+        let _ = fr.text_wrap(f, if keys { "Press a talent's key to read about it, and again to take it. $how" } else { "Touch a talent to read about it, and again to take it. $how" }, b.x, y, 18.0 * k, b.w, paint(BONE, 0.92))
     } else {
         let how = w.standing_of(seat, shown)
         fr.text_fit(f, TITLE, sim.talent_name(id, shown), b.x, y, 25.0 * k, b.w, paint(BONE, 1.0))
-        let _ = fr.text(f, BODY, "${sim.branch_name(id, shown / sim.DEPTH)}, ${shown % sim.DEPTH + 1} of ${sim.DEPTH}", b.x, y + 32.0 * k, 17.0 * k, paint(DIM.mul(2.0), 1.0))
+        let _ = fr.text(f, BODY, "${sim.branch_name(id, shown / sim.DEPTH)}, ${shown % sim.DEPTH + 1} of ${sim.DEPTH}", b.x, y + 32.0 * k, 17.0 * k, paint(MUTED, 1.0))
         let low = fr.text_wrap(f, sim.talent_text(id, shown), b.x, y + 64.0 * k, 19.0 * k, b.w, paint(glow.mix(BONE, 0.6), 1.0))
         if shown % sim.DEPTH + 1 == sim.DEPTH {
             let n = sim.mastered(id, shown / sim.DEPTH).to_u64()
             fr.skill_icon(id, n, b.x + 30.0 * k, low + 44.0 * k, 28.0 * k, 1.0)
-            let _ = fr.text_wrap(f, "${sim.skill_name(id, n)}: ${sim.skill_blurb(id, n)}", b.x + 70.0 * k, low + 14.0 * k, 17.0 * k, b.w - 70.0 * k, paint(DIM.mul(2.0), 1.0))
+            let _ = fr.text_wrap(f, "${sim.skill_name(id, n)}: ${sim.skill_blurb(id, n)}", b.x + 70.0 * k, low + 14.0 * k, 17.0 * k, b.w - 70.0 * k, paint(MUTED, 1.0))
         }
         let label: str = match how {
             .Taken => "Yours", .Open => "Take it", .Early => "At level ${next_talent(h)}"
             .Behind => "After ${sim.talent_name(id, shown - 1)}"
         }
         let open = how is .Open
-        fr.panel(b.x, b.y, b.w, b.h, if open { GOLD.mul(0.55) } else { v3(0.07, 0.06, 0.055) }, 1.0, 6.0 * k, 0.0, 0.5)
-        fr.text_mid(f, BODY, label, b.x + b.w * 0.5, b.y + 7.0 * k, 19.0 * k, paint(if open { BONE } else { DIM.mul(1.9) }, 1.0))
+        fr.button(f, b, label, .Main, if open { .Rest } else { .Off }, k)
     }
-    fr.text_mid(f, BODY, "Press a key to read, again to take     Or click, or arrows and Return     N or Esc goes back to the match", p.x + p.w * 0.5, p.y + p.h - 28.0 * k, 17.0 * k, paint(DIM.mul(1.9), 1.0))
+    if keys { fr.hints(f, [["Q_to_B", "Read, again to take"], ["Arrows", "Move"], ["Return", "Take"], ["N", "Back to the match"]], p.x + 395.0 * k, p.y + p.h - 34.0 * k, k) }
 }

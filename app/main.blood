@@ -250,7 +250,7 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         } }
     } else if what == "title" {
         title_art()?
-        scene.draw_title(mut stage.frame, stage.fonts, side, if side is .Cinder { 1.0 } else { 0.0 }, .None, false, sw, sh)
+        scene.draw_title(mut stage.frame, stage.fonts, side, if side is .Cinder { 1.0 } else { 0.0 }, scene.TitleView {}, sw, sh)
     } else if what == "lobby" {
         title_art()?
         stage.frame.draw_paintings(if side is .Cinder { 1.0 } else { 0.0 }, sw, sh)

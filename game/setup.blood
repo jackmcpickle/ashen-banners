@@ -50,7 +50,7 @@ fn Game.setup(mut g: Game, input: Input, seed: u64, sw: f32, sh: f32, k: f32) ne
     }
     g.side = g.who.side()
     g.stage.frame.draw_paintings(if g.side is .Cinder { 1.0 } else { 0.0 }, sw, sh)
-    scene.draw_setup(mut g.stage.frame, g.stage.fonts, g.who, if g.box.typing { g.box.clone() } else { scene.NameBox { text: g.name.clone() } }, g.helped(), g.helper.copied, over, sw, sh, k)
+    scene.draw_setup(mut g.stage.frame, g.stage.fonts, g.who, if g.box.typing { g.box.clone() } else { scene.NameBox { text: g.name.clone() } }, g.helped(), g.helper.copied, if g.touch.here { .None } else { over }, sw, sh, k, !g.touch.here)
     if deed is .Start { g.march(seed) }
 }
 
@@ -70,7 +70,7 @@ fn Game.select(mut g: Game, input: Input, sw: f32, sh: f32, k: f32, dt: f32) nee
     g.demo.pass(dt)
     while g.demo.next(g.stage.ground) { if g.demo.busy() { g.director.listen(g.demo.w, 0, ears(g.stage.cam)) } }
     g.stage.showcase(g.w, mut g.demo)
-    scene.draw_select(mut g.stage.frame, g.stage.fonts, g.id, side, scene.setup_whose(g.who, g.tile), g.choice, g.demo.open, sw, sh, k)
+    scene.draw_select(mut g.stage.frame, g.stage.fonts, g.id, side, scene.setup_whose(g.who, g.tile), g.choice, g.demo.open, sw, sh, k, !g.touch.here)
     let done = input.hit(KEY_RETURN | KEY_SPACE) || picked is .Choose
     if !done && !input.hit(KEY_ESC) && !(picked is .Back) { return }
     if done { g.who.choose(g.tile, g.id) }

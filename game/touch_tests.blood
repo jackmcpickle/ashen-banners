@@ -127,11 +127,11 @@ test "keys take over from fingers, and a phone held upright is told to turn" {
         let _ = g.frame(mut Input { dt: 0.05, pressed: KEY_W, down: KEY_W, width: W, height: H }, 5)
         assert !g.touch.here && g.touch_view() is .None
         g.screen = .Title
-        let plain = g.stage.frame.quads.len()
         let _ = g.frame(mut Input { dt: 0.05, width: 390.0, height: 760.0 }, 5)
-        plain = g.stage.frame.quads.len()
+        // The sign that says so lies across the top.
+        assert !g.stage.frame.quads.any(|q| q.rect[0] == 390.0 * 0.06 && q.rect[2] == 390.0 * 0.88)
         let _ = g.finger(FINGERS_HERE, 0, 0.0, 0.0, 390.0, 760.0)
         let _ = g.frame(mut Input { dt: 0.05, width: 390.0, height: 760.0 }, 5)
-        assert g.stage.frame.quads.len() > plain
+        assert g.stage.frame.quads.any(|q| q.rect[0] == 390.0 * 0.06 && q.rect[2] == 390.0 * 0.88)
     }
 }

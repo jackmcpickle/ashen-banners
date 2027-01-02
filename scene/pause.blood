@@ -39,6 +39,9 @@ const FIGHT_KEYS: [[str; 2]; 7] = [
     ["W A S D", "Move"], ["Mouse", "Look around"], ["Wheel", "Zoom"], ["Left_click", "Light attack"]
     ["Right_click", "Heavy attack"], ["Shift", "Guard"], ["Space", "Dash"]
 ]
+/// The same for fingers, by what is written on the screen.
+const FIGHT_TOUCH: [[str; 2]; 6] = [["Left_thumb", "Move"], ["Drag", "Look around"], ["Attack", "Light attack"], ["Heavy", "Heavy attack"], ["Guard", "Guard"], ["Dash", "Dash"]]
+const MATCH_TOUCH: [[str; 2]; 6] = [["Portal", "Go elsewhere"], ["Call", "Call allies"], ["Item", "Use your item"], ["Talents", "Grow stronger"], ["Shop", "Buy and sell"], ["Scores", "Scores"]]
 const MATCH_KEYS: [[str; 2]; 8] = [
     ["T", "Open a portal"], ["C", "Call allies"], ["X", "Use your item"], ["1 2 3 4", "Raise a skill"]
     ["N", "Talents"], ["B", "Shop"], ["V", "Pay to revive"], ["Tab", "Scores"]
@@ -74,13 +77,21 @@ pub fn pause_spot(x: f32, y: f32, sw: f32, sh: f32, k: f32) -> PauseSpot {
     .None
 }
 
+/// How wide the cap of a key is.
+priv fn cap_width(f: Fonts, name: str, k: f32) -> f32 { sim.fmax(f.measure(BODY, name, 16.0 * k) + 12.0 * k, 23.0 * k) }
+/// How far `caps` gets with `keys`.
+fn caps_width(f: Fonts, keys: str, k: f32) -> f32 {
+    let w: f32 = 0.0
+    for word in keys.split(" ") { w += cap_width(f, word.replace("_", " "), k) + 4.0 * k }
+    w
+}
+
 /// Draws each of `keys` as a cap. Returns the x after the last one.
 fn Frame.caps(mut fr: Frame, f: Fonts, keys: str, x: f32, y: f32, k: f32) -> f32 {
     let at = x
     for word in keys.split(" ") {
         let name = word.replace("_", " ")
-        let wide = f.measure(BODY, name, 16.0 * k)
-        let w = sim.fmax(wide + 12.0 * k, 23.0 * k)
+        let w = cap_width(f, name, k)
         fr.panel(at, y, w, 24.0 * k, v3(0.10, 0.088, 0.075), 1.0, 5.0 * k, 0.0, 0.6)
         fr.panel(at, y, w, 24.0 * k, GOLD, 0.60, 5.0 * k, 1.1 * k, 0.0)
         fr.text_mid(f, BODY, name, at + w * 0.5, y + 2.5 * k, 16.0 * k, paint(BONE, 1.0))
@@ -90,7 +101,7 @@ fn Frame.caps(mut fr: Frame, f: Fonts, keys: str, x: f32, y: f32, k: f32) -> f32
 }
 
 priv fn Frame.row(mut fr: Frame, r: Rect, lit: bool, k: f32) {
-    fr.panel(r.x, r.y, r.w, r.h, if lit { v3(0.105, 0.088, 0.066) } else { v3(0.046, 0.041, 0.040) }, 1.0, 6.0 * k, 0.0, 0.0)
+    fr.panel(r.x, r.y, r.w, r.h, if lit { v3(0.110, 0.076, 0.042) } else { TRAY }, 1.0, 3.0 * k, 0.0, 0.0)
 }
 
 priv fn Frame.heading(mut fr: Frame, f: Fonts, s: str, x: f32, y: f32, k: f32) {
@@ -108,13 +119,13 @@ priv fn Frame.key_list(mut fr: Frame, f: Fonts, head: str, rows: [[str; 2]], x: 
 }
 
 /// One of your skills: its key, its name, what it does and how far you've raised it.
-priv fn Frame.skill_card(mut fr: Frame, f: Fonts, h: sim.Hero, n: u64, r: Rect, k: f32) {
+priv fn Frame.skill_card(mut fr: Frame, f: Fonts, h: sim.Hero, n: u64, r: Rect, k: f32, keys: bool) {
     let id = h.id.to_u64()
     let glow = hero_glow(id)
     fr.row(r, false, k)
     fr.panel(r.x, r.y + 8.0 * k, 3.0 * k, r.h - 16.0 * k, glow.mul(0.8), 1.0, 1.5 * k, 0.0, 0.0)
     fr.skill_icon(id, n + 1, r.x + 33.0 * k, r.y + 37.0 * k, 21.0 * k, 1.0)
-    fr.key_badge(f, SKILL_KEYS[n], r.x + 49.0 * k, r.y + 53.0 * k, k)
+    if keys { fr.key_badge(f, SKILL_KEYS[n], r.x + 49.0 * k, r.y + 53.0 * k, k) }
     let x = r.x + 64.0 * k
     fr.text_fit(f, TITLE, sim.skill_name(id, n + 1), x, r.y + 8.0 * k, 21.0 * k, r.w - 134.0 * k, paint(glow.mix(BONE, 0.55), 1.0))
     let _ = fr.text_wrap(f, sim.skill_blurb(id, n + 1), x, r.y + 37.0 * k, 16.0 * k, r.w - 74.0 * k, paint(BONE, 0.92))
@@ -122,32 +133,36 @@ priv fn Frame.skill_card(mut fr: Frame, f: Fonts, h: sim.Hero, n: u64, r: Rect, 
     fr.rank_pips(h.ranks[n], most, r.x + r.w - 12.0 * k - most.to_f32() * 4.3 * k, r.y + 21.0 * k, k)
 }
 
-pub fn draw_pause(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: PauseView, sw: f32, sh: f32, k: f32) {
+pub fn draw_pause(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: PauseView, sw: f32, sh: f32, k: f32, keys: bool = true) {
     let p = pause_frame(sw, sh, k)
     let over = pause_spot(v.x, v.y, sw, sh, k)
     let h = w.heroes[seat]
     let id = h.id.to_u64()
-    fr.panel(0.0, 0.0, sw, sh, NIGHT, 0.55, 0.0, 0.0, 0.0)
-    fr.panel(p.x, p.y, p.w, p.h, NIGHT, 0.98, 9.0 * k, 0.0, 0.0)
-    fr.panel(p.x, p.y, p.w, p.h, GOLD, 0.55, 9.0 * k, 1.4 * k, 0.0)
+    fr.shade(sw, sh)
+    fr.modal(p, k)
     let tx = fr.text(f, TITLE, "Paused", p.x + 20.0 * k, p.y + 8.0 * k, 34.0 * k, paint(BONE, 1.0))
-    fr.text_fit(f, BODY, "${w.cast.name(seat)}     ${sim.hero_name(id)}, ${sim.hero_title(id)}     Level ${h.level}     ${clock(w.time)} into the match", tx + 16.0 * k, p.y + 22.0 * k, 18.0 * k, p.x + p.w - tx - 36.0 * k, paint(DIM.mul(2.0), 1.0))
+    fr.text_fit(f, BODY, "${w.cast.name(seat)}     ${sim.hero_name(id)}, ${sim.hero_title(id)}     Level ${h.level}     ${clock(w.time)} into the match", tx + 16.0 * k, p.y + 22.0 * k, 18.0 * k, p.x + p.w - tx - 36.0 * k, paint(MUTED, 1.0))
 
     let (a, b, c) = (p.x + 20.0 * k, p.x + 266.0 * k, p.x + 512.0 * k)
-    fr.key_list(f, "Move and fight", FIGHT_KEYS, a, p.y, k)
-    fr.key_list(f, "The match", MATCH_KEYS, b, p.y, k)
+    if keys {
+        fr.key_list(f, "Move and fight", FIGHT_KEYS, a, p.y, k)
+        fr.key_list(f, "The match", MATCH_KEYS, b, p.y, k)
+    } else {
+        fr.key_list(f, "Move and fight", FIGHT_TOUCH, a, p.y, k)
+        fr.key_list(f, "The match", MATCH_TOUCH, b, p.y, k)
+    }
     // Below the shorter list.
     let tip = p.y + (KEYS_TOP + 7.0 * KEY_STEP) * k
     let _ = fr.text(f, BODY, "Finishers", a + 2.0 * k, tip + 1.0 * k, 19.0 * k, paint(GOLD.mul(1.3), 1.0))
     let _ = fr.text_wrap(f, "Chain light attacks, then a heavy one: each length ends in a different finisher", a + 2.0 * k, tip + 23.0 * k, 16.0 * k, 232.0 * k, paint(BONE, 0.92))
     fr.heading(f, "Your skills", c, p.y + 62.0 * k, k)
     for at in 0..sim.SKILLS {
-        fr.skill_card(f, h, SKILL_ORDER[at], Rect { x: c, y: p.y + (KEYS_TOP + at.to_f32() * 82.0) * k, w: 244.0 * k, h: 79.0 * k }, k)
+        fr.skill_card(f, h, SKILL_ORDER[at], Rect { x: c, y: p.y + (KEYS_TOP + at.to_f32() * 82.0) * k, w: 244.0 * k, h: 79.0 * k }, k, keys)
     }
 
     // The way out and the settings, on a plate like the shop's chosen thing.
     let s = pause_row(5, sw, sh, k)
-    fr.panel(s.x - 14.0 * k, p.y + 48.0 * k, 300.0 * k, 374.0 * k, v3(0.026, 0.023, 0.025), 1.0, 7.0 * k, 0.0, 0.0)
+    fr.plaque(Rect { x: s.x - 14.0 * k, y: p.y + 48.0 * k, w: 300.0 * k, h: 374.0 * k }, v3(0.026, 0.020, 0.020), 1.0, 10.0 * k)
     fr.heading(f, "Settings", s.x, p.y + 109.0 * k, k)
     for n in 0..2u64 {
         let r = pause_row(n, sw, sh, k)
@@ -155,8 +170,8 @@ pub fn draw_pause(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: PauseView
         let level = if n == 0 { v.music } else { v.effects }
         fr.row(r, match over { .Music { level: _ } => n == 0, .Effects { level: _ } => n == 1, _ => false }, k)
         let _ = fr.text(f, BODY, if n == 0 { "Music" } else { "Effects" }, r.x + 10.0 * k, r.y + 5.0 * k, 20.0 * k, paint(BONE, 1.0))
-        let _ = fr.caps(f, if n == 0 { "A D" } else { "S W" }, r.x + 80.0 * k, r.y + 5.0 * k, k)
-        fr.text_right(f, BODY, if v.muted { "off" } else { "${level * 10}%" }, r.x + r.w - 10.0 * k, r.y + 5.0 * k, 20.0 * k, paint(if v.muted { DIM.mul(1.8) } else { GOLD.mul(1.4) }, 1.0))
+        if keys { let _ = fr.caps(f, if n == 0 { "A D" } else { "S W" }, r.x + 80.0 * k, r.y + 5.0 * k, k) }
+        fr.text_right(f, BODY, if v.muted { "off" } else { "${level * 10}%" }, r.x + r.w - 10.0 * k, r.y + 5.0 * k, 20.0 * k, paint(if v.muted { MUTED } else { GOLD.mul(1.4) }, 1.0))
         let step = bar.w / 10.0
         for i in 0..10u32 {
             let col = if i >= level { DIM.mul(0.40) } else if v.muted { DIM } else { GOLD.mul(1.2) }
@@ -171,18 +186,22 @@ pub fn draw_pause(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, v: PauseView
         let (key, name, now, on, spot) = states[n]
         let r = pause_row(n + 2, sw, sh, k)
         fr.row(r, over == spot, k)
-        let x = fr.caps(f, key, r.x + 10.0 * k, r.y + 6.0 * k, k)
+        let x = if keys { fr.caps(f, key, r.x + 10.0 * k, r.y + 6.0 * k, k) } else { r.x + 4.0 * k }
         let _ = fr.text(f, BODY, name, x + 6.0 * k, r.y + 6.0 * k, 20.0 * k, paint(BONE, 1.0))
-        fr.text_right(f, BODY, now, r.x + r.w - 10.0 * k, r.y + 6.0 * k, 20.0 * k, paint(if on { team_ui(.Jade).mul(1.3) } else { DIM.mul(1.8) }, 1.0))
+        fr.text_right(f, BODY, now, r.x + r.w - 10.0 * k, r.y + 6.0 * k, 20.0 * k, paint(if on { RIGHT } else { MUTED }, 1.0))
     }
     for n in 0..2u64 {
         let r = pause_row(n + 5, sw, sh, k)
         let lit = over == (if n == 0 { PauseSpot.Return } else { PauseSpot.Leave })
-        let col = if n == 0 { GOLD.mul(0.62) } else { v3(0.20, 0.050, 0.034) }
-        fr.panel(r.x, r.y, r.w, r.h, if lit { col.mul(1.4) } else { col }, 1.0, 6.0 * k, 0.0, 0.5)
-        if lit { fr.panel(r.x, r.y, r.w, r.h, BONE, 0.9, 6.0 * k, 1.4 * k, 0.0) }
+        let rank: Rank = if n == 0 { .Main } else { .Grave }
+        let label = if n == 0 { "Return to the match" } else { "Leave the match" }
+        if !keys {
+            fr.button(f, r, label, rank, under(lit), k)
+            continue
+        }
+        let ink = fr.coated(r, rank, under(lit), k)
         let y = r.y + (r.h - 24.0 * k) * 0.5
-        let x = fr.caps(f, if n == 0 { "Esc" } else { "Backspace" }, r.x + 10.0 * k, y, k)
-        let _ = fr.text(f, BODY, if n == 0 { "Return to the match" } else { "Leave the match" }, x + 8.0 * k, y, 20.0 * k, paint(BONE, 1.0))
+        let x = fr.caps(f, if n == 0 { "Esc" } else { "Backspace" }, r.x + 12.0 * k, y, k)
+        let _ = fr.text(f, BODY, label, x + 8.0 * k, y, 20.0 * k, ink)
     }
 }

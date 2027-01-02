@@ -70,7 +70,7 @@ pub fn Frame.text_right(mut fr: Frame, f: Fonts, font: u64, s: str, x: f32, y: f
     let _ = fr.text(f, font, s, x - f.measure(font, s, px), y, px, i)
 }
 
-/// A panel. `line` over zero draws only an outline that thick; `sheen` lights the top edge.
+/// A panel. `line` over zero draws only an outline that thick; `sheen` lights the top edge. `round` below zero cuts the corners in.
 pub fn Frame.panel(mut fr: Frame, x: f32, y: f32, w: f32, h: f32, col: V3, a: f32, round: f32, line: f32, sheen: f32) {
     fr.quads.push(Quad { rect: [x, y, w, h], uv: [0.0, 0.0, 0.0, 0.0], color: [col.x, col.y, col.z, a], misc: [0.0, round, line, sheen] })
 }

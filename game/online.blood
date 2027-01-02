@@ -496,7 +496,7 @@ pub struct Field {
 /// The field that has the keys, or the one that a tap at `tap` gives them to.
 pub fn Game.field(g: Game, tap: Option<sim.V2>, width: f32, height: f32) -> Option<Field> {
     let (sw, sh) = (sim.fmax(width, 320.0), sim.fmax(height, 200.0))
-    let k = scene.screen_scale(sw, sh)
+    let k = scene.menu_scale(if g.screen is .Setup { .Table } else { .Lobby }, g.touch.here, sw, sh)
     if g.screen is .Setup {
         let on = match tap { .Some(p) => scene.setup_name(sw, sh, k).holds(p.x, p.y), .None => g.box.typing }
         return if on { .Some(Field { id: 9, r: scene.setup_name(sw, sh, k), text: if g.box.typing { g.box.text.clone() } else { g.name.clone() } }) } else { .None }
@@ -550,7 +550,7 @@ fn Game.lobby(mut g: Game, mut i: Input, sw: f32, sh: f32, k: f32, dt: f32) {
     g.online.over = over
     if !g.online.act(deed) { g.screen = .Title }
     g.stage.frame.draw_paintings(if g.side is .Cinder { 1.0 } else { 0.0 }, sw, sh)
-    scene.draw_lobby(mut g.stage.frame, g.stage.fonts, g.online.view, over, sw, sh, k)
+    scene.draw_lobby(mut g.stage.frame, g.stage.fonts, g.online.view, if g.touch.here { .None } else { over }, sw, sh, k)
 }
 
 /// What is held by `now`, with its presses and those of `was`, as a step can take longer than a frame.
