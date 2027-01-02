@@ -9,7 +9,7 @@ rustup target add wasm32-unknown-unknown
 sh web/run.sh
 ```
 
-Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 181 MiB. Run `mise run web` for a static build in web/dist. Merging to main publishes it on [GitHub Pages](https://jackmcpickle.github.io/ashen-banners/ford/).
+Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene: about 70 MB compressed, as GitHub Pages sends it, and 151 MiB unpacked. Run `mise run web` for a static build in web/dist. Merging to main publishes it on [GitHub Pages](https://jackmcpickle.github.io/ashen-banners/ford/).
 
 The first launch sculpts six champions and five jungle creatures for the close camera, two at a time. The scripts `bake.sh` and `jungle.sh` cache the results under `build/`. BLOOD_THREADS sets the cores per sculpt, three by default. The native game keeps its three levels of detail. The browser bakes one detailed level per creature and animates only the selected one.
 
@@ -52,7 +52,7 @@ Run `blood test web` for the movement, playback, spells, keys and links, and `ca
 
 tools/sculpt/portraits.blood sculpts the champions for the close camera. What they wear only here, after their art sheets, is in tools/sculpt/wei_attire.blood and its siblings; everything else is the match's. To judge a change in under a minute, draw a champion unbaked: `mise x -- blood run --release tools.sculpt.portraits.main -- wear ID OUT.png full`, `near` for the chest and belt, or `loop` for six moments of the drill, where one layer may come through another, with the numbers of the parts to draw if not all. Each has a separate 2048 × 2048 colour and normal atlas under build. The bake drops surfaces that none of its sampled poses can see, but keeps all of a face. Use the normal game bake for combat.
 
-The [beard reference](https://commons.wikimedia.org/wiki/File:Photography-wallpaper-facial-hair-man-beard-chin-moustache-human-elder-portrait-1453095.jpg) informed the direction and density of the individual hairs. The exporter scatters hairs over the scalp, beard and brows and along the upper lids, 64 bytes each, and the vertex shader draws each as a ribbon that faces the camera. Hair on a spring runs along it. Fewer and thicker ones are drawn with distance.
+The [beard reference](https://commons.wikimedia.org/wiki/File:Photography-wallpaper-facial-hair-man-beard-chin-moustache-human-elder-portrait-1453095.jpg) informed the direction and density of the individual hairs. The exporter scatters hairs over the scalp, beard and brows and along the upper lids, 44 bytes each, and the vertex shader draws each as a ribbon that faces the camera. Hair on a spring runs along it. Fewer and thicker ones are drawn with distance.
 
 Hair and beards are described lock by lock in tools/sculpt/tresses.blood and whiskers.blood, after the portraits. The solid undercoat is those locks melted together, and the exporter lays long hairs along the same curves, fourteen lengths to each. The undercoat carries the way it runs in place of a colour, so that the shine lies across it. Springs swing the locks, and the shaders add a small stir that both the solid and the hairs share.
 

@@ -4,20 +4,14 @@
 /// faces.glsl has the champions' faces for `web/src/lit.frag`.
 /// bank.r8 says how far each place of the river is from a rock.
 /// ford.bin is a series of draws, for `web/src/gpu.rs`.
-/// Each draw has a material, two counts, 14 floats per vertex, optional weights and indices.
+/// Each draw has a material, two counts, its vertices as `Pack` lays them out, and indices.
 /// Materials 6 to 9 have the ball that encloses them after the counts: its middle and radius.
 /// Indices use two bytes through 65535 vertices and four bytes above that.
 /// The last float is the gloss, and past 1 how brightly it glows as well.
-/// Materials 16 to 20 use the compact 32-byte scene.Point layout instead.
+/// Materials 16 to 20 are the jungle inhabitants, with what a scene.Point has.
 /// Materials 0 to 5 are the champions, 6 to 9 the kit, and 10 to 15 the champions' loose hair, which has a
-/// count of strands, how many of them make one hair, and then 64 bytes for each: see `strand`.
+/// count of strands, how many of them make one hair, and then a row for each: see `strand`.
 namespace tools.ford
-// Champions and jungle inhabitants carry live weights. Keep the four bone numbers and influences
-// packed as bytes. The rest of the kit stays in world space.
-priv fn weights(mut out: Vec<u8>, v: scene.Point) {
-    for b in v.bones { out.push(b) }
-    for w in v.weights { out.push(w) }
-}
 
 priv fn poses(mut out: Vec<u8>, base: scene.Mat, bones: [scene.Mat; 60]) {
     for b in bones {
@@ -141,14 +135,22 @@ fn glowing_middle(l: scene.Level) -> scene.V3 {
 priv fn figure(mut out: Vec<u8>, l: scene.Level, id: u64, locks: [tools.sculpt.Tress]) {
     let falls = falls(id)
     for x in [id.to_u32(), l.verts.len().to_u32(), l.idx.len().to_u32()] { out.push_u32_le(x) }
+    let pack = Pack {}
     for v in l.verts {
-        let (p, n, a) = (spot(v), outward(v), v.color)
+        let p = spot(v)
         let dye = v.surface[1].to_f32() / 255.0
         let col = if v.surface[0] == HAIR { grain(id, p, v.bones[0].to_u64(), falls, locks) } else { PLAIN.mul(1.0 - dye).add(own_dye(id).mul(dye)) }
         let gloss = v.surface[2].to_f32() / 255.0 + (if glows(v) { 1.0 + v.surface[3].to_f32() / 255.0 } else { 0.0 })
-        for x in [p.x, p.y, p.z, n.x, n.y, n.z, channel(a[0], a[1]), channel(a[2], a[3]), col.x, col.y, col.z, v.normal[3].to_f32() / 127.0, v.surface[0].to_f32(), gloss] { out.push_u32_le(x.to_bits()) }
-        weights(mut out, v)
+        pack.row()
+        pack.floats(0, [p.x, p.y, p.z], 32768.0)
+        pack.coarse_way(1, outward(v))
+        pack.byte4(2, v.color)
+        pack.halves(3, [col.x, col.y, col.z, 0.0])
+        pack.halves(4, [v.normal[3].to_f32() / 127.0, v.surface[0].to_f32(), gloss, 0.0])
+        pack.byte4(5, v.bones)
+        pack.byte4(6, v.weights)
     }
+    pack.write(mut out)
     indices(mut out, l)
 }
 
@@ -159,6 +161,7 @@ priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, pain
     let normals = m.scale(1.0 / m.x.dot(m.x), 1.0 / m.y.dot(m.y), 1.0 / m.z.dot(m.z))
     for x in [material, l.verts.len().to_u32(), l.idx.len().to_u32()] { out.push_u32_le(x) }
     for x in ball(l, m) { out.push_u32_le(x.to_bits()) }
+    let pack = Pack {}
     for vertex in 0..l.verts.len() {
         let v = l.verts[vertex]
         let pos = scene.v3(v.x, v.y, v.z)
@@ -184,8 +187,14 @@ priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, pain
         else if material == 8 && v.surface[0] == LEAF && (flag.x == PLAIN.x || flag.x == JADE.x) { col = scene.v3(col.x * 0.16, col.y * 0.31, col.z * 0.06) }
         if material == 7 && v.surface[0] == LEAF { col = scene.v3(col.x * flag.x, col.y * flag.y, col.z * flag.z) }
         n = n.norm()
-        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0] { out.push_u32_le(x.to_bits()) }
+        pack.row()
+        pack.floats(0, [p.x, p.y, p.z], 8192.0)
+        pack.way(1, n)
+        pack.floats(2, [u, t], 65536.0)
+        pack.halves(3, [col.x, col.y, col.z, 0.0])
+        pack.halves(4, [ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0, 0.0])
     }
+    pack.write(mut out)
     indices(mut out, l)
 }
 

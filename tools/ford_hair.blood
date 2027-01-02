@@ -62,7 +62,7 @@ priv fn lid_line(id: u64) -> (scene.V3, [f32; 6]) {
 }
 
 /// Lashes along both upper lids, longest past the middle. They curl up and fan outward.
-priv fn lashes(mut data: Vec<u8>, id: u64, rng_seed: u64) -> u32 {
+priv fn lashes(mut data: Pack, id: u64, rng_seed: u64) -> u32 {
     let rng = sim.Rng.new(rng_seed)
     let woman = id == 1 || id == 4
     let (eye, l) = lid_line(id)
@@ -93,13 +93,19 @@ priv fn lashes(mut data: Vec<u8>, id: u64, rng_seed: u64) -> u32 {
 /// half width and lift, its colour with the darkness at its root, and the joints it hangs on. The vertex shader
 /// draws the curve. Where the half width is negative this is one length of a longer hair: it doesn't narrow, and
 /// the bend and the lift say how far its middle stands off the line between its ends.
-priv fn strand(mut out: Vec<u8>, root: scene.V3, normal: scene.V3, along: scene.V3, shape: [f32; 4], ink: scene.V3, shut: f32, bones: [u8; 4], pull: [u8; 4]) {
-    for v in [root, normal, along] { for x in [v.x, v.y, v.z] { out.push_u32_le(x.to_bits()) } }
-    for x in shape { out.push_u32_le(x.to_bits()) }
+priv fn strand(mut out: Pack, root: scene.V3, normal: scene.V3, along: scene.V3, shape: [f32; 4], ink: scene.V3, shut: f32, bones: [u8; 4], pull: [u8; 4]) {
+    out.row()
+    out.floats(0, [root.x, root.y, root.z], 65536.0)
+    out.coarse_way(1, normal)
+    out.way(2, along)
+    out.halves(3, shape)
     // Square roots keep the darkest hair from falling into one step of a byte.
-    for x in [ink.x, ink.y, ink.z, shut * shut] { out.push((std.f32.sqrt(sim.clampf(x, 0.0, 1.0)) * 255.0).to_u8()) }
-    for b in bones { out.push(b) }
-    for w in pull { out.push(w) }
+    let roots: [u8; 4] = [0; 4]
+    let all: [f32; 4] = [ink.x, ink.y, ink.z, shut * shut]
+    for i in 0..4 { roots[i] = (std.f32.sqrt(sim.clampf(all[i], 0.0, 1.0)) * 255.0).to_u8() }
+    out.byte4(4, roots)
+    out.byte4(5, bones)
+    out.byte4(6, pull)
 }
 
 /// Whether a place is under a head's skin, where no hair may start.
@@ -129,7 +135,7 @@ priv fn common(a: u64, b: u64) -> u64 { loop (x: u64 = a, y: u64 = b) {
 priv fn fibres(mut out: Vec<u8>, l: scene.Level, id: u64, locks: [tools.sculpt.Tress], head: tools.sculpt.Bust) {
     let rng = sim.Rng.new(91377 + id)
     let falls = falls(id)
-    let data: Vec<u8> = []
+    let data = Pack {}
     let count: u32 = if id == 0 { silk(mut data) } else { 0 }
     count += lashes(mut data, id, 5150 + id)
     for i in 0..l.idx.len() / 3 {
@@ -173,7 +179,7 @@ priv fn fibres(mut out: Vec<u8>, l: scene.Level, id: u64, locks: [tools.sculpt.T
         }
     }
     for x in [10 + id.to_u32(), count, 1] { out.push_u32_le(x) }
-    scattered(mut out, data, 64)
+    data.write_scattered(mut out, 1)
 }
 
 /// What each joint pulls, in parts of 255 that add up to just that. Anything less would draw a hair toward the middle
@@ -207,7 +213,7 @@ const LENGTHS: u64 = 14
 /// come together in a few points at its tip.
 priv fn long_hairs(mut out: Vec<u8>, id: u64, locks: [tools.sculpt.Tress], head: tools.sculpt.Bust) {
     let rng = sim.Rng.new(40961 + id)
-    let data: Vec<u8> = []
+    let data = Pack {}
     let count: u32 = 0
     for t in locks {
         for _ in 0..t.hairs {
@@ -257,7 +263,7 @@ priv fn long_hairs(mut out: Vec<u8>, id: u64, locks: [tools.sculpt.Tress], head:
         }
     }
     for x in [10 + id.to_u32(), count, LENGTHS.to_u32()] { out.push_u32_le(x) }
-    scattered(mut out, data, 64 * LENGTHS)
+    data.write_scattered(mut out, LENGTHS)
 }
 
 /// Which way the hair of the solid undercoat runs at each of its places, for the shine across it.
@@ -290,7 +296,7 @@ test "brows follow both brow ridges and leave the eyes and bridge clear" {
 }
 
 /// Loose silk around the fluted core, let down in three lengths so that each bends with the brush.
-priv fn silk(mut data: Vec<u8>) -> u32 {
+priv fn silk(mut data: Pack) -> u32 {
     let rng = sim.Rng.new(51231)
     let socket = scene.first_place(scene.B_WEAPON).point(scene.v3(0.605, -0.052, 0.0))
     let count: u32 = 0
