@@ -1,7 +1,8 @@
 //! What is said in JSON, and who may say it.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use worker::{Env, Response, ResponseBuilder};
+use crate::ledger::Player;
+use worker::{Env, Method, Request, RequestInit, Response, ResponseBuilder, Result};
 
 /// A wish for a new room.
 #[derive(Serialize, Deserialize)]
@@ -9,6 +10,9 @@ pub struct Open {
     pub name: String,
     #[serde(default)]
     pub password: String,
+    /// Who opens it, which the Worker finds out.
+    #[serde(default)]
+    pub owner: f64,
 }
 
 /// The first thing that anyone says to a room.
@@ -16,7 +20,7 @@ pub struct Open {
 pub struct Hello {
     /// What they are called.
     pub name: String,
-    /// Tells a player who is back from a new one. Nobody else is shown it.
+    /// Their session. Nobody else is shown it.
     pub key: String,
     #[serde(default)]
     pub password: String,
@@ -31,6 +35,9 @@ pub struct Entry {
     pub name: String,
     pub locked: bool,
     pub rules: String,
+    /// Who opened it. Only the hall is told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<f64>,
     /// `RoomShown` of `net/room.blood`.
     pub now: serde_json::Value,
 }
@@ -60,24 +67,39 @@ pub fn same(a: &[u8; 32], b: &[u8; 32]) -> bool {
     a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-/// The number of a player. It fits the whole numbers of JavaScript, and is never 0.
+/// The number of a guest. It fits the whole numbers of JavaScript.
 pub fn number(key: &str) -> f64 {
     let h = hash(key);
     let n = u64::from_le_bytes(h[..8].try_into().expect("eight bytes")) >> 11;
-    n.max(1) as f64
+    (n | 1 << 52) as f64
 }
 
-/// Who someone is. Until there are accounts only a server that allows guests lets anyone in, and that is for trying
-/// things out.
-pub fn who(env: &Env, hello: &Hello) -> Result<f64, &'static str> {
-    let guests = env.var("GUESTS").map(|v| v.to_string() == "yes").unwrap_or(false);
-    if !guests {
-        return Err("sign in first");
+/// Who a session belongs to, or nobody. A server can have a word, `GUESTS`, with which test players get in without one: "guest", the
+/// word and any name. Their numbers begin where those of accounts never get to.
+pub async fn who(env: &Env, key: &str) -> Result<Option<f64>> {
+    if let Some(p) = account(env, key).await? {
+        return Ok(Some(p));
     }
-    if hello.key.len() < 8 || hello.key.len() > 200 {
-        return Err("a key has 8 to 200 letters");
+    let word = env.var("GUESTS").map(|v| v.to_string()).unwrap_or_default();
+    Ok(is_guest(key, &word).then(|| number(key)))
+}
+
+fn is_guest(key: &str, word: &str) -> bool {
+    let mut parts = key.splitn(3, ' ');
+    let (guest, theirs, name) = (parts.next(), parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+    !word.is_empty() && guest == Some("guest") && !name.is_empty() && key.len() <= 200 && same(&hash(theirs), &hash(word))
+}
+
+async fn account(env: &Env, session: &str) -> Result<Option<f64>> {
+    if session.len() != 64 {
+        return Ok(None);
     }
-    Ok(number(&hello.key))
+    let ask = Request::new_with_init("https://ledger/who", RequestInit::new().with_method(Method::Post).with_body(Some(session.into())))?;
+    let mut answer = env.durable_object("LEDGER")?.get_by_name("ledger")?.fetch_with_request(ask).await?;
+    if answer.status_code() != 200 {
+        return Ok(None);
+    }
+    Ok(Some(answer.json::<Player>().await?.id))
 }
 
 #[cfg(test)]
@@ -96,7 +118,15 @@ mod tests {
     fn a_player_has_one_number() {
         assert_eq!(number("a key of mine"), number("a key of mine"));
         assert_ne!(number("a key of mine"), number("a key of yours"));
-        assert!(number("x") >= 1.0 && number("x") <= 9_007_199_254_740_991.0);
+        assert!(number("x") >= 4_503_599_627_370_496.0 && number("x") <= 9_007_199_254_740_991.0);
+    }
+
+    #[test]
+    fn guests_need_the_word() {
+        assert!(is_guest("guest pear Mad T", "pear"));
+        for (key, word) in [("guest pear", "pear"), ("guest plum Mad T", "pear"), ("guest  Mad T", ""), ("pear Mad T", "pear"), ("", "pear")] {
+            assert!(!is_guest(key, word), "{key}");
+        }
     }
 
     #[test]

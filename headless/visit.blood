@@ -2,6 +2,9 @@
 /// Each has their own copy of the match, and it has to stay the same as the server's.
 namespace headless
 
+/// How a key of a guest begins.
+priv fn guest() -> str needs { std.sys.Env } { "guest ${std.sys.Env.var("ASHEN_GUEST") ?? "local"}" }
+
 /// What it says to a room first. See `server/src/say.rs`.
 @derive(std.Json)
 struct Hello { name: str, key: str, password: str, rules: str }
@@ -29,10 +32,10 @@ const TICK_NS: u64 = 1000000000 / 60
 /// How long it looks whether something has arrived.
 const PEEK_NS: u64 = 200000
 
-priv fn come(url: str, name: str, password: str, program: u64, seed: u64) -> Visitor needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } fails { http.WsConnError } {
+/// `hello` says who it is and with which password.
+priv fn come(url: str, hello: Hello, program: u64, seed: u64) -> Visitor needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } fails { http.WsConnError } {
     let config = http.WsDialConfig { allow_insecure: true, allow_private_ips: true }
     let wire = http.WsConn.connect(url, [], .None, config)?
-    let hello = Hello { name: name.clone(), key: "visitor $name", password: password.clone(), rules: net.rules() }
     wire.send_text(std.json.encode<Hello>(hello), std.sys.Clock.now() + 5000000000) ?? ()
     Visitor { wire: move wire, guest: .None, program, rng: sim.Rng.new(seed) }
 }
@@ -95,12 +98,14 @@ priv fn Visitor.account(v: Visitor, name: str, seconds: u64) -> str fails { Wron
     "$name: step ${g.w.tick}, the same match, shown ${v.ahead * 1000 / 60 / std.num.max(v.counted, 1)} ms ahead, ${v.bytes / seconds} bytes a second\n"
 }
 
-/// `visit URL [SECONDS] [PASSWORD]`
-fn visit(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio } fails { Wrong } {
+/// `visit URL [SECONDS] [PASSWORD] [SESSION]`. Without a session the first player is a
+/// guest too, as the second always is, with the word in ASHEN_GUEST.
+fn visit(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Env } fails { Wrong } {
     if args.len() < 2 { fail Wrong { why: USAGE.clone() } }
     let seconds = if args.len() > 2 { number_after(args, 1, 3600)? } else { 20 }
     let password = if args.len() > 3 { args[3].clone() } else { "" }
-    try { stay(args[1], std.num.max(seconds, 12), password)? } catch {
+    let session = if args.len() > 4 { args[4].clone() } else { "${guest()} Mad T" }
+    try { stay(args[1], std.num.max(seconds, 12), password, session)? } catch {
         Wrong { why } => { fail Wrong { why } }
         e => { fail Wrong { why: "the connection to ${args[1]} failed: ${std.text.show<http.WsConnError>(e)}" } }
     }
@@ -121,9 +126,10 @@ priv fn pass(mut a: Visitor, mut b: Visitor, steps: u64) needs { std.sys.Net, st
     }
 }
 
-priv fn stay(url: str, seconds: u64, password: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio } fails { Wrong, http.WsConnError } {
-    let a = come(url, "Mad T", password, 0, 1)?
-    let first = try come(url, "Old Reed", password, sim.HEROES, 2)
+priv fn stay(url: str, seconds: u64, password: str, session: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Env } fails { Wrong, http.WsConnError } {
+    let reed = Hello { name: "Old Reed", key: "${guest()} Old Reed", password: password.clone(), rules: net.rules() }
+    let a = come(url, Hello { name: "Mad T", key: session.clone(), ..reed.clone() }, 0, 1)?
+    let first = try come(url, reed, sim.HEROES, 2)
     let b = match move first {
         .Ok(v) => v
         .Err(e) => {
@@ -138,7 +144,7 @@ priv fn stay(url: str, seconds: u64, password: str) needs { std.sys.Net, std.sys
         a.ask("start")?
         pass(mut a, mut b, seconds * 30)?
         // One of them loses the connection, and is back after three seconds.
-        let back = come(url, "Old Reed", password, sim.HEROES, 3)?
+        let back = come(url, reed, sim.HEROES, 3)?
         let old = std.mem.replace(mut b, move back)
         old.go()
         pass(mut a, mut b, seconds * 30)?

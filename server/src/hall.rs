@@ -35,7 +35,7 @@ impl Hall {
 
 impl DurableObject for Hall {
     fn new(state: State, _env: Env) -> Self {
-        let made = state.storage().sql().exec("CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, seen REAL NOT NULL, entry TEXT NOT NULL)", None);
+        let made = state.storage().sql().exec("CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, seen REAL NOT NULL, owner REAL NOT NULL, entry TEXT NOT NULL)", None);
         if let Err(e) = made {
             console_error!("the hall can't be opened: {e}");
         }
@@ -54,11 +54,17 @@ impl DurableObject for Hall {
                 list.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
                 Response::from_json(&serde_json::json!({ "rooms": list }))
             }
+            (Method::Get, path, _) if path.starts_with("/owned/") => {
+                let owner: f64 = path["/owned/".len()..].parse().unwrap_or(0.0);
+                Response::from_json(&self.count("SELECT COUNT(*) AS n FROM rooms WHERE owner = ?", vec![owner.into()])?)
+            }
             (Method::Post, "/room", Some(entry)) => {
-                let shown = serde_json::to_string(&entry)?;
+                let owner = entry.owner.unwrap_or(0.0);
+                // Nobody who reads the list needs to know whose a room is.
+                let shown = serde_json::to_string(&Entry { owner: None, ..entry.clone() })?;
                 let known = self.count("SELECT COUNT(*) AS n FROM rooms WHERE id = ?", vec![entry.id.clone().into()])? > 0.0;
                 if known || self.count("SELECT COUNT(*) AS n FROM rooms", vec![])? < MOST {
-                    self.run("INSERT OR REPLACE INTO rooms (id, seen, entry) VALUES (?, ?, ?)", vec![entry.id.into(), now.into(), shown.into()])?;
+                    self.run("INSERT OR REPLACE INTO rooms (id, seen, owner, entry) VALUES (?, ?, ?, ?)", vec![entry.id.into(), now.into(), owner.into(), shown.into()])?;
                 }
                 Response::empty()
             }

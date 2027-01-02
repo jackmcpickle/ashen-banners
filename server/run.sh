@@ -1,12 +1,12 @@
 #!/bin/sh
 # run.sh: builds the game server and runs it on localhost:8130, where guests need no account. run.sh build: only builds
-# it, in build/server/worker. run.sh start: only runs what was built.
+# it, in build/server/worker. run.sh start: only runs what was built. run.sh deploy: builds it and puts it on the internet.
 set -eu
 cd "$(dirname "$0")/.."
 start() {
   cd server
   export WRANGLER_SEND_METRICS=false
-  exec mise x -- wrangler dev --port 8130 --var GUESTS:yes
+  exec mise x -- wrangler dev --port 8130 --var GUESTS:local --persist-to "${ASHEN_STATE:-../build/server/state}"
 }
 if [ "${1:-}" = start ]; then start; fi
 mkdir -p build/server
@@ -23,5 +23,6 @@ mv "$glue.new" "$glue"
 grep -q "from './match.wasm'" "$glue"
 cp ../build/server/match.wasm ../build/server/worker/
 if [ "${1:-}" = build ]; then exit; fi
+if [ "${1:-}" = deploy ]; then exec mise x -- wrangler deploy; fi
 cd ..
 start

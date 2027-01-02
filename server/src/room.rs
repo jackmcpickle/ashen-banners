@@ -12,6 +12,8 @@ use worker::*;
 const WIRES: usize = 32;
 const TEXT: usize = 1000;
 const BYTES: usize = 64;
+/// Lines that wait while it's looked up who someone is.
+const EARLY: usize = 20;
 /// Messages in one second from one connection. A player sends about 40.
 const CHATTER: u32 = 200;
 /// Wrong passwords, after which the room is shut to everyone for a minute.
@@ -26,8 +28,10 @@ const WAIT: f64 = 60_000.0;
 
 struct Wire {
     ws: WebSocket,
-    /// Whether it has said hello.
+    /// Whether it has said hello and been let in.
     met: bool,
+    /// What it said while it was looked up who it is. None before its hello.
+    early: Option<Vec<String>>,
     second: f64,
     said: u32,
 }
@@ -36,6 +40,7 @@ struct Inside {
     id: String,
     name: String,
     password: Option<[u8; 32]>,
+    owner: f64,
     rules: String,
     keep: Keep,
     wires: HashMap<u32, Wire>,
@@ -98,12 +103,13 @@ impl Inside {
         self.drop_wire(n)
     }
 
-    fn greet(&mut self, env: &Env, n: u32, text: &str) -> Result<()> {
+    /// Takes a hello, and returns it if it's still to be looked up whose it is.
+    fn greet(&mut self, n: u32, text: &str) -> Result<Option<Hello>> {
         let Ok(hello) = serde_json::from_str::<Hello>(text) else {
-            return self.send_off(n, 4000, "say hello first");
+            return self.send_off(n, 4000, "say hello first").map(|()| None);
         };
         if hello.rules != self.rules {
-            return self.send_off(n, 4001, "another version of the game");
+            return self.send_off(n, 4001, "another version of the game").map(|()| None);
         }
         let t = now();
         if let Some(p) = &self.password {
@@ -111,29 +117,64 @@ impl Inside {
                 self.wrong = (t, 0);
             }
             if self.wrong.1 >= GUESSES {
-                return self.send_off(n, 4003, "too many wrong passwords, wait a minute");
+                return self.send_off(n, 4003, "too many wrong passwords, wait a minute").map(|()| None);
             }
             if !same(p, &hash(&hello.password)) {
                 self.wrong.1 += 1;
-                return self.send_off(n, 4003, "the password is wrong");
+                return self.send_off(n, 4003, "the password is wrong").map(|()| None);
             }
         }
-        match who(env, &hello) {
-            Ok(player) => {
-                if let Some(w) = self.wires.get_mut(&n) {
-                    w.met = true;
-                }
-                self.visited = true;
+        if let Some(w) = self.wires.get_mut(&n) {
+            w.early = Some(vec![]);
+        }
+        Ok(Some(hello))
+    }
+
+    /// Lets someone in, unless they have hung up meanwhile, and does what they have said since their hello.
+    fn admit(&mut self, n: u32, player: Option<f64>, name: &str) -> Result<()> {
+        let Some(player) = player else { return self.send_off(n, 4004, "sign in first") };
+        let Some(w) = self.wires.get_mut(&n) else { return Ok(()) };
+        w.met = true;
+        let early = w.early.take().unwrap_or_default();
+        (self.visited, self.news) = (true, true);
+        self.keep.connect(n, player, name)?;
+        for line in early {
+            self.keep.hear(n, &line, seed(), now())?;
+        }
+        self.post()
+    }
+
+    /// Takes a message. Returns a hello that is still to be looked up.
+    fn listen(&mut self, n: u32, message: WebSocketIncomingMessage) -> Result<Option<Hello>> {
+        let t = now();
+        let Some(w) = self.wires.get_mut(&n) else { return Ok(None) };
+        if t > w.second + 1000.0 {
+            (w.second, w.said) = (t, 0);
+        }
+        w.said += 1;
+        if w.said > CHATTER {
+            return self.send_off(n, 4008, "too many messages").map(|()| None);
+        }
+        match message {
+            WebSocketIncomingMessage::String(s) if s.len() > TEXT => self.send_off(n, 1009, "that's too long")?,
+            WebSocketIncomingMessage::String(s) if w.met => {
+                self.keep.hear(n, &s, seed(), t)?;
                 self.news = true;
-                self.keep.connect(n, player, &hello.name)?;
-                self.post()
+                self.post()?;
             }
-            Err(why) => self.send_off(n, 4004, why),
+            WebSocketIncomingMessage::String(s) => match &mut w.early {
+                None => return self.greet(n, &s),
+                Some(lines) if lines.len() < EARLY => lines.push(s),
+                Some(_) => self.send_off(n, 4008, "too many messages")?,
+            },
+            WebSocketIncomingMessage::Binary(b) if w.met && b.len() <= BYTES => self.keep.take(n, &b)?,
+            WebSocketIncomingMessage::Binary(_) => self.send_off(n, 4000, "say hello first")?,
         }
+        Ok(None)
     }
 
     fn entry(&self) -> Result<Entry> {
-        Ok(Entry { id: self.id.clone(), name: self.name.clone(), locked: self.password.is_some(), rules: self.rules.clone(), now: self.keep.shown()? })
+        Ok(Entry { id: self.id.clone(), name: self.name.clone(), locked: self.password.is_some(), rules: self.rules.clone(), owner: Some(self.owner), now: self.keep.shown()? })
     }
 }
 
@@ -223,6 +264,7 @@ impl DurableObject for Room {
             let room = Inside {
                 id: id.into(),
                 name,
+                owner: open.owner,
                 password: (!open.password.is_empty()).then(|| hash(&open.password)),
                 rules: keep.rules()?,
                 keep,
@@ -255,35 +297,22 @@ impl DurableObject for Room {
         let pair = WebSocketPair::new()?;
         let n = (1..).find(|n| !r.wires.contains_key(n)).unwrap_or(1);
         self.state.accept_websocket_with_tags(&pair.server, &[&n.to_string()]);
-        r.wires.insert(n, Wire { ws: pair.server, met: false, second: now(), said: 0 });
+        r.wires.insert(n, Wire { ws: pair.server, met: false, early: None, second: now(), said: 0 });
         Response::from_websocket(pair.client)
     }
 
     async fn websocket_message(&self, ws: WebSocket, message: WebSocketIncomingMessage) -> Result<()> {
-        let mut held = self.inside.borrow_mut();
-        let (Some(n), Some(r)) = (self.wire_of(&ws), held.as_mut()) else {
-            return ws.close(Some(1012), Some("the room has closed"));
+        let Some(n) = self.wire_of(&ws) else { return Ok(()) };
+        let hello = match self.inside.borrow_mut().as_mut() {
+            Some(r) => r.listen(n, message)?,
+            None => return ws.close(Some(1012), Some("the room has closed")),
         };
-        let t = now();
-        let Some(w) = r.wires.get_mut(&n) else { return Ok(()) };
-        if t > w.second + 1000.0 {
-            (w.second, w.said) = (t, 0);
-        }
-        w.said += 1;
-        let (met, loud) = (w.met, w.said > CHATTER);
-        if loud {
-            return r.send_off(n, 4008, "too many messages");
-        }
-        match message {
-            WebSocketIncomingMessage::String(s) if s.len() > TEXT => r.send_off(n, 1009, "that's too long"),
-            WebSocketIncomingMessage::String(s) if !met => r.greet(&self.env, n, &s),
-            WebSocketIncomingMessage::String(s) => {
-                r.keep.hear(n, &s, seed(), t)?;
-                r.news = true;
-                r.post()
-            }
-            WebSocketIncomingMessage::Binary(b) if met && b.len() <= BYTES => r.keep.take(n, &b),
-            WebSocketIncomingMessage::Binary(_) => r.send_off(n, 4000, "say hello first"),
+        let Some(hello) = hello else { return Ok(()) };
+        // The room goes on while this is looked up.
+        let player = who(&self.env, &hello.key).await?;
+        match self.inside.borrow_mut().as_mut() {
+            Some(r) => r.admit(n, player, &hello.name),
+            None => Ok(()),
         }
     }
 
