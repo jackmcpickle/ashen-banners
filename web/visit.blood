@@ -329,7 +329,9 @@ pub fn Visit.frame(mut v: Visit, ms: f64, aspect: f32) -> Option<Shot> {
     // Follow until the visitor walks or looks away.
     if v.cam.moving() { v.follow = .None }
     if v.follow is .Some(close) { v.pursue(close) }
-    let g = v.cam.step(if v.follow.is_some() && v.cam.beast.is_some() { 0.0 } else { dt })
+    // A followed figure decides where the camera is. With time to pass it would sink back to walking height, more in a
+    // slow frame than in a quick one.
+    let g = v.cam.step(if v.follow.is_some() { 0.0 } else { dt })
     let view = through(wide(v.cam.fov, aspect, 0.032, 240.0), facing(g.eye, g.look))
     let tiles: u32 = if v.stale { v.stale_tiles(g.eye) } else { 0 }
     let stale = v.stale
