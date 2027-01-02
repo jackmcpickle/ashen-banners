@@ -39,6 +39,7 @@ pub struct Shot {
     pub beast: u32,
     pub moved: u32,
     pub reflect: u32,
+    pub scale: f32,
 }
 
 #[repr(C)]
@@ -51,7 +52,7 @@ pub struct Lights {
 }
 
 // web/visit_tests.blood checks the same sizes.
-const _: () = assert!(size_of::<Shot>() == 500 && size_of::<Lights>() == 832);
+const _: () = assert!(size_of::<Shot>() == 504 && size_of::<Lights>() == 832);
 
 /// What a visitor does, as `act` in web/page.blood numbers it.
 #[derive(Clone, Copy)]

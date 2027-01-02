@@ -17,18 +17,11 @@ uniform highp int material;
 uniform bool bestiary;
 uniform float gi,time;
 out vec4 frag;
-// Where each head was sculpted, and its scale. tools/ford_hair.blood has the same table.
-const vec4 HEAD[7]=vec4[7](vec4(.024,1.772,0.,1.16),vec4(.018,1.768,0.,1.16),vec4(.085,1.822,0.,1.13),
-    vec4(.026,1.818,0.,1.13),vec4(.018,1.772,0.,1.13),vec4(.018,1.79,0.,1.06),vec4(.024,1.772,0.,1.20));
+// HEAD, BROW and PROFILE: the champions' faces as tools/sculpt/visage.blood measures them, then the bandit's.
+FACES
 // Lines of age, colour in the cheeks, how dry the skin is, and how strong the roots of the brows show.
 const vec4 FLESH[7]=vec4[7](vec4(.72,.34,1.,.93),vec4(0.,.60,.55,.62),vec4(.8,.55,1.1,.9),
     vec4(.9,.17,1.05,.46),vec4(0.,.45,.5,.6),vec4(.22,.05,.8,.8),vec4(.86,.46,1.1,.94));
-// The brows, as in tools/sculpt/visage.blood: inner height, arch, climb and half width.
-const vec4 BROW[7]=vec4[7](vec4(.007,-.0006,.019,.0058),vec4(.0085,.0027,.014,.0029),vec4(.0088,0.,.0225,.0075),
-    vec4(.0066,-.0014,.022,.0036),vec4(.0102,.0022,.0124,.0032),vec4(.0072,.0008,.0152,.0032),vec4(.008,.001,.018,.005));
-// Nose base, half width and lip line in head space, from Visage.
-const vec3 PROFILE[7]=vec3[7](vec3(-.0405,.0184,-.059),vec3(-.0395,.0126,-.057),vec3(-.0284,.0214,-.0477),
-    vec3(-.046,.0148,-.0599),vec3(-.038,.0124,-.0554),vec3(-.042,.0146,-.062),vec3(-.040,.018,-.066));
 const float WATER=-.5;
 const vec3 L=normalize(vec3(-.68,.62,.52));
 // Trace the reflection through the sun-visible surfaces. Reject large depth

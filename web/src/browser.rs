@@ -81,11 +81,15 @@ pub fn start() {
     let bake = program(&g, mesh, include_str!("sun.frag"));
     let shadow = program(&g, mesh, "#version 300 es\nvoid main(){}");
     let gather = program(&g, QUAD, include_str!("gather.frag"));
-    let lit = program(&g, mesh, include_str!("lit.frag"));
+    let lit = program(
+        &g,
+        mesh,
+        &include_str!("lit.frag").replace("FACES", include_str!("../../build/faces.glsl")),
+    );
     let hair = program(
         &g,
         &stirred(include_str!("hair.vert")),
-        include_str!("lit.frag"),
+        &include_str!("lit.frag").replace("FACES", include_str!("../../build/faces.glsl")),
     );
     let magic = program(&g, include_str!("spells.vert"), include_str!("spells.frag"));
     let air = Air::new(&g);
@@ -227,14 +231,16 @@ pub fn start() {
         let scale = win
             .device_pixel_ratio()
             .min(1920. / canvas.client_width().max(1) as f64);
-        let w = (canvas.client_width() as f64 * scale).max(1.) as i32;
-        let h = (canvas.client_height() as f64 * scale).max(1.) as i32;
-        let Some(shot) = ford.frame(ms, w as f32 / h as f32) else {
+        let (wide, high) = (canvas.client_width().max(1), canvas.client_height().max(1));
+        let Some(shot) = ford.frame(ms, wide as f32 / high as f32) else {
             start_ms = None;
             frames = 0;
             next_frame();
             return;
         };
+        let scale = scale * shot.scale as f64;
+        let w = (wide as f64 * scale).max(1.) as i32;
+        let h = (high as f64 * scale).max(1.) as i32;
         let beast = Some(shot.beast as usize).filter(|&i| i < BEASTS.len());
         if stage.beast != beast {
             stage.beast = beast;
