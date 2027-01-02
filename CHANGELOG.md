@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.24.0](https://github.com/jackmcpickle/ashen-banners/compare/8c4a229a302dfc794abbaf03f1a2d1173bdf58c2..v0.24.0) - 2027-01-02
+#### Features
+- menus and buttons look like the signs of the temple, and read better (#52) - ([8c4a229](https://github.com/jackmcpickle/ashen-banners/commit/8c4a229a302dfc794abbaf03f1a2d1173bdf58c2)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.23.0](https://github.com/jackmcpickle/ashen-banners/compare/ffc90fca53fd241016093e43f0d1c8441308659a..v0.23.0) - 2027-01-02
 #### Features
 - play a match with your thumbs, on a phone or a tablet (#51) - ([ffc90fc](https://github.com/jackmcpickle/ashen-banners/commit/ffc90fca53fd241016093e43f0d1c8441308659a)) - Jack McNicol, Claude Opus 5.6
