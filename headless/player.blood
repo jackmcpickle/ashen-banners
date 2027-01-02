@@ -67,7 +67,7 @@ fn Player.answer(mut p: Player, s: agent.Sight) -> str {
         p.going_home = true
         let to = p.along(me.x, me.y)
         p.going_home = was
-        return "${spot(to)} go${if best < 6.0 && me.dash <= 0.0 { " dash" } else { "" }}"
+        return "${spot(to)} go${if best < 6.0 && me.dashes > 0 && me.dash <= 0.0 { " dash" } else { "" }}"
     }
     if mark is .Some(k) {
         let b = s.near[k]

@@ -1,10 +1,36 @@
 /// One tick of the match. The order here is the order things happen in the game.
 namespace sim
 
-/// Seconds between dashes.
-pub const DASH_WAIT: f32 = 1.1
+/// Seconds for a dash charge to come back. They come back one after another.
+pub const DASH_WAIT: f32 = 6.0
 /// How long a dash lasts.
 pub const DASH_T: f32 = 0.32
+/// Seconds from the end of a dash until the next, however many charges are left.
+pub const DASH_GAP: f32 = 0.3
+/// Every so many levels bring another dash charge, up to this many times.
+pub const DASH_EVERY: u32 = 5
+const DASH_GAINS: u32 = 4
+
+/// The dash charges a champion can hold. Ranged ones start without any and stay one behind.
+pub fn dash_cap(id: u64, level: u32) -> u8 { (std.num.min(level / DASH_EVERY, DASH_GAINS) + (if melee(id) { 1 } else { 0 })).to_u8() }
+
+pub fn World.dash_max(w: World, h: u64) -> u8 { dash_cap(w.heroes[h].id.to_u64(), w.heroes[h].level) }
+
+pub fn World.dashes(w: World, h: u64) -> u8 {
+    let most = w.dash_max(h)
+    if w.heroes[h].dash_spent < most { most - w.heroes[h].dash_spent } else { 0 }
+}
+
+/// Seconds a charge takes to come back to this champion, with what they carry and have learnt.
+pub fn World.dash_recharge(w: World, h: u64) -> f32 { DASH_WAIT * (1.0 - w.effect(h, .Dash)) }
+
+/// Seconds until the next dash. Means nothing for a champion who can't hold a charge yet.
+pub fn World.dash_wait(w: World, h: u64) -> f32 {
+    let held = fmax(w.heroes[h].dash_cool, w.heroes[h].leash_t)
+    if w.dashes(h) > 0 { held } else { fmax(held, w.heroes[h].dash_back) }
+}
+
+pub fn World.dash_ready(w: World, h: u64) -> bool { w.dashes(h) > 0 && w.heroes[h].dash_cool <= 0.0 && w.heroes[h].leash_t <= 0.0 }
 
 pub fn World.step(mut w: World) {
     w.events.clear()
@@ -50,6 +76,12 @@ const LEAP_T: f32 = 0.3
 priv fn World.tick_hero(mut w: World, h: u64) {
     for k in 0..SKILLS { w.heroes[h].cool[k] = fmax(w.heroes[h].cool[k] - DT, 0.0) }
     w.heroes[h].dash_cool = fmax(w.heroes[h].dash_cool - DT, 0.0)
+    w.heroes[h].leash_t = fmax(w.heroes[h].leash_t - DT, 0.0)
+    w.heroes[h].dash_back = fmax(w.heroes[h].dash_back - DT, 0.0)
+    if w.heroes[h].dash_spent > 0 && w.heroes[h].dash_back <= 0.0 {
+        w.heroes[h].dash_spent -= 1
+        if w.heroes[h].dash_spent > 0 { w.heroes[h].dash_back = w.dash_recharge(h) }
+    }
     w.heroes[h].sprint_t = fmax(w.heroes[h].sprint_t - DT, 0.0)
     w.heroes[h].item_cool = fmax(w.heroes[h].item_cool - DT, 0.0)
     w.heroes[h].stand_cool = fmax(w.heroes[h].stand_cool - DT, 0.0)
@@ -142,13 +174,16 @@ priv fn World.obey(mut w: World, h: u64) {
     let can_dash = free || (swinging && u.act_t > 0.12 && !(u.act is .Skill))
     // A skill needn't wait for an attack to end, only for its first blow to land.
     let can_cast = free || (u.act is .Light | .Heavy && u.hits > 0)
-    if w.heroes[h].leap_t > 0.0 && can_dash && w.heroes[h].dash_cool <= 0.0 {
+    if w.heroes[h].leap_t > 0.0 && can_dash && w.dash_ready(h) {
         let dir = if walking { o.walk.angle() } else { u.facing }
         w.units[i].facing = dir
         w.heroes[h].leap_t = 0.0
         // A dash is a change of mind: a skill still waiting from before it is dropped. One pressed during it follows.
         if !accepted { w.heroes[h].wish = 0 }
-        w.heroes[h].dash_cool = DASH_WAIT * (1.0 - w.effect(h, .Dash))
+        w.heroes[h].dash_cool = DASH_T + DASH_GAP
+        // One that is already on its way back keeps its place.
+        if w.heroes[h].dash_spent == 0 { w.heroes[h].dash_back = w.dash_recharge(h) }
+        w.heroes[h].dash_spent += 1
         // The sprint starts when the dash ends.
         if melee(id) { w.heroes[h].sprint_t = DASH_T + SPRINT_T }
         w.act(i, .Dash, 0, DASH_T)

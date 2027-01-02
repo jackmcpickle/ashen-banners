@@ -265,6 +265,7 @@ priv fn settle(mut w: World) {
     }
     w.heroes[0].cool = [0.0, 0.0, 0.0, 0.0]
     w.heroes[0].dash_cool = 0.0
+    w.heroes[0].dash_spent = 0
     w.heroes[0].fury = 100.0
 }
 
@@ -281,6 +282,8 @@ test "skills and the dash answer at every moment of a chain, however fast the cl
                 assert answer(mut w, at * 5, true, Orders { skill: n }, .Cast) <= 30
             }
         }
+        // Old enough for a ranged one to dash.
+        w.heroes[0].level = DASH_EVERY
         for at in 0..12u64 {
             settle(mut w)
             assert answer(mut w, at * 5, false, Orders { dash: true }, .Swing) <= 10

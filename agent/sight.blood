@@ -29,6 +29,12 @@ pub struct Me {
     fury: f32
     /// Seconds until the dash, the skills q, e, f and r, the item with a key and the portal are ready.
     dash: f32
+    /// Dash charges left, how many they can hold at this level, and seconds until the next comes back; 0 when none is missing.
+    dashes: u8
+    dashes_max: u8
+    dash_back: f32
+    /// Seconds that a Winter's Leash still keeps them from dashing.
+    leashed: f32
     cooldowns: Vec<f32>
     item_wait: f32
     portal_wait: f32
@@ -219,7 +225,7 @@ priv fn look_at_me(w: sim.World, seat: u64) -> Me {
     Me {
         x: tenth(u.pos.x), y: tenth(u.pos.y), facing: degrees(u.facing), alive: !(u.act is .Dead), act: act_name(u.act), since: tenth(u.act_t),
         hp: tenth(sim.fmax(u.hp, 0.0)), max_hp: tenth(u.max_hp), shield: if u.shield_t > 0.0 { tenth(u.shield) } else { 0.0 },
-        level: h.level, gold: h.gold.to_u64(), fury: tenth(h.fury), dash: tenth(h.dash_cool), cooldowns: move cooldowns,
+        level: h.level, gold: h.gold.to_u64(), fury: tenth(h.fury), dash: tenth(w.dash_wait(seat)), dashes: w.dashes(seat), dashes_max: w.dash_max(seat), dash_back: tenth(h.dash_back), leashed: tenth(h.leash_t), cooldowns: move cooldowns,
         item_wait: tenth(h.item_cool), portal_wait: tenth(h.portal_cool), portal_opens: tenth(h.portal_t),
         ranks: move ranks, can_learn: move can_learn, can_buy: move can_buy, can_trade: w.can_trade(seat),
         respawn: tenth(sim.fmax(h.respawn, 0.0)), buyback: w.buyback_price(seat).to_u64(), can_buy_back: w.can_buy_back(seat),

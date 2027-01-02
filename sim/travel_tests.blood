@@ -230,15 +230,22 @@ test "a chill slows whoever is struck, a leash keeps a champion from dashing, an
     w.units[foe].pos = MID.add(v2(3.0, 0.0))
     let tap = Blow { from: w.heroes[0].unit, team: .Jade, hero: 0, origin: MID, damage: 1.0 }
     let _ = w.strike(foe, tap)
-    assert w.units[foe].slow_t == 0.0 && w.heroes[3].dash_cool == 0.0
+    assert w.units[foe].slow_t == 0.0 && w.heroes[3].leash_t == 0.0
     w.heroes[0].items[0] = 21
     // Dearer than a chill, and long worn off.
     w.units[foe].slow = 0.9
     let _ = w.strike(foe, tap)
     assert w.units[foe].slow == item_def(20).amount && w.units[foe].slow_t > 0.0
-    w.heroes[3].orders = Orders { dash: true }
-    w.step()
-    assert !(w.units[foe].act is .Dash)
+    // With charges to spare it's the leash alone that holds them, and only for its time.
+    w.heroes[3].level = 20
+    assert w.dashes(3) == 4 && w.heroes[3].leash_t == item_def(21).amount
+    for _ in 0..(item_def(21).amount / DT).to_u64() - 2 {
+        w.heroes[3].orders = Orders { dash: true }
+        w.step()
+        assert !(w.units[foe].act is .Dash)
+    }
+    for _ in 0..30u64 { if !(w.units[foe].act is .Dash) { w.step() } }
+    assert w.units[foe].act is .Dash && w.dashes(3) == 3
     // Han Lian's fan holds a runner back without either.
     assert skill_move(4, 1).slow > 0.0
 }

@@ -114,7 +114,7 @@ Join them with `and`. Put `not` before one to turn it round. For "or", write two
 | Condition | Is about |
 |---|---|
 | `health < 30%`, `fury >= 100`, `gold`, `level`, `kills`, `deaths`, `time > 2:30` | you, with `<` `<=` `>` `>=` `=` |
-| `q ready`, also `e` `r` `f` `dash` `item` `portal` `buyback` | a key that would work now |
+| `q ready`, also `e` `r` `f` `dash` `item` `portal` `buyback` | a key that would work now. A dash needs a charge, and ranged champions have none before level 5 |
 | `home`, `alive`, `aimed` | being at the fountain, being alive, a tower or citadel aiming at you |
 | `WHO near 8` | someone within 8 metres |
 | `WHO distance > 12`, `WHO life < 40%`, `WHO level > 5` | the nearest of them |

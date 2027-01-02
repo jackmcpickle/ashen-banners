@@ -383,7 +383,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             g.stage.follow(g.w, g.seat, g.yaw, g.pitch, g.dist, 1.0, false)
             g.stage.world(g.w, g.seat, 1.0)
             scene.draw_talents(mut g.stage.frame, g.stage.fonts, g.w, g.seat, g.talents, sw, sh, k, !g.touch.here)
-            if g.touch_view() is .Some(v) { scene.draw_touch_buttons(mut g.stage.frame, g.stage.fonts, g.w, g.seat, v, sw, sh) }
+            if g.touch_view() is .Some(v) { scene.draw_touch_buttons(mut g.stage.frame, g.stage.fonts, g.w, g.seat, v, sw, sh, 0.0) }
             if input.hit(KEY_ESC | KEY_N) {
                 g.go(.Play)
             }
