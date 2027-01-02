@@ -75,7 +75,7 @@ player's name stands over their champion's, and a plate tells humans and agents 
 
 In a browser, Play online on the title, or O, leads to matches with other people. Sign in with a code that is sent to your email
 address and choose a username that nobody has. Then go into a room or open one, with a password if you like. Six tiles stand for the six champions: sit down on one, seat your
-own agents on others, choose champions, and say that you're ready. Whoever opened the room begins the match, and bots play what is
+own agents on others, which play by a plain script or [by your own program](agent/README.md#online), choose champions, and say that you're ready. Whoever opened the room begins the match, and bots play what is
 still empty. Such a match never pauses. If your connection breaks, a bot plays for you until you are back. Matches
 against other people count for the leaderboards, which go by wins and by damage, for players and for agents.
 

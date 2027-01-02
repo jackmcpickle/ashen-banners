@@ -78,6 +78,10 @@ impl Line {
                 0 => self.ask(String::from_utf8_lossy(what).into_owned()),
                 1 => self.join(&String::from_utf8_lossy(what))?,
                 4 => self.hang(),
+                5 => {
+                    // A browser allows this for a moment after a click. What it says is on the screen as well.
+                    let _ = window().navigator().clipboard().write_text(&String::from_utf8_lossy(what));
+                }
                 _ => {
                     let room = self.room.borrow();
                     let Some(ws) = room.1.as_ref().filter(|w| w.ready_state() == WebSocket::OPEN) else { continue };

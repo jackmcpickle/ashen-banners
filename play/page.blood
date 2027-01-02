@@ -75,7 +75,8 @@ pub fn frame(page: u64, seed: u32) -> bool {
 
 /// Packs what is to be sent to the server, and returns how many bytes `play_fetch` has to fetch. Each has its kind in
 /// one byte, its length in four, and then what it is: 0 a call, as its number, its method and path, the session and the
-/// body on lines of their own, 1 a room to join, 2 text and 3 bytes for it, and 4 to leave it.
+/// body on lines of their own, 1 a room to join, 2 text and 3 bytes for it, 4 to leave it, and
+/// 5 text for the clipboard.
 @export("play_mail")
 pub fn mail(page: u64) -> u32 {
     let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
@@ -88,6 +89,7 @@ pub fn mail(page: u64) -> u32 {
             .Say(text) => (2, std.bytes.of_str(text))
             .Hold(bytes) => (3, bytes.clone())
             .Hang => (4, [])
+            .Copy(text) => (5, std.bytes.of_str(text))
         }
         b.push_byte(kind)
         b.push_u32_le(what.len().to_u32())

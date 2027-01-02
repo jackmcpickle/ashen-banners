@@ -18,6 +18,8 @@ pub enum LobbyDeed {
     Agent { at: u64 }
     Bot { at: u64 }
     Clear { at: u64 }
+    /// Takes along what connects a program to this tile.
+    Copy { at: u64 }
     /// The next champion, or the one before.
     Turn { at: u64, on: bool }
     Look { at: u64 }
@@ -33,7 +35,7 @@ pub struct LeaderLine { rank: u64, name: str, won: u64, played: u64, damage: u64
 pub const BOARDS: [str; 4] = ["Players by wins", "Players by damage", "Agents by wins", "Agents by damage"]
 
 /// A tile of the table.
-pub struct TileLine { who: str = "nobody", name: str = "", owner: str = "", yours: bool = false, champion: Option<u64> = Option.None, ready: bool = false }
+pub struct TileLine { who: str = "nobody", name: str = "", owner: str = "", yours: bool = false, champion: Option<u64> = Option.None, ready: bool = false, code: str = "", linked: bool = false }
 
 /// All that these screens show.
 pub struct LobbyView {
@@ -125,6 +127,7 @@ pub fn lobby_buttons(v: LobbyView, sw: f32, sh: f32, k: f32) -> Vec<LobbyButton>
                     out.push(LobbyButton { r: Rect { x: b.x + 10.0 * k, y: b.y + 98.0 * k, w: 40.0 * k, h: 32.0 * k }, label: "<", deed: .Turn { at, on: false } })
                     out.push(LobbyButton { r: Rect { x: b.x + 54.0 * k, y: b.y + 98.0 * k, w: 40.0 * k, h: 32.0 * k }, label: ">", deed: .Turn { at, on: true } })
                 }
+                if t.code.len() > 0 { out.push(LobbyButton { r: part(b, 1, k), label: "Connect", deed: .Copy { at } }) }
                 if may || v.host { out.push(LobbyButton { r: part(b, 2, k), label: if t.yours { "Get up" } else { "Remove" }, deed: .Clear { at } }) }
                 if t.champion is .Some(_) { out.push(LobbyButton { r: Rect { x: b.x, y: b.y, w: b.w, h: 92.0 * k }, label: "", deed: .Look { at } }) }
             }
@@ -240,10 +243,11 @@ priv fn draw_table(mut fr: Frame, f: Fonts, v: LobbyView, p: Rect, k: f32) {
             continue
         }
         let name = if t.who == "bot" { "A bot" } else if t.who == "agent" { if t.name.len() > 0 { t.name.clone() } else { "${t.owner}'s agent" } } else { t.name.clone() }
-        fr.text_fit(f, TITLE, if name.len() > 0 { name } else { "Player" }, b.x + 12.0 * k, b.y + 28.0 * k, 25.0 * k, 268.0 * k, paint(if t.who == "agent" { kind_ui(.Agent) } else { BONE }, 1.0))
+        fr.text_fit(f, TITLE, if name.len() > 0 { name } else { "Player" }, b.x + 12.0 * k, b.y + 28.0 * k, 25.0 * k, (if t.who == "agent" { 138.0 } else { 268.0 }) * k, paint(if t.who == "agent" { kind_ui(.Agent) } else { BONE }, 1.0))
         let hero = match t.champion { .Some(id) => sim.hero_name(id), .None => "Any champion" }
         let _ = fr.text(f, BODY, hero, b.x + 12.0 * k, b.y + 62.0 * k, 20.0 * k, paint(if t.champion is .Some(id) { hero_glow(id).mix(BONE, 0.4) } else { DIM.mul(2.0) }, 1.0))
         if t.who != "bot" { fr.text_right(f, BODY, if t.ready { "Ready" } else { "Not ready" }, b.x + b.w - 12.0 * k, b.y + 8.0 * k, 16.0 * k, paint(if t.ready { v3(0.35, 0.95, 0.5) } else { DIM.mul(2.0) }, 1.0)) }
+        if t.who == "agent" { fr.text_right(f, BODY, if t.linked { "Connected" } else { "Plays the plain script" }, b.x + b.w - 12.0 * k, b.y + 31.0 * k, 15.0 * k, paint(if t.linked { v3(0.35, 0.95, 0.5) } else { DIM.mul(2.0) }, 1.0)) }
         if t.who == "agent" && t.name.len() > 0 { fr.text_right(f, BODY, "of ${t.owner}", b.x + b.w - 12.0 * k, b.y + 64.0 * k, 16.0 * k, paint(DIM.mul(2.0), 1.0)) }
     }
     // Who the champion of the chosen tile is, and what they can do.

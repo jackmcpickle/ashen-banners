@@ -12,6 +12,8 @@ pub enum Post {
     Say(str)
     Hold(Vec<u8>)
     Hang
+    /// Something for the clipboard.
+    Copy(str)
 }
 
 /// What has come back.
@@ -229,6 +231,11 @@ fn Online.act(mut o: Online, d: scene.LobbyDeed) -> bool {
         .Agent { at } => o.say("agent $at")
         .Bot { at } => o.say("bot $at")
         .Clear { at } => o.say("clear $at")
+        .Copy { at } => {
+            let code = "${o.room}-${o.view.tiles[at].code}"
+            o.posts.push(.Copy("headless join $code"))
+            o.word("Copied: headless join $code. Put your agent's command behind it", false)
+        }
         .Ready => o.say(if o.view.ready { "wait" } else { "ready" })
         .Start => o.say("start")
         .Look { at } => { o.view.look = at }
@@ -377,7 +384,7 @@ priv fn Online.told(mut o: Online, text: str) {
         for k in t.tiles {
             let champion: Option<u64> = .None
             for id in 0..sim.HEROES { if sim.hero_name(id) == k.champion { champion = .Some(id) } }
-            o.view.tiles.push(scene.TileLine { who: k.who, name: k.name, owner: k.owner, yours: k.yours, champion, ready: k.ready })
+            o.view.tiles.push(scene.TileLine { who: k.who, name: k.name, owner: k.owner, yours: k.yours, champion, ready: k.ready, code: k.code, linked: k.linked })
         }
     } else if text.starts_with("{\"refused\"") {
         o.word((std.json.decode<Refusal>(text) ?? return).refused, true)

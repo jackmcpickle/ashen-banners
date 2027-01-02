@@ -14,8 +14,9 @@ pub enum Word { Text(str), Bytes(Vec<u8>) }
 /// Something to send over a connection.
 pub struct Letter { to: u32, word: Word }
 
+/// `seat` is the only one that a program's connection is for. People have theirs at the table, and none here.
 @derive(Copy)
-struct Wire { n: u32, id: u64 }
+struct Wire { n: u32, id: u64, seat: u64 = 6 }
 
 struct Game {
     m: Match
@@ -73,7 +74,8 @@ priv fn Room.say(mut r: Room, to: u32, what: str, json: str) { r.out.push(Letter
 
 priv fn Room.show_table(mut r: Room) {
     let wires = r.wires.clone()
-    for w in wires { r.say(w.n, "table", std.json.encode<TableShown>(r.table.shown(w.id))) }
+    // A program has no use for the table.
+    for w in wires { if w.seat == sim.HEROES { r.say(w.n, "table", std.json.encode<TableShown>(r.table.shown(w.id))) } }
 }
 
 priv fn Room.seat_of(r: Room, id: u64) -> u64 {
@@ -82,10 +84,10 @@ priv fn Room.seat_of(r: Room, id: u64) -> u64 {
 }
 
 priv fn Room.show_deal(mut r: Room, w: Wire, d: Deal) {
-    let seat = r.seat_of(w.id)
+    let seat = if w.seat < sim.HEROES { sim.HEROES } else { r.seat_of(w.id) }
     let shown = DealShown {
         seed: "${d.seed}", picks: d.picks.to_vec(), players: d.grips.to_vec().map(|g| match g { .Person => "person", .Program => "agent", .Bot => "bot" }),
-        names: r.table.tiles.map(|t| t.name.clone()), seats: r.table.seats(w.id), seat: if seat < sim.HEROES { seat.to_i64() } else { -1 },
+        names: r.table.tiles.map(|t| t.name.clone()), seats: if w.seat < sim.HEROES { 1u8 << w.seat.to_u8() } else { r.table.seats(w.id) }, seat: if seat < sim.HEROES { seat.to_i64() } else { -1 },
     }
     r.say(w.n, "deal", std.json.encode<DealShown>(shown))
 }
@@ -94,22 +96,55 @@ priv fn Room.show_deal(mut r: Room, w: Wire, d: Deal) {
 pub fn Room.connect(mut r: Room, n: u32, id: u64, name: str) {
     r.gone.retain(|g| g.0 != id)
     r.table.enter(id, name)
-    r.wires.push(Wire { n, id })
+    let w = Wire { n, id }
+    r.wires.push(w)
     r.show_table()
-    let on = std.mem.replace(mut r.game, .None)
-    if on is .Some(g) {
-        r.show_deal(Wire { n, id }, g.m.deal)
-        r.out.push(Letter { to: n, word: .Bytes(g.m.letter(sim.HEROES, g.m.story())) })
+    r.tell_story(w)
+}
+
+/// Tells someone who comes during a match how it has gone so far.
+priv fn Room.tell_story(mut r: Room, w: Wire) {
+    if std.mem.replace(mut r.game, .None) is .Some(g) {
+        r.show_deal(w, g.m.deal)
+        r.out.push(Letter { to: w.n, word: .Bytes(g.m.letter(sim.HEROES, g.m.story())) })
         r.game = .Some(g)
+    }
+}
+
+/// A program connects with the code of its tile. It holds that seat's controller alone, until it's gone. A newer one takes
+/// the place of an older. Returns whether the code is good.
+pub fn Room.link(mut r: Room, n: u32, code: str) -> bool {
+    let .Some(seat) = r.table.tile_of(code) else { return false }
+    for w in r.wires { if w.seat == seat { r.out.push(Letter { to: w.n, word: .Text("{\"gone\":\"another program has this seat now\"}") }) } }
+    r.wires.retain(|w| w.seat != seat)
+    let w = Wire { n, id: r.table.tiles[seat].owner, seat }
+    r.wires.push(w)
+    r.table.tiles[seat].linked = true
+    r.say(n, "seat", "$seat")
+    r.show_table()
+    r.tell_story(w)
+    true
+}
+
+/// Lets go of the programs whose tiles aren't theirs any more.
+priv fn Room.unlink(mut r: Room) {
+    let wires = r.wires.clone()
+    for w in wires {
+        if w.seat == sim.HEROES || (r.table.tiles[w.seat].linked && r.table.tiles[w.seat].owner == w.id) { continue }
+        r.out.push(Letter { to: w.n, word: .Text("{\"gone\":\"its seat was given up\"}") })
+        r.wires.retain(|x| x.n != w.n)
     }
 }
 
 /// A connection is over.
 pub fn Room.hang_up(mut r: Room, n: u32, now: u64) {
     let id: u64 = 0
-    for w in r.wires { if w.n == n { id = w.id } }
+    for w in r.wires { if w.n == n {
+        if w.seat < sim.HEROES { r.table.tiles[w.seat].linked = false } else { id = w.id }
+    } }
     r.wires.retain(|w| w.n != n)
-    if id != 0 && !r.wires.any(|w| w.id == id) { r.gone.push((id, now)) }
+    // A program doesn't stand for its owner at the table.
+    if id == 0 { r.show_table() } else if !r.wires.any(|w| w.id == id && w.seat == sim.HEROES) { r.gone.push((id, now)) }
 }
 
 priv fn Room.id_at(r: Room, n: u32) -> u64 {
@@ -121,10 +156,16 @@ priv fn Room.id_at(r: Room, n: u32) -> u64 {
 pub fn Room.hear(mut r: Room, n: u32, line: str, seed: u64, now: u64) {
     let id = r.id_at(n)
     if id == 0 { return }
+    let seat = sim.HEROES
+    for w in r.wires { if w.n == n { seat = w.seat } }
     let why: Option<str> = try {
         if r.game is .Some(_) { fail no("the match is on") }
-        if line.trim() == "start" { r.begin(r.table.start(id, seed)?, now) } else {
-            r.table.ask(id, line)?
+        if seat < sim.HEROES {
+            r.table.hint(seat, line.trim())?
+            r.show_table()
+        } else if line.trim() == "start" { r.begin(r.table.start(id, seed)?, now) } else {
+            r.table.ask(id, line, seed)?
+            r.unlink()
             r.show_table()
         }
         .None
@@ -143,6 +184,13 @@ priv fn Room.begin(mut r: Room, d: Deal, now: u64) {
 /// Takes a controller from a connection.
 pub fn Room.take(mut r: Room, n: u32, bytes: [u8]) {
     let seats = r.table.seats(r.id_at(n))
+    // What a program holds nobody else does, not even its owner.
+    let own: u8 = 0
+    for w in r.wires { if w.seat < sim.HEROES {
+        seats = seats & ~(1u8 << w.seat.to_u8())
+        if w.n == n { own = 1u8 << w.seat.to_u8() }
+    } }
+    if own != 0 { seats = own }
     if std.mem.replace(mut r.game, .None) is .Some(g) {
         let _ = g.m.take(seats, bytes)
         r.game = .Some(g)
@@ -159,6 +207,7 @@ pub fn Room.clock(mut r: Room, now: u64) {
     for (id, at) in r.gone { if now >= at + KEPT { late.push(id) } }
     if late.is_empty() { return }
     for id in late { r.table.leave(id) }
+    r.unlink()
     r.gone.retain(|g| !late.contains(g.0))
     r.show_table()
 }
@@ -170,7 +219,7 @@ priv fn Room.play_on(mut r: Room, move g: Game, now: u64) -> Option<Game> {
         g.m.step()
         if g.m.w.tick % POST != 0 { continue }
         let steps = g.m.news()
-        for w in r.wires { r.out.push(Letter { to: w.n, word: .Bytes(g.m.letter(r.seat_of(w.id), steps)) }) }
+        for w in r.wires { r.out.push(Letter { to: w.n, word: .Bytes(g.m.letter(if w.seat < sim.HEROES { sim.HEROES } else { r.seat_of(w.id) }, steps)) }) }
     }
     if g.m.w.winner is .Some(t) {
         if g.over is .None {

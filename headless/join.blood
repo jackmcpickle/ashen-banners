@@ -1,0 +1,222 @@
+/// Connects a program to its seat in a room of the game server. The program is told and answers the same as anywhere else:
+/// this runs the match after the server's, makes the sights from it, and sends the answers on.
+namespace headless
+
+const SERVER: str = "wss://ashen.mcpickle.com.au"
+/// How long a program may take to say whom it wants to play, and how often and how soon a broken line is taken up again.
+const ASKING_NS: u64 = 3000000000
+const AGAIN_NS: u64 = 2000000000
+const TIMES: u64 = 30
+/// How long it waits for something to arrive before it looks at the program again.
+const LISTEN_NS: u64 = 2000000
+
+@derive(std.Json, Copy)
+struct SeatSaid { seat: u64 }
+@derive(std.Json)
+struct Gone { gone: str }
+@derive(std.Json)
+struct Refused { refused: str }
+
+struct Joining {
+    url: str
+    code: str
+    command: str
+    /// What it's to be called and whom it's to play, unless it says so itself.
+    name: str = ""
+    champion: str = ""
+    seat: u64 = 6
+    guest: Option<net.Guest> = Option.None
+    /// The sight that the program hasn't answered yet, with where its champion stood, and when the next is due.
+    asked: Option<u64> = Option.None
+    here: sim.V2
+    yaw: f32 = 0.0
+    next: u64 = 0
+    /// Why it's over, once it is.
+    over: Option<str> = Option.None
+}
+
+/// Reads `CODE COMMAND [--name NAME] [--champion NAMES] [--server URL]`.
+fn read_join(args: Vec<str>) -> Joining fails { Wrong } {
+    if args.len() < 3 { fail Wrong { why: USAGE.clone() } }
+    let parts = args[1].split("-")
+    if parts.len() != 2 || parts[0].len() != 10 || parts[1].len() != 10 { fail Wrong { why: "\"${args[1]}\" isn't a code. Press Connect on your agent's tile, and paste what it copies" } }
+    let server = SERVER.clone()
+    let j = Joining { url: "", code: parts[1].clone(), command: args[2].clone(), here: sim.v2(0.0, 0.0) }
+    let k: u64 = 3
+    while k < args.len() {
+        if k + 1 == args.len() { fail Wrong { why: "${args[k]} takes something after it" } }
+        match args[k] {
+            "--name" => { j.name = args[k + 1].clone() }
+            "--champion" => {
+                try { let _ = agent.champions_in(args[k + 1])? } catch { agent.Unclear { why } => { fail Wrong { why } } }
+                j.champion = args[k + 1].clone()
+            }
+            "--server" => { server = args[k + 1].clone() }
+            other => { fail Wrong { why: "no option $other" } }
+        }
+        k += 2
+    }
+    j.url = "$server/api/rooms/${parts[0]}/play"
+    j
+}
+
+priv fn note(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(what) }
+
+/// Lets the program see the start of some match, as it says there what it's called and whom it wants. At the table there is
+/// still time for that, and once a match is on there isn't.
+priv fn Joining.audition(mut j: Joining) needs { std.sys.Threads, std.sys.Process, std.sys.Clock } {
+    let w = sim.World.new(1, [0, 1, 2, 3, 4, 5], sim.HEROES)
+    let _ = agent.Chair.new(mut w, j.seat)
+    let crew = agent.Crew.new()
+    crew.join(j.seat, j.command)
+    crew.tell(j.seat, std.json.encode<agent.Welcome>(agent.welcome(w, j.seat)))
+    crew.tell(j.seat, std.json.encode<agent.Sight>(agent.look(w, j.seat)))
+    let began = std.sys.Clock.now()
+    while std.sys.Clock.now() - began < ASKING_NS {
+        match crew.hear(j.seat, 50000000) {
+            .Line(line) => {
+                if line.starts_with("name ") {
+                    if j.name.len() == 0 { j.name = line[5..line.len()].clone() }
+                    continue
+                }
+                if line.starts_with("champion ") && j.champion.len() == 0 { j.champion = line[9..line.len()].clone() }
+                break
+            }
+            .Quiet => {}
+            .Gone(why) => {
+                j.over = .Some("the program can't be used: $why")
+                break
+            }
+        }
+    }
+    agent.Crew.close(move crew)
+}
+
+/// Takes what the room has said in words. Returns what to answer.
+fn Joining.told(mut j: Joining, text: str, mut crew: agent.Crew) -> Vec<str> needs { std.sys.Threads, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    let out: Vec<str> = []
+    if text.starts_with("{\"seat\"") {
+        let first = j.seat == sim.HEROES
+        j.seat = (std.json.decode<SeatSaid>(text) ?? return out).seat
+        if j.seat >= sim.HEROES { j.seat = 0 }
+        if first {
+            j.audition()
+            note("connected to seat ${j.seat}${if j.champion.len() > 0 { ", to play ${j.champion}" } else { "" }}. Waiting for the match")
+        }
+        if j.name.len() > 0 { out.push("name ${j.name}") }
+        if j.champion.len() > 0 { out.push("champion ${j.champion}") }
+    } else if text.starts_with("{\"deal\"") {
+        let deal = (std.json.decode<Deal>(text) ?? return out).deal.deal() ?? return out
+        let g = net.Guest.new(deal, sim.HEROES)
+        let _ = agent.Chair.new(mut g.w, j.seat)
+        j.yaw = g.w.units[g.w.heroes[j.seat].unit.ix.to_u64()].facing
+        j.asked = .None
+        j.next = 0
+        agent.Crew.close(std.mem.replace(mut crew, agent.Crew.new()))
+        crew.join(j.seat, j.command)
+        crew.tell(j.seat, std.json.encode<agent.Welcome>(agent.welcome(g.w, j.seat)))
+        note("the match is on. ${sim.hero_name(g.w.heroes[j.seat].id.to_u64())} is yours")
+        j.guest = .Some(move g)
+    } else if text.starts_with("{\"won\"") {
+        if std.mem.replace(mut j.guest, .None) is .Some(g) {
+            // The program sees how it ended before it's sent away.
+            let last = agent.look(g.w, j.seat)
+            last.winner = if text.contains("jade") { "jade" } else { "cinder" }
+            crew.tell(j.seat, std.json.encode<agent.Sight>(last))
+            std.sys.Clock.sleep(std.time.nanos(GLANCE))
+            note("${last.winner} has won. Waiting for the next match")
+        }
+        agent.Crew.close(std.mem.replace(mut crew, agent.Crew.new()))
+    } else if text.starts_with("{\"gone\"") {
+        j.over = .Some((std.json.decode<Gone>(text) ?? Gone { gone: "the seat is gone" }).gone)
+    } else if text.starts_with("{\"refused\"") {
+        note("the room says: ${(std.json.decode<Refused>(text) ?? Refused { refused: text.clone() }).refused}")
+    }
+    out
+}
+
+/// Shows the program the match when it's time, and returns what it holds if it has answered.
+fn Joining.play(mut j: Joining, crew: agent.Crew) -> Option<Vec<u8>> needs { std.sys.Stdio } {
+    let .Some(g) = std.mem.replace(mut j.guest, .None) else { return .None }
+    if j.asked is .None && g.w.tick >= j.next {
+        j.asked = .Some(g.w.tick)
+        j.next = g.w.tick + sim.LOOK_GAP
+        j.here = g.w.units[g.w.heroes[j.seat].unit.ix.to_u64()].pos
+        crew.tell(j.seat, std.json.encode<agent.Sight>(agent.look(g.w, j.seat)))
+    }
+    let out: Option<Vec<u8>> = .None
+    match crew.hear(j.seat, 0) {
+        .Line(line) => if line.starts_with("champion ") {
+            // That was settled at the table. It still wants the sight that it has said this to.
+            j.asked = .None
+            j.next = 0
+        } else if !line.starts_with("name ") { if j.asked is .Some(tick) {
+            j.asked = .None
+            match try agent.parse(line, j.here, j.yaw) {
+                .Ok(read) => if read.0 == tick {
+                    j.yaw = read.1.yaw
+                    out = .Some(net.pack_said(net.Said { seat: j.seat.to_u8(), at: tick.to_u32(), pad: read.1 }))
+                } else { note("that answers tick ${read.0}, not $tick") }
+                .Err(e) => note("an answer was left out: ${e.why}")
+            }
+        } }
+        .Quiet => {}
+        .Gone(why) => { j.over = .Some("the program has stopped: $why") }
+    }
+    j.guest = .Some(g)
+    out
+}
+
+/// Connects, and stays until the seat or the program is gone, or someone stops it.
+fn join(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Threads, std.sys.Process, std.sys.Signals } fails { Wrong, std.sys.IoError } {
+    let j = read_join(args)?
+    let stop = std.sys.Signals.open([.Int, .Term, .Hup])?
+    defer std.sys.Signals.close(move stop)?
+    let crew = agent.Crew.new()
+    defer agent.Crew.close(move crew)
+    let tries: u64 = 0
+    loop {
+        let went: Result<bool, str> = try { .Ok(j.stay(mut crew, stop, mut tries)?) } catch { e => .Err(std.text.show<http.WsConnError>(e)) }
+        if went is .Ok(stopped) { if stopped { return 130 } }
+        if j.over is .Some(why) { fail Wrong { why: why.clone() } }
+        tries += 1
+        if tries > TIMES { fail Wrong { why: "the server can't be reached" } }
+        if tries == 1 { note("the connection broke${if went is .Err(e) { ": $e" } else { "" }}. Trying again") }
+        std.sys.Clock.sleep(std.time.nanos(AGAIN_NS))
+        if (std.sys.Signals.try_recv(stop) ?? .None) is .Some(_) { return 130 }
+    }
+}
+
+/// One connection from its beginning to its end. Returns whether someone wants it all to stop.
+priv fn Joining.stay(mut j: Joining, mut crew: agent.Crew, stop: std.sys.SignalWatcher, mut tries: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Threads, std.sys.Process, std.sys.Signals } fails { http.WsConnError } {
+    let near = j.url.starts_with("ws://")
+    let wire = http.WsConn.connect(j.url, [], .None, http.WsDialConfig { allow_insecure: near, allow_private_ips: near })?
+    defer http.WsConn.abort(move wire)
+    wire.send_text(std.json.encode<Hello>(Hello { name: "", key: "agent ${j.code}", password: "", rules: net.rules() }), std.sys.Clock.now() + AGAIN_NS)?
+    loop {
+        if (std.sys.Signals.try_recv(stop) ?? .None) is .Some(_) { return true }
+        match try wire.next_event(std.sys.Clock.now() + LISTEN_NS) {
+            .Ok(.Some(.Message(.Text(t)))) => {
+                tries = 0
+                for line in j.told(t, mut crew) { wire.send_text(line, std.sys.Clock.now() + AGAIN_NS)? }
+            }
+            .Ok(.Some(.Message(.Binary(b)))) => if std.mem.replace(mut j.guest, .None) is .Some(g) {
+                g.hear(b) ?? ()
+                if g.lost { j.over = .Some("the match here isn't the server's any more") }
+                j.guest = .Some(g)
+            }
+            .Ok(.Some(.Closed(.Clean(.Status { code, reason })))) => {
+                // The room has said why, and asking again wouldn't change it.
+                if code >= 4000 { j.over = .Some(reason) }
+                return false
+            }
+            .Ok(.Some(.Closed(_))) | .Ok(.None) => return false
+            .Ok(.Some(_)) => {}
+            .Err(.Transport(.Timeout { .. })) => {}
+            .Err(e) => fail e
+        }
+        if j.over is .Some(_) { return false }
+        if j.play(crew) is .Some(out) { wire.send_binary(out, std.sys.Clock.now() + AGAIN_NS)? }
+        if j.over is .Some(_) { return false }
+    }
+}

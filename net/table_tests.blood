@@ -3,7 +3,7 @@ namespace net
 
 priv fn does(mut t: Table, id: u64, line: str) -> str {
     try {
-        t.ask(id, line)?
+        t.ask(id, line, 12345)?
         ""
     } catch { Refused { why } => why }
 }

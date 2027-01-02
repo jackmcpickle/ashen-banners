@@ -43,7 +43,7 @@ impl Keep {
     }
 
     /// Lends the module some bytes for a call. They follow `before` as an address and a length.
-    fn lend(&self, name: &str, before: &[JsValue], bytes: &[u8], after: &[JsValue]) -> Result<()> {
+    fn lend(&self, name: &str, before: &[JsValue], bytes: &[u8], after: &[JsValue]) -> Result<JsValue> {
         let size = JsValue::from(bytes.len().max(1) as u32);
         let at = self.call("blood_alloc", &[size.clone(), 16.into()])?;
         let start = at.as_f64().ok_or_else(broken)? as i64 as u32;
@@ -58,7 +58,7 @@ impl Keep {
         args.extend_from_slice(after);
         let done = self.call(name, &args);
         self.call("blood_free", &[at, size])?;
-        done.map(|_| ())
+        done
     }
 
     /// Fetches what a call has put ready.
@@ -80,7 +80,12 @@ impl Keep {
     }
 
     pub fn connect(&self, wire: u32, player: f64, name: &str) -> Result<()> {
-        self.lend("room_connect", &[wire.into(), player.into()], name.as_bytes(), &[])
+        self.lend("room_connect", &[wire.into(), player.into()], name.as_bytes(), &[]).map(|_| ())
+    }
+
+    /// Whether the code of a program is good. Then the connection is for its seat.
+    pub fn link(&self, wire: u32, code: &str) -> Result<bool> {
+        Ok(self.lend("room_link", &[wire.into()], code.as_bytes(), &[])?.as_f64() == Some(1.0))
     }
 
     pub fn hang_up(&self, wire: u32, now: f64) -> Result<()> {
@@ -88,11 +93,11 @@ impl Keep {
     }
 
     pub fn hear(&self, wire: u32, line: &str, seed: f64, now: f64) -> Result<()> {
-        self.lend("room_hear", &[wire.into()], line.as_bytes(), &[seed.into(), now.into()])
+        self.lend("room_hear", &[wire.into()], line.as_bytes(), &[seed.into(), now.into()]).map(|_| ())
     }
 
     pub fn take(&self, wire: u32, bytes: &[u8]) -> Result<()> {
-        self.lend("room_take", &[wire.into()], bytes, &[])
+        self.lend("room_take", &[wire.into()], bytes, &[]).map(|_| ())
     }
 
     pub fn clock(&self, now: f64) -> Result<()> {

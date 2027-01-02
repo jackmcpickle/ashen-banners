@@ -18,6 +18,15 @@ pub fn connect(desk: u64, wire: u32, player: f64, name: [u8]) {
     std.hot.box_put<Desk>(desk, move d)
 }
 
+/// A program connects with the code of its tile. Returns 1 if that is good, and 0 if not.
+@export("room_link")
+pub fn link(desk: u64, wire: u32, code: [u8]) -> u32 {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0 }
+    let good = d.room.link(wire, text(code))
+    std.hot.box_put<Desk>(desk, move d)
+    if good { 1 } else { 0 }
+}
+
 @export("room_hang_up")
 pub fn hang_up(desk: u64, wire: u32, now: f64) {
     let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return }

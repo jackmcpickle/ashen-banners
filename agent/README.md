@@ -57,6 +57,20 @@ programs you trust.
 The record of the match goes to standard output, and the result and any complaints to standard error. The exit status is 0
 once the match has ended, 1 when a program left or kept silent, 2 for wrong arguments and 130 when interrupted.
 
+## Online
+
+A program can play in an online match as well, in a seat that you gave it. At the table press "My agent" on an empty tile, and then
+"Connect" on it. That copies a command with a code. Run it on the computer where your program is, with the program behind it:
+
+```sh
+build/headless join ROOM-CODE "$player"
+```
+
+The code is for that one seat and as long as you have it, so your account stays yours. Before the match `join` starts the program once to
+hear its name and the champion it asks for. Then it starts it anew for every match in that room, until the seat or the room is gone.
+`--name` and `--champion "Shen Yu, Han Lian"` say it for a program that doesn't. The match never waits: a program that thinks for long
+misses sights, as with `--live`. While none is connected, the plain script plays for the seat on your own page.
+
 ## Write one
 
 The game starts the program once and talks to it over standard input and output, a line at a time. Flush every line. Standard

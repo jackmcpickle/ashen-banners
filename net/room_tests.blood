@@ -128,3 +128,63 @@ test "a match counts for people against people, and for programs against what is
     let only = ended(mut p, .Cinder)
     assert only.len() == 1 && only[0].player == 90 && only[0].agent && only[0].won
 }
+
+/// What the table shows `owner` of a tile.
+priv fn code_at(r: Room, owner: u64, seat: u64) -> str { r.table.shown(owner).tiles[seat].code.clone() }
+
+test "a program gets to its own seat with a code, and to nothing else" {
+    let r = Room.new()
+    r.connect(1, 70, "Mad T")
+    r.connect(2, 90, "Old Reed")
+    for (n, line, seed) in [(1u32, "sit 1", 1u64), (1, "agent 0", 987654321), (2, "agent 4", 123456789123)] { r.hear(n, line, seed, 0) }
+    let (mine, theirs) = (code_at(r, 70, 0), code_at(r, 90, 4))
+    // Nobody else is shown a code, and no two are the same.
+    assert mine.len() == 10 && mine != theirs && code_at(r, 90, 0) == "" && code_at(r, 70, 1) == ""
+    assert !r.link(5, "") && !r.link(5, "abcdefghij") && r.link(5, mine) && r.table.shown(90).tiles[0].linked
+    r.out.clear()
+    // It may say its name and whom it wants, and no more.
+    r.hear(5, "name Crane", 1, 0)
+    r.hear(1, "champion 1 Shen Yu", 1, 0)
+    r.hear(5, "champion Shen Yu, Han Lian", 1, 0)
+    assert r.table.tiles[0].name == "Crane" && r.table.tiles[0].champion == 4
+    for line in ["sit 2", "start", "ready", "champion 1 Bao Tie"] {
+        r.out.clear()
+        r.hear(5, line, 1, 0)
+        assert mail(mut r, 5).0.contains("refused")
+    }
+    for (n, line) in [(1u32, "ready"), (2, "ready"), (1, "start")] { r.hear(n, line, 5, 1000) }
+    let d = dealt(mail(mut r, 5).0)?
+    assert d.seats == 1 && d.seat == -1
+    // Its controller is its own, and only that one.
+    let walk = sim.Pad { yaw: 0.78, ahead: 1.0 }
+    r.take(1, press(0, 0, walk))
+    r.take(5, press(1, 0, walk))
+    assert (r.game ?? { assert false; return }).m.holds.all(|h| h.seen is .None && h.meant.is_empty())
+    r.take(5, press(0, 0, walk))
+    assert (r.game ?? { assert false; return }).m.holds[0].seen == .Some(0)
+    r.clock(1200)
+    // Once it's gone, the owner's side plays on with that seat.
+    r.hang_up(5, 1200)
+    r.take(1, press(0, 9, walk))
+    assert (r.game ?? { assert false; return }).m.holds[0].seen == .Some(9) && !r.table.tiles[0].linked
+    // And it can come back into the same match.
+    assert r.link(6, mine)
+    let (said, letters) = mail(mut r, 6)
+    assert said.contains("{\"seat\":0}") && dealt(said)?.seats == 1 && letters.len() == 1
+}
+
+test "a program is let go with its tile, and its owner's place isn't kept by it" {
+    let r = Room.new()
+    r.connect(1, 70, "Mad T")
+    r.hear(1, "agent 0", 55, 0)
+    let code = code_at(r, 70, 0)
+    assert r.link(5, code) && r.link(6, code)
+    assert mail(mut r, 5).0.contains("another program has this seat")
+    r.hear(1, "clear 0", 1, 0)
+    assert mail(mut r, 6).0.contains("gone") && !r.link(7, code)
+    r.hear(1, "agent 2", 56, 0)
+    assert r.link(7, code_at(r, 70, 2))
+    r.hang_up(1, 1000)
+    r.clock(1000 + KEPT)
+    assert mail(mut r, 7).0.contains("gone") && r.table.visitors.is_empty() && r.empty()
+}
