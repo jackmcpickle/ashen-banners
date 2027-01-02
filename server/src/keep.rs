@@ -108,6 +108,12 @@ impl Keep {
         serde_json::from_slice(&self.fetch("room_shown")?).map_err(|_| broken())
     }
 
+    /// What a match that has just ended came to, as JSON, if it counts.
+    pub fn result(&self) -> Result<Option<String>> {
+        let told = String::from_utf8(self.fetch("room_result")?).map_err(|_| broken())?;
+        Ok((!told.is_empty()).then_some(told))
+    }
+
     pub fn rules(&self) -> Result<String> {
         String::from_utf8(self.fetch("room_rules")?).map_err(|_| broken())
     }

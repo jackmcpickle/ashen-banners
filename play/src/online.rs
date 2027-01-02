@@ -58,8 +58,9 @@ impl Line {
         Self { page, game, server: server().into(), room: Default::default() }
     }
 
-    fn heard(&self, kind: u32, status: u32, what: &[u8]) {
-        let told = self.page.lend(what, |at, n| self.page.call("play_heard", &[self.game.clone(), kind.into(), status.into(), at, n]));
+    /// `call` is the number of the call that is answered, and `status` how.
+    fn heard(&self, kind: u32, call: u32, status: u32, what: &[u8]) {
+        let told = self.page.lend(what, |at, n| self.page.call("play_heard", &[self.game.clone(), kind.into(), call.into(), status.into(), at, n]));
         if let Err(e) = told {
             console::error_1(&e);
         }
@@ -91,8 +92,9 @@ impl Line {
     fn ask(&self, call: String) {
         let line = self.clone();
         spawn_local(async move {
-            let (status, body) = line.answer(&call).await.unwrap_or_default();
-            line.heard(ANSWER, status, body.as_bytes());
+            let (n, call) = call.split_once('\n').unwrap_or_default();
+            let (status, body) = line.answer(call).await.unwrap_or_default();
+            line.heard(ANSWER, n.parse().unwrap_or(0), status, body.as_bytes());
         });
     }
 
@@ -134,7 +136,7 @@ impl Line {
         let line = self.clone();
         on(&ws, "open", move |_: Event| {
             if current(&line) {
-                line.heard(JOINED, 0, &[]);
+                line.heard(JOINED, 0, 0, &[]);
             }
         });
         let line = self.clone();
@@ -143,15 +145,15 @@ impl Line {
                 return;
             }
             match e.data().dyn_into::<ArrayBuffer>() {
-                Ok(b) => line.heard(STEPS, 0, &Uint8Array::new(&b).to_vec()),
-                Err(t) => line.heard(TOLD, 0, text(&t).as_bytes()),
+                Ok(b) => line.heard(STEPS, 0, 0, &Uint8Array::new(&b).to_vec()),
+                Err(t) => line.heard(TOLD, 0, 0, text(&t).as_bytes()),
             }
         });
         let line = self.clone();
         on(&ws, "close", move |e: CloseEvent| {
             if current(&line) {
                 line.room.borrow_mut().1 = None;
-                line.heard(HUNG, 0, why(e.code(), &e.reason()).as_bytes());
+                line.heard(HUNG, 0, 0, why(e.code(), &e.reason()).as_bytes());
             }
         });
         Ok(())

@@ -1,5 +1,6 @@
 //! One room: its connections, its clock and its password. What is said over them goes to Blood and back.
 use crate::keep::{Keep, Word};
+use crate::ledger::{Outcome, Player};
 use crate::say::{clean, hash, refused, same, who, Entry, Hello, Open};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -131,13 +132,16 @@ impl Inside {
     }
 
     /// Lets someone in, unless they have hung up meanwhile, and does what they have said since their hello.
-    fn admit(&mut self, n: u32, player: Option<f64>, name: &str) -> Result<()> {
+    fn admit(&mut self, n: u32, player: Option<Player>) -> Result<()> {
         let Some(player) = player else { return self.send_off(n, 4004, "sign in first") };
+        if player.name.is_empty() {
+            return self.send_off(n, 4005, "choose a username first");
+        }
         let Some(w) = self.wires.get_mut(&n) else { return Ok(()) };
         w.met = true;
         let early = w.early.take().unwrap_or_default();
         (self.visited, self.news) = (true, true);
-        self.keep.connect(n, player, name)?;
+        self.keep.connect(n, player.id, &player.name)?;
         for line in early {
             self.keep.hear(n, &line, seed(), now())?;
         }
@@ -182,8 +186,8 @@ impl Inside {
 enum Turn {
     /// Nobody is left in the room of this name.
     Close(String),
-    /// On, after so many milliseconds, and perhaps with a word to the hall first.
-    On(u64, Option<String>),
+    /// On, after so many milliseconds, and perhaps with a word to the hall first, and one to the ledger.
+    On(u64, Option<String>, Option<String>),
 }
 
 impl Inside {
@@ -200,12 +204,33 @@ impl Inside {
             (self.news, self.told) = (false, t);
             word = Some(serde_json::to_string(&self.entry()?)?);
         }
-        Ok(Turn::On(if state == 2 { STEP } else { IDLE }, word))
+        let mut deeds = None;
+        if let Some(people) = self.keep.result()? {
+            let people = serde_json::from_str(&people)?;
+            deeds = Some(serde_json::to_string(&Outcome { id: format!("{} {t}", self.id), people })?);
+        }
+        Ok(Turn::On(if state == 2 { STEP } else { IDLE }, word, deeds))
     }
 }
 
 async fn tell_hall(env: Env, req: Request) -> Result<()> {
     env.durable_object("HALL")?.get_by_name("hall")?.fetch_with_request(req).await.map(|_| ())
+}
+
+/// Has a match count. It's tried again for a while, as nobody else knows what it came to.
+async fn tell_ledger(env: Env, body: String) {
+    for wait in [0u64, 2, 10, 30] {
+        Delay::from(Duration::from_secs(wait)).await;
+        let sent = async {
+            let say = Request::new_with_init("https://ledger/outcome", RequestInit::new().with_method(Method::Post).with_body(Some(body.as_str().into())))?;
+            env.durable_object("LEDGER")?.get_by_name("ledger")?.fetch_with_request(say).await
+        };
+        match sent.await {
+            Ok(r) if r.status_code() < 300 => return,
+            Ok(r) => console_error!("a match wasn't counted: {}", r.status_code()),
+            Err(e) => console_error!("a match wasn't counted: {e}"),
+        }
+    }
 }
 
 /// Keeps the room's time until nobody is left in it.
@@ -220,7 +245,10 @@ async fn run(inside: Shared, env: Env) -> Result<()> {
                 inside.borrow_mut().take();
                 return tell_hall(env, Request::new(&format!("https://hall/{id}"), Method::Delete)?).await;
             }
-            Turn::On(pause, word) => {
+            Turn::On(pause, word, deeds) => {
+                if let Some(body) = deeds {
+                    wasm_bindgen_futures::spawn_local(tell_ledger(env.clone(), body));
+                }
                 if let Some(body) = word {
                     let say = Request::new_with_init("https://hall/room", RequestInit::new().with_method(Method::Post).with_body(Some(body.into())))?;
                     let env = env.clone();
@@ -309,9 +337,9 @@ impl DurableObject for Room {
         };
         let Some(hello) = hello else { return Ok(()) };
         // The room goes on while this is looked up.
-        let player = who(&self.env, &hello.key).await?;
+        let player = who(&self.env, &hello.key, &hello.name).await?;
         match self.inside.borrow_mut().as_mut() {
-            Some(r) => r.admit(n, player, &hello.name),
+            Some(r) => r.admit(n, player),
             None => Ok(()),
         }
     }
