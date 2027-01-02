@@ -5,6 +5,8 @@ namespace scene
 /// How far the wall stands from the fortress's heart, at the gates and round the back.
 pub const WALL_R: f32 = 18.3
 const BACK_R: f32 = 21.9
+/// The way the long flags fly.
+const FLY: f32 = -0.45
 /// How high the ground lies inside.
 const COURT_Y: f32 = 0.12
 /// Where halls stand along the terrace, as angles from straight back.
@@ -53,6 +55,28 @@ priv fn Ground.leaf_door(mut g: Ground, m: Mat, z: f32, col: V3) {
     g.props.push(Prop { mesh: KIT_MESH + K_DOOR, m: m.move_by(TOWER_D + 0.21, 0.02, z).rot_y(s * sim.PI * 0.5), col, r: 3.0, girth: 1.4, top: 4.6 })
 }
 
+/// Snow-capped rocks and young firs along one side, `side`, of the lane that leaves `heart` by `n`. Against the wall, where
+/// nobody gets, they are large; further out they stay below the waist, as the rules let people see over them.
+priv fn rocks_beside(map: sim.Map, mut g: Ground, mut taken: Vec<bool>, heart: sim.V2, n: sim.V2, side: sim.V2) {
+    let r = sim.Rng.new(4177 + (sim.fabs(n.x) * 100.0).to_u64() + (if side.x > side.y { 7 } else { 0 }))
+    for i in 0..26u64 {
+        let c = heart.add(n.mul(21.5 + i.to_f32() * 0.85))
+        let edge: f32 = 0.0
+        while edge < 9.0 && !map.tile_at(c.add(side.mul(edge))).wild() { edge += 0.2 }
+        let p = c.add(side.mul(edge + r.span(0.5, 3.4)))
+        let (turn, pick, size) = (r.span(0.0, sim.TAU), r.unit(), r.span(0.55, 1.0))
+        if edge >= 9.0 || !map.tile_at(p).wild() || taken[sim.cell_of(p)] || rooted(map, p, 1.1) { continue }
+        if map.tile_at(p).solid() { size *= 1.5 }
+        if pick < 0.30 {
+            g.props.push(Prop { mesh: KIT_MESH + K_PINE, m: g.mat(p, turn, 0.05).scale(size * 0.17, size * 0.135, size * 0.17), col: v3(0.040, 0.085, 0.062), r: 1.3, far: 70.0 })
+        } else {
+            let k = size * 0.85
+            g.props.push(Prop { mesh: KIT_MESH + K_BOULDER + r.next() % 3, m: g.mat(p, turn, 0.18).scale(k * 1.25, k, k * 1.1), col: v3(0.72, 0.70, 0.74), r: 1.7 * k, far: 95.0 })
+        }
+        claim(mut taken, p, size * 0.5)
+    }
+}
+
 /// Iron Pass: a wall round the base with a gatehouse over each lane. Gates are as wide as the ground
 /// between them is open, so nothing here changes where anyone can walk. Two gates share the tower
 /// between them.
@@ -79,11 +103,13 @@ priv fn ramparts(map: sim.Map, mut g: Ground, mut taken: Vec<bool>, jade: bool) 
         // Out along the lane: fires and guardians, then stakes and flags at the edge of the woods.
         for s in 0..2u64 {
             let k: f32 = if s == 0 { 1.0 } else { -1.0 }
-            for (out, off, what) in [(23.0f32, 0.9f32, KIT_MESH + K_FIRE_BOWL), (26.0, 1.9, M_GUARDIAN), (29.4, 1.0, KIT_MESH + pennant_of(jade)), (32.0, 1.9, KIT_MESH + K_BARRIER), (35.8, 1.0, KIT_MESH + pennant_of(jade))] {
+            for (out, off, what) in [(23.0f32, 0.9f32, KIT_MESH + K_FIRE_BOWL), (26.0, 1.9, M_GUARDIAN), (27.6, 1.1, KIT_MESH + K_FIRE_BOWL), (29.4, 1.0, KIT_MESH + pennant_of(jade)), (32.0, 1.9, KIT_MESH + K_BARRIER), (35.8, 1.0, KIT_MESH + (if jade { K_PENNANT } else { K_STREAMER }))] {
+                // The Iron Pass lights more of its road.
+                if jade && out == 27.6 { continue }
                 let c = heart.add(n.mul(out))
                 let edge: f32 = 0.0
                 while edge < 9.0 && !map.tile_at(c.add(across.mul(k * edge))).wild() { edge += 0.2 }
-                let q = c.add(across.mul(k * (edge + off)))
+                let q = beside_trees(map, c.add(across.mul(k * (edge + off))), across.mul(k), 1.4)
                 if edge >= 9.0 || !map.tile_at(q).wild() || taken[sim.cell_of(q)] { continue }
                 claim(mut taken, q, 1.4)
                 if what == KIT_MESH + K_FIRE_BOWL {
@@ -91,7 +117,16 @@ priv fn ramparts(map: sim.Map, mut g: Ground, mut taken: Vec<bool>, jade: bool) 
                     continue
                 }
                 let tint = if what == M_GUARDIAN { v3(0.235, 0.235, 0.250) } else { col }
-                g.props.push(Prop { mesh: what, m: g.mat(q, n.angle(), 0.12), col: tint, r: 3.0, girth: 0.9, top: if what == KIT_MESH + pennant_of(jade) { 4.3 } else { 2.6 }, far: if what == M_GUARDIAN { 78.0 } else { 125.0 } })
+                g.props.push(Prop { mesh: what, m: g.mat(q, if what == KIT_MESH + K_STREAMER { FLY } else { n.angle() }, 0.12), col: tint, r: 3.0, girth: 0.9, top: if what == KIT_MESH + pennant_of(jade) { 4.3 } else { 2.6 }, far: if what == M_GUARDIAN { 78.0 } else { 125.0 } })
+            }
+            if !jade { rocks_beside(map, mut g, mut taken, heart, n, across.mul(k)) }
+            // No tree closes in on the gate from the thickets beside it, where nobody walks.
+            for j in 0..6u64 {
+                let c = heart.add(n.mul(20.0 + j.to_f32() * 0.9))
+                for i in 0..14u64 {
+                    let q = c.add(across.mul(k * i.to_f32() * 0.5))
+                    if map.tile_at(q).solid() { taken[sim.cell_of(q)] = true }
+                }
             }
         }
     }
@@ -108,6 +143,8 @@ priv fn ramparts(map: sim.Map, mut g: Ground, mut taken: Vec<bool>, jade: bool) 
             (Mat.at(lift((if i == 0 { edges[0].0 } else { edges[i - 1].1 }).add(out), 0.0)).rot_y(n.angle()), TOWER_R)
         }
         for piece in [if shared { K_BASTION_WIDE } else { K_BASTION }, K_SLITS] { g.props.push(Prop { mesh: KIT_MESH + piece, m: if shared && piece != K_SLITS { m.scale(1.0, 1.0, half / WEDGE_R) } else { m }, col: plain, r: 6.0, girth: half + 0.2, top: 8.9 }) }
+        // The Iron Pass flies its flags from the towers too.
+        if !jade { g.props.push(Prop { mesh: KIT_MESH + K_STREAMER, m: Mat.at(m.point(v3(0.0, 8.0, 0.0))).rot_y(FLY), col, r: 5.5, girth: half + 0.2, top: 4.0 }) }
         // A gilded lion on the outer face, over the open leaves; shared towers have banners beside it.
         g.props.push(Prop { mesh: KIT_MESH + K_MASK, m: m.move_by(TOWER_D - 0.13, 5.45, 0.0).rot_z(-0.036), col: plain, r: 1.4, girth: half + 0.2, top: 3.6 })
         if shared { for z in [-1.75f32, 1.75] { g.props.push(Prop { mesh: KIT_MESH + hanging, m: m.move_by(TOWER_D - 0.12, 7.55, z).rot_z(-0.036).scale(1.0, 0.68, 0.9), col, r: 3.0, girth: half + 0.2, top: 1.3 }) } }
