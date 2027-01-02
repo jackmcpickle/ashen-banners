@@ -99,17 +99,25 @@ pub fn listen_news(mut notes: Vec<Note>, w: sim.World, team: sim.Team, seat: u8)
         }
         if line.len() > 0 { notes.push(Note { text: move line, col, t: 0.0 }) }
     }
-    if notes.len() > 5 { notes.drop_front(notes.len() - 5) }
+    if notes.len() > MOST_NEWS { notes.drop_front(notes.len() - MOST_NEWS) }
 }
 
+/// The news stands in lines below the score, this many points from the top and apart.
+const NEWS_TOP: f32 = 92.0
+const NEWS_STEP: f32 = 27.0
+const MOST_NEWS: u64 = 5
+
+/// Where `n` lines of news end.
+pub fn news_bottom(n: u64, k: f32) -> f32 { (NEWS_TOP + n.to_f32() * NEWS_STEP) * k }
+
 pub fn draw_notes(mut fr: Frame, f: Fonts, notes: Vec<Note>, w: f32, k: f32) {
-    let y = 92.0 * k
+    let y = NEWS_TOP * k
     for n in notes {
         let a = sim.clampf(n.t * 6.0, 0.0, 1.0) * sim.clampf((4.2 - n.t) * 1.5, 0.0, 1.0)
         // Two long names in one line give a little.
         let px = 21.0 * k * sim.fmin(w * 0.94 / sim.fmax(f.measure(TITLE, n.text, 21.0 * k), 1.0), 1.0)
         fr.text_mid(f, TITLE, n.text, w * 0.5, y, px, Ink { col: n.col.mix(BONE, 0.45), a, edge: 0.9 })
-        y += 27.0 * k
+        y += NEWS_STEP * k
     }
 }
 
@@ -202,6 +210,9 @@ pub fn Frame.rank_pips(mut fr: Frame, rank: u8, most: u8, cx: f32, y: f32, k: f3
 }
 
 const ALARM: V3 = V3 { x: 1.0, y: 0.16, z: 0.07 }
+
+/// The score, the clock and the towers left.
+pub fn score_frame(sw: f32, k: f32) -> Rect { Rect { x: sw * 0.5 - 150.0 * k, y: 10.0 * k, w: 300.0 * k, h: 44.0 * k } }
 
 /// Where the tower warning stands: under the score and above the news.
 pub fn alarm_plate(sw: f32, k: f32) -> Rect { Rect { x: sw * 0.5 - 190.0 * k, y: 58.0 * k, w: 380.0 * k, h: 31.0 * k } }
@@ -331,7 +342,8 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
     let score: [u32; 2] = [0, 0]
     for o in w.heroes { score[o.team.ix()] += o.kills }
     let mid = sw * 0.5
-    fr.panel(mid - 150.0 * k, 10.0 * k, 300.0 * k, 44.0 * k, NIGHT, 0.62, 7.0 * k, 0.0, 0.0)
+    let top = score_frame(sw, k)
+    fr.panel(top.x, top.y, top.w, top.h, NIGHT, 0.62, 7.0 * k, 0.0, 0.0)
     fr.text_mid(f, BODY, clock(w.time), mid, 13.0 * k, 27.0 * k, paint(BONE, 1.0))
     // What is left of each citadel, once both crumble.
     if w.time >= sim.KEEP_T {
@@ -373,11 +385,18 @@ pub fn draw_hud(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
     }
 }
 
+/// The map with its frame.
+pub fn map_frame(sw: f32, sh: f32, k: f32) -> Rect {
+    let s = 190.0 * k
+    Rect { x: sw - s - 24.0 * k - 4.0 * k, y: sh - s - 24.0 * k - 4.0 * k, w: s + 8.0 * k, h: s + 8.0 * k }
+}
+
 pub fn draw_minimap(mut fr: Frame, w: sim.World, seat: u64, sw: f32, sh: f32, k: f32, yaw: f32, v: Veil) {
     let s = 190.0 * k
     let x = sw - s - 24.0 * k
     let y = sh - s - 24.0 * k
-    fr.panel(x - 4.0 * k, y - 4.0 * k, s + 8.0 * k, s + 8.0 * k, NIGHT, 0.85, 5.0 * k, 0.0, 0.0)
+    let frame = map_frame(sw, sh, k)
+    fr.panel(frame.x, frame.y, frame.w, frame.h, NIGHT, 0.85, 5.0 * k, 0.0, 0.0)
     fr.quads.push(Quad { rect: [x, y, s, s], uv: [0.0, 0.0, 1.0, 1.0], color: [1.6, 1.6, 1.6, 0.95], misc: [3.0, 0.0, 0.0, 0.0] })
     // A breath of shade where the side has nobody to see. Its picture begins in the south.
     if !(v.side is .None) { fr.quads.push(Quad { rect: [x, y, s, s], uv: [0.0, 1.0, 1.0, 0.0], color: [0.010, 0.013, 0.022, 0.20], misc: [5.0, 0.0, 0.0, 0.0] }) }
@@ -443,3 +462,20 @@ pub fn draw_end(mut fr: Frame, f: Fonts, w: sim.World, seat: u64, sw: f32, sh: f
     fr.text_mid(f, BODY, "The Last Bell of the ${team_name(t.foe())} broke at ${clock(w.time)}.   Return to choose again", sw * 0.5, sh - 40.0 * k, 21.0 * k, paint(BONE, 1.0))
 }
 
+
+/// How much larger than on a screen of 1180 by 720 points everything on it is drawn. All of it fits at any size.
+pub fn screen_scale(sw: f32, sh: f32) -> f32 { sim.fmin(sh / 720.0, sw / 1180.0) }
+
+/// What is open over a match, besides what always shows.
+@derive(Copy)
+pub struct Panels { gates: bool = false, board: bool = false, shop: Option<Shop> = .None }
+
+/// Draws all that lies over a match while it's played.
+pub fn Stage.draw_panels(mut s: Stage, w: sim.World, seat: u64, yaw: f32, p: Panels, sw: f32, sh: f32, k: f32) {
+    draw_hud(mut s.frame, s.fonts, w, seat, sw, sh, k)
+    draw_minimap(mut s.frame, w, seat, sw, sh, k, yaw, s.veil)
+    draw_notes(mut s.frame, s.fonts, s.notes, sw, k)
+    if p.gates { draw_gates(mut s.frame, s.fonts, w, seat, sw, sh, k) }
+    if p.shop is .Some(shop) { draw_shop(mut s.frame, s.fonts, w, seat, shop, sw, sh, k) }
+    if p.board { draw_board(mut s.frame, s.fonts, w, seat, sw, sh, k) }
+}

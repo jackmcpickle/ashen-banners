@@ -1,0 +1,59 @@
+/// The browser's keyboard and mouse, as the input that the game asks for.
+namespace game
+
+/// What happened on a page since the last frame, and what is held.
+pub struct Browsed { state: Input = Input {} }
+
+/// The bit of a key, by where it lies, so that W A S D is a cross on every layout. 0 for one that the game doesn't use.
+pub fn key_bit(code: str) -> u64 {
+    if code.len() == 6 && code.starts_with("Digit") {
+        let n = code.byte(5)
+        return if n >= '1' && n <= '6' { KEY_1 << (n - '1').to_u64() } else { 0 }
+    }
+    match code {
+        "KeyW" => KEY_W, "KeyA" => KEY_A, "KeyS" => KEY_S, "KeyD" => KEY_D, "KeyQ" => KEY_Q, "KeyE" => KEY_E
+        "KeyR" => KEY_R, "KeyT" => KEY_T, "KeyB" => KEY_B, "KeyF" => KEY_F, "KeyM" => KEY_M, "KeyG" => KEY_G
+        "KeyC" => KEY_C, "KeyV" => KEY_V, "KeyN" => KEY_N, "KeyZ" => KEY_Z, "KeyX" => KEY_X
+        "Space" => KEY_SPACE, "ShiftLeft" | "ShiftRight" => KEY_SHIFT, "Tab" => KEY_TAB, "Escape" => KEY_ESC
+        "Enter" | "NumpadEnter" => KEY_RETURN, "Backspace" => KEY_BACK
+        "ArrowUp" => KEY_UP, "ArrowLeft" => KEY_LEFT, "ArrowDown" => KEY_DOWN, "ArrowRight" => KEY_RIGHT, _ => 0
+    }
+}
+
+pub fn Browsed.press(mut k: Browsed, bit: u64) {
+    k.state.pressed |= bit
+    k.state.down |= bit
+}
+pub fn Browsed.lift(mut k: Browsed, bit: u64) { k.state.down &= ~bit }
+
+/// What a key writes, as the browser names it. Returns whether it can be part of a name.
+fn Browsed.write(mut k: Browsed, key: str) -> bool {
+    let c: u8 = if key == "Backspace" { 8 } else { if key.len() == 1 && key.byte(0) >= 32 && key.byte(0) <= 126 { key.byte(0) } else { 0 } }
+    if c == 0 { return false }
+    for at in 0..8u64 {
+        if k.state.typed >> (at * 8) & 255 != 0 { continue }
+        k.state.typed |= c.to_u64() << (at * 8)
+        break
+    }
+    true
+}
+
+/// A key goes down. `again` is one that repeats as it's held: it writes on and isn't another press. Returns whether the
+/// game has a use for it, so that the browser leaves it alone.
+pub fn Browsed.key(mut k: Browsed, code: str, writes: str, again: bool) -> bool {
+    let bit = key_bit(code)
+    let wrote = k.write(writes)
+    if !again { k.press(bit) }
+    bit != 0 || wrote
+}
+
+/// One frame of input. What was pressed since the last one is told once.
+pub fn Browsed.take(mut k: Browsed, dt: f64, width: f32, height: f32, full: bool) -> Input {
+    let now = Input { dt, width, height, full: if full { 1 } else { 0 }, ..k.state }
+    k.state.pressed = 0
+    k.state.typed = 0
+    k.state.wheel = 0.0
+    k.state.mouse_dx = 0.0
+    k.state.mouse_dy = 0.0
+    now
+}

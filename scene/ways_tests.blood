@@ -12,7 +12,7 @@ test "the portal's choice stays on its plate at every size, and says which tower
     assert gate_words(w, .Jade, 3) == ("Bottom road", "No tower: home") && gate_words(w, .Jade, 4).0 == "Home"
     assert gate_words(w, .Cinder, 1).1 == "Outer tower"
     for size in SIZES {
-        let k = scale(size[0], size[1])
+        let k = screen_scale(size[0], size[1])
         let fr = Frame.new()
         draw_gates(mut fr, f, w, 0, size[0], size[1], k)
         let plate = fr.quads[0].rect

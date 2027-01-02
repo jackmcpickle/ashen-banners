@@ -13,7 +13,7 @@ priv fn select_spots(sw: f32, sh: f32, k: f32) -> Vec<Rect> {
 
 test "the title screen fits at every size, and nothing on it overlaps" {
     for size in SIZES {
-        let k = scale(size[0], size[1])
+        let k = screen_scale(size[0], size[1])
         let all = Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] }
         let spots = select_spots(size[0], size[1], k)
         assert inside(select_left(k), all) && apart(select_left(k), select_right(size[0], k)) && apart(select_left(k), select_side(size[0], k))

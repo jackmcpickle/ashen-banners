@@ -11,7 +11,7 @@
 #include <unistd.h>
 #include "common.h"
 
-enum { TEXTURES = 5, FLIGHT = 3, SAMPLES = 4, GLOWS = 8, PIECES = 256 };
+enum { TEXTURES = 5, FLIGHT = 3, SAMPLES = 4, GLOWS = 8 };
 _Static_assert(SAMPLES == 4, "thinned in metal.inc fades by quarters of a pixel");
 
 #define SHADE_SRC(...) #__VA_ARGS__
@@ -66,12 +66,10 @@ static const char *main_src =
 #include "metal.inc"
 ;
 
-typedef struct { id<MTLBuffer> verts, index; AbBall ball; AbPiece *pieces; size_t count; } Mesh;
+typedef struct { id<MTLBuffer> verts, index; } Mesh;
 
 // What one view draws: runs of instances in its own part of the instance buffer, already culled.
 typedef struct { __strong id<MTLTexture> pictures[3]; } Set;  // by AB_COLOR and so on
-typedef struct { const Mesh *mesh; const struct Model *model; uint32_t piece, first, count, pass; } Run;
-typedef struct { Run *runs; size_t count, room; } View;
 
 static id<MTLDevice> device;
 static id<MTLCommandQueue> queue;
@@ -90,16 +88,17 @@ static atomic_int refused;   // frames the GPU gave back with an error
 enum { TOO_MANY = 30 };      // of those, before the game gives up
 static _Atomic double took;  // milliseconds of GPU time for the last finished frame
 static id<MTLBuffer> insts[FLIGHT], quads[FLIGHT], bodies[FLIGHT], bones[FLIGHT];
-typedef struct Model { Mesh levels[LEVELS]; float until[LEVELS]; int count; uint32_t set; float span[2]; BOOL cut; } Model;  // set: one more than its number, or 0; span: see dressed_v
+typedef struct Model { Mesh levels[LEVELS]; uint32_t set; float span[2]; BOOL cut; } Model;  // set: one more than its number, or 0; span: see dressed_v
 
 static Mesh meshes[MESHES];
 static Model models[MODELS];
 static Set sets[SETS];
 static id<MTLTexture> smooth, open_all;  // stand in for pictures a set doesn't have
-static View views[VIEWS];
 
 // The still scenery, and how much of it the next wide shadow map holds so far.
-static struct { AbGlobals globals; id<MTLBuffer> insts, bodies, bones; size_t next; uint32_t skip; BOOL drawing; } still;  // `skip` instances of run `next` are done
+static struct { AbGlobals globals; id<MTLBuffer> insts, bodies, bones; AbRun *runs; size_t count, next; uint32_t skip; BOOL drawing; } still;  // `skip` instances of run `next` are done
+typedef struct { const AbRun *runs; size_t count; } Runs;
+static Runs near_runs, camera_runs;  // of the frame being drawn
 enum { STILL_TRIANGLES = 200000 };  // the most a frame adds to that map
 static dispatch_semaphore_t flight;
 static NSUInteger frame_no;
@@ -253,6 +252,13 @@ static id<MTLBuffer> room(id<MTLBuffer> __strong *slot, size_t bytes) {
 }
 
 // How many cores the GPU has, or 0 if macOS won't say.
+// Puts data into a buffer of its own, for the GPU to read.
+static id<MTLBuffer> fill(id<MTLBuffer> __strong *slot, const void *data, size_t bytes) {
+    id<MTLBuffer> b = room(slot, bytes);
+    if (bytes) memcpy(b.contents, data, bytes);
+    return b;
+}
+
 static int gpu_cores(void) {
     int n = 0;
     io_service_t gpu = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AGXAccelerator"));
@@ -421,30 +427,17 @@ int32_t ab_open(uint32_t w, uint32_t h, uint32_t shot) {
     return 0;
 }
 
-static void load_mesh(Mesh *m, const void *v, size_t nv, size_t size, const uint32_t *ix, size_t ni) {
-    id<MTLBuffer> index = [device newBufferWithLength:ni * sizeof *ix options:MTLResourceStorageModeShared];
-    AbPiece *pieces = malloc(PIECES * sizeof *pieces);
-    if (!index || !pieces) {
-        free(pieces);
-        return;
-    }
-    free(m->pieces);
-    m->count = ab_pieces(v, size, ix, ni, index.contents, pieces, PIECES);
-    m->pieces = pieces;
-    m->index = index;
-    m->ball = ab_ball(v, size, ix, ni);
-    m->verts = [device newBufferWithBytes:v length:nv * size options:MTLResourceStorageModeShared];
+static void load_mesh(Mesh *m, const void *v, size_t bytes, const uint32_t *ix, size_t ni) {
+    m->index = [device newBufferWithBytes:ix length:ni * sizeof *ix options:MTLResourceStorageModeShared];
+    m->verts = [device newBufferWithBytes:v length:bytes options:MTLResourceStorageModeShared];
 }
 
 void ab_mesh(uint32_t i, const AbVert *v, size_t nv, const uint32_t *ix, size_t ni) {
-    if (i < MESHES && nv && ni) load_mesh(&meshes[i], v, nv, sizeof *v, ix, ni);
+    if (i < MESHES && nv && ni) load_mesh(&meshes[i], v, nv * sizeof *v, ix, ni);
 }
 
-void ab_model(uint32_t i, uint32_t level, float until, const AbPoint *v, size_t nv, const uint32_t *ix, size_t ni) {
-    if (i >= MODELS || level >= LEVELS || (int)level > models[i].count || !nv || !ni) return;
-    load_mesh(&models[i].levels[level], v, nv, sizeof *v, ix, ni);
-    models[i].until[level] = until;
-    models[i].count = MAX(models[i].count, (int)level + 1);
+void ab_model(uint32_t i, uint32_t level, const AbPoint *v, size_t nv, const uint32_t *ix, size_t ni) {
+    if (i < MODELS && level < LEVELS && nv && ni) load_mesh(&models[i].levels[level], v, nv * sizeof *v, ix, ni);
 }
 
 void ab_texture(uint32_t slot, uint32_t w, uint32_t h, uint32_t channels, const uint8_t *data, size_t n) {
@@ -591,17 +584,6 @@ int32_t ab_capture(const uint8_t *path, size_t n) {
     return shot_path ? 0 : -1;
 }
 
-static void add_run(View *v, Run r) {
-    if (!r.count) return;
-    if (v->count == v->room) {
-        size_t more = v->room ? v->room * 2 : 512;
-        Run *runs = realloc(v->runs, more * sizeof *runs);
-        if (!runs) return;
-        v->runs = runs;
-        v->room = more;
-    }
-    v->runs[v->count++] = r;
-}
 
 int32_t ab_paint(uint32_t set, uint32_t kind, uint32_t w, uint32_t h, uint32_t levels, const uint8_t *blocks, size_t n) {
     size_t want = ab_blocks(kind, w, h, levels);
@@ -641,49 +623,14 @@ void ab_painted(uint32_t model) {
 static BOOL is_dressed(const Model *m) { return m && m->set && sets[m->set - 1].pictures[AB_COLOR]; }
 static BOOL is_cut(const Model *m) { return is_dressed(m) && m->cut; }
 
-// Where a frame's instances and bodies go, once for each view that sees them.
-typedef struct { AbInst *insts; AbBody *bodies; uint32_t inst, body; } Room;
+// The model of a run, or nothing for a plain mesh.
+static const Model *model_of(AbRun r) { return r.pass >= 4 ? &models[r.mesh] : NULL; }
 
-static void look_at_range(int view, const AbEyes *eyes, Room *to, const AbInst *inst, AbRange r) {
-    const Mesh *mesh = &meshes[r.mesh];
-    View *v = &views[view];
-    uint32_t first = to->inst;
-    for (uint32_t i = r.first; i < r.first + r.count; i++) {
-        const AbInst *in = &inst[i];
-        if (view == CAMERA && r.pass != 2 && in->color[3] < AB_FAINT) continue;  // a ribbon may start from nothing
-        if (mesh->count == 1 && !ab_seen(eyes, view, ab_placed(mesh->ball, in->row0, in->row1, in->row2))) continue;
-        for (uint32_t p = 0; mesh->count > 1 && p < mesh->count; p++) {
-            if (ab_in_view(&eyes->sides[view], ab_placed(mesh->pieces[p].ball, in->row0, in->row1, in->row2))) add_run(v, (Run){mesh, NULL, p, to->inst, 1, r.pass});
-        }
-        to->insts[to->inst++] = *in;
-    }
-    if (mesh->count == 1) add_run(v, (Run){mesh, NULL, 0, first, to->inst - first, r.pass});
-}
-
-static void look_at_bodies(int view, const AbEyes *eyes, Room *to, const AbBody *body, const AbBone *t, size_t nt, AbRange r) {
-    const Model *m = &models[r.mesh];
-    for (int level = 0; level < m->count; level++) {
-        const Mesh *mesh = &m->levels[level];
-        uint32_t first = to->body;
-        for (uint32_t i = r.first; i < r.first + r.count; i++) {
-            const AbBody *b = &body[i];
-            if (view == CAMERA && b->color[3] < AB_FAINT) continue;
-            if (!b->bones || (size_t)b->bone + b->bones > nt || ab_level(eyes, view, m->levels[0].ball, m->until, m->count, b, &t[b->bone]) != level) continue;
-            for (uint32_t p = 0; mesh->count > 1 && p < mesh->count; p++) {
-                const AbBone *at = &t[b->bone];
-                if (ab_in_view(&eyes->sides[view], ab_placed(mesh->pieces[p].ball, at->row0, at->row1, at->row2))) add_run(&views[view], (Run){mesh, m, p, to->body, 1, r.pass});
-            }
-            to->bodies[to->body++] = *b;
-        }
-        if (mesh->count == 1) add_run(&views[view], (Run){mesh, m, 0, first, to->body - first, r.pass});
-    }
-}
-
-static void draw_run(id<MTLRenderCommandEncoder> e, Run r) {
-    const AbPiece *p = &r.mesh->pieces[r.piece];
-    [e setVertexBuffer:r.mesh->verts offset:0 atIndex:0];
+static void draw_run(id<MTLRenderCommandEncoder> e, AbRun r) {
+    const Mesh *m = r.pass >= 4 ? &models[r.mesh].levels[r.level] : &meshes[r.mesh];
+    [e setVertexBuffer:m->verts offset:0 atIndex:0];
     [e setVertexBufferOffset:r.first * (r.pass >= 4 ? sizeof(AbBody) : sizeof(AbInst)) atIndex:1];
-    [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:p->count indexType:MTLIndexTypeUInt32 indexBuffer:r.mesh->index indexBufferOffset:p->first * sizeof(uint32_t) instanceCount:r.count];
+    [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:r.take indexType:MTLIndexTypeUInt32 indexBuffer:m->index indexBufferOffset:r.from * sizeof(uint32_t) instanceCount:r.count];
 }
 
 enum { ANY, WHOLE, BARE, DRESSED, CUT };
@@ -700,13 +647,14 @@ static BOOL is_wanted(const Model *m, int which) {
 
 // Draws the runs of one pass that are wanted: any, or models that are whole or cut, bare or dressed, and
 // then only the people or the places.
-static void draw_pass(id<MTLRenderCommandEncoder> e, const View *v, uint32_t pass, int which, int who) {
-    for (size_t k = 0; k < v->count; k++) {
-        Run r = v->runs[k];
-        if (r.pass != pass || !is_wanted(r.model, which) || (who != EITHER && ab_is_person((uint32_t)(r.model - models)) != (who == PERSON))) continue;
+static void draw_pass(id<MTLRenderCommandEncoder> e, Runs v, uint32_t pass, int which, int who) {
+    for (size_t k = 0; k < v.count; k++) {
+        AbRun r = v.runs[k];
+        const Model *model = model_of(r);
+        if (r.pass != pass || !is_wanted(model, which) || (who != EITHER && r.person != (who == PERSON))) continue;
         if (which == DRESSED || which == CUT) {
-            const Set *set = &sets[r.model->set - 1];
-            [e setVertexBytes:r.model->span length:sizeof r.model->span atIndex:5];
+            const Set *set = &sets[model->set - 1];
+            [e setVertexBytes:model->span length:sizeof model->span atIndex:5];
             [e setFragmentTexture:set->pictures[AB_COLOR] atIndex:6];
             [e setFragmentTexture:set->pictures[AB_NORMAL] ?: smooth atIndex:7];
             [e setFragmentTexture:set->pictures[AB_OPEN] ?: open_all atIndex:8];
@@ -756,27 +704,18 @@ static void size_targets(NSUInteger w, NSUInteger h) {
     }
 }
 
-// Culls everything for one view, adding its runs to `views` and its instances to `to`.
-static void look(int view, const AbEyes *eyes, Room *to, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
-    views[view].count = 0;
-    for (size_t k = 0; k < nr; k++) {
-        AbRange a = r[k];
-        a.pass &= ~(uint32_t)AB_NO_SHADOW;
-        if (view != CAMERA && (a.pass != r[k].pass || a.pass == 1 || a.pass == 2)) continue;
-        size_t end = (size_t)a.first + a.count;
-        if (a.pass < 4 && a.mesh < MESHES && end <= ni) look_at_range(view, eyes, to, inst, a);
-        if (a.pass >= 4 && a.mesh < MODELS && end <= nb) look_at_bodies(view, eyes, to, b, t, nt, a);
-    }
-}
-
-void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
+void ab_scenery(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRun *r, size_t nr, const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
     // New buffers each time: a frame in flight may still be reading the old ones.
     still.insts = still.bodies = still.bones = nil;
     still.globals = *g;
-    Room to = {room(&still.insts, ni * sizeof *inst).contents, room(&still.bodies, nb * sizeof *b).contents, 0, 0};
-    if (nt) memcpy(room(&still.bones, nt * sizeof *t).contents, t, nt * sizeof *t);
-    AbEyes eyes = ab_eyes(g);
-    look(FAR_SHADOW, &eyes, &to, inst, ni, r, nr, b, nb, t, nt);
+    fill(&still.insts, inst, ni * sizeof *inst);
+    fill(&still.bodies, b, nb * sizeof *b);
+    fill(&still.bones, t, nt * sizeof *t);
+    AbRun *runs = realloc(still.runs, MAX(nr, 1u) * sizeof *runs);
+    if (!runs) return;
+    still.runs = runs;
+    still.count = nr;
+    if (nr) memcpy(runs, r, nr * sizeof *r);
     still.next = still.skip = 0;
     still.drawing = YES;
 }
@@ -797,33 +736,33 @@ static void draw_wide(id<MTLCommandBuffer> cb, BOOL all) {
     [e setVertexBytes:&still.globals length:sizeof still.globals atIndex:2];
     [e setVertexBytes:&wide length:sizeof wide atIndex:3];
     [e setVertexBuffer:still.bones offset:0 atIndex:4];
-    const View *v = &views[FAR_SHADOW];
-    for (size_t left = all ? SIZE_MAX : STILL_TRIANGLES; still.next < v->count && left;) {
-        Run r = v->runs[still.next];
+    for (size_t left = all ? SIZE_MAX : STILL_TRIANGLES; still.next < still.count && left;) {
+        AbRun r = still.runs[still.next];
+        const Model *model = model_of(r);
         BOOL body = r.pass >= 4;
-        size_t each = MAX(r.mesh->pieces[r.piece].count / 3, 1u);
+        size_t each = MAX(r.take / 3, 1u);
         r.first += still.skip;
         r.count -= still.skip;
         if (left / each < r.count) {
             r.count = MAX((uint32_t)(left / each), 1u);
             still.skip += r.count;
         } else still.skip = 0;
-        if (!still.skip || still.skip == v->runs[still.next].count) {
+        if (!still.skip || still.skip == still.runs[still.next].count) {
             still.next++;
             still.skip = 0;
         }
-        BOOL holes = body && is_cut(r.model);
+        BOOL holes = body && is_cut(model);
         [e setRenderPipelineState:holes ? p_wide_cut : body ? p_wide_body : p_wide];
         if (holes) {
-            [e setVertexBytes:r.model->span length:sizeof r.model->span atIndex:5];
-            [e setFragmentTexture:sets[r.model->set - 1].pictures[AB_COLOR] atIndex:6];
+            [e setVertexBytes:model->span length:sizeof model->span atIndex:5];
+            [e setFragmentTexture:sets[model->set - 1].pictures[AB_COLOR] atIndex:6];
         }
         [e setVertexBuffer:body ? still.bodies : still.insts offset:0 atIndex:1];
         draw_run(e, r);
         left -= MIN(left, each * r.count);
     }
     [e endEncoding];
-    if (still.next < v->count) return;
+    if (still.next < still.count) return;
     still.drawing = NO;
     id<MTLTexture> done = t_far_next;
     t_far_next = t_far;
@@ -844,16 +783,16 @@ static void draw_shadow(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger 
     [e setVertexBytes:g length:sizeof *g atIndex:2];
     uint32_t wide = 0;
     [e setVertexBytes:&wide length:sizeof wide atIndex:3];
-    draw_pass(e, &views[NEAR_SHADOW], 0, ANY, EITHER);
-    draw_pass(e, &views[NEAR_SHADOW], 3, ANY, EITHER);
+    draw_pass(e, near_runs, 0, ANY, EITHER);
+    draw_pass(e, near_runs, 3, ANY, EITHER);
     [e setRenderPipelineState:p_shadow_body];
     [e setVertexBuffer:bodies[f] offset:0 atIndex:1];
     [e setVertexBuffer:bones[f] offset:0 atIndex:4];
-    draw_pass(e, &views[NEAR_SHADOW], 4, WHOLE, EITHER);
-    draw_pass(e, &views[NEAR_SHADOW], 5, WHOLE, EITHER);
+    draw_pass(e, near_runs, 4, WHOLE, EITHER);
+    draw_pass(e, near_runs, 5, WHOLE, EITHER);
     [e setRenderPipelineState:p_shadow_cut];
-    draw_pass(e, &views[NEAR_SHADOW], 4, CUT, EITHER);
-    draw_pass(e, &views[NEAR_SHADOW], 5, CUT, EITHER);
+    draw_pass(e, near_runs, 4, CUT, EITHER);
+    draw_pass(e, near_runs, 5, CUT, EITHER);
     [e endEncoding];
 }
 
@@ -919,26 +858,26 @@ static void draw_scene(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
     [e setCullMode:MTLCullModeBack];
     [e setDepthStencilState:d_write];
     [e setRenderPipelineState:p_solid];
-    draw_pass(e, &views[CAMERA], 0, ANY, EITHER);
+    draw_pass(e, camera_runs, 0, ANY, EITHER);
     [e setRenderPipelineState:p_fade];
-    draw_pass(e, &views[CAMERA], 3, ANY, EITHER);
+    draw_pass(e, camera_runs, 3, ANY, EITHER);
     [e setVertexBuffer:bodies[f] offset:0 atIndex:1];
     [e setVertexBuffer:bones[f] offset:0 atIndex:4];
     for (int who = PLACE; who <= PERSON; who++) {
         [e setRenderPipelineState:p_body[who]];
-        draw_pass(e, &views[CAMERA], 4, BARE, who);
+        draw_pass(e, camera_runs, 4, BARE, who);
         [e setRenderPipelineState:p_dressed[who]];
-        draw_pass(e, &views[CAMERA], 4, DRESSED, who);
+        draw_pass(e, camera_runs, 4, DRESSED, who);
         [e setRenderPipelineState:p_body_fade[who]];
-        draw_pass(e, &views[CAMERA], 5, BARE, who);
+        draw_pass(e, camera_runs, 5, BARE, who);
         [e setRenderPipelineState:p_dressed_fade[who]];
-        draw_pass(e, &views[CAMERA], 5, DRESSED, who);
+        draw_pass(e, camera_runs, 5, DRESSED, who);
     }
     [e setCullMode:MTLCullModeNone];
     [e setRenderPipelineState:p_cut];
-    draw_pass(e, &views[CAMERA], 4, CUT, EITHER);
+    draw_pass(e, camera_runs, 4, CUT, EITHER);
     [e setRenderPipelineState:p_cut_fade];
-    draw_pass(e, &views[CAMERA], 5, CUT, EITHER);
+    draw_pass(e, camera_runs, 5, CUT, EITHER);
     [e setDepthStencilState:d_read];
     [e setRenderPipelineState:p_sky];  // at the far plane, so only where nothing stands
     [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
@@ -972,12 +911,12 @@ static void draw_clear(id<MTLCommandBuffer> cb, const AbGlobals *g, NSUInteger f
     if (slots[2]) {
         [e setRenderPipelineState:p_water];
         if (plain) [e setFragmentTexture:t_beneath atIndex:11];
-        draw_pass(e, &views[CAMERA], 1, ANY, EITHER);
+        draw_pass(e, camera_runs, 1, ANY, EITHER);
     }
     // scene/frame.blood gives each family a range of its own, so its first effect speaks for all.
     const AbInst *all = insts[f].contents;
-    for (size_t k = 0; k < views[CAMERA].count; k++) {
-        Run r = views[CAMERA].runs[k];
+    for (size_t k = 0; k < camera_runs.count; k++) {
+        AbRun r = camera_runs.runs[k];
         if (r.pass != 2) continue;
         float shape = all[r.first].misc[0];
         [e setRenderPipelineState:p_fx[shape < 8.5f ? 0 : shape > 10.5f && shape < 19.5f ? 2 : 1]];
@@ -1116,17 +1055,18 @@ static void time_frames(int n, double looking, void (^draw)(id<MTLCommandBuffer>
         }
     }
     fprintf(stderr, "  %-18s none, or at most %.2f in each of %d frames after some fall\n", STAGES[1], most, parts);
-    for (int v = 0; v < VIEWS; v++) {
+    const Runs views[] = {near_runs, {still.runs, still.count}, camera_runs};
+    for (int v = 0; v < 3; v++) {
         size_t tris = 0, things = 0;
         for (size_t k = 0; k < views[v].count; k++) {
-            Run r = views[v].runs[k];
-            tris += (size_t)r.mesh->pieces[r.piece].count / 3 * r.count;
+            AbRun r = views[v].runs[k];
+            tris += (size_t)r.take / 3 * r.count;
             things += r.count;
         }
-        fprintf(stderr, "  %s: %zu triangles in %zu instances and %zu draws\n", v == CAMERA ? "camera" : STAGES[v], tris, things, views[v].count);
+        fprintf(stderr, "  %s: %zu triangles in %zu instances and %zu draws\n", v == 2 ? "camera" : STAGES[v], tris, things, views[v].count);
     }
     show_slowest(n, draw);
-    fprintf(stderr, "  cpu: culling and copying %.2f ms\n", looking);
+    fprintf(stderr, "  cpu: copying %.2f ms\n", looking);
 }
 
 // ASHEN_LOG=1 prints every live frame that came late, with what it was doing, and a line every ten
@@ -1154,7 +1094,7 @@ static void log_frame(double cpu, int grew) {
     frames = late = 0;
 }
 
-int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRange *r, size_t nr, const AbQuad *q, size_t nq,
+int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRun *r, size_t nr, uint32_t camera, const AbQuad *q, size_t nq,
                    const AbBody *b, size_t nb, const AbBone *t, size_t nt) {
     @autoreleasepool {
         NSUInteger w = shot_w, h = shot_h;
@@ -1182,14 +1122,12 @@ int32_t ab_present(const AbGlobals *g, const AbInst *inst, size_t ni, const AbRa
         dispatch_semaphore_wait(flight, DISPATCH_TIME_FOREVER);
         NSUInteger f = frame_no++ % FLIGHT;
         CFTimeInterval began = CACurrentMediaTime();
-        id<MTLBuffer> qb = room(&quads[f], nq * sizeof *q);
-        if (nq) memcpy(qb.contents, q, nq * sizeof *q);
-        room(&bones[f], nt * sizeof *t);
-        if (nt) memcpy(bones[f].contents, t, nt * sizeof *t);
-        Room to = {room(&insts[f], ni * 2 * sizeof *inst).contents, room(&bodies[f], nb * 2 * sizeof *b).contents, 0, 0};
-        AbEyes eyes = ab_eyes(g);
-        look(NEAR_SHADOW, &eyes, &to, inst, ni, r, nr, b, nb, t, nt);
-        look(CAMERA, &eyes, &to, inst, ni, r, nr, b, nb, t, nt);
+        id<MTLBuffer> qb = fill(&quads[f], q, nq * sizeof *q);
+        fill(&bones[f], t, nt * sizeof *t);
+        fill(&insts[f], inst, ni * sizeof *inst);
+        fill(&bodies[f], b, nb * sizeof *b);
+        near_runs = (Runs){r, MIN(camera, nr)};
+        camera_runs = (Runs){r + near_runs.count, nr - near_runs.count};
         id<MTLTexture> out = shot_mode ? t_out : drawable.texture;
         double looking = (CACurrentMediaTime() - began) * 1000;
         void (^draw)(id<MTLCommandBuffer>, int) = ^(id<MTLCommandBuffer> cb, int stage) {

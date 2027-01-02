@@ -5,6 +5,8 @@ pub struct Stage {
     ground: Ground
     fonts: Fonts
     frame: Frame
+    /// What of the frame each view sees. Whoever gives the host its meshes tells the plan of them too.
+    plan: Plan
     fx: Effects
     notes: Vec<Note>
     cam: Camera
@@ -39,6 +41,7 @@ pub struct Stage {
 pub fn Stage.new(move ground: Ground, move fonts: Fonts) -> Stage {
     let n = ground.props.len()
     Stage {
+        plan: Plan.new()
         ground: move ground, fonts: move fonts, frame: Frame.new(), fx: Effects.new(), notes: [],
         cam: Camera.look(v3(0.0, 10.0, 0.0), v3(1.0, 9.0, 0.0), 1.0), focus: v3(0.0, 0.0, 0.0), time: 0.0,
         shown: Vec.filled<f32>(n, 1.0), bodies: Vec.filled<f32>(sim.MAX_UNITS, 1.0),
@@ -310,8 +313,12 @@ fn Stage.draw_world(mut s: Stage, w: sim.World, seat: u64, alpha: f32) {
     s.fx.draw(mut s.frame, s.ground, c, s.veil)
 }
 
+/// How many metres over a champion's feet their bar is, and how many points wide.
+const HERO_TOP: f32 = 2.55
+const HERO_BAR: f32 = 74.0
+
 /// The first line below the score, the tower warning and the news, for whatever hangs over the scene.
-pub fn Stage.news_end(s: Stage, k: f32) -> f32 { sim.fmax(112.0, 96.0 + 27.0 * s.notes.len().to_f32()) * k }
+pub fn Stage.news_end(s: Stage, k: f32) -> f32 { sim.fmax(112.0, NEWS_TOP + 4.0 + NEWS_STEP * s.notes.len().to_f32()) * k }
 
 /// Where the bar of a building goes that stands at `foot` and is `top` metres high. That is over it, or as high on it
 /// as the screen has room when one stands too close to see the top. Nothing if it is behind or far to one side.
@@ -340,7 +347,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
     let mine = w.units[me.unit.ix.to_u64()]
     if mine.alive && !(mine.act is .Dead) {
         let p = sim.v2(sim.mix(mine.prev.x, mine.pos.x, alpha), sim.mix(mine.prev.y, mine.pos.y, alpha))
-        if s.cam.project(lift(p, s.ground.at(p) + mine.z + 2.55 * mine.size), sw, sh) is .Some(q) { plates.push(player_plate(s.fonts, w.cast, seat, q, 74.0 * mine.size * k, true, k)) }
+        if s.cam.project(lift(p, s.ground.at(p) + mine.z + HERO_TOP * mine.size), sw, sh) is .Some(q) { plates.push(player_plate(s.fonts, w.cast, seat, q, HERO_BAR * mine.size * k, true, k)) }
     }
     for i in 0..sim.MAX_UNITS {
         let u = w.units[i]
@@ -356,7 +363,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
         if !hero && !hurt && !levelled && !foe_near { continue }
         if u.kind is .Wall | .Seal && u.since_hit > 6.0 { continue }
         let p = sim.v2(sim.mix(u.prev.x, u.pos.x, alpha), sim.mix(u.prev.y, u.pos.y, alpha))
-        let top: f32 = match u.kind { .Hero => 2.55, .Captain => 3.35, .Clay => 3.2, .Sleeper => 6.4, .Serpent => 5.2, .Tower => 10.2, .Citadel => 11.0, .Wall => 3.6, .Seal => 3.0, _ => 2.15 } * u.size
+        let top: f32 = match u.kind { .Hero => HERO_TOP, .Captain => 3.35, .Clay => 3.2, .Sleeper => 6.4, .Serpent => 5.2, .Tower => 10.2, .Citadel => 11.0, .Wall => 3.6, .Seal => 3.0, _ => 2.15 } * u.size
         let at = lift(p, s.ground.at(p) + u.z + top)
         if at.sub(s.cam.eye).length() > (if hero || u.kind.fixed() { 62.0 } else { 34.0 }) { continue }
         let spot = if tower { s.bar_spot(at.sub(v3(0.0, top, 0.0)), top, sw, sh, k) } else { s.cam.project(at, sw, sh) }
@@ -364,7 +371,7 @@ pub fn Stage.labels(mut s: Stage, w: sim.World, seat: u64, alpha: f32, sw: f32, 
             let q = head
             let first = s.frame.quads.len()
             if q.x < 0.0 - 100.0 * k || q.x > sw + 100.0 * k || q.y < 0.0 - 40.0 * k || q.y > sh + 40.0 * k { continue }
-            let bw: f32 = if hero { 74.0 } else if u.kind.boss() { 150.0 } else if tower { 134.0 } else if u.kind.fixed() { 96.0 } else if u.kind is .Captain | .Clay { 46.0 } else { 26.0 } * u.size
+            let bw: f32 = if hero { HERO_BAR } else if u.kind.boss() { 150.0 } else if tower { 134.0 } else if u.kind.fixed() { 96.0 } else if u.kind is .Captain | .Clay { 46.0 } else { 26.0 } * u.size
             if hero && u.hero.to_u64() != seat {
                 let r = player_plate(s.fonts, w.cast, u.hero.to_u64(), q, bw * k, false, k)
                 let up = clear_of(plates, r)

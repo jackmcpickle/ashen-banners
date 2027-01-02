@@ -68,7 +68,7 @@ pub const KEY_X: u64 = 70368744177664
 pub extern service Host {
     fn open(w: u32, h: u32, shot: u32) -> i32 = "ab_open"
     fn mesh(id: u32, verts: [scene.Vert], idx: [u32]) = "ab_mesh"
-    fn model(id: u32, level: u32, until: f32, verts: [scene.Point], idx: [u32]) = "ab_model"
+    fn model(id: u32, level: u32, verts: [scene.Point], idx: [u32]) = "ab_model"
     fn paint(set: u32, kind: u32, w: u32, h: u32, levels: u32, blocks: [u8]) -> i32 = "ab_paint"
     fn dress(model: u32, set: u32, span: f32) = "ab_dress"
     fn painted(model: u32) = "ab_painted"
@@ -77,7 +77,15 @@ pub extern service Host {
     fn poll(mut input: Input) = "ab_poll"
     fn grab(on: u32) = "ab_grab"
     fn full(on: u32) = "ab_full"
-    fn present(g: scene.Globals, insts: [scene.Inst], ranges: [scene.Range], quads: [scene.Quad], bodies: [scene.Body], bones: [scene.Bone]) -> i32 = "ab_present"
-    fn scenery(g: scene.Globals, insts: [scene.Inst], ranges: [scene.Range], bodies: [scene.Body], bones: [scene.Bone]) = "ab_scenery"
+    fn present(g: scene.Globals, insts: [scene.Inst], runs: [scene.Run], camera: u32, quads: [scene.Quad], bodies: [scene.Body], bones: [scene.Bone]) -> i32 = "ab_present"
+    fn scenery(g: scene.Globals, insts: [scene.Inst], runs: [scene.Run], bodies: [scene.Body], bones: [scene.Bone]) = "ab_scenery"
     fn capture(path: [u8]) -> i32 = "ab_capture"
+}
+
+/// Gives the host a mesh, in the order that the plan draws it in.
+fn give_mesh(mut plan: scene.Plan, id: u64, verts: [scene.Vert], idx: [u32]) needs { Host } { Host.mesh(id.to_u32(), verts, plan.mesh(id, verts, idx)) }
+
+/// The same for a level of detail of a model: see `Plan.model`.
+fn give_model(mut plan: scene.Plan, id: u64, level: u64, until: f32, verts: [scene.Point], idx: [u32]) needs { Host } {
+    Host.model(id.to_u32(), level.to_u32(), verts, plan.model(id, level, until, verts, idx))
 }

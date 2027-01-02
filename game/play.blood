@@ -58,16 +58,18 @@ pub fn Game.load(id: u64, side: sim.Team, seed: u64, diary: str, name_file: str)
     let (picks, seat) = sim.match_picks(id, side, seed)
     let w = sim.World.new(seed, picks, 6)
     let (ground, land) = scene.build_ground(w.map)
+    let plan = scene.Plan.new()
     for k in 0..scene.MESHES {
         if k == scene.M_TERRAIN { continue }
         let m = scene.build_mesh(k)
-        Host.mesh(k.to_u32(), m.verts, m.idx)
+        give_mesh(mut plan, k, m.verts, m.idx)
     }
-    Host.mesh(scene.M_TERRAIN.to_u32(), land.verts, land.idx)
-    load_cast()?
+    give_mesh(mut plan, scene.M_TERRAIN, land.verts, land.idx)
+    load_cast(mut plan)?
     Host.texture(2, scene.GRID.to_u32(), scene.GRID.to_u32(), 1, scene.height_picture(ground))
-    load_scenery()?
+    load_scenery(mut plan)?
     let stage = scene.Stage.new(move ground, move fonts)
+    stage.plan = move plan
     stage.frame.flatten_small()
     stage.show_gains = env_num("ASHEN_GAINS", 1.0) > 0.0
     upload_map(w, side)
@@ -161,11 +163,30 @@ fn Game.raise(mut g: Game) needs { Host } {
     g.screen = .Play
     g.director.begin()
     g.director.ui(sound.UI_OK)
-    g.take_pointer()
+    g.point()
 }
 
-/// Whoever plays looks round with the pointer. Whoever looks on keeps it, and a browser wouldn't give it unasked.
-priv fn Game.take_pointer(g: Game) needs { Host } { Host.grab(if g.watching() { 0 } else { 1 }) }
+/// Whether the game holds the pointer, to look round with. Whoever looks on keeps theirs, and a browser wouldn't give it
+/// unasked. So does whoever has something to click.
+priv fn holds_pointer(screen: Screen, shopping: bool, watching: bool) -> bool { screen is .Play && !shopping && !watching }
+
+/// Takes the pointer or gives it back, as the screen now wants it.
+priv fn Game.point(g: Game) needs { Host } { Host.grab(if holds_pointer(g.screen, g.shop.open, g.watching()) { 1 } else { 0 }) }
+
+/// Goes to another screen of a match, with all that this brings: the pointer, the sound, the diary and what was open.
+priv fn Game.go(mut g: Game, to: Screen) needs { Host, std.sys.Fs } {
+    let alone = !g.online.playing()
+    if to is .Talents {
+        g.shop.open = false
+        g.asking = false
+        g.talents = scene.TalentView {}
+    }
+    if to is .Pause && alone { g.diary.save() }
+    // The others in a match go on, and can be heard.
+    if to is .Talents | .Pause { g.director.pause(alone) } else { if g.screen is .Talents | .Pause { g.director.pause(false) } }
+    g.screen = to
+    g.point()
+}
 
 /// Gives a seat to a program, and greets it.
 priv fn Game.sit(mut g: Game, seat: u64) {
@@ -226,7 +247,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
     let dt = sim.fmin(input.dt.to_f32(), 0.1)
     let sw = sim.fmax(input.width, 320.0)
     let sh = sim.fmax(input.height, 200.0)
-    let k = sim.fmin(sh / 720.0, sw / 1180.0)
+    let k = scene.screen_scale(sw, sh)
     g.stage.time += dt
     g.stage.frame.clear()
     let alpha: f32 = 1.0
@@ -239,7 +260,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
     if g.screen is .Play | .Talents | .Pause | .End && g.chairs.is_empty() && g.online.room.len() == 0 && g.online.ended() {
         g.screen = .Online
         g.director.leave()
-        Host.grab(0)
+        g.point()
     }
     if g.screen is .Talents | .Pause && g.online.playing() { g.play_on(sim.Pad { yaw: g.yaw }, dt) }
     match g.screen {
@@ -302,7 +323,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             if !watching && g.screen is .Play && (input.hit(KEY_B) || (g.shop.open && (input.hit(KEY_ESC) || g.w.winner is .Some(_)))) {
                 g.shop.open = !g.shop.open && g.w.winner is .None
                 g.director.ui(sound.UI_MOVE)
-                Host.grab(if g.shop.open { 0 } else { 1 })
+                g.point()
                 // The key that closed the shop has done its work.
                 input.pressed &= ~KEY_ESC
             } else if g.shop.open {
@@ -346,30 +367,17 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             g.stage.world(g.w, g.seat, alpha)
             g.stage.labels(g.w, g.seat, alpha, sw, sh, k)
             if g.screen is .Play {
-                scene.draw_hud(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k)
-                scene.draw_minimap(mut g.stage.frame, g.w, g.seat, sw, sh, k, g.yaw, g.stage.veil)
-                scene.draw_notes(mut g.stage.frame, g.stage.fonts, g.stage.notes, sw, k)
-                if g.asking { scene.draw_gates(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k) }
-                if g.shop.open { scene.draw_shop(mut g.stage.frame, g.stage.fonts, g.w, g.seat, g.shop, sw, sh, k) }
-                if input.down & KEY_TAB != 0 { scene.draw_board(mut g.stage.frame, g.stage.fonts, g.w, g.seat, sw, sh, k) }
+                let panels = scene.Panels { gates: g.asking, board: input.down & KEY_TAB != 0, shop: if g.shop.open { .Some(g.shop) } else { .None } }
+                g.stage.draw_panels(g.w, g.seat, g.yaw, panels, sw, sh, k)
                 if !watching && input.hit(KEY_N) && g.w.winner is .None {
-                    g.screen = .Talents
-                    g.shop.open = false
-                    g.asking = false
-                    g.talents = scene.TalentView {}
-                    g.director.pause(!g.online.playing())
-                    Host.grab(0)
+                    g.go(.Talents)
                 } else if input.hit(KEY_ESC) {
-                    g.screen = .Pause
-                    if !g.online.playing() { g.diary.save() }
-                    g.director.pause(!g.online.playing())
-                    Host.grab(0)
+                    g.go(.Pause)
                 }
                 if g.w.winner is .Some(_) {
                     g.end_t += dt
                     if g.end_t > 3.0 {
-                        g.screen = .End
-                        Host.grab(0)
+                        g.go(.End)
                     }
                 }
             } else {
@@ -393,9 +401,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
             g.stage.world(g.w, g.seat, 1.0)
             scene.draw_talents(mut g.stage.frame, g.stage.fonts, g.w, g.seat, g.talents, sw, sh, k)
             if input.hit(KEY_ESC | KEY_N) {
-                g.screen = .Play
-                g.director.pause(false)
-                Host.grab(1)
+                g.go(.Play)
             }
         }
         .Pause => {
@@ -413,9 +419,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
                 g.director.ui(sound.UI_MOVE)
             }
             if input.hit(KEY_ESC) || spot is .Return {
-                g.screen = .Play
-                g.director.pause(false)
-                g.take_pointer()
+                g.go(.Play)
             }
             if input.hit(KEY_BACK) || spot is .Leave {
                 if !g.online.playing() { g.diary.save() }
@@ -425,7 +429,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
     }
     if scene.standing(g.w) != g.stood {
         g.stood = scene.standing(g.w)
-        upload_still(g.stage, g.w)
+        upload_still(mut g.stage, g.w)
     }
     .Some(present(mut g.stage, sw, sh))
 }
@@ -442,12 +446,12 @@ priv fn load_fonts() -> scene.Fonts needs { std.sys.Fs, Host } fails { std.sys.I
 }
 
 /// Gives the host a sculpted model from its file, with textures of the same number.
-priv fn load_model(id: u64, file: str, until: [f32; 4]) -> scene.Asset needs { std.sys.Fs, std.sys.Env, Host } fails { std.sys.IoError, std.Malformed } {
+priv fn load_model(mut plan: scene.Plan, id: u64, file: str, until: [f32; 4]) -> scene.Asset needs { std.sys.Fs, std.sys.Env, Host } fails { std.sys.IoError, std.Malformed } {
     let a = scene.Asset.parse(std.sys.Fs.read(file)?)?
     let only = env_num("ASHEN_LEVEL", 9.0).to_u64()
     for l in 0..a.levels.len() {
         let m = if only < a.levels.len() { only } else { l }
-        Host.model(id.to_u32(), l.to_u32(), until[l], a.levels[m].verts, a.levels[m].idx)
+        give_model(mut plan, id, l, until[l], a.levels[m].verts, a.levels[m].idx)
     }
     for m in a.maps { if Host.paint(id.to_u32(), m.kind, m.w, m.h, m.levels, m.blocks) != 0 { fail std.Malformed { at: 0 } } }
     Host.dress(id.to_u32(), id.to_u32(), 1.0)
@@ -455,20 +459,20 @@ priv fn load_model(id: u64, file: str, until: [f32; 4]) -> scene.Asset needs { s
 }
 
 /// Gives the host the sculpted champions and the marching troops.
-priv fn load_cast() needs { std.sys.Fs, std.sys.Env, Host } fails { std.sys.IoError, std.Malformed } {
-    for id in 0..sim.HEROES { let _ = load_model(id, scene.model_file(id), scene.HERO_UNTIL)? }
+priv fn load_cast(mut plan: scene.Plan) needs { std.sys.Fs, std.sys.Env, Host } fails { std.sys.IoError, std.Malformed } {
+    for id in 0..sim.HEROES { let _ = load_model(mut plan, id, scene.model_file(id), scene.HERO_UNTIL)? }
     for kind in 0..scene.TROOP_KINDS {
-        let whole = load_model(scene.TROOP_MODEL + kind, scene.troop_file(kind), scene.TROOP_UNTIL)?
+        let whole = load_model(mut plan, scene.TROOP_MODEL + kind, scene.troop_file(kind), scene.TROOP_UNTIL)?
         if kind != scene.TROOP_SPEAR { continue }
         for id in [scene.SCRAP_HELM, scene.SCRAP_SHIELD] {
             for l in 0..2u64 {
                 let piece = scene.scrap_of(whole.levels[l], id)
-                Host.model(id.to_u32(), l.to_u32(), scene.SCRAP_UNTIL[l], piece.verts, piece.idx)
+                give_model(mut plan, id, l, scene.SCRAP_UNTIL[l], piece.verts, piece.idx)
             }
             Host.dress(id.to_u32(), scene.TROOP_MODEL.to_u32(), 1.0)
         }
     }
-    for kind in 0..scene.BEASTS { let _ = load_model(scene.BEAST_MODEL + kind, scene.beast_file(kind), scene.beast_until(kind))? }
+    for kind in 0..scene.BEASTS { let _ = load_model(mut plan, scene.BEAST_MODEL + kind, scene.beast_file(kind), scene.beast_until(kind))? }
 }
 
 priv fn upload_map(w: sim.World, team: sim.Team) needs { Host } {
@@ -566,7 +570,7 @@ priv fn talent_input(i: Input) -> scene.TalentInput {
 }
 
 /// Uploads the scenery kits, sculpted or built here, and the tiles they wear.
-priv fn load_scenery() needs { std.sys.Fs, Host } fails { std.sys.IoError, std.Malformed } {
+priv fn load_scenery(mut plan: scene.Plan) needs { std.sys.Fs, Host } fails { std.sys.IoError, std.Malformed } {
     let means: Vec<scene.V3> = []
     for t in 0..scene.TILES {
         let tile = scene.Tile.parse(std.sys.Fs.read("assets/tiles/${scene.tile_file(t)}.abt")?)?
@@ -589,8 +593,8 @@ priv fn load_scenery() needs { std.sys.Fs, Host } fails { std.sys.IoError, std.M
                 // Every level spans as many repeats as the first, since a model has one span.
                 let (verts, idx, span) = scene.dress(made[level].verts, made[level].idx, w, means[w.tile], if level == 0 { 0.0 } else { spans })
                 spans = span
-                Host.model(id, level.to_u32(), until[level], verts, idx)
-            } else { Host.model(id, level.to_u32(), until[level], made[level].verts, made[level].idx) }
+                give_model(mut plan, scene.KIT_BASE + k, level, until[level], verts, idx)
+            } else { give_model(mut plan, scene.KIT_BASE + k, level, until[level], made[level].verts, made[level].idx) }
         }
         if scene.leafy(k) || scene.is_far_crown(k) {
             Host.dress(id, (scene.TILE_SET + scene.T_LEAVES).to_u32(), 1.0)
@@ -605,9 +609,11 @@ priv fn load_scenery() needs { std.sys.Fs, Host } fails { std.sys.IoError, std.M
 }
 
 /// Gives the host the scenery that stands still. See `ab_scenery`.
-priv fn upload_still(stage: scene.Stage, w: sim.World) needs { Host } {
+priv fn upload_still(mut stage: scene.Stage, w: sim.World) needs { Host } {
     let f = stage.still(w)
-    Host.scenery(scene.globals(stage.cam, 0.0, 1280.0, 720.0, stage.focus, 1.0), f.insts, f.ranges, f.bodies, f.bones)
+    let g = scene.globals(stage.cam, 0.0, 1280.0, 720.0, stage.focus, 1.0)
+    stage.plan.field(g, f)
+    Host.scenery(g, stage.plan.insts, stage.plan.runs, stage.plan.bodies, f.bones)
 }
 
 priv fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } {
@@ -619,5 +625,6 @@ priv fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } 
         g.fwd[3] = 1.0
         if stage.veil.picture() is .Some(px) { Host.texture(4, sim.FOG_SIZE.to_u32(), sim.FOG_SIZE.to_u32(), 1, px) }
     }
-    Host.present(g, stage.frame.insts, stage.frame.ranges, stage.frame.quads, stage.frame.bodies, stage.frame.bones)
+    stage.plan.picture(g, stage.frame)
+    Host.present(g, stage.plan.insts, stage.plan.runs, stage.plan.camera.to_u32(), stage.frame.quads, stage.plan.bodies, stage.frame.bones)
 }

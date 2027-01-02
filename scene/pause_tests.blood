@@ -11,7 +11,7 @@ test "the pause screen stays on its panel at every size, and no line runs into a
     w.time = 1510.0
     for h in mut w.heroes { h.level = 28 }
     for size in SIZES {
-        let k = scale(size[0], size[1])
+        let k = screen_scale(size[0], size[1])
         let p = pause_frame(size[0], size[1], k)
         assert inside(p, Rect { x: 0.0, y: 0.0, w: size[0], h: size[1] })
         for hero in 0..6u64 { for on in [true, false] {
@@ -37,7 +37,7 @@ test "the pause screen stays on its panel at every size, and no line runs into a
 
 test "a click on the pause screen does what it lands on, and nothing elsewhere" {
     for size in SIZES {
-        let (sw, sh, k) = (size[0], size[1], scale(size[0], size[1]))
+        let (sw, sh, k) = (size[0], size[1], screen_scale(size[0], size[1]))
         let want: [PauseSpot; 5] = [.Sound, .Gains, .Full, .Return, .Leave]
         for n in 0..5u64 {
             let r = pause_row(n + 2, sw, sh, k)

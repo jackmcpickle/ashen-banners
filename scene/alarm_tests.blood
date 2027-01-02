@@ -49,9 +49,10 @@ test "the warning fits between the score and the news at every size" {
     let (w, tower) = dared(0)
     w.units[tower].hits = sim.HEAT_MAX
     for size in SIZES {
-        let k = scale(size[0], size[1])
+        let k = screen_scale(size[0], size[1])
         let r = alarm_plate(size[0], k)
-        assert r.x >= 0.0 && r.x + r.w <= size[0] && r.y >= 54.0 * k && r.y + r.h <= 92.0 * k
+        let score = score_frame(size[0], k)
+        assert r.x >= 0.0 && r.x + r.w <= size[0] && r.y >= score.y + score.h && r.y + r.h <= news_bottom(0, k)
         let fr = Frame.new()
         fr.alarm(f, w, tower, size[0], size[1], k)
         assert fr.quads.len() > 30
@@ -138,7 +139,7 @@ test "an enemy tower's health is on the screen however close one stands, and whe
         let s = stage_for(w)
         for size in SIZES { for gap in 2..31u64 { for tilt in 0..5u64 {
             let (sw, sh) = (size[0], size[1])
-            let k = scale(sw, sh)
+            let k = screen_scale(sw, sh)
             w.units[i].pos = at.add(out.mul(gap.to_f32()))
             w.units[i].prev = w.units[i].pos
             s.follow(w, seat, out.mul(0.0 - 1.0).angle(), 0.10 + tilt.to_f32() * 0.2, 10.5, 1.0, true)
