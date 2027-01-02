@@ -85,6 +85,11 @@ if build/server/headless join "$room-abcdefghij" "true" --server "ws://$at" 2>bu
   exit 1
 fi
 grep -q "no seat here has that code" build/server/wrong.txt
+if build/server/headless join abcdefghij-abcdefghij "true" --server "ws://$at" 2>build/server/wrong.txt; then
+  echo "a room that isn't there let a program in" >&2
+  exit 1
+fi
+grep -q "that room has closed" build/server/wrong.txt
 curl -fs "http://$at/api/rooms" >build/server/rooms.json
 if ! mise x -- jq -e '.rooms | any(.name == "Check" and .locked and .now.playing and .now.agents == 1 and (has("owner") | not))' build/server/rooms.json >/dev/null; then
   echo "the list doesn't show the match: $(cat build/server/rooms.json)" >&2
@@ -102,14 +107,18 @@ until [ -s build/server/code.txt ]; do
   if [ "$tries" -gt 30 ]; then echo "no code was shown" >&2; exit 1; fi
   sleep 0.5
 done
-build/server/headless join "$(cat build/server/code.txt)" "$PWD/build/server/headless pilot $PWD/build/server/desk $PWD/build/server/crane.txt" --server "ws://$at" 2>build/server/join.txt &
+(cd build/server && exec ./headless join "$(cat code.txt)" --script crane.txt --server "ws://$at" 2>join.txt) &
 program=$!
 if ! wait "$visit"; then
   cat build/server/join.txt "$log" >&2
   kill "$program" 2>/dev/null || true
   exit 1
 fi
-kill "$program" 2>/dev/null || true
+# It has to be there still, and playing.
+if ! kill "$program" 2>/dev/null || ! grep -q "the match is on. Bao Tie is yours" build/server/join.txt; then
+  echo "the agent didn't play: $(cat build/server/join.txt)" >&2
+  exit 1
+fi
 sleep 1
 expect 429 rooms '{"name":"Third"}' "$session"
 expect 200 sign-out '' "$session"

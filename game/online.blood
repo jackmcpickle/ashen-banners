@@ -233,8 +233,8 @@ fn Online.act(mut o: Online, d: scene.LobbyDeed) -> bool {
         .Clear { at } => o.say("clear $at")
         .Copy { at } => {
             let code = "${o.room}-${o.view.tiles[at].code}"
-            o.posts.push(.Copy("headless join $code"))
-            o.word("Copied: headless join $code. Put your agent's command behind it", false)
+            o.posts.push(.Copy("./headless join $code"))
+            o.word("Copied. Run it where your agent is: ./headless join $code", false)
         }
         .Ready => o.say(if o.view.ready { "wait" } else { "ready" })
         .Start => o.say("start")

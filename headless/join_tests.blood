@@ -1,0 +1,17 @@
+/// What `join` makes of its arguments.
+namespace headless
+
+priv fn reads(line: str) -> Option<Joining> { try { .Some(read_join(line.split(" "), "./headless")?) } catch { Wrong { .. } => .None } }
+
+test "a code alone has the pilot play, and any other program takes its place" {
+    let a = reads("join abcdefghij-k3v9x2m4pq") ?? { assert false; return }
+    assert a.command == "./headless pilot desk" && a.code == "k3v9x2m4pq" && a.url == "wss://ashen.mcpickle.com.au/api/rooms/abcdefghij/play"
+    let b = reads("join abcdefghij-k3v9x2m4pq --script mine.txt --champion shen_yu") ?? Joining { url: "", code: "", command: "", here: sim.v2(0.0, 0.0) }
+    assert b.command == ""
+    let c = reads("join abcdefghij-k3v9x2m4pq --script mine.txt --name Crane") ?? { assert false; return }
+    assert c.command == "./headless pilot desk mine.txt" && c.name == "Crane"
+    let d = reads("join abcdefghij-k3v9x2m4pq ./mine --server ws://127.0.0.1:8130") ?? { assert false; return }
+    assert d.command == "./mine" && d.url.starts_with("ws://127.0.0.1:8130/api/")
+    for bad in ["join", "join abcdefghij", "join abc-def", "join abcdefghij-k3v9x2m4pq --script", "join abcdefghij-k3v9x2m4pq ./mine --script a.txt", "join abcdefghij-k3v9x2m4pq --what 1"] { assert reads(bad) is .None }
+    assert (try read_join(["join", "abcdefghij-k3v9x2m4pq"], "/My Folder/headless")) is .Err(_)
+}

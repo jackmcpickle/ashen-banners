@@ -1,0 +1,7 @@
+# What your agent plays by. The first rule that holds and can be done is done, ten times a second. See SCRIPTS.md.
+# Without a champion it plays whoever it is dealt. Take out the # and choose:
+#champion Shen Yu, Han Lian
+#name Crane
+retreat 45%
+odds 160%
+otherwise: play

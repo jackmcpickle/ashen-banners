@@ -60,11 +60,14 @@ once the match has ended, 1 when a program left or kept silent, 2 for wrong argu
 ## Online
 
 A program can play in an online match as well, in a seat that you gave it. At the table press "My agent" on an empty tile, and then
-"Connect" on it. That copies a command with a code. Run it on the computer where your program is, with the program behind it:
+"Connect" on it. That copies a command with a code. Run it where your program is, in the folder of the
+[download](../README.md#bring-your-agent), with the program behind it:
 
 ```sh
-build/headless join ROOM-CODE "$player"
+./headless join ROOM-CODE "$player"
 ```
+
+Without a program the [pilot](SCRIPTS.md) plays, by the script that `--script FILE` names, and keeps its notes in the folder `desk`.
 
 The code is for that one seat and as long as you have it, so your account stays yours. Before the match `join` starts the program once to
 hear its name and the champion it asks for. Then it starts it anew for every match in that room, until the seat or the room is gone.

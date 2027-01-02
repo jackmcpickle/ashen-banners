@@ -3,6 +3,10 @@
 namespace headless
 
 const SERVER: str = "wss://ashen.mcpickle.com.au"
+/// Where the newest of this is, for whoever has an older one than the server.
+const NEWEST: str = "https://github.com/jackmcpickle/ashen-banners/releases/latest"
+/// The folder in which the pilot leaves word, when no other program is named.
+const DESK: str = "desk"
 /// How long a program may take to say whom it wants to play, and how often and how soon a broken line is taken up again.
 const ASKING_NS: u64 = 3000000000
 const AGAIN_NS: u64 = 2000000000
@@ -35,17 +39,25 @@ struct Joining {
     over: Option<str> = Option.None
 }
 
-/// Reads `CODE COMMAND [--name NAME] [--champion NAMES] [--server URL]`.
-fn read_join(args: Vec<str>) -> Joining fails { Wrong } {
-    if args.len() < 3 { fail Wrong { why: USAGE.clone() } }
+/// Reads `CODE [COMMAND] [--script FILE] [--name NAME] [--champion NAMES] [--server URL]`. Without a command it's the
+/// pilot, by this same program, which `me` is how to start.
+fn read_join(args: Vec<str>, me: str) -> Joining fails { Wrong } {
+    if args.len() < 2 { fail Wrong { why: USAGE.clone() } }
     let parts = args[1].split("-")
     if parts.len() != 2 || parts[0].len() != 10 || parts[1].len() != 10 { fail Wrong { why: "\"${args[1]}\" isn't a code. Press Connect on your agent's tile, and paste what it copies" } }
     let server = SERVER.clone()
-    let j = Joining { url: "", code: parts[1].clone(), command: args[2].clone(), here: sim.v2(0.0, 0.0) }
-    let k: u64 = 3
+    let named = args.len() > 2 && !args[2].starts_with("--")
+    let j = Joining { url: "", code: parts[1].clone(), command: if named { args[2].clone() } else { "$me pilot $DESK" }, here: sim.v2(0.0, 0.0) }
+    if !named && me.contains(" ") { fail Wrong { why: "there are spaces in \"$me\". Go to its folder, and start it as ./headless" } }
+    let k: u64 = if named { 3 } else { 2 }
     while k < args.len() {
         if k + 1 == args.len() { fail Wrong { why: "${args[k]} takes something after it" } }
         match args[k] {
+            "--script" => {
+                if named { fail Wrong { why: "--script is for the pilot, and you have named another program" } }
+                if args[k + 1].contains(" ") { fail Wrong { why: "the name of the script can't have spaces in it" } }
+                j.command.push(" ${args[k + 1]}")
+            }
             "--name" => { j.name = args[k + 1].clone() }
             "--champion" => {
                 try { let _ = agent.champions_in(args[k + 1])? } catch { agent.Unclear { why } => { fail Wrong { why } } }
@@ -168,20 +180,25 @@ fn Joining.play(mut j: Joining, crew: agent.Crew) -> Option<Vec<u8>> needs { std
 }
 
 /// Connects, and stays until the seat or the program is gone, or someone stops it.
-fn join(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Threads, std.sys.Process, std.sys.Signals } fails { Wrong, std.sys.IoError } {
-    let j = read_join(args)?
+fn join(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, std.sys.Threads, std.sys.Process, std.sys.Signals, std.sys.Env } fails { Wrong, std.sys.IoError } {
+    // Its arguments begin after the program's own name, which is what starts it again as the pilot.
+    let me = "headless"
+    if std.os.argv0_bytes() is .Some(name) { me = name.to_str() ?? "headless" }
+    let j = read_join(args, me)?
+    if j.command.ends_with(" pilot $DESK") || j.command.contains(" pilot $DESK ") { note("the pilot plays, and leaves word in the folder \"$DESK\"") }
     let stop = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer std.sys.Signals.close(move stop)?
     let crew = agent.Crew.new()
     defer agent.Crew.close(move crew)
     let tries: u64 = 0
     loop {
-        let went: Result<bool, str> = try { .Ok(j.stay(mut crew, stop, mut tries)?) } catch { e => .Err(std.text.show<http.WsConnError>(e)) }
+        let went: Result<bool, http.WsConnError> = try { .Ok(j.stay(mut crew, stop, mut tries)?) } catch { e => .Err(e) }
+        if went is .Err(.Protocol(.BadUpgrade { status, .. })) { if status == 404 { j.over = .Some("that room has closed") } }
         if went is .Ok(stopped) { if stopped { return 130 } }
         if j.over is .Some(why) { fail Wrong { why: why.clone() } }
         tries += 1
         if tries > TIMES { fail Wrong { why: "the server can't be reached" } }
-        if tries == 1 { note("the connection broke${if went is .Err(e) { ": $e" } else { "" }}. Trying again") }
+        if tries == 1 { note("the connection broke${if went is .Err(e) { ": ${std.text.show<http.WsConnError>(e)}" } else { "" }}. Trying again") }
         std.sys.Clock.sleep(std.time.nanos(AGAIN_NS))
         if (std.sys.Signals.try_recv(stop) ?? .None) is .Some(_) { return 130 }
     }
@@ -207,7 +224,7 @@ priv fn Joining.stay(mut j: Joining, mut crew: agent.Crew, stop: std.sys.SignalW
             }
             .Ok(.Some(.Closed(.Clean(.Status { code, reason })))) => {
                 // The room has said why, and asking again wouldn't change it.
-                if code >= 4000 { j.over = .Some(reason) }
+                if code >= 4000 { j.over = .Some(if code == 4001 { "the server plays by other rules than this program. Get the newest from $NEWEST" } else { reason }) }
                 return false
             }
             .Ok(.Some(.Closed(_))) | .Ok(.None) => return false
