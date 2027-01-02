@@ -257,6 +257,17 @@ test "walking out of a paused close view keeps the pause" {
     }
 }
 
+test "a close view stays where it is, however long a frame takes" {
+    for address in ["#wei-face@2", "#gu-face@2", "#bao-full@3", "#sleeper-face@1"] {
+        let v = visit()
+        v.arrive(address)
+        let a = v.shown(16.0)?
+        let b = v.shown(20.0)?
+        let c = v.shown(70.0)?
+        assert a.eye == b.eye && b.eye == c.eye
+    }
+}
+
 test "hurrying or a mouse at rest doesn't end a close view, and a turn of the head does" {
     let v = visit()
     v.arrive("#gu-face")
