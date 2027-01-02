@@ -1,0 +1,395 @@
+/// A visit to the ford, from the title to the last look: what the keys do, whom the camera follows, what time of the loop
+/// it is, and what of it all the host has to draw again.
+namespace web
+
+/// The joint of the head, and that of Gu Moran's lantern.
+const HEAD: u64 = 4
+const LANTERN: u64 = 53
+/// The way to the sun.
+const SUN: scene.V3 = scene.V3 { x: -0.64334429, y: 0.58657862, z: 0.49196916 }
+/// How far a champion reaches from `middle`, and their hair from the crown of their head. tools/ford_check.blood checks both.
+pub const BODY_RADIUS: [f32; 6] = [2.05, 1.8, 2.0, 1.85, 1.8, 1.85]
+pub const HAIR_RADIUS: [f32; 6] = [1.45, 1.55, 1.0, 1.45, 1.4, 1.0]
+/// Names that an address can end in: the champions, then the two other places to stand.
+const SPOTS: [str; 8] = ["#wei", "#luo", "#bao", "#shen", "#han", "#gu", "#bridge", "#river"]
+const DEN: [str; 5] = ["#wolf", "#bandit", "#clay", "#sleeper", "#serpent"]
+
+/// The closer looks at a champion or a creature, which follow them until the visitor moves.
+@derive(Copy, Eq)
+pub enum Close { Face, Full }
+
+pub struct Visit {
+    cam: Camera = Camera {}
+    casters: Vec<Caster>
+    beasts: Vec<Motion>
+    spells: Spells = Spells {}
+    /// The lantern's middle in the first pose.
+    lamp: scene.V3
+    /// The balls round each part of the scenery, whose last number is the radius.
+    scenery: Vec<[f32; 4]> = []
+    menu: bool = true
+    guide: bool = true
+    /// The title shows the Cinder Host's side.
+    cinder: bool = false
+    paused: bool = false
+    bounce: bool = true
+    follow: Option<Close> = .None
+    /// Of the loop that everyone moves in.
+    seconds: f32 = 0.0
+    /// When the last frame was, in the browser's milliseconds.
+    last: f64 = 0.0
+    /// Something moved since the shadows were drawn.
+    stale: bool = true
+    /// Frames in which something moved, since the cast last changed.
+    moved: u64 = 0
+    /// Which creature was there in the last frame.
+    there: Option<u64> = .None
+    /// The view that the river last mirrored.
+    mirrored: [f32; 16] = [0.0; 16]
+    exposure: f32 = 1.0
+}
+
+// What the page shows over the picture.
+pub const MENU: u32 = 1
+pub const GUIDE: u32 = 2
+pub const CINDER: u32 = 4
+
+/// One frame, for the host to draw. `web/src/ford.rs` has the same fields in the same order.
+@repr(C) @derive(Copy)
+pub struct Shot {
+    view: [f32; 16]
+    /// From the screen back to the world.
+    back: [f32; 16]
+    /// The view turned over at the water's face.
+    mirror: [f32; 16]
+    eye: [f32; 3]
+    seconds: f32
+    lamp: [f32; 3]
+    exposure: f32
+    /// Where each champion's spell is, then its light.
+    places: [f32; 18]
+    glows: [f32; 18]
+    /// For each head of hair: how much of it is worth drawing, and how much thicker.
+    share: [f32; 6]
+    thick: [f32; 6]
+    /// The bends of a short hair, and of each length of a long one.
+    short: [u32; 6]
+    long: [u32; 6]
+    /// How far the view opens: half its height at a distance of 1.
+    open: f32
+    /// How much of the river is seen from the rail.
+    bank: f32
+    /// Whether indirect sunlight is on.
+    bounce: f32
+    /// Which champions are in view, and whose hair is, one bit each.
+    bodies: u32
+    hairs: u32
+    /// Which tiles of the moving shadows to draw again.
+    tiles: u32
+    /// The creature on the bridge, or 5 for none.
+    beast: u32
+    /// Whether poses changed, and whether the river needs a new mirror.
+    moved: u32
+    reflect: u32
+}
+
+/// The lights that never change: the sun on the whole ford and what undoes it, on each champion, and on each creature.
+@repr(C) @derive(Copy)
+pub struct Lights { sun: [f32; 16], back: [f32; 16], heroes: [[f32; 16]; 6], beasts: [[f32; 16]; 5] }
+
+pub fn lights() -> Lights {
+    let sun = beam(ZERO, SUN, 14.0, 31.0, 1.0, 61.0)
+    let heroes: [[f32; 16]; 6] = [sun; 6]
+    for id in 0..HEROES {
+        let high: f32 = if id / 2 == 1 { 2.1 } else { 1.65 }
+        heroes[id] = beam(scene.v3(along(id), high, side_of(id) * 1.54), SUN, 2.25, 6.0, 0.1, 12.1)
+    }
+    let highs: [f32; 5] = [0.65, 1.0, 1.4, 2.75, 2.1]
+    let wides: [f32; 5] = [2.5, 2.7, 3.2, 5.65, 6.0]
+    let beasts: [[f32; 16]; 5] = [sun; 5]
+    for id in 0..BEASTS { beasts[id] = beam(scene.v3(0.0, 1.065 + highs[id], 0.0), SUN, wides[id], 9.0, 0.1, 18.1) }
+    Lights { sun, back: undone(sun), heroes, beasts }
+}
+
+/// How much of the hair is drawn at a distance. Those left are drawn thicker, so that it covers as much.
+fn hair_share(far: f32) -> f32 { sim.clampf(std.f32.pow(1.5 / sim.fmax(far, 0.01), 1.7), 0.03, 1.0) }
+
+/// How many pieces a length of hair is bent in. A long hair already has fourteen lengths, so that far from a portrait
+/// each can be straight.
+fn hair_bends(far: f32, long: bool) -> u32 { if far < 1.4 { 4 } else { if long && far > 3.2 { 1 } else { 2 } } }
+
+/// Starts a visit from build/loops.bin: everyone's loop, for each champion what their spell hangs on, and the lantern.
+pub fn Visit.read(b: [u8]) -> Visit {
+    let at: u64 = 0
+    let heroes: Vec<Motion> = []
+    for _ in 0..HEROES { heroes.push(Motion.read(b, mut at)) }
+    let beasts: Vec<Motion> = []
+    for _ in 0..BEASTS { beasts.push(Motion.read(b, mut at)) }
+    let casters: Vec<Caster> = []
+    for motion in move heroes {
+        let holds: [Hold; 4] = [Hold { bone: 0, at: ZERO }; 4]
+        for k in 0..4 {
+            let bone = std.bytes.load_u32_le(b, at).to_u64()
+            at += 4
+            holds[k] = Hold { bone, at: place(b, mut at) }
+        }
+        casters.push(Caster { id: casters.len(), motion: move motion, holds })
+    }
+    Visit { casters: move casters, beasts: move beasts, lamp: place(b, mut at) }
+}
+
+/// Goes where the end of an address says, such as #gu, #luo-face, #serpent-full or #wei-full@2.35.
+pub fn Visit.arrive(mut v: Visit, address: str) {
+    let cut = address.find("@") ?? address.len()
+    let hash: view str = address[..cut]
+    if cut < address.len() {
+        let t = std.num.parse_f32(address[cut + 1..]) ?? -1.0
+        if t >= 0.0 && t < v.duration() {
+            v.seconds = t
+            v.paused = true
+        }
+    }
+    if hash == "#cinder" { v.cinder = true }
+    if hash == "#portrait" { hash = "#wei-face" }
+    if hash == "#drill" { hash = "#wei-full" }
+    let close: Option<Close> = .None
+    if hash.ends_with("-face") { close = .Some(.Face) }
+    if hash.ends_with("-full") { close = .Some(.Full) }
+    if close.is_some() { hash = hash[..hash.len() - 5] }
+    for i in 0..SPOTS.len() {
+        if SPOTS[i] != hash { continue }
+        v.leave_title(false)
+        v.cam.focus(i)
+        if i < HEROES { v.follow = close }
+    }
+    for i in 0..DEN.len() {
+        if DEN[i] != hash { continue }
+        v.leave_title(false)
+        v.cam.beast = .Some(i)
+        v.follow = .Some(close ?? .Full)
+    }
+}
+
+priv fn Visit.leave_title(mut v: Visit, guide: bool) {
+    v.menu = false
+    v.guide = guide
+}
+
+/// Walks onto the bridge from the title.
+pub fn Visit.enter(mut v: Visit, cinder: bool) {
+    v.cam = Camera.enter(cinder)
+    v.follow = .None
+    v.paused = false
+    v.bounce = true
+    v.leave_title(true)
+}
+
+/// Opens the bestiary from the title.
+pub fn Visit.open_den(mut v: Visit) {
+    v.cam = Camera {}
+    v.paused = false
+    v.bounce = true
+    v.leave_title(true)
+    v.study(0)
+}
+
+/// Gives the bridge to a creature.
+pub fn Visit.study(mut v: Visit, beast: u64) {
+    v.cam.beast = .Some(beast)
+    v.follow = .Some(.Full)
+}
+
+priv fn held_bit(code: str) -> u32 {
+    match code {
+        "KeyW" => AHEAD, "KeyS" => BACK, "KeyA" => LEFT, "KeyD" => RIGHT, "KeyC" => CROUCH, "ShiftLeft" => HURRY
+        "ArrowLeft" => TURN_LEFT, "ArrowRight" => TURN_RIGHT, "ArrowUp" => LOOK_UP, "ArrowDown" => LOOK_DOWN, _ => 0
+    }
+}
+
+pub fn Visit.lift(mut v: Visit, code: str) { v.cam.held &= ~held_bit(code) }
+/// The page lost the keyboard, and won't hear keys go up.
+pub fn Visit.lift_all(mut v: Visit) { v.cam.held = 0 }
+
+/// A key goes down, by where it lies. Returns whether the browser must leave it alone.
+pub fn Visit.key(mut v: Visit, code: str) -> bool {
+    if v.menu { return false }
+    v.cam.held |= held_bit(code)
+    match code {
+        "KeyT" => {
+            v.cam.held = 0
+            v.menu = true
+        }
+        "Space" => {
+            v.paused = !v.paused
+            return true
+        }
+        "KeyJ" => {
+            let next = match v.cam.beast { .Some(i) => (i + 1) % BEASTS, .None => 0 }
+            v.study(next)
+        }
+        "KeyH" => v.guide = !v.guide
+        "KeyG" => v.bounce = !v.bounce
+        "Digit0" => v.stand(7)
+        "Digit8" => v.follow = .Some(.Face)
+        "Digit9" => v.follow = .Some(.Full)
+        _ => if code.len() == 6 && code.starts_with("Digit") { v.stand((code.byte(5) - '1').to_u64()) }
+    }
+    false
+}
+
+priv fn Visit.stand(mut v: Visit, spot: u64) {
+    v.follow = .None
+    v.cam.focus(spot)
+}
+
+/// Turns the head by how far the mouse went, in pixels.
+pub fn Visit.turn(mut v: Visit, dx: f32, dy: f32) {
+    v.follow = .None
+    v.cam.yaw += dx * 0.002
+    v.cam.pitch = sim.clampf(v.cam.pitch - dy * 0.002, 0.0 - STEEP, STEEP)
+}
+
+pub fn Visit.panels(v: Visit) -> u32 {
+    (if v.menu { MENU } else { 0 }) | (if v.guide { GUIDE } else { 0 }) | (if v.cinder { CINDER } else { 0 })
+}
+
+pub fn Visit.duration(v: Visit) -> f32 { v.casters[0].motion.duration() }
+
+/// Where a joint is now: of the champions, and after them the creatures.
+pub fn Visit.joint(v: Visit, figure: u64, bone: u64) -> scene.Mat { v.joint_at(figure, v.seconds, bone) }
+/// The same at any second of the loop.
+pub fn Visit.joint_at(v: Visit, figure: u64, seconds: f32, bone: u64) -> scene.Mat {
+    if figure < HEROES { v.casters[figure].motion.joint(seconds, bone).mat() } else { v.beasts[figure - HEROES].settled(seconds, bone).mat() }
+}
+
+priv fn Visit.crown(v: Visit, hero: u64) -> scene.V3 { v.joint(hero, HEAD).point(scene.v3(0.0, 1.8, 0.0)) }
+
+priv fn Visit.face(v: Visit, hero: u64) -> scene.V3 {
+    // The heads in lit.frag, moved forward to the bridge of the nose.
+    let fronts: [f32; 6] = [0.10, 0.10, 0.17, 0.10, 0.10, 0.10]
+    let highs: [f32; 6] = [1.765, 1.760, 1.800, 1.795, 1.765, 1.782]
+    v.joint(hero, HEAD).point(scene.v3(fronts[hero], highs[hero], 0.0))
+}
+
+priv fn Visit.muzzle(v: Visit, beast: u64) -> scene.V3 {
+    let fronts: [f32; 5] = [0.98, 0.11, 0.15, 0.14, 19.26]
+    let highs: [f32; 5] = [0.82, 1.76, 1.85, 1.81, 0.19]
+    // The serpent's head is at the end of its body.
+    v.joint(HEROES + beast, if beast == 4 { 26 } else { HEAD }).point(scene.v3(fronts[beast], highs[beast], 0.0))
+}
+
+/// Keeps the camera on whom it follows.
+priv fn Visit.pursue(mut v: Visit, close: Close) {
+    if v.cam.beast is .Some(beast) {
+        let face: Option<scene.V3> = if close == .Face { .Some(v.muzzle(beast)) } else { .None }
+        v.cam.study(beast, face, v.seconds)
+        return
+    }
+    let hero = v.cam.hero
+    if close == .Face {
+        v.cam.frame(hero, v.face(hero), 0.98, 0.48)
+        return
+    }
+    // Follow the low stance and leave room for spells at the feet.
+    let cast = smooth(1.15, 2.30, v.seconds) * (1.0 - smooth(3.90, 5.30, v.seconds))
+    let drops: [f32; 6] = [0.03, 0.15, 0.03, 0.22, 0.09, 0.18]
+    let rests: [f32; 6] = [2.15, 2.15, 2.15, 2.24, 2.15, 2.15]
+    let retreats: [f32; 6] = [0.22, 0.22, 0.22, 0.72, 0.22, 0.47]
+    v.cam.frame(hero, middle(hero).sub(UP.mul(cast * drops[hero])), rests[hero] + cast * retreats[hero], 1.08)
+}
+
+/// Which tiles of the moving shadows to draw again, now that something moved.
+priv fn Visit.stale_tiles(v: Visit, eye: scene.V3) -> u32 {
+    // A creature uses the first tile. The others are cleared once, as the champions leave.
+    if v.cam.beast.is_some() { return if v.moved == 0 { 63 } else { 1 } }
+    let tiles: u32 = 0
+    for id in 0..HEROES {
+        // Far off, a shadow a few frames old looks the same. Two of those are drawn in each frame at most.
+        let far = eye.sub(v.crown(id)).length() > 4.5
+        if far && !v.paused && v.moved > 4 && (v.moved + id) % 3 != 0 { continue }
+        tiles |= 1u32 << id.to_u32()
+    }
+    tiles
+}
+
+/// Moves on to the browser's time `ms`. Nothing is drawn behind the title.
+pub fn Visit.frame(mut v: Visit, ms: f64, aspect: f32) -> Option<Shot> {
+    let dt = sim.clampf((ms - v.last).to_f32() * 0.001, 0.0, 0.05)
+    v.last = ms
+    if v.menu { return .None }
+    if v.there != v.cam.beast {
+        v.there = v.cam.beast
+        v.stale = true
+        v.moved = 0
+    }
+    if !v.paused {
+        v.seconds = std.f32.rem_euclid(v.seconds + dt, v.duration())
+        v.stale = true
+    }
+    // Follow until the visitor walks or looks away.
+    if v.cam.moving() { v.follow = .None }
+    if v.follow is .Some(close) { v.pursue(close) }
+    let g = v.cam.step(if v.follow.is_some() && v.cam.beast.is_some() { 0.0 } else { dt })
+    let view = through(wide(v.cam.fov, aspect, 0.032, 240.0), facing(g.eye, g.look))
+    let tiles: u32 = if v.stale { v.stale_tiles(g.eye) } else { 0 }
+    let stale = v.stale
+    if stale { v.moved += 1 }
+    v.stale = false
+    // At the rail the visitor can see whole boats in the water. The mirror has only what stands still, so that it serves
+    // until the view changes.
+    let bank = smooth(1.35, 2.75, sim.fabs(g.eye.z)) * smooth(-0.25, 0.45, (if g.eye.z < 0.0 { -1.0 } else { 1.0 }) * g.look.z)
+    let reflect = bank > 0.0 && v.mirrored != view
+    if reflect { v.mirrored = view }
+    let to_sun = sim.fmax(SUN.dot(g.look), 0.0)
+    v.exposure += (1.05 - 0.46 * sim.fmax(g.look.y, 0.0) - 0.34 * square(to_sun * to_sun * to_sun) - v.exposure) * (1.0 - std.f32.exp(dt * -2.0))
+    let lamp = if v.cam.beast.is_some() { scene.v3(-100.0, -100.0, -100.0) } else { v.joint(5, LANTERN).point(v.lamp) }
+    let shot = Shot {
+        view
+        back: undone(view)
+        // Turned over at a height of -0.5.
+        mirror: through(view, [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 1.0])
+        eye: [g.eye.x, g.eye.y, g.eye.z]
+        seconds: v.seconds
+        lamp: [lamp.x, lamp.y, lamp.z]
+        exposure: v.exposure
+        places: [0.0; 18]
+        glows: [0.0; 18]
+        share: [1.0; 6]
+        thick: [1.0; 6]
+        short: [1; 6]
+        long: [1; 6]
+        open: std.f32.tan(v.cam.fov * 0.5)
+        bank
+        bounce: if v.bounce { 1.0 } else { 0.0 }
+        bodies: 0
+        hairs: 0
+        tiles
+        beast: (v.cam.beast ?? BEASTS).to_u32()
+        moved: if stale { 1 } else { 0 }
+        reflect: if reflect { 1 } else { 0 }
+    }
+    if v.cam.beast.is_some() {
+        v.spells.corners.clear()
+        return .Some(shot)
+    }
+    let only: Option<u64> = if v.follow.is_some() { .Some(v.cam.hero) } else { .None }
+    let cast = v.spells.cast(v.casters, only, v.seconds, g.eye)
+    for id in 0..HEROES {
+        let (at, glow) = (cast[id].at, cast[id].glow)
+        shot.places[id * 3] = at.x
+        shot.places[id * 3 + 1] = at.y
+        shot.places[id * 3 + 2] = at.z
+        shot.glows[id * 3] = glow.x
+        shot.glows[id * 3 + 1] = glow.y
+        shot.glows[id * 3 + 2] = glow.z
+        let crown = v.crown(id)
+        let far = g.eye.sub(crown).length()
+        shot.share[id] = hair_share(far)
+        shot.thick[id] = std.f32.pow(shot.share[id], -0.6)
+        shot.short[id] = hair_bends(far, false)
+        shot.long[id] = hair_bends(far, true)
+        if in_view(view, middle(id), BODY_RADIUS[id]) { shot.bodies |= 1u32 << id.to_u32() }
+        if in_view(view, crown, HAIR_RADIUS[id]) { shot.hairs |= 1u32 << id.to_u32() }
+    }
+    .Some(shot)
+}

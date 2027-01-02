@@ -1,0 +1,598 @@
+/// What the champions cast at the height of their loops, after their action sheets. Every shape follows from the
+/// second of the loop and where the weapon is, so a stopped moment always looks the same.
+namespace web
+
+/// Floats for each corner: place, normal or way, two coordinates, colour with opacity, kind and seed.
+pub const STRIDE: u64 = 14
+
+// The kinds of surface that spells.frag draws.
+const SPARK: f32 = 0.0
+const FLAME: f32 = 1.0
+const WATER: f32 = 2.0
+const BOLT: f32 = 3.0
+const FEATHER: f32 = 4.0
+const CRYSTAL: f32 = 5.0
+const STORM: f32 = 6.0
+const PYRE: f32 = 7.0
+const GHOST: f32 = 8.0
+const QUILL: f32 = 9.0
+
+const ZERO: scene.V3 = scene.V3 { x: 0.0, y: 0.0, z: 0.0 }
+const EAST: scene.V3 = scene.V3 { x: 1.0, y: 0.0, z: 0.0 }
+const UP: scene.V3 = scene.V3 { x: 0.0, y: 1.0, z: 0.0 }
+const SOUTH: scene.V3 = scene.V3 { x: 0.0, y: 0.0, z: 1.0 }
+
+/// A place of the first pose that a joint carries.
+@derive(Copy)
+pub struct Hold { bone: u64, at: scene.V3 }
+
+/// A champion, and the four places that their spell hangs on.
+pub struct Caster { id: u64, motion: Motion, holds: [Hold; 4] }
+
+@derive(Copy)
+pub struct Hung { a: scene.V3, b: scene.V3, c: scene.V3, d: scene.V3 }
+
+priv fn Caster.place(c: Caster, t: f32, k: u64) -> scene.V3 { c.motion.joint(t, c.holds[k].bone).mat().point(c.holds[k].at) }
+priv fn Caster.places(c: Caster, t: f32) -> Hung { Hung { a: c.place(t, 0), b: c.place(t, 1), c: c.place(t, 2), d: c.place(t, 3) } }
+/// The middle of the feet.
+priv fn Caster.ground(c: Caster) -> scene.V3 { middle(c.id).sub(UP.mul(1.105)) }
+
+/// The light of a spell: where it is, and its colour times its strength.
+@derive(Copy)
+pub struct Light { at: scene.V3, glow: scene.V3 }
+
+/// A colour and how much it covers.
+@derive(Copy)
+priv struct Tint { r: f32, g: f32, b: f32, a: f32 }
+priv fn tint(r: f32, g: f32, b: f32, a: f32) -> Tint { Tint { r, g, b, a } }
+
+/// One place along a band, half as wide as `wide` says.
+@derive(Copy)
+priv struct Step { at: scene.V3, wide: f32, show: f32 }
+
+/// One slab of Bao Tie's shell.
+@derive(Copy)
+priv struct Slab { far: f32, at: scene.V3, lean: scene.V3, long: f32, turn: f32, show: f32, seed: u32 }
+
+pub struct Spells {
+    /// All that is in the air, three corners to a triangle.
+    corners: Vec<f32> = []
+    eye: scene.V3 = ZERO
+    /// The band being laid: see `ribbon`.
+    path: Vec<Step> = []
+    slabs: Vec<Slab> = []
+}
+
+priv fn V(x: f32, y: f32, z: f32) -> scene.V3 { scene.V3 { x, y, z } }
+
+/// Chance in 0 to 1, always the same for the same numbers.
+@overflow(wrap)
+fn chance(n: u32, salt: u32) -> f32 {
+    let x: u32 = (n * 0x9e3779b9) ^ (salt * 0x85ebca6b) ^ 0x2545f491
+    x = (x ^ (x >> 15)) * 0x2c1b3c6d
+    x = (x ^ (x >> 12)) * 0x297a2d39
+    ((x ^ (x >> 15)) >> 8).to_f32() / 16777216.0
+}
+
+/// Halfway between two blades where they pass closest.
+fn crossing(a: scene.V3, b: scene.V3, c: scene.V3, d: scene.V3) -> scene.V3 {
+    let (u, v, w) = (b.sub(a), d.sub(c), a.sub(c))
+    let (uu, uv, vv) = (u.dot(u), u.dot(v), v.dot(v))
+    let det = sim.fmax(uu * vv - uv * uv, 0.000001)
+    let s = sim.clampf((uv * v.dot(w) - vv * u.dot(w)) / det, 0.0, 1.0)
+    let t = sim.clampf((uu * v.dot(w) - uv * u.dot(w)) / det, 0.0, 1.0)
+    a.add(u.mul(s)).add(c).add(v.mul(t)).mul(0.5)
+}
+
+/// The height of the paving.
+priv fn deck(x: f32) -> f32 { scene.bridge_rise(x) + 0.06 }
+priv fn on_deck(x: f32, h: f32, z: f32) -> scene.V3 { V(x, deck(x) + h, z) }
+
+/// `r` metres from `p` at an angle, `h` above the paving.
+priv fn around(p: scene.V3, r: f32, angle: f32, h: f32) -> scene.V3 { on_deck(p.x + std.f32.cos(angle) * r, h, p.z + std.f32.sin(angle) * r) }
+
+/// The way a champion faces, which is across the bridge.
+priv fn ahead_of(id: u64) -> scene.V3 { if id % 2 == 0 { SOUTH } else { SOUTH.mul(-1.0) } }
+
+priv fn square(x: f32) -> f32 { x * x }
+
+/// Everything in the air at `t` seconds into the loop, seen from `eye`, and the light of each caster's spell.
+/// With `only` it is that champion's alone: whoever stands across may shoot through the picture.
+pub fn Spells.cast(mut s: Spells, casters: Vec<Caster>, only: Option<u64>, t: f32, eye: scene.V3) -> [Light; 6] {
+    s.corners.clear()
+    s.eye = eye
+    let lights: [Light; 6] = [Light { at: ZERO, glow: ZERO }; 6]
+    for c in casters {
+        if only is .Some(id) && id != c.id { continue }
+        lights[c.id] = match c.id {
+            0 => s.nine_bends(c, t)
+            1 => s.thousand_feathers(c, t)
+            2 => s.stonehide(c, t)
+            3 => s.static_field(c, t)
+            4 => s.fan_of_quills(c, t)
+            _ => s.grave_lantern(c, t)
+        }
+    }
+    lights
+}
+
+priv fn Spells.corner(mut s: Spells, p: scene.V3, n: scene.V3, u: f32, v: f32, c: Tint, kind: f32, seed: f32) {
+    for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, v, c.r, c.g, c.b, c.a, kind, seed] { s.corners.push(x) }
+}
+
+/// Four corners in two rows, and the coordinates of the first and the last.
+priv fn Spells.quad(mut s: Spells, p: [scene.V3; 4], n: scene.V3, uv: [(f32, f32); 4], c: Tint, kind: f32, seed: f32) {
+    let order: [u64; 6] = [0, 1, 2, 2, 1, 3]
+    for i in order { s.corner(p[i], n, uv[i].0, uv[i].1, c, kind, seed) }
+}
+
+/// A round glow, or a streak when `way` has length.
+priv fn Spells.spark(mut s: Spells, p: scene.V3, way: scene.V3, size: f32, c: Tint, seed: f32) {
+    let look = unit(s.eye.sub(p), SOUTH)
+    let along = if way.length() > 0.00001 { way } else { unit(UP.cross(look), EAST).mul(size) }
+    let side = unit(along.cross(look), UP).mul(size)
+    let (back, front) = (p.sub(along), p.add(along))
+    s.quad([back.sub(side), back.add(side), front.sub(side), front.add(side)], look, [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)], c, SPARK, seed)
+}
+
+/// Starts a new band. `step` lays it place by place, and `ribbon` draws what was laid.
+priv fn Spells.lay(mut s: Spells) { s.path.clear() }
+priv fn Spells.step(mut s: Spells, at: scene.V3, wide: f32, show: f32) { s.path.push(Step { at, wide, show }) }
+
+/// One end of a piece of the band: its two edges, and the way it runs.
+priv fn Spells.edge(s: Spells, i: u64) -> (scene.V3, scene.V3, scene.V3) {
+    let last = s.path.len() - 1
+    let way = s.path[if i < last { i + 1 } else { last }].at.sub(s.path[if i > 0 { i - 1 } else { 0 }].at)
+    let p = s.path[i]
+    let side = unit(way.cross(s.eye.sub(p.at)), UP).mul(p.wide)
+    (p.at.sub(side), p.at.add(side), unit(way, EAST))
+}
+
+/// Draws the band that was laid, turned to the eye. `long` is how often its pattern repeats.
+priv fn Spells.ribbon(mut s: Spells, long: f32, r: f32, g: f32, b: f32, kind: f32, seed: f32) {
+    let n = s.path.len()
+    let from = s.edge(0)
+    for i in 1..n {
+        let to = s.edge(i)
+        let (u, w) = ((i - 1).to_f32() / (n - 1).to_f32() * long, i.to_f32() / (n - 1).to_f32() * long)
+        let (c, d) = (tint(r, g, b, s.path[i - 1].show), tint(r, g, b, s.path[i].show))
+        s.corner(from.0, from.2, u, -1.0, c, kind, seed)
+        s.corner(from.1, from.2, u, 1.0, c, kind, seed)
+        s.corner(to.0, to.2, w, -1.0, d, kind, seed)
+        s.corner(to.0, to.2, w, -1.0, d, kind, seed)
+        s.corner(from.1, from.2, u, 1.0, c, kind, seed)
+        s.corner(to.1, to.2, w, 1.0, d, kind, seed)
+        from = to
+    }
+}
+
+/// A place of a disc: `k` of the way out, a fortieth of the way round for each `i`.
+priv fn on_disc(at: scene.V3, r: f32, k: f32, i: u64) -> (scene.V3, (f32, f32)) {
+    let (sin, cos) = std.f32.sin_cos(i.to_f32() / 40.0 * sim.TAU)
+    (on_deck(at.x + cos * k * r, 0.012, at.z + sin * k * r), (cos * k, sin * k))
+}
+
+/// A disc that lies on the arch of the bridge.
+priv fn Spells.disc(mut s: Spells, at: scene.V3, r: f32, show: f32, kind: f32) {
+    for ring in 0..4 {
+        let (near, far) = (ring.to_f32() / 4.0, (ring + 1).to_f32() / 4.0)
+        for i in 0..40 {
+            let (a, b, c, d) = (on_disc(at, r, near, i), on_disc(at, r, near, i + 1), on_disc(at, r, far, i), on_disc(at, r, far, i + 1))
+            s.quad([a.0, b.0, c.0, d.0], UP, [a.1, b.1, c.1, d.1], tint(1.0, 1.0, 1.0, show), kind, 0.0)
+        }
+    }
+}
+
+/// A feather that lies along `way` and shows its flat side to `face`.
+priv fn Spells.feather(mut s: Spells, p: scene.V3, way: scene.V3, face: scene.V3, size: f32, slim: f32, c: Tint, seed: f32) {
+    let along = unit(way, EAST)
+    let side = unit(along.cross(face), UP)
+    let up = side.cross(along)
+    // Bowed, in four pieces.
+    let rib = side.mul(size * slim)
+    for i in 0..4 {
+        let (a, b) = (i.to_f32() / 4.0, (i + 1).to_f32() / 4.0)
+        // The middle of the vane at either end of the piece. Its edges droop.
+        let p0 = p.add(along.mul(size * (a - 0.5) * 2.0)).add(up.mul(size * (0.22 * (1.0 - square(2.0 * a - 1.0)) - 0.05)))
+        let p1 = p.add(along.mul(size * (b - 0.5) * 2.0)).add(up.mul(size * (0.22 * (1.0 - square(2.0 * b - 1.0)) - 0.05)))
+        s.quad([p0.sub(rib), p0.add(rib), p1.sub(rib), p1.add(rib)], up, [(a, -1.0), (a, 1.0), (b, -1.0), (b, 1.0)], c, FEATHER, seed)
+    }
+}
+
+/// How far place `i` of a bolt strays from the straight line: long bends with a fine tremor on them.
+priv fn jitter(seed: u32, i: u32, salt: u32) -> f32 {
+    let k = seed * 31 + i / 5
+    let bend = sim.mix(chance(k, salt), chance(k + 1, salt), (i % 5).to_f32() / 5.0) - 0.5
+    bend * 1.7 + (chance(seed * 57 + i, salt + 40) - 0.5) * 0.75
+}
+
+/// A jagged line of light from `a` to `b` that leaps to a new shape several times a second.
+priv fn Spells.bolt(mut s: Spells, a: scene.V3, b: scene.V3, wide: f32, c: scene.V3, show: f32, seed: u32) {
+    let way = b.sub(a)
+    let far = way.length()
+    let side = unit(way.cross(V(0.3, 1.0, 0.2)), EAST)
+    let up = unit(side.cross(way), UP)
+    s.lay()
+    for n in 0..27 {
+        let u = n.to_f32() / 26.0
+        let i = n.to_u32()
+        let loose = far * 0.085 * std.f32.pow(sim.fmax(std.f32.sin(u * sim.PI), 0.0), 0.6)
+        let p = a.add(way.mul(u)).add(side.mul(loose * (jitter(seed, i, 1) + 0.5 * jitter(seed, i, 3)))).add(up.mul(loose * jitter(seed, i, 2)))
+        s.step(p, wide * 0.80 * (1.0 - 0.55 * u), show)
+    }
+    s.ribbon(1.0, c.x, c.y, c.z, BOLT, seed.to_f32())
+    // A shorter fork leaves it partway.
+    if far > 0.5 && seed % 2 == 0 {
+        let from = s.path[9 + (chance(seed, 9) * 9.0).to_u64()].at
+        let aside = side.mul(chance(seed, 5) - 0.5).add(up.mul(chance(seed, 6) - 0.5)).mul(far * 0.7)
+        s.bolt(from, from.add(way.mul(0.28)).add(aside), wide * 0.55, c, show * 0.8, seed * 7 + 1)
+    }
+}
+
+/// One facet of a crystal round `p`. It is `whole` when all three sides are edges. Otherwise the one across from `a`
+/// lies within a facet.
+priv fn Spells.facet(mut s: Spells, p: scene.V3, a: scene.V3, b: scene.V3, c: scene.V3, whole: f32, show: f32, seed: u32) {
+    let n = unit(b.sub(a).cross(c.sub(a)), UP)
+    if n.dot(a.add(b).add(c).mul(1.0 / 3.0).sub(p)) < 0.0 { n = n.mul(-1.0) }
+    let how = tint(whole, 0.0, 0.0, show)
+    s.corner(a, n, 1.0, 0.0, how, CRYSTAL, seed.to_f32())
+    s.corner(b, n, 0.0, 1.0, how, CRYSTAL, seed.to_f32())
+    s.corner(c, n, 0.0, 0.0, how, CRYSTAL, seed.to_f32())
+}
+
+/// One corner of a crystal. It has six uneven sides between two points, cut off askew at three levels.
+priv fn Slab.corner(k: Slab, level: u64, corner: u64) -> scene.V3 {
+    let side = unit(k.lean.cross(V(std.f32.cos(k.turn), 0.0, std.f32.sin(k.turn))), EAST)
+    let up = side.cross(k.lean)
+    let i = (corner % 6).to_u32()
+    let salt = level.to_u32()
+    let a = i.to_f32() / 6.0 * sim.TAU + 0.35 * chance(k.seed * 13 + i, 4)
+    let wide: [f32; 3] = [0.54, 0.68, 0.49]
+    let high: [f32; 3] = [-0.42, 0.05, 0.52]
+    let r = k.long * wide[level] * (0.80 + 0.4 * chance(k.seed * 13 + i, salt + 11))
+    let h = k.long * high[level] + k.long * 0.16 * (chance(k.seed + i, salt + 21) - 0.5)
+    k.at.add(k.lean.mul(h)).add(side.mul(std.f32.cos(a) * r)).add(up.mul(0.29 * std.f32.sin(a) * r))
+}
+
+priv fn Spells.crystal(mut s: Spells, k: Slab) {
+    let (p, axis, long, show, seed) = (k.at, k.lean, k.long, k.show, k.seed)
+    let (foot, head) = (p.sub(axis.mul(long * 0.92)), p.add(axis.mul(long)))
+    for i in 0..6 {
+        s.facet(p, foot, k.corner(0, i), k.corner(0, i + 1), 1.0, show, seed)
+        s.facet(p, k.corner(2, i), head, k.corner(2, i + 1), 1.0, show, seed)
+        for j in 0..2 {
+            s.facet(p, k.corner(j, i), k.corner(j + 1, i), k.corner(j, i + 1), 0.0, show, seed)
+            s.facet(p, k.corner(j + 1, i + 1), k.corner(j, i + 1), k.corner(j + 1, i), 0.0, show, seed)
+        }
+    }
+}
+
+/// The path of a blade's point over the last third of a second.
+fn Spells.trail(mut s: Spells, c: Caster, which: u64, t: f32, wide: f32, r: f32, g: f32, b: f32, kind: f32) {
+    if t >= 4.12 { return }
+    s.lay()
+    let far: f32 = 0.0
+    for i in 0..18 {
+        let u = i.to_f32() / 17.0
+        let p = c.place(sim.fmax(t - 0.36 * (1.0 - u), 0.0), which)
+        if i > 0 { far += p.sub(s.path[i - 1].at).length() }
+        s.step(p, wide * std.f32.pow(u, 0.7), u)
+    }
+    // Lowering the weapon after the cast shouldn't read as another attack.
+    let show = smooth(0.12, 0.7, far) * (1.0 - smooth(3.82, 4.12, t))
+    if show > 0.01 {
+        for p in mut s.path { p.show *= show }
+        s.ribbon(2.0, r, g, b, kind, which.to_f32())
+    }
+}
+
+/// How far from Wei Shan bend `f` of the river runs at angle `a`, and how high, `u` of the way to its tail.
+priv fn bend_width(f: f32, a: f32, show: f32) -> f32 { 1.02 + 0.13 * std.f32.sin(a * 2.0 + f) + 0.10 * f - 0.25 * (1.0 - show) }
+priv fn bend_height(f: f32, a: f32, u: f32, show: f32) -> f32 { 0.35 + 0.51 * f + 0.30 * std.f32.sin(a + f * 2.0) * show + 0.16 * u }
+
+/// Wei Shan: three bends of the river wind about him while he raises and swings the glaive.
+priv fn Spells.nine_bends(mut s: Spells, c: Caster, t: f32) -> Light {
+    let show = smooth(0.7, 1.7, t) * (1.0 - smooth(3.7, 4.7, t))
+    let ground = c.ground()
+    s.trail(c, 0, t, 0.10, 0.30, 0.86, 1.0, WATER)
+    if show > 0.01 {
+        for k in 0..3 {
+            let f = k.to_f32()
+            let head = t * 2.3 + f * sim.TAU / 3.0
+            s.lay()
+            for i in 0..46 {
+                let u = i.to_f32() / 45.0
+                let a = head - u * 4.4
+                let r = bend_width(f, a, show)
+                let wide = (0.013 + 0.071 * std.f32.sin(u * sim.PI)) * (0.75 + 0.35 * std.f32.sin(u * 13.0 + t * 5.0))
+                s.step(ground.add(V(std.f32.cos(a) * r, bend_height(f, a, u, show), std.f32.sin(a) * r)), wide, show * smooth(0.0, 0.05, u) * (1.0 - smooth(0.75, 1.0, u)))
+            }
+            s.ribbon(7.0, 0.16, 0.66, 0.94, WATER, f)
+            // Spindrift breaks away from the upper lip. Keep the same phase as the wave.
+            for i in 0..46 {
+                let p = s.path[i]
+                let curl = std.f32.sin(i.to_f32() / 45.0 * 21.0 + f * 4.0 + t * 4.0)
+                s.path[i] = Step { at: p.at.add(UP.mul(p.wide * 1.2 + 0.055 * curl)), wide: 0.008 + p.wide * 0.12, show: p.show * (0.53 + 0.35 * curl) }
+            }
+            s.ribbon(9.0, 0.38, 0.84, 1.0, WATER, f + 12.0)
+            for i in 0..54 {
+                let n = (k * 100 + i).to_u32()
+                let life = std.f32.fract(t * 0.9 + chance(n, 1))
+                let u = 0.08 + 0.76 * chance(n, 2)
+                let a = head - 4.4 * u - 0.48 * life
+                let (sn, cs) = std.f32.sin_cos(a)
+                let r = bend_width(f, a, show) + 0.32 * life * chance(n, 3)
+                let h = bend_height(f, a, u, show) + life * (0.45 + 0.54 * chance(n, 5) - 1.1 * life)
+                s.spark(ground.add(V(cs * r, h, sn * r)), V(0.0 - sn, 0.32 - life, cs).mul(0.01 + 0.025 * chance(n, 6)), 0.006 + 0.012 * chance(n, 4), tint(0.75, 0.95, 1.0, show * (1.0 - life) * smooth(0.0, 0.08, life)), 1.0)
+            }
+        }
+    }
+    Light { at: ground.add(UP.mul(0.9)), glow: V(0.10, 0.42, 0.62).mul(show) }
+}
+
+/// Luo Qing: feathers burst from her crossed blades, crimson and white, with embers where the points have been.
+priv fn Spells.thousand_feathers(mut s: Spells, c: Caster, t: f32) -> Light {
+    let show = smooth(2.0, 2.35, t) * (1.0 - smooth(3.8, 4.25, t))
+    for i in 0..2 { s.trail(c, i, t, 0.055, 1.0, 0.33, 0.05, FLAME) }
+    let h = c.places(t)
+    let ahead = ahead_of(c.id)
+    let middle = crossing(h.c, h.a, h.d, h.b)
+    if show > 0.01 {
+        for k in 0..78 {
+            let n = k.to_u32()
+            let pace = 0.75 + 0.6 * chance(n, 1)
+            let turns = (t - 2.05) * pace + chance(n, 2)
+            let life = std.f32.fract(turns)
+            // One that would have left before the blades crossed isn't there.
+            if turns < 0.0 || t - life / pace < 2.0 { continue }
+            // Out to both sides like wings, and never across her face.
+            let rise = (if k % 2 == 0 { 0.52 } else { -0.38 }) + (chance(n, 3) - 0.5) * 0.64
+            let angle = if chance(n, 9) < 0.5 { sim.PI - rise } else { rise }
+            let way = V(std.f32.cos(angle), std.f32.sin(angle) * 0.72, 0.0).add(ahead.mul(0.05 + 0.30 * chance(n, 4))).norm()
+            let left = 1.0 - life
+            let p = middle.add(way.mul(0.20 + 1.10 * (1.0 - left * left * left))).sub(UP.mul(0.30 * life * life))
+            let fade = show * smooth(0.0, 0.06, life) * (1.0 - smooth(0.6, 1.0, life))
+            let facing = unit(s.eye.sub(p), UP)
+            if k % 4 == 0 {
+                let tone = 0.80 + 0.2 * chance(n, 6)
+                let spin = V(chance(n, 7) - 0.5, 0.4, chance(n, 8) - 0.5)
+                s.feather(p, way.add(spin.mul(life * 0.5)), facing.add(spin), 0.085 + 0.055 * chance(n, 5), 0.17, tint(tone, tone * 0.95, tone * 0.87, fade), k.to_f32())
+            } else {
+                s.feather(p, way, facing, 0.044 + 0.065 * chance(n, 5), 0.19, tint(1.5, 0.05, 0.045, fade), k.to_f32())
+                s.spark(p.sub(way.mul(0.12)), way.mul(0.15 * left), 0.008, tint(1.0, 0.10, 0.05, fade * 0.8), 0.0)
+            }
+        }
+        for k in 0..2 {
+            let (from, to) = if k == 0 { (h.a, h.c) } else { (h.b, h.d) }
+            // Two hot cuts carry the line of each sabre past the crossing.
+            let age = t - 2.04 - 0.085 * k.to_f32()
+            let sweep = smooth(0.0, 0.32, age)
+            let heat = 1.0 - smooth(0.28, 1.02, age)
+            let tangent = unit(from.sub(to), EAST)
+            let across = unit(tangent.cross(ahead), UP)
+            s.lay()
+            for i in 0..25 {
+                let u = i.to_f32() / 12.0 - 1.0
+                let taper = (1.0 - u * u) * smooth(0.0, 0.3, 2.3 * sweep - (u + 1.0))
+                let tip = sim.fmax(1.0 - sim.fabs(u + 1.0 - 2.0 * sweep) * 2.0, 0.0)
+                let p = middle.add(tangent.mul(u * 1.23)).add(across.mul(0.19 * u * u)).add(ahead.mul(0.035))
+                s.step(p, 0.005 + (0.035 + 0.036 * heat) * taper, show * taper * (0.55 + 0.30 * heat + 0.15 * tip))
+            }
+            s.ribbon(3.0, 1.0, 0.052, 0.012, FLAME, 2.0)
+            s.lay()
+            for i in 0..9 {
+                // Brightest at the point, and gone before the guard.
+                let u = i.to_f32() / 8.0
+                s.step(from.mix(to, u), 0.030, show * 0.8 * (1.0 - u))
+            }
+            s.ribbon(1.5, 1.0, 0.22, 0.12, FLAME, 3.0)
+        }
+    }
+    Light { at: middle.add(ahead.mul(0.25)), glow: V(0.34, 0.07, 0.035).mul(show) }
+}
+
+/// Bao Tie: slabs of amber rise out of the bridge and turn slowly round him.
+priv fn Spells.stonehide(mut s: Spells, c: Caster, t: f32) -> Light {
+    let show = smooth(1.2, 2.3, t) * (1.0 - smooth(4.0, 5.0, t))
+    let ground = c.ground()
+    if show > 0.01 {
+        let level = s.eye.sub(ground)
+        let sight = unit(V(level.x, 0.0, level.z), SOUTH)
+        s.slabs.clear()
+        for k in 0..34 {
+            let (n, f) = (k.to_u32(), k.to_f32())
+            let big = k < 14
+            let sway = std.f32.sin(t * 2.0 + f)
+            // Two staggered arcs form a shell with a gap in front of the ox.
+            let a = if big {
+                let flank: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+                sim.PI * 0.5 + flank * (1.26 + (k / 6).to_f32() * 0.75 + 0.15 * sway)
+            } else {
+                f * 2.39996 + t * 0.55
+            }
+            let levels: [f32; 3] = [0.44, 1.12, 1.85]
+            let high = if big { levels[k / 2 % 3] + 0.14 * chance(n, 2) } else { 0.15 + 2.35 * chance(n, 1) }
+            let bulge = std.f32.sqrt(sim.fmax(1.0 - square((high - 1.15) / 1.75), 0.2))
+            let r = (1.22 + 0.22 * chance(n, 3)) * bulge
+            let rise = smooth(0.0, 1.0, show * 1.5 - 0.5 * chance(n, 4))
+            let settle = 0.14 * std.f32.sin(sim.PI * rise) * rise
+            let outward = V(std.f32.cos(a), 0.0, std.f32.sin(a))
+            let at = ground.add(outward.mul(r)).add(UP.mul(high * rise + settle - 0.5 * (1.0 - rise) + 0.03 * sway))
+            let lean = UP.add(outward.mul((1.1 - high) * 0.60)).add(EAST.mul((chance(n, 5) - 0.5) * 0.45)).norm()
+            // Keep the shield translucent on the line from the viewer to his face.
+            let clarity = 1.0 - 0.9 * smooth(0.72, 0.97, sight.dot(outward))
+            let long = if big { 0.35 + 0.105 * chance(n, 7) } else { 0.035 + 0.05 * chance(n, 7) }
+            s.slabs.push(Slab { far: at.sub(s.eye).length(), at, lean, long: long * rise, turn: a + 0.22 * std.f32.sin(f + t), show: rise * clarity, seed: n + 1 })
+        }
+        // The farthest first, as they show through one another.
+        s.slabs.sort_by { a, b => if a.far > b.far { Ordering.Less } else { if a.far < b.far { Ordering.Greater } else { Ordering.Equal } } }
+        for i in 0..s.slabs.len() { s.crystal(s.slabs[i]) }
+        for k in 0..40 {
+            let n = k.to_u32()
+            let life = std.f32.fract(t * 0.45 + chance(n, 31))
+            let a = chance(n, 32) * sim.TAU + life
+            let r = 0.8 + 0.7 * chance(n, 33)
+            s.spark(ground.add(V(std.f32.cos(a) * r, life * 2.2, std.f32.sin(a) * r)), ZERO, 0.007 + 0.006 * chance(n, 34), tint(1.0, 0.55, 0.12, show * std.f32.sin(life * sim.PI)), 0.0)
+        }
+    }
+    Light { at: ground.add(UP.mul(1.1)), glow: V(0.50, 0.25, 0.045).mul(show) }
+}
+
+/// Shen Yu: a ringed field on the stone, and lightning that runs down the staff and out across it.
+priv fn Spells.static_field(mut s: Spells, c: Caster, t: f32) -> Light {
+    let show = smooth(1.9, 2.4, t) * (1.0 - smooth(3.9, 4.4, t))
+    if show <= 0.01 { return Light { at: c.ground(), glow: ZERO } }
+    let (bell, low) = (c.place(t, 0), c.place(t, 1))
+    let foot = on_deck(low.x, 0.0, low.z)
+    let radius = 1.05 * smooth(1.9, 2.5, t)
+    s.disc(foot, radius, show, STORM)
+    let leap = (t * 15.0).to_u32()
+    let violet = V(0.39, 0.11, 1.0)
+    s.bolt(bell, foot, 0.035, violet, show, leap * 3 + 2)
+    s.bolt(bell, foot, 0.022, V(0.55, 0.45, 1.0), show * 0.8, leap * 5 + 1)
+    for k in 0..9 {
+        let n = k.to_u32()
+        let seed = (leap + n * 5) / 2 * 17 + n
+        let a = k.to_f32() / 9.0 * sim.TAU + chance(seed, 1) * 0.6
+        let r = radius * (0.66 + 0.38 * chance(seed, 2))
+        let end = around(foot, r, a, 0.02)
+        // Every third one arcs up through the air instead.
+        let from = if k % 3 == 0 { foot.mix(bell, 0.45 + 0.5 * chance(seed, 3)) } else { foot.add(UP.mul(0.03)) }
+        s.bolt(from, end, 0.022, violet, show * (0.5 + 0.5 * chance(seed, 4)), seed)
+    }
+    // A charge travels around the rim, leaving short branching sparks behind.
+    for k in 0..6 {
+        let angle = t * 1.8 + sim.TAU * k.to_f32() / 6.0
+        let start = around(foot, radius, angle, 0.033)
+        s.bolt(start, around(foot, radius, angle - 0.36, 0.03), 0.019, violet, show, leap * 11 + k.to_u32())
+        s.spark(start, ZERO, 0.115, tint(0.36, 0.15, 1.0, show * 0.62), 0.0)
+    }
+    for p in [bell, foot.add(UP.mul(0.05))] { s.spark(p, ZERO, 0.30, tint(0.40, 0.22, 1.0, show * 0.55), 0.0) }
+    // The arcs jump instantly, but the light on skin decays between strikes.
+    let flash = 0.64 + 0.5 * chance(leap, 8) * square(1.0 - std.f32.fract(t * 15.0))
+    Light { at: foot.mix(bell, 0.35), glow: V(0.24, 0.14, 0.72).mul(show * flash) }
+}
+
+/// Han Lian: her one arrow is seven, drawn in green light. She looses them at 3.7 seconds. White feathers circle her.
+priv fn Spells.fan_of_quills(mut s: Spells, c: Caster, t: f32) -> Light {
+    let loose: f32 = 3.70
+    let drawn = smooth(1.75, 2.35, t)
+    // The arrow leaves the string as it is loosed, so hold on to where it was.
+    let held = sim.fmin(t, loose - 0.03)
+    let (nock, point) = (c.place(held, 0), c.place(held, 1))
+    let gone = sim.fmax(t - loose, 0.0)
+    let show = drawn * (1.0 - smooth(0.10, 0.42, gone))
+    let way = unit(point.sub(nock), EAST)
+    let side = unit(way.cross(UP), SOUTH)
+    let up = side.cross(way)
+    if show > 0.01 {
+        for n in 0..7 {
+            let k = n.to_f32() - 3.0
+            let spread = k * 0.105 * drawn
+            let d = way.add(up.mul(spread)).add(side.mul(spread * 0.45)).norm()
+            let long = 0.98 + 0.035 * (3.0 - sim.fabs(k))
+            let start = nock.add(d.mul(0.30 + gone * 13.0))
+            // The shaft stays narrow right up to the barbs, then the point tapers.
+            let shaft: [(f32, f32); 6] = [(0.0, 0.006), (0.18, 0.010), (0.84, 0.011), (0.841, 0.038), (0.91, 0.023), (1.0, 0.001)]
+            s.lay()
+            for p in shaft { s.step(start.add(d.mul(long * p.0)), p.1, show * (0.32 + 0.68 * p.0)) }
+            s.ribbon(1.0, 0.09, 0.85, 0.53, QUILL, k)
+            let tip = start.add(d.mul(long))
+            let signs: [f32; 2] = [-1.0, 1.0]
+            for sign in signs {
+                s.lay()
+                s.step(tip.sub(d.mul(0.16)).add(up.mul(sign * 0.040)), 0.003, show * 0.5)
+                s.step(tip.sub(d.mul(0.085)), 0.009, show)
+                s.step(tip, 0.001, show)
+                s.ribbon(1.0, 0.12, 0.88, 0.56, QUILL, k)
+            }
+            if gone > 0.0 {
+                let trail = sim.fmin(gone * 13.0, 2.2)
+                s.lay()
+                for i in 0..5 {
+                    let u = i.to_f32() / 4.0
+                    s.step(start.sub(d.mul(trail * (1.0 - u))), 0.02, show * 0.5 * u)
+                }
+                s.ribbon(1.0, 0.16, 1.0, 0.55, QUILL, 9.0)
+            }
+        }
+        s.spark(nock.add(way.mul(0.55 + gone * 13.0)), ZERO, 0.20, tint(0.12, 0.9, 0.5, show * 0.35), 0.0)
+    }
+    let air = smooth(1.4, 2.4, t) * (1.0 - smooth(4.6, 5.5, t))
+    if air > 0.01 {
+        let ground = c.ground()
+        for k in 0..22 {
+            let (n, f) = (k.to_u32(), k.to_f32())
+            let (sn, cs) = std.f32.sin_cos(chance(n, 41) * sim.TAU + t * (0.9 + 0.5 * chance(n, 42)))
+            let r = 0.80 + 0.55 * chance(n, 43)
+            let high = 0.25 + 2.0 * chance(n, 44) + 0.12 * std.f32.sin(t * 2.0 + f)
+            let going = V(0.0 - sn, 0.35 * std.f32.cos(t * 3.0 + f), cs)
+            let tilt = V(std.f32.sin(t * 2.1 + f), 1.0, std.f32.cos(t * 1.7 + f * 2.0))
+            s.feather(ground.add(V(cs * r, high, sn * r)), going, tilt, 0.055 + 0.045 * chance(n, 45), 0.28, tint(0.92, 0.89, 0.83, air), f)
+        }
+    }
+    Light { at: nock.add(way.mul(sim.fmin(0.95 + gone * 13.0, 6.0))), glow: V(0.035, 0.24, 0.135).mul(show) }
+}
+
+/// Gu Moran: a burning ring, and the dead that climb out of it toward his open hand.
+priv fn Spells.grave_lantern(mut s: Spells, c: Caster, t: f32) -> Light {
+    let show = smooth(1.7, 2.4, t) * (1.0 - smooth(3.9, 4.8, t))
+    let ground = c.ground()
+    if show <= 0.01 { return Light { at: ground, glow: ZERO } }
+    let (palm, staff) = (c.place(t, 0), c.place(t, 1))
+    let well = ground.mix(V(staff.x, ground.y, staff.z), 0.25).add(ahead_of(c.id).mul(0.46))
+    let open = smooth(1.6, 2.5, t)
+    s.disc(well, 0.98 * open, show, PYRE)
+    // Low tongues of fire follow the rotating fissure, leaning into the updraft.
+    for k in 0..27 {
+        let n = k.to_u32()
+        let life = std.f32.fract(chance(n, 81) + t * (1.1 + chance(n, 82)))
+        let a = sim.TAU * chance(n, 83) + 0.6 * t
+        let r = (0.54 + 0.36 * chance(n, 84)) * open
+        let height = (0.095 + 0.29 * chance(n, 85)) * (1.0 - life * 0.52)
+        let ups: [f32; 5] = [0.0, 0.26, 0.51, 0.78, 1.0]
+        s.lay()
+        for u in ups {
+            let (sn, cs) = std.f32.sin_cos(a + u * (0.15 + 0.11 * std.f32.sin(life * sim.TAU + u * 5.0)))
+            s.step(on_deck(well.x + cs * r, 0.016 + height * u, well.z + sn * r), 0.062 * (1.0 - u) + 0.002, show * std.f32.sin(life * sim.PI) * (1.0 - u))
+        }
+        s.ribbon(1.0, 1.2, 0.14, 0.012, FLAME, k.to_f32())
+    }
+    for k in 0..5 {
+        let f = k.to_f32()
+        let life = std.f32.fract(t * 0.42 + f / 5.0)
+        let a = f * 2.2 + life * 4.1
+        let r = 0.59 * std.f32.pow(1.0 - life, 0.32)
+        let hand = palm.sub(UP.mul(0.065))
+        let from = around(well, r, a, 0.0)
+        let p = from.mix(hand, life * life * 0.96).add(UP.mul(0.34 * std.f32.sin(life * sim.PI) + 0.10))
+        let fade = show * smooth(0.0, 0.15, life) * (1.0 - smooth(0.78, 1.0, life))
+        let size = 0.262 * (1.0 - 0.38 * life)
+        let look = unit(s.eye.sub(p), SOUTH)
+        let lean = UP.add(unit(hand.sub(p), UP).mul(0.35))
+        let side = unit(lean.cross(look), EAST).mul(size * 0.82)
+        let up = lean.norm().mul(size)
+        s.quad([p.sub(up).sub(side), p.sub(up).add(side), p.add(up).sub(side), p.add(up).add(side)], look, [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)], tint(1.0, 0.42, 0.07, fade), GHOST, f)
+        // The smoke of each trails back to the ring.
+        s.lay()
+        for i in 0..12 {
+            let u = i.to_f32() / 11.0
+            // Curl back around the well along the spirit's earlier orbit.
+            let (sn, cs) = std.f32.sin_cos(a - (1.0 - u) * life * 2.6)
+            let sway = V(std.f32.sin(u * 7.0 + t * 3.0 + f), 0.0, std.f32.cos(u * 6.0 + t * 2.6 + f * 2.0)).mul(0.07 * (1.0 - u))
+            let at = on_deck(well.x + cs * r, 0.02, well.z + sn * r).mix(p.sub(up.mul(0.25)), u).add(sway)
+            // It narrows again into the robe and fades there.
+            s.step(at, 0.003 + 0.045 * u * (1.0 - u), fade * 1.5 * u * std.f32.sqrt(1.0 - u))
+        }
+        s.ribbon(2.0, 1.0, 0.36, 0.05, FLAME, f + 5.0)
+    }
+    for k in 0..70 {
+        let n = k.to_u32()
+        let life = std.f32.fract(t * (0.5 + 0.4 * chance(n, 51)) + chance(n, 52))
+        let a = chance(n, 53) * sim.TAU + life * 1.4
+        let r = 0.96 * std.f32.sqrt(chance(n, 54))
+        let p = around(well, r, a, life * (0.7 + 0.9 * chance(n, 55)))
+        s.spark(p, UP.mul(0.02), 0.0045 + 0.005 * chance(n, 56), tint(1.0, 0.40, 0.06, show * (1.0 - life)), 0.0)
+    }
+    Light { at: well.add(UP.mul(0.45)), glow: V(0.80, 0.27, 0.045).mul(show) }
+}

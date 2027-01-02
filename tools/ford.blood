@@ -1,6 +1,10 @@
-/// The ford stream starts with 60-bone loops for six champions and five jungle inhabitants, and four
-/// places for each champion that spells hang on, then a series of draws.
+/// Writes the close-up ford for the browser, in three files under build.
+/// loops.bin is for `web.Visit.read`: 60-bone loops for six champions and five jungle inhabitants, four
+/// places for each champion that spells hang on, and the middle of Gu Moran's lantern.
+/// bank.r8 says how far each place of the river is from a rock.
+/// ford.bin is a series of draws, for `web/src/gpu.rs`.
 /// Each draw has a material, two counts, 14 floats per vertex, optional weights and indices.
+/// Materials 6 to 9 have the ball that encloses them after the counts: its middle and radius.
 /// Indices use two bytes through 65535 vertices and four bytes above that.
 /// The last float is the gloss, and past 1 how brightly it glows as well.
 /// Materials 16 to 20 use the compact 32-byte scene.Point layout instead.
@@ -100,11 +104,39 @@ priv fn surface_normal(l: scene.Level, vertex: u64) -> scene.V3 {
     if sum.length() > 0.000001 { sum.norm() } else { scene.v3(0.0, 1.0, 0.0) }
 }
 
+/// The middle and the radius of the box round a part of the scenery where it stands.
+priv fn ball(l: scene.Level, m: scene.Mat) -> [f32; 4] {
+    let far = std.f32.INFINITY
+    let (low, high) = (scene.v3(far, far, far), scene.v3(-far, -far, -far))
+    for v in l.verts {
+        let p = m.point(scene.v3(v.x, v.y, v.z))
+        low = scene.v3(sim.fmin(low.x, p.x), sim.fmin(low.y, p.y), sim.fmin(low.z, p.z))
+        high = scene.v3(sim.fmax(high.x, p.x), sim.fmax(high.y, p.y), sim.fmax(high.z, p.z))
+    }
+    let c = low.add(high).mul(0.5)
+    [c.x, c.y, c.z, high.sub(low).length() * 0.5]
+}
+
+/// Whether a place of a champion gives light. Hair keeps something else in the same byte.
+priv fn glows(v: scene.Point) -> bool { v.surface[3] > 5 && v.surface[0] != 4 }
+
+/// The mean place of all that glows.
+fn glowing_middle(l: scene.Level) -> scene.V3 {
+    let (sum, n) = (scene.v3(0.0, 0.0, 0.0), 0.0f32)
+    for v in l.verts {
+        if !glows(v) { continue }
+        sum = sum.add(scene.v3(v.x, v.y, v.z))
+        n += 1.0
+    }
+    sum.mul(1.0 / sim.fmax(n, 1.0))
+}
+
 priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, painted: bool, flag: scene.V3) {
     // The river rocks and distant cliffs are stretched independently along
     // each axis. Transform normals by the inverse transpose of that scale.
     let normals = m.scale(1.0 / m.x.dot(m.x), 1.0 / m.y.dot(m.y), 1.0 / m.z.dot(m.z))
     for x in [material, l.verts.len().to_u32(), l.idx.len().to_u32()] { out.push_u32_le(x) }
+    if material >= 6 { for x in ball(l, m) { out.push_u32_le(x.to_bits()) } }
     for vertex in 0..l.verts.len() {
         let v = l.verts[vertex]
         let pos = scene.v3(v.x, v.y, v.z)
@@ -141,7 +173,7 @@ priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, material: u32, pain
         else if material == 8 && v.surface[0] == 8 && (flag.x == PLAIN.x || flag.x == JADE.x) { col = scene.v3(col.x * 0.16, col.y * 0.31, col.z * 0.06) }
         if material == 7 && v.surface[0] == 8 { col = scene.v3(col.x * flag.x, col.y * flag.y, col.z * flag.z) }
         n = n.norm()
-        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0 + (if material < 6 && v.surface[3] > 5 && v.surface[0] != 4 { 1.0 + v.surface[3].to_f32() / 255.0 } else { 0.0 })] { out.push_u32_le(x.to_bits()) }
+        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0 + (if material < 6 && glows(v) { 1.0 + v.surface[3].to_f32() / 255.0 } else { 0.0 })] { out.push_u32_le(x.to_bits()) }
         if material < 6 { weights(mut out, v) }
     }
     indices(mut out, l)
@@ -233,7 +265,7 @@ priv fn combed(mut out: Vec<u8>, from: u64, l: scene.Level, id: u64, locks: [too
     }
 }
 
-pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+priv fn loops() -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out: Vec<u8> = []
     for id in 0..6u64 { animation(mut out, id) }
     for id in 0..scene.BEASTS { jungle_motion(mut out, id) }
@@ -243,6 +275,15 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
             for x in [at.x, at.y, at.z] { out.push_u32_le(x.to_bits()) }
         }
     }
+    let gu = scene.Asset.parse(std.sys.Fs.read("build/hero-5.abm")?)?
+    let lamp = glowing_middle(gu.levels[0])
+    for x in [lamp.x, lamp.y, lamp.z] { out.push_u32_le(x.to_bits()) }
+    move out
+}
+
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.write("build/loops.bin", loops()?)?
+    let out: Vec<u8> = []
     for id in 0..6u64 {
         let a = scene.Asset.parse(std.sys.Fs.read("build/hero-$id.abm")?)?
         let head = tools.sculpt.bust(id)?

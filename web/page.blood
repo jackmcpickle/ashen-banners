@@ -1,0 +1,108 @@
+/// What the browser calls. See `web/src/ford.rs`. A visit's handle is 0 before it opens.
+namespace web
+
+/// Starts a visit from build/loops.bin and the end of the page's address.
+@export("ford_open")
+pub fn open(loops: [u8], address: [u8]) -> u64 {
+    let v = Visit.read(loops)
+    v.arrive(std.text.from_utf8_slice(address) ?? "")
+    std.hot.box_new<Visit>(move v)
+}
+
+@export("ford_lights")
+pub fn write_lights(mut out: Lights) { out = lights() }
+
+/// Takes the balls round the parts of the scenery, four numbers each. See `seen`.
+@export("ford_scenery")
+pub fn set_scenery(visit: u64, balls: [f32]) {
+    let .Some(v) = std.hot.try_box_take<Visit>(visit) else { return }
+    defer { std.hot.box_put<Visit>(visit, move v) }
+    v.scenery.clear()
+    for i in 0..balls.len() / 4 { v.scenery.push([balls[i * 4], balls[i * 4 + 1], balls[i * 4 + 2], balls[i * 4 + 3]]) }
+}
+
+/// Marks with 1 each part of the scenery that a view has in it.
+@export("ford_seen")
+pub fn seen(visit: u64, view: [f32], mut out: [u8]) {
+    let .Some(v) = std.hot.try_box_take<Visit>(visit) else { return }
+    defer { std.hot.box_put<Visit>(visit, move v) }
+    let lens: [f32; 16] = [0.0; 16]
+    for i in 0..16 { lens[i] = view[i] }
+    for i in 0..v.scenery.len() {
+        let b = v.scenery[i]
+        out[i] = if in_view(lens, scene.v3(b[0], b[1], b[2]), b[3]) { 1 } else { 0 }
+    }
+}
+
+// What a visitor does, for `act`.
+const KEY_DOWN: u32 = 0
+const KEY_UP: u32 = 1
+const KEYS_LOST: u32 = 2
+const TURN: u32 = 3
+const ENTER_JADE: u32 = 4
+const ENTER_CINDER: u32 = 5
+const OPEN_DEN: u32 = 6
+const STUDY: u32 = 7
+const HIDE_GUIDE: u32 = 8
+
+/// Something that the visitor did. `word` names a key. `x` and `y` are the mouse's way, or `x` a creature. Returns 1 if the browser must
+/// leave the key alone.
+@export("ford_act")
+pub fn act(visit: u64, what: u32, word: [u8], x: f32, y: f32) -> u32 {
+    let .Some(v) = std.hot.try_box_take<Visit>(visit) else { return 0 }
+    defer { std.hot.box_put<Visit>(visit, move v) }
+    let code = std.text.from_utf8_slice(word) ?? ""
+    match what {
+        KEY_DOWN => if v.key(code) { return 1 }
+        KEY_UP => v.lift(code)
+        KEYS_LOST => v.lift_all()
+        TURN => v.turn(x, y)
+        ENTER_JADE => v.enter(false)
+        ENTER_CINDER => v.enter(true)
+        OPEN_DEN => v.open_den()
+        STUDY => v.study(std.num.min(x.to_u64(), BEASTS - 1))
+        HIDE_GUIDE => v.guide = false
+        _ => {}
+    }
+    0
+}
+
+/// What the page shows over the picture: `MENU`, `GUIDE` and `CINDER`.
+@export("ford_panels")
+pub fn panels(visit: u64) -> u32 {
+    let .Some(v) = std.hot.try_box_take<Visit>(visit) else { return 0 }
+    defer { std.hot.box_put<Visit>(visit, move v) }
+    v.panels()
+}
+
+/// Moves on by a frame. False behind the title, where there is nothing to draw.
+@export("ford_frame")
+pub fn frame(visit: u64, ms: f64, aspect: f32, mut out: Shot) -> bool {
+    let .Some(v) = std.hot.try_box_take<Visit>(visit) else { return false }
+    defer { std.hot.box_put<Visit>(visit, move v) }
+    let .Some(shot) = v.frame(ms, aspect) else { return false }
+    out = shot
+    true
+}
+
+/// Fills in the joints of a figure as they are in the last frame, 16 numbers each.
+@export("ford_pose")
+pub fn pose(visit: u64, figure: u32, mut out: [f32]) {
+    let .Some(v) = std.hot.try_box_take<Visit>(visit) else { return }
+    defer { std.hot.box_put<Visit>(visit, move v) }
+    for bone in 0..BONES {
+        let m = v.joint(figure.to_u64(), bone)
+        let all: [f32; 16] = [m.x.x, m.x.y, m.x.z, 0.0, m.y.x, m.y.y, m.y.z, 0.0, m.z.x, m.z.y, m.z.z, 0.0, m.t.x, m.t.y, m.t.z, 1.0]
+        for i in 0..16 { out[bone * 16 + i] = all[i] }
+    }
+}
+
+/// Copies out the spells of the last frame, as many whole triangles as fit. Returns how many numbers that is.
+@export("ford_air")
+pub fn air(visit: u64, mut out: [f32]) -> u32 {
+    let .Some(v) = std.hot.try_box_take<Visit>(visit) else { return 0 }
+    defer { std.hot.box_put<Visit>(visit, move v) }
+    let n = std.num.min(v.spells.corners.len(), out.len() / (STRIDE * 3) * (STRIDE * 3))
+    for i in 0..n { out[i] = v.spells.corners[i] }
+    n.to_u32()
+}

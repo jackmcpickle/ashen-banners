@@ -1,0 +1,7 @@
+/// `web`: a visit to Jade Ford, as a WebAssembly module. `web/src` is its host in the browser, in Rust.
+Package {
+    name: "web"
+    caps: []
+    deps: [Dep { name: "sim" }, Dep { name: "scene" }]
+    ffi: Ffi { symbols: ["ford_*"] }
+}

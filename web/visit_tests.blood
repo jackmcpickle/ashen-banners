@@ -1,0 +1,427 @@
+namespace web
+
+priv fn near(a: f32, b: f32, by: f32) -> bool { sim.fabs(a - b) <= by }
+priv fn apart(a: scene.V3, b: scene.V3) -> f32 { a.sub(b).length() }
+
+/// A loop of whole figures: each pose is the same transform for every joint.
+priv fn loop_of(poses: [scene.Mat], dt: f32) -> Motion {
+    let joints: Vec<Joint> = []
+    for m in poses { for _ in 0..BONES { joints.push(Joint.of(m)) } }
+    Motion { joints: move joints, frames: poses.len(), dt }
+}
+/// Six seconds in which nobody moves, at 60 frames a second.
+priv fn still(at: scene.V3) -> Motion { loop_of(Vec.filled<scene.Mat>(360, scene.Mat.at(at)), 1.0 / 60.0) }
+
+priv fn caster(id: u64) -> Caster {
+    let holds: [Hold; 4] = [Hold { bone: 0, at: V(0.2, 2.0, 0.4) }, Hold { bone: 0, at: V(1.0, 1.9, 0.4) }, Hold { bone: 0, at: V(1.1, 2.3, 0.4) }, Hold { bone: 0, at: V(0.1, 2.2, 0.5) }]
+    Caster { id, motion: still(ZERO), holds }
+}
+/// A visit to champions who stand still in their places.
+priv fn visit() -> Visit {
+    let casters: Vec<Caster> = []
+    for id in 0..HEROES {
+        let at = middle(id).sub(UP.mul(1.105))
+        casters.push(Caster { motion: still(at), ..caster(id) })
+    }
+    let beasts: Vec<Motion> = []
+    for _ in 0..BEASTS { beasts.push(still(UP.mul(1.065))) }
+    Visit { casters: move casters, beasts: move beasts, lamp: ZERO }
+}
+
+/// A frame that there must be.
+priv fn Visit.shown(mut v: Visit, ms: f64) -> Shot fails { NotFound } {
+    let .Some(s) = v.frame(ms, 1.6) else { fail NotFound {} }
+    s
+}
+
+test "both sides agree on the size of a frame" {
+    // web/src/ford.rs checks the same sizes.
+    assert std.mem.size_of<Shot>() == 500
+    assert std.mem.size_of<Lights>() == 832
+}
+
+// Motion.
+
+test "the last interval keeps lengths and returns to the start" {
+    let m = loop_of([scene.Mat.id(), scene.Mat.at(EAST).rot_y(1.5)], 0.5)
+    let j = m.joint(0.75, BONES - 1).mat()
+    assert near(j.x.cross(j.y).dot(j.z), 1.0, 0.00001)
+    assert near(j.t.x, 0.5, 0.00001)
+    assert apart(m.joint(0.0, 3).mat().t, m.joint(m.duration(), 3).mat().t) < 0.00001
+}
+
+test "a hidden joint stays finite and a stretched one keeps its length" {
+    let m = loop_of([scene.Mat.id().scale(0.0, 0.0, 0.0), scene.Mat.id().scale(1.4, 1.0, 1.0)], 0.5)
+    assert m.joint(0.25, 0).mat().x.length() == 0.0
+    assert near(m.joint(0.5, 0).mat().x.length(), 1.4, 0.00001)
+}
+
+test "any turn comes back from its quaternion" (seed: u64) {
+    let rng = sim.Rng.new(seed)
+    let m = scene.Mat.id().rot_x(rng.span(-7.0, 7.0)).rot_y(rng.span(-7.0, 7.0)).rot_z(rng.span(-7.0, 7.0))
+    let back = Joint.of(m).mat()
+    for v in [V(1.0, 0.0, 0.0), V(0.0, 1.0, 0.0), V(0.0, 0.0, 1.0)] { assert apart(m.point(v), back.point(v)) < 0.00002 }
+}
+
+test "a loop reads back from its bytes, and leaves what follows" {
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    b.push_u32_le(2)
+    b.push_u32_le((0.5f32).to_bits())
+    for k in 0..2 * BONES {
+        for x in [1.0f32, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, (k / BONES).to_f32(), 2.0, 3.0] { b.push_u32_le(x.to_bits()) }
+    }
+    b.push_byte(77)
+    let at: u64 = 0
+    let m = Motion.read(b.view_of(), mut at)
+    assert at == b.len() - 1
+    assert m.frames == 2 && m.duration() == 1.0
+    assert apart(m.joint(0.25, 7).at, V(0.5, 2.0, 3.0)) < 0.00001
+}
+
+// The camera.
+
+test "the two courts enter at opposite ends" {
+    let (jade, cinder) = (Camera.enter(false), Camera.enter(true))
+    let (a, b) = (jade.step(0.0), cinder.step(0.0))
+    assert a.eye.x < -8.0 && b.eye.x > 8.0 && a.look.x > 0.99 && b.look.x < -0.99
+}
+
+test "portraits look straight at the face, and leaving restores the lens" {
+    let c = Camera {}
+    for hero in 0..HEROES {
+        let face = V(along(hero), 2.6, side_of(hero) * 1.44)
+        c.frame(hero, face, 0.98, 0.48)
+        let g = c.step(0.0)
+        assert face.sub(g.eye).norm().dot(g.look) > 0.999
+        assert c.fov < WIDE
+        // The step out of the champion's way leaves the camera where it was framed.
+        assert sim.fabs(g.eye.z - face.z) > 0.9
+        c.focus(hero)
+        assert c.fov == WIDE && c.hero == hero
+    }
+}
+
+test "creatures' portraits follow the skull and release back to walking height" {
+    let c = Camera {}
+    for id in 0..BEASTS {
+        c.beast = .Some(id)
+        c.study(id, .None, 2.1)
+        let g = c.step(0.0)
+        assert g.eye.x < 0.0 && g.look.x > 0.6
+        let open = c.fov
+        for x in [-0.5f32, -1.0] {
+            let skull = V(x, 1.9 + id.to_f32(), 0.0)
+            c.study(id, .Some(skull), 0.0)
+            let h = c.step(0.0)
+            assert skull.sub(h.eye).norm().dot(h.look) > 0.999
+            assert c.fov < open
+        }
+        c.focus(2)
+        assert c.beast.is_none()
+        assert near(c.step(0.0).eye.y, 2.635, 0.001)
+    }
+}
+
+test "nobody walks into a pillar, a champion or the river" (seed: u64) {
+    let rng = sim.Rng.new(seed)
+    let c = Camera {}
+    c.focus(rng.next() % 8)
+    for _ in 0..60 {
+        c.held = (rng.next() % 1024).to_u32()
+        for _ in 0..8 { c.step(rng.span(0.0, 0.05)) }
+        let p = V(c.x, 0.0, c.z)
+        assert sim.fabs(c.x) <= 9.8 && sim.fabs(c.z) <= 2.87
+        for hero in 0..HEROES { assert apart(p, V(along(hero), 0.0, side_of(hero) * 1.54)) > 0.5 }
+        for x in PILLARS { assert sim.fmin(apart(p, V(x, 0.0, 3.33)), apart(p, V(x, 0.0, -3.33))) > 0.7 }
+    }
+}
+
+test "a visitor stops right before every champion" {
+    let c = Camera { held: AHEAD }
+    for hero in 0..HEROES {
+        c.focus(hero)
+        for _ in 0..60 { c.step(0.016) }
+        assert near(sim.fabs(c.z), 0.9, 0.001)
+        assert (c.z < 0.0) == (side_of(hero) < 0.0)
+    }
+}
+
+test "crossing the arch keeps the eye's height and stops at the end" {
+    let c = Camera {}
+    c.focus(6)
+    c.held = AHEAD
+    let start = c.step(0.0).eye.y
+    for _ in 0..80 { c.step(0.05) }
+    let top = c.step(0.0).eye.y
+    assert near(top, 2.635, 0.02) && top > start + 0.8
+    for _ in 0..120 { c.step(0.05) }
+    assert c.x == 9.8
+}
+
+// Projections.
+
+test "a view keeps partial silhouettes and rejects those behind the eye" {
+    let m = wide(sim.PI * 0.5, 1.0, 0.03, 240.0)
+    assert in_view(m, V(2.2, 0.0, -2.0), 0.2)
+    assert !in_view(m, V(2.4, 0.0, -2.0), 0.2)
+    assert !in_view(m, SOUTH, 0.5)
+    assert in_view(m, SOUTH, 1.5)
+}
+
+test "undoing a projection gives every place back" (seed: u64) {
+    let rng = sim.Rng.new(seed)
+    let look = V(rng.span(-1.0, 1.0), rng.span(-0.8, 0.8), rng.span(-1.0, 1.0))
+    if V(look.x, 0.0, look.z).length() < 0.1 { return }
+    let m = through(wide(rng.span(0.4, 1.3), rng.span(0.5, 2.5), 0.032, 240.0), facing(V(rng.span(-9.0, 9.0), 2.0, 1.0), look.norm()))
+    let same = through(undone(m), m)
+    for i in 0..16 { assert near(same[i], if i % 5 == 0 { 1.0 } else { 0.0 }, 0.01) }
+}
+
+test "each champion stands in their own light" {
+    let l = lights()
+    for hero in 0..HEROES {
+        for other in 0..HEROES { assert in_view(l.heroes[hero], middle(other), 0.1) == (hero == other) || other / 2 == hero / 2 }
+        assert in_view(l.sun, middle(hero), 0.1)
+    }
+}
+
+// Hair.
+
+test "hair is whole up close and sparse across the bridge" {
+    assert hair_bends(1.0, true) == 4 && hair_bends(2.0, true) == 2 && hair_bends(5.0, true) == 1
+    assert hair_bends(5.0, false) == 2
+    assert hair_share(1.0) == 1.0 && hair_share(3.0) < 0.35 && hair_share(12.0) < 0.04
+}
+
+// Keys and links.
+
+test "the title takes no keys, and an entry from it is seen with the guide" {
+    let v = visit()
+    assert v.panels() == MENU | GUIDE
+    assert !v.key("Space") && !v.paused
+    v.key("KeyW")
+    assert v.cam.held == 0
+    assert v.frame(16.0, 1.6).is_none()
+    v.enter(true)
+    assert v.panels() == GUIDE && v.cam.hero == 5
+    assert v.frame(32.0, 1.6).is_some()
+    v.key("KeyH")
+    assert v.panels() == 0
+    v.key("KeyT")
+    assert v.panels() == MENU
+}
+
+test "a link leads to a champion, a creature or a place, and can stop the time" {
+    let v = visit()
+    v.arrive("#luo-full@3.1")
+    assert v.panels() == 0 && v.cam.hero == 1 && v.follow == .Some(Close.Full) && v.paused && v.seconds == 3.1
+    v = visit()
+    v.arrive("#serpent-face")
+    assert v.cam.beast == .Some(4u64) && v.follow == .Some(Close.Face) && !v.paused
+    v = visit()
+    v.arrive("#wolf")
+    assert v.follow == .Some(Close.Full)
+    v = visit()
+    v.arrive("#river")
+    assert v.cam.z == -2.84 && v.follow.is_none()
+    v = visit()
+    v.arrive("#drill")
+    assert v.cam.hero == 0 && v.follow == .Some(Close.Full)
+    v = visit()
+    v.arrive("#cinder")
+    assert v.panels() == MENU | GUIDE | CINDER
+}
+
+test "a link that means nothing leaves the title as it was" {
+    for address in ["", "#", "@", "#@", "#nobody", "#wei@", "#wolf-", "-face", "#-full", "#gu@nan", "#gu@-1", "#gu@6.1", "#gu@1e99", "#é-face@é"] {
+        let v = visit()
+        v.arrive(address)
+        assert !v.paused && v.seconds == 0.0
+    }
+    let v = visit()
+    v.arrive("#nobody-face@2")
+    assert v.menu
+}
+
+test "walking out of a paused close view keeps the pause" {
+    for hero in 0..HEROES {
+        let v = visit()
+        v.arrive("#${["wei", "luo", "bao", "shen", "han", "gu"][hero]}-full@2")
+        let before = v.shown(16.0)?
+        assert v.follow.is_some()
+        v.key("KeyA")
+        v.shown(32.0)?
+        let after = v.shown(62.0)?
+        assert v.follow.is_none() && v.paused
+        assert apart(V(before.eye[0], before.eye[1], before.eye[2]), V(after.eye[0], after.eye[1], after.eye[2])) > 0.02
+    }
+}
+
+test "hurrying or a mouse at rest doesn't end a close view, and a turn of the head does" {
+    let v = visit()
+    v.arrive("#gu-face")
+    v.key("ShiftLeft")
+    v.frame(16.0, 1.6)
+    assert v.follow.is_some()
+    v.turn(10.0, 0.0)
+    assert v.follow.is_none()
+}
+
+test "J goes round the creatures, and a number brings the champions back" {
+    let v = visit()
+    v.enter(false)
+    for i in 0..BEASTS + 1 {
+        v.key("KeyJ")
+        assert v.cam.beast == .Some(i % BEASTS)
+    }
+    v.key("Digit4")
+    assert v.cam.beast.is_none() && v.cam.hero == 3
+}
+
+test "losing the keyboard lets go of every key" {
+    let v = visit()
+    v.enter(false)
+    for code in ["KeyW", "ShiftLeft", "ArrowUp"] { v.key(code) }
+    assert v.cam.moving()
+    v.lift_all()
+    assert v.cam.held == 0
+}
+
+// What a frame asks the host to draw.
+
+test "a stopped visit draws its shadows once, and the river again only for a new view" {
+    let v = visit()
+    v.arrive("#river@2")
+    let a = v.shown(16.0)?
+    assert a.moved == 1 && a.tiles == 63 && a.reflect == 1 && a.bank > 0.0
+    let b = v.shown(32.0)?
+    assert b.moved == 0 && b.tiles == 0 && b.reflect == 0 && b.seconds == 2.0
+    v.turn(40.0, 0.0)
+    let c = v.shown(48.0)?
+    assert c.reflect == 1
+}
+
+test "every champion's shadow is drawn again within three frames" {
+    let v = visit()
+    v.enter(false)
+    let ms: f64 = 16.0
+    for _ in 0..10 {
+        v.frame(ms, 1.6)
+        ms += 16.0
+    }
+    for _ in 0..6 {
+        let drawn: u32 = 0
+        for _ in 0..3 {
+            let s = v.shown(ms)?
+            drawn |= s.tiles
+            ms += 16.0
+        }
+        assert drawn == 63
+    }
+}
+
+test "a creature has the bridge to itself: one shadow, no spells and no lantern" {
+    let v = visit()
+    v.arrive("#wei-full@3")
+    v.frame(16.0, 1.6)
+    assert v.spells.corners.len() > 0
+    v.key("KeyJ")
+    let a = v.shown(32.0)?
+    assert a.beast == 0 && a.tiles == 63 && a.bodies == 0 && a.hairs == 0 && a.lamp[1] == -100.0
+    assert v.spells.corners.is_empty()
+    v.key("Space")
+    let b = v.shown(48.0)?
+    assert b.tiles == 1
+}
+
+test "the loop goes round, and a hidden tab doesn't skip ahead" {
+    let v = visit()
+    v.arrive("#bridge")
+    v.seconds = 5.99
+    let a = v.shown(20.0)?
+    assert a.seconds < 0.02
+    let b = v.shown(600000.0)?
+    assert near(b.seconds - a.seconds, 0.05, 0.0001)
+}
+
+// Spells.
+
+priv fn air_at(t: f32) -> (Spells, [Light; 6]) {
+    let casters: Vec<Caster> = []
+    for id in 0..HEROES { casters.push(caster(id)) }
+    let s = Spells {}
+    let lights = s.cast(casters, .None, t, V(0.0, 2.0, 5.0))
+    (move s, lights)
+}
+
+test "everyone casts at the height of the loop and no one where it repeats" {
+    let (s, lights) = air_at(3.0)
+    for l in lights { assert l.glow.length() > 0.2 }
+    assert s.corners.len() % (3 * STRIDE) == 0
+    for t in [0.0f32, 0.3, 5.8, 5.999] {
+        let (none, dark) = air_at(t)
+        assert none.corners.is_empty()
+        for l in dark { assert l.glow.length() == 0.0 }
+    }
+}
+
+test "every corner is finite and near its caster all through the loop" {
+    let (seen, bad): (u64, u64) = (0, 0)
+    for i in 0..60 {
+        let (s, _) = air_at(i.to_f32() / 10.0)
+        seen += s.corners.len()
+        for k in 0..s.corners.len() {
+            let x = s.corners[k]
+            let (low, high): (f32, f32) = match k % STRIDE { 11 => (0.0, 1.0), 1 => (-1.0, 5.0), 13 => (-10.0, 100000.0), _ => (-100.0, 100.0) }
+            // Written so that a number that isn't one counts as bad.
+            if !(x >= low && x <= high) { bad += 1 }
+        }
+    }
+    assert seen > 0 && bad == 0
+}
+
+test "only one champion casts when only they are looked at" {
+    let casters: Vec<Caster> = []
+    for id in 0..HEROES { casters.push(caster(id)) }
+    let s = Spells {}
+    let lights = s.cast(casters, .Some(3), 3.0, V(0.0, 2.0, 5.0))
+    for id in 0..HEROES { assert (lights[id].glow.length() > 0.0) == (id == 3) }
+}
+
+test "a spent spell leaves no geometry, and a stopped moment always looks the same" {
+    let c: Vec<Caster> = []
+    c.push(caster(3))
+    let s = Spells {}
+    let eye = V(0.0, 0.0, 2.0)
+    s.cast(c, .None, 3.0, eye)
+    let first = s.corners.clone()
+    assert first.len() > 0
+    s.cast(c, .None, 0.0, eye)
+    assert s.corners.is_empty()
+    s.cast(c, .None, 3.0, eye)
+    assert s.corners == first
+}
+
+test "lowering a blade doesn't start a second cut" {
+    // Three metres a second, all the way through the loop.
+    let c = Caster { motion: loop_of([scene.Mat.id(), scene.Mat.at(V(18.0, 0.0, 0.0))], 6.0), ..caster(1) }
+    let s = Spells {}
+    s.trail(c, 0, 2.0, 0.1, 1.0, 1.0, 1.0, FLAME)
+    assert s.corners.len() > 0
+    s.corners.clear()
+    s.trail(c, 0, 4.4, 0.1, 1.0, 1.0, 1.0, FLAME)
+    assert s.corners.is_empty()
+}
+
+test "the quills carry their light away from the bow" {
+    let (_, before) = air_at(3.70)
+    let (_, after) = air_at(3.80)
+    assert near(apart(before[4].at, after[4].at), 1.3, 0.001)
+    let (_, spent) = air_at(4.2)
+    assert spent[4].glow.length() == 0.0
+}
+
+test "blades cross where they pass closest" {
+    let at = crossing(V(-1.0, 1.0, 0.0), V(1.0, -1.0, 0.0), V(1.0, 1.0, 0.2), V(-1.0, -1.0, 0.2))
+    assert apart(at, V(0.0, 0.0, 0.1)) < 0.00001
+}
