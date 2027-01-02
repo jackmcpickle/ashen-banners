@@ -1,0 +1,66 @@
+/// Scripts nobody would write, to find one that is accepted and then can't be played.
+namespace headless
+
+const WHO: [str; 12] = ["enemy", "ally", "enemy champion", "ally champion", "enemy soldier", "ally soldier", "open enemy tower", "ally tower", "enemy citadel", "beast", "boss", "enemy Luo Qing"]
+const ACTS: [str; 32] = [
+    "play", "play road 2", "go road", "go road 1", "go front", "go front 3", "go home", "go to 112 112.5", "left", "right", "back", "guard", "stay", "light", "heavy", "strike",
+    "q", "e", "r", "f", "dash", "item", "call", "buyback", "portal home", "portal road", "portal 1", "buy Whetstone Charm", "sell 0", "learn 1", "face 10 20", "go to 9999 -9999",
+]
+const KEYS: [str; 8] = ["q", "e", "r", "f", "dash", "item", "portal", "buyback"]
+
+priv fn test_of(mut r: sim.Rng) -> str {
+    let who = WHO[r.next() % WHO.len()]
+    let n = r.next() % 120
+    let said = match r.next() % 10 {
+        0 => "health < $n%", 1 => "gold >= $n", 2 => "${KEYS[r.next() % KEYS.len()]} ready", 3 => "home", 4 => "alive", 5 => "$who near $n"
+        6 => "$who count 14 >= ${n % 5}", 7 => "$who attacking", 8 => "front > $n%", _ => "$who distance > $n"
+    }
+    if r.next() % 4 == 0 { "not $said" } else { said }
+}
+
+priv fn act_of_any(mut r: sim.Rng) -> str {
+    match r.next() % 5 {
+        0 => "go ${WHO[r.next() % WHO.len()]}", 1 => "flee ${WHO[r.next() % WHO.len()]}", 2 => "face ${WHO[r.next() % WHO.len()]}", _ => ACTS[r.next() % ACTS.len()]
+    }
+}
+
+priv fn rule_of(mut r: sim.Rng) -> str {
+    let out = "when ${test_of(mut r)}"
+    if r.next() % 2 == 0 { out.push(" and ${test_of(mut r)}") }
+    if r.next() % 4 == 0 { out.push(" until ${test_of(mut r)}") }
+    out.push(": ${act_of_any(mut r)}")
+    if r.next() % 2 == 0 { out.push(", ${act_of_any(mut r)}") }
+    out
+}
+
+test "a script that is accepted never gives an answer that the game refuses" (seed: u64) {
+    let r = sim.Rng.new(seed)
+    // Rules that are accepted one by one make a whole script. `bout` fails at the first answer that is refused.
+    let text = ""
+    let (good, tried): (u64, u64) = (0, 0)
+    while good < 12 && tried < 400 {
+        tried += 1
+        let rule = rule_of(mut r)
+        if agent.read_script(rule) is .Ok(_) {
+            text.push("$rule\n")
+            good += 1
+        }
+    }
+    assert good == 12
+    text.push("otherwise: play\n")
+    let b = bout([text], [], seed % 1000, seed % sim.HEROES, false, seed % sim.HEROES, 1200)?
+    assert b.line.len() > 0
+}
+
+test "no text makes the reader of scripts stumble" (seed: u64) {
+    let r = sim.Rng.new(seed)
+    let words = ["when", "otherwise", ":", ",", "and", "not", "until", "#", "buy", "learn", "retreat", "odds", "champion", "name", "<", ">=", "%", "-1", "99999999999999999999", "1e30", "2:30", "é", "\n", "\n", "enemy", "near", "go", "to", "play", "road", "q", "range"]
+    for _ in 0..150 {
+        let text = ""
+        for _ in 0..r.next() % 24 { text.push("${words[r.next() % words.len()]} ") }
+        match agent.read_script(text) {
+            .Ok(s) => assert s.name.len() <= sim.NAME_MAX
+            .Err(bad) => assert bad.len() > 0
+        }
+    }
+}
