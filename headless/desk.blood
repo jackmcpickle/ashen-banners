@@ -135,15 +135,10 @@ priv fn Helm.tell(mut h: Helm, line: str) needs { std.sys.Fs, std.sys.Clock } fa
 /// Plays in a match by a script: reads sights, writes answers.
 fn pilot(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Wrong, std.sys.IoError } {
     if args.len() < 2 || args.len() > 3 { fail Wrong { why: USAGE.clone() } }
-    let text = std.bytes.Bytes.new()
+    let lines = Lines.new()
     let helm: Vec<Helm> = []
-    let start: u64 = 0
-    while std.sys.Stdio.read_in(mut text)? > 0 {
-        let begin: u64 = 0
-        for k in start..text.len() {
-            if text.view_of()[k] != 10 { continue }
-            let line = std.text.from_utf8_slice(text.view_of()[begin..k]) ?? ""
-            begin = k + 1
+    while std.sys.Stdio.read_in(mut lines.text)? > 0 {
+        while lines.next() is .Some(line) {
             if helm.is_empty() {
                 let hail: Option<agent.Welcome> = try { .Some(std.json.decode<agent.Welcome>(line)?) } catch { std.json.Bad { .. } => .None }
                 let .Some(w) = hail else { fail Wrong { why: "the match began with something else than a welcome" } }
@@ -169,10 +164,6 @@ fn pilot(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock 
             helm[0].news.see(hail, s)
             helm[0].tell(line)?
         }
-        let rest = text.view_of()[begin..text.len()].to_vec()
-        text.clear()
-        text.push_bytes(rest)
-        start = text.len()
     }
     0
 }

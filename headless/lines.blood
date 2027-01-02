@@ -1,0 +1,30 @@
+/// Lines out of bytes that arrive in pieces.
+namespace headless
+
+pub struct Lines {
+    /// What has arrived, and isn't read yet.
+    text: std.bytes.Bytes
+    /// Where the next line begins, and how far no end of it was found.
+    begin: u64 = 0
+    seen: u64 = 0
+}
+
+fn Lines.new() -> Lines { Lines { text: std.bytes.Bytes.new() } }
+
+/// The next whole line, without its end. One that isn't UTF-8 comes as an empty line.
+fn Lines.next(mut l: Lines) -> Option<str> {
+    for k in l.seen..l.text.len() {
+        if l.text.view_of()[k] != '\n' { continue }
+        let line = std.text.from_utf8_slice(l.text.view_of()[l.begin..k]) ?? ""
+        l.begin = k + 1
+        l.seen = k + 1
+        return .Some(line)
+    }
+    // Only the start of a line is left. Keep that much, with room for the rest.
+    let rest = l.text.view_of()[l.begin..l.text.len()].to_vec()
+    l.text.clear()
+    l.text.push_bytes(rest)
+    l.begin = 0
+    l.seen = l.text.len()
+    .None
+}

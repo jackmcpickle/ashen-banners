@@ -1,0 +1,35 @@
+namespace headless
+
+test "lines come out whole, however the bytes were cut" (seed: u64) {
+    let rng = sim.Rng.new(seed)
+    let words = ["", "go", "é", "{\"tick\": 6}", "a line that is a good deal longer than the others, so that it is cut more than once"]
+    let sent: Vec<str> = []
+    let all = ""
+    for _ in 0..40 {
+        sent.push(words[rng.next() % words.len()].clone())
+        all.push("${sent[sent.len() - 1]}\n")
+    }
+    let bytes = std.bytes.of_str(all)
+    let lines = Lines.new()
+    let (at, got): (u64, u64) = (0, 0)
+    while at < bytes.len() {
+        let end = std.num.min(at + 1 + rng.next() % 30, bytes.len())
+        lines.text.push_bytes(bytes[at..end])
+        at = end
+        while lines.next() is .Some(line) {
+            assert line == sent[got]
+            got += 1
+        }
+    }
+    assert got == sent.len() && lines.text.len() == 0
+}
+
+test "the start of a line waits for its end, and one that isn't text is empty" {
+    let lines = Lines.new()
+    lines.text.push_str("half")
+    assert lines.next() is .None && lines.next() is .None
+    lines.text.push_str(" a line\n")
+    assert lines.next() == .Some("half a line")
+    lines.text.push_bytes([0xff, 0xfe, '\n', 'o', 'k', '\n'])
+    assert lines.next() == .Some("") && lines.next() == .Some("ok") && lines.next() is .None
+}
