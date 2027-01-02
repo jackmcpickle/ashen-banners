@@ -83,12 +83,18 @@ test "someone signs in, opens a room, plays beside their agent and comes back to
         pass(mut g, mut s, o)
         assert g.screen is .Title
         g.online.on = true
+        // Typed, this would go online, and there is no field here to paste it into.
+        assert !g.paste("o")
+        pass(mut g, mut s, frame_in(0, 0))
+        assert g.screen is .Title
         pass(mut g, mut s, o)
         assert g.screen is .Online && g.online.view.place is .Email
-        write(mut g, mut s, "mad@example.com")
+        // What is pasted may have more around it than what was meant.
+        assert g.paste("  mad@example.com \r\nand more") && g.online.view.fields[0] == "mad@example.com"
         pass(mut g, mut s, frame_in(KEY_RETURN, 0))
         assert g.online.view.place is .Code && s.calls[0] == "POST /api/code  {\"email\":\"mad@example.com\"}"
-        write(mut g, mut s, "161015")
+        write(mut g, mut s, "99")
+        assert g.paste("161015\n") && g.online.view.fields[0] == "161015"
         pass(mut g, mut s, frame_in(KEY_RETURN, 0))
         assert g.online.session == "s1" && s.calls[1].contains("\"code\":\"161015\"")
         // What they are called at home is tried first. Somebody has it here, so it can't be taken.
