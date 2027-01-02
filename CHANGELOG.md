@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.21.1](https://github.com/jackmcpickle/ashen-banners/compare/138b190ba791df453ab9d652b173d7144449e433..v0.21.1) - 2027-01-02
+#### Bug Fixes
+- an address or a code can be pasted when signing in (#45) - ([138b190](https://github.com/jackmcpickle/ashen-banners/commit/138b190ba791df453ab9d652b173d7144449e433)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.21.0](https://github.com/jackmcpickle/ashen-banners/compare/a66b272d9bdd2e30e289076f928cf069761309c5..v0.21.0) - 2027-01-02
 #### Features
 - a download for bringing your agent to an online match (#43) - ([fe1bf10](https://github.com/jackmcpickle/ashen-banners/commit/fe1bf10b7a8586a15d12fb9716c93eb2795c338a)) - Jack McNicol, Claude Opus 5.6
