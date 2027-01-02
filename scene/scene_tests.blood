@@ -559,7 +559,8 @@ test "every scenery piece is whole at every level, and gets simpler with distanc
         if !kit_file(id).is_empty() { continue }
         let last: u64 = 1000000
         for made in kit_built(id) {
-            let (verts, idx) = (made.verts, made.idx)
+            let verts: view Vec<scene.Point> = made.verts
+            let idx: view Vec<u32> = made.idx
             assert idx.len() > 0 && idx.len() % 3 == 0 && idx.len() < last
             last = idx.len()
             for i in idx { assert i.to_u64() < verts.len() }

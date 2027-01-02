@@ -43,7 +43,7 @@ That starts a player that follows a script. `START.md` in the folder says how to
 
 ### Build it yourself
 
-Needs an Apple Silicon Mac, macOS 15 or later, the Xcode Command Line Tools and Blood 0.0.23.
+Needs an Apple Silicon Mac, macOS 15 or later, the Xcode Command Line Tools and Blood 0.0.30.
 
 [mise](https://mise.jdx.dev) installs Blood and the lint tools at the versions in `mise.toml`, with the
 checksums in `mise.lock`.
@@ -209,7 +209,7 @@ look is meant, `sh tools/refs.sh build/refs --write` takes them again in a throw
 
 `ASHEN_SHOT=file` draws one frame offscreen and exits. With it, `ASHEN_SCREEN` picks a screen, `ASHEN_AT` a moment of the
 match, `ASHEN_HERO` and `ASHEN_SIDE` who you are, and `ASHEN_X`, `ASHEN_Y`, `ASHEN_YAW` and `ASHEN_DIST` the view.
-`game/main.blood` lists them all.
+`app/main.blood` lists them all.
 
 ### The diary
 

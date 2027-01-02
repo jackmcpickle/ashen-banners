@@ -384,7 +384,7 @@ priv fn Online.told(mut o: Online, text: str) {
         for k in t.tiles {
             let champion: Option<u64> = .None
             for id in 0..sim.HEROES { if sim.hero_name(id) == k.champion { champion = .Some(id) } }
-            o.view.tiles.push(scene.TileLine { who: k.who, name: k.name, owner: k.owner, yours: k.yours, champion, ready: k.ready, code: k.code, linked: k.linked })
+            o.view.tiles.push(scene.TileLine { who: k.who.clone(), name: k.name.clone(), owner: k.owner.clone(), yours: k.yours, champion, ready: k.ready, code: k.code.clone(), linked: k.linked })
         }
     } else if text.starts_with("{\"refused\"") {
         o.word((std.json.decode<Refusal>(text) ?? return).refused, true)

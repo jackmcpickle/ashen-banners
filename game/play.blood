@@ -434,7 +434,7 @@ pub fn Game.frame(mut g: Game, mut input: Input, seed: u64) -> Option<i32> needs
     .Some(present(mut g.stage, sw, sh))
 }
 
-priv fn env_num(name: str, or: f64) -> f64 needs { std.sys.Env } {
+fn env_num(name: str, or: f64) -> f64 needs { std.sys.Env } {
     match std.sys.Env.var(name) { .Some(v) => std.num.parse_f64(v) ?? or, .None => or }
 }
 
@@ -475,7 +475,7 @@ priv fn load_cast(mut plan: scene.Plan) needs { std.sys.Fs, std.sys.Env, Host } 
     for kind in 0..scene.BEASTS { let _ = load_model(mut plan, scene.BEAST_MODEL + kind, scene.beast_file(kind), scene.beast_until(kind))? }
 }
 
-priv fn upload_map(w: sim.World, team: sim.Team) needs { Host } {
+fn upload_map(w: sim.World, team: sim.Team) needs { Host } {
     let px = scene.map_picture(w.map, w.found[team.ix()])
     Host.texture(1, sim.SIZE.to_u32(), sim.SIZE.to_u32(), 4, px)
 }
@@ -609,14 +609,14 @@ priv fn load_scenery(mut plan: scene.Plan) needs { std.sys.Fs, Host } fails { st
 }
 
 /// Gives the host the scenery that stands still. See `ab_scenery`.
-priv fn upload_still(mut stage: scene.Stage, w: sim.World) needs { Host } {
+fn upload_still(mut stage: scene.Stage, w: sim.World) needs { Host } {
     let f = stage.still(w)
     let g = scene.globals(stage.cam, 0.0, 1280.0, 720.0, stage.focus, 1.0)
     stage.plan.field(g, f)
     Host.scenery(g, stage.plan.insts, stage.plan.runs, stage.plan.bodies, f.bones)
 }
 
-priv fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } {
+fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } {
     stage.frame.snow(stage.cam, stage.time)
     stage.frame.seal()
     let g = scene.globals(stage.cam, stage.time, sw, sh, stage.focus, 1.0)
@@ -627,4 +627,13 @@ priv fn present(mut stage: scene.Stage, sw: f32, sh: f32) -> i32 needs { Host } 
     }
     stage.plan.picture(g, stage.frame)
     Host.present(g, stage.plan.insts, stage.plan.runs, stage.plan.camera.to_u32(), stage.frame.quads, stage.plan.bodies, stage.frame.bones)
+}
+
+/// The program for each side, Jade's first. A side without one of its own has the common one, or else the other side's, so
+/// that both are empty or neither.
+fn programs(any: str, jade: str, cinder: str) -> [str; 2] {
+    let out: [str; 2] = [jade.clone(), cinder.clone()]
+    for k in 0..2u64 { if out[k].len() == 0 { out[k] = any.clone() } }
+    for k in 0..2u64 { if out[k].len() == 0 { out[k] = out[1 - k].clone() } }
+    out
 }

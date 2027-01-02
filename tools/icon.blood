@@ -239,7 +239,7 @@ pub fn main() -> u8 fails { std.sys.IoError, image.Error } {
             return 2
         }
         let parts: Vec<(str, Vec<u8>)> = []
-        for k in KINDS { parts.push((k.0, image.png_encode(draw(k.1))?)) }
+        for k in KINDS { parts.push((k.0.clone(), image.png_encode(draw(k.1))?)) }
         std.sys.Fs.write(args[0], icns(parts))?
         if args.len() == 2 { std.sys.Fs.write(args[1], parts[parts.len() - 1].1)? }
     }

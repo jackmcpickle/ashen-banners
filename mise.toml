@@ -5,7 +5,7 @@ min_version = "2026.12.12"
 lockfile = true
 
 [tools]
-"github:anomalyco/blood" = "0.0.23" # keep equal to `toolchain` in workspace.blood
+"github:anomalyco/blood" = "0.0.30" # keep equal to `toolchain` in workspace.blood
 actionlint = "1.7.12"
 cocogitto = "7.0.0"
 gitleaks = "8.30.1"

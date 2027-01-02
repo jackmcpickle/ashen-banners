@@ -166,7 +166,7 @@ priv fn Instinct.picture(mut n: Instinct, h: Welcome, s: Sight) {
             if who is .Some(k) { n.meet(s, k, spot(d.x, d.y), 1.0, .Idle, 0.0, 0.0) }
             continue
         }
-        n.place(h, s, Body { kind: d.kind, side: d.side, seat: -1, x: d.x, y: d.y, facing: 0.0, life: 1.0, act: "stand", since: 0.0, level: 1, open: true })
+        n.place(h, s, Body { kind: d.kind.clone(), side: d.side.clone(), seat: -1, x: d.x, y: d.y, facing: 0.0, life: 1.0, act: "stand", since: 0.0, level: 1, open: true })
     }
     let m = s.me
     let i = n.w.heroes[n.seat].unit.ix.to_u64()

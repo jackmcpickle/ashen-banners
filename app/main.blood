@@ -44,15 +44,6 @@ pub struct NoWindow { code: i32 }
 /// What is wrong with ASHEN_SEATS.
 pub struct NoSeats { why: str }
 
-/// The program for each side, Jade's first. A side without one of its own has the common one, or else the other side's, so
-/// that both are empty or neither.
-priv fn programs(any: str, jade: str, cinder: str) -> [str; 2] {
-    let out: [str; 2] = [jade.clone(), cinder.clone()]
-    for k in 0..2u64 { if out[k].len() == 0 { out[k] = any.clone() } }
-    for k in 0..2u64 { if out[k].len() == 0 { out[k] = out[1 - k].clone() } }
-    out
-}
-
 /// Where your name is kept, in a folder that still has the game's first name so that nobody loses theirs. Nowhere for
 /// someone without a home.
 priv fn name_file() -> str needs { std.sys.Env } {
