@@ -9,7 +9,7 @@ mkdir -p "$app/MacOS" "$app/Resources/assets"
 blood pkg fetch
 blood build --release game.main -o "$app/MacOS/ashen"
 cp assets/*.abm assets/font.txt assets/font.r8 assets/OFL-*.txt "$app/Resources/assets/"
-cp -R assets/ford assets/pass assets/temple assets/tiles "$app/Resources/assets/"
+cp -R assets/portraits assets/ford assets/pass assets/temple assets/tiles "$app/Resources/assets/"
 mkdir -p "$app/Resources/web"
 cp -R web/titles "$app/Resources/web/"
 cp assets/icon.icns "$app/Resources/"

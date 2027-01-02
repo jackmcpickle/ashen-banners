@@ -2,6 +2,9 @@
 /// a few soldiers who stand still for it. Nothing in it reaches the match that follows.
 namespace scene
 
+/// Six close-camera models, separate from the match and troop equipment.
+pub const PORTRAIT_MODEL: u64 = 24
+
 /// Who is watching what.
 @derive(Copy, Eq)
 enum Part {
@@ -303,12 +306,12 @@ fn Demo.wanted_view(d: Demo) -> [f32; 7] {
     let (f, l) = (look.dot(face), look.x * face.y - look.y * face.x)
     let far = sim.clampf(6.5 + span * 0.72, 8.0, 14.5)
     // The panel takes the left of the picture, so the middle of things belongs right of its middle.
-    let aside = far * 0.17
+    let aside = far * (if m.lunge < 0.0 { 0.11 } else { 0.17 })
     [0.0, far + f, far * 0.42 + 1.0, f, 0.9, l + aside, 0.72]
 }
 
 /// The champion on show on the title screen, standing in the court of their side.
-pub fn Stage.showcase(mut s: Stage, w: sim.World, d: Demo) {
+pub fn Stage.showcase(mut s: Stage, w: sim.World, mut d: Demo) {
     let jade = d.side is .Jade
     // In the middle of the court, with the bell behind.
     let spot = heart_of(jade)
@@ -343,10 +346,27 @@ pub fn Stage.showcase(mut s: Stage, w: sim.World, d: Demo) {
     let foot = lift(p, s.ground.at(p))
     let base = Mat.at(foot.add(v3(0.0, u.z, 0.0))).rot_y(u.facing)
     s.frame.rim = if jade { 1.0 } else { 2.0 }
-    d.cast.draw(mut s.frame, 0, d.id, base, team_color(d.side), alpha, d.body, 0.0)
+    let model = if s.portraits[d.id] { PORTRAIT_MODEL + d.id } else { d.id }
+    if d.id == 3 { d.fx.magic.staff(0, d.cast.bones(0, base, alpha)) }
+    d.cast.draw(mut s.frame, 0, model, base, team_color(d.side), alpha, d.body, 0.0)
     s.frame.rim = 0.0
     foot_ring(mut s.frame, foot.add(v3(0.0, 0.06, 0.0)), 1.2, hero_glow(d.id), 0.45 * d.body)
     if u.shield_t > 0.0 && u.shield > 0.0 { if d.id == 2 { stonehide(mut s.frame, foot, d.time, 1.0) } else { ward(mut s.frame, foot, d.time) } }
+    // Let the windup light the caster, then carry that light out across the court.
+    if d.part is .Play {
+        let m = d.move_now()
+        let pulse = (if m.at > 0.0 { std.f32.smoothstep(0.0, m.at, d.t) } else { 1.0 }) * std.f32.smoothstep(m.at + 0.35, m.at, d.t)
+        let glow = hero_glow(d.id)
+        if pulse > 0.0 {
+            let front = base.t.add(lift(sim.from_angle(u.facing), 1.2))
+            s.frame.light(front, 2.6, glow.mul(pulse * 2.5))
+        }
+        for shot in d.w.shots {
+            if shot.hero == sim.NO_HERO { continue }
+            let q = shot.pos.add(shot.dir.mul(shot.speed * sim.DT * alpha))
+            s.frame.light(lift(q, s.ground.at(q) + 1.15), 2.1, glow.mul(1.25))
+        }
+    }
     draw_shots(mut s.frame, d.w, s.ground, s.cam, alpha, d.fx.magic, Veil.new(.None))
     d.fx.draw(mut s.frame, s.ground, s.cam, Veil.new(.None))
 }

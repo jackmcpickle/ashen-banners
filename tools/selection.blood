@@ -1,0 +1,26 @@
+/// Keep the close-camera mesh intact. A full-body preview needs the 1024px mip and below.
+namespace tools.selection
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        std.sys.Fs.make_dir_all("assets/portraits")?
+        for id in 0..sim.HEROES {
+            let data = std.sys.Fs.read("build/hero-$id.abm")?
+            let a = scene.Asset.parse(data)?
+            if a.levels.len() != 1 || a.maps.len() != 2 { fail std.Malformed { at: 0 } }
+            let out = std.bytes.Bytes.new()
+            let end = data.len()
+            for m in a.maps { end -= 20 + m.blocks.len() }
+            out.push_bytes(data[0..end])
+            for m in a.maps {
+                if m.w != 2048 || m.h != 2048 || m.levels < 2 || m.kind > 1 { fail std.Malformed { at: end } }
+                // BC1 uses eight bytes per 4x4 block, BC5 uses sixteen.
+                let skip = (m.w * m.h).to_u64() / (if m.kind == 0 { 2 } else { 1 })
+                if m.blocks.len() <= skip { fail std.Malformed { at: end } }
+                for n in [m.kind, m.w / 2, m.h / 2, m.levels - 1, (m.blocks.len() - skip).to_u32()] { out.push_u32_le(n) }
+                out.push_bytes(m.blocks[skip..m.blocks.len()])
+            }
+            std.sys.Fs.write("assets/portraits/$id.abm", std.bytes.Bytes.into_vec(move out))?
+        }
+    }
+}

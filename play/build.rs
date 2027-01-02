@@ -7,6 +7,7 @@ fn walk(dir: &Path, out: &mut Vec<String>) {
     all.sort();
     for p in all {
         let name = p.to_str().unwrap();
+        if name == "../assets/portraits" { continue }
         if p.is_dir() {
             walk(&p, out)
         } else if [".abm", ".abt", "font.r8", "font.txt", ".webp"].iter().any(|end| name.ends_with(end)) {

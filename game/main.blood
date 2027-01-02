@@ -122,6 +122,7 @@ priv fn run(wire: Wire) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, st
             }
         }
         let .Some(drawn) = g.frame(mut input, std.perf.now_ns()) else { return }
+        if g.wanted_portrait() is .Some(hero) { load_portrait(mut g.stage, hero)? }
         if g.matches != served || g.chairs.is_empty() { agent.Crew.close(std.mem.replace(mut crew, agent.Crew.new())) }
         if g.matches != served {
             served = g.matches
@@ -241,7 +242,8 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         let demo = scene.Demo.new()
         demo.reset(id, side)
         demo.settle(stage.ground)
-        stage.showcase(w, demo)
+        load_portrait(mut stage, id)?
+        stage.showcase(w, mut demo)
         stage.frame.panel(0.0, 0.0, sw, sh, scene.NIGHT, 0.9, 0.0, 0.0, 0.0)
         for h in 0..sim.HEROES { for n in 0..sim.SKILLS {
             let x = (h * 2 + n % 2).to_f32() * 106.0 + 56.0
@@ -267,7 +269,8 @@ priv fn capture(path: str, mut stage: scene.Stage, mut w: sim.World, id: u64, si
         // The skill plays from the cast to the wanted moment of it.
         let _ = demo.want(id, side, cast)
         if cast > 0 { demo.run_to(stage.ground, since) }
-        stage.showcase(w, demo)
+        load_portrait(mut stage, id)?
+        stage.showcase(w, mut demo)
         scene.draw_select(mut stage.frame, stage.fonts, id, side, scene.Seats.read(std.sys.Env.var("ASHEN_SEATS") ?? "") ?? scene.Seats {}, scene.NameBox { text: w.cast.names[seat].clone() }, scene.SelectView { asked: cast }, demo.open, sw, sh, 1.0)
     } else {
         while (w.time < at || what == "end") && w.winner is .None {
